@@ -16,8 +16,8 @@ it('picks the interval list shared by most samples, ties to the first',()=>{
 });
 it('matches chr1 targets with 1 regions and keeps contig order',()=>{
   const r=[iv('1',100,200),iv('1',300,400),iv('2',100,200)];
-  const c=buildCohort([smp('a',[1,2,3],r)],{targets:[iv('chr2',100,200),iv('chr1',100,200),iv('chr1',300,400)].sort(()=>0)});
-  expect(c.samples).toEqual([]);
+  const c=buildCohort([smp('a',[1,2,3],r)],{targets:[iv('chr2',100,200),iv('chr1',100,200),iv('chr1',300,400)]});
+  expect(c.samples).toEqual(['a']);expect(Array.from(c.depth)).toEqual([3,1,2]);
   const c2=buildCohort([smp('a',[1,2,3],r)],{targets:IV});
   expect(c2.samples).toEqual(['a']);expect(c2.columns.map(x=>x.interval.contig)).toEqual(['chr1','chr1','chr2']);
 });
@@ -74,4 +74,12 @@ it('selects columns by gene, case-insensitively',()=>{
   const g=new Map([['BRCA1',tx('Brca1','chr1','+',[[100,200],[300,400]])]]),c=buildCohort([smp('a',[1,2,3])],{genes:g});
   expect(columnsFor(c,['brca1','nope'])).toEqual({cols:[0,1],unknown:['nope']});
   expect(columnsFor(c,null).cols).toEqual([0,1,2]);
+});
+it('accepts targets in a different order and maps depth and bases by interval',()=>{
+  const t=[iv('chr2',100,200),iv('chr1',300,400),iv('chr1',100,200)],th={thresholds:[10],bases:Uint32Array.from([1,2,3]),intervals:IV};
+  const c=buildCohort([{...smp('a',[1,2,3]),thresholds:th},smp('b',[4,5,6])],{targets:t});
+  expect(c.samples).toEqual(['a','b']);expect(c.columns.map(x=>x.interval.start)).toEqual([100,100,300]);
+  expect(Array.from(c.depth)).toEqual([3,1,2,6,4,5]);expect(c.bases).toBeUndefined();
+  const d=buildCohort([{...smp('a',[1,2,3]),thresholds:th}],{targets:t});expect(Array.from(d.bases!)).toEqual([3,1,2]);
+  const e=buildCohort([{...smp('a',[1,2,3]),thresholds:{...th,intervals:[iv('chr1',1,2),IV[1],IV[2]]}}],{});expect(e.bases).toBeUndefined();expect(e.warnings.join()).toMatch(/thresholds/);
 });

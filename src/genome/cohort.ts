@@ -1,10 +1,15 @@
 import {normContig} from './contigs';
 import type {Interval,Transcript,PedRow,SampleInput,Column,Cohort,BuildOpts} from './types';
 export const MAX_CELLS=50_000_000;
-const same=(a:Interval[],b:Interval[])=>{
-  if(a.length!==b.length)return false;
-  for(let i=0;i<a.length;i++){const x=a[i],y=b[i];if(x.start!==y.start||x.end!==y.end||normContig(x.contig)!==normContig(y.contig))return false;}
-  return true;
+const key=(x:Interval)=>`${normContig(x.contig)}:${x.start}:${x.end}`;
+/** For each interval of `ref`, the index of the same interval (contig, start, end) in `a`; null when the sets differ. Duplicates pair in order. */
+const align=(a:Interval[],ref:Interval[]):number[]|null=>{
+  if(a.length!==ref.length)return null;
+  const m=new Map<string,number[]>();
+  for(let i=a.length-1;i>=0;i--){const k=key(a[i]),q=m.get(k);if(q)q.push(i);else m.set(k,[i]);}
+  const o:number[]=[];
+  for(const r of ref){const i=m.get(key(r))?.pop();if(i===undefined)return null;o.push(i);}
+  return o;
 };
 const list=(a:string[])=>a.length>5?a.slice(0,5).join(', ')+` and ${a.length-5} more`:a.join(', ');
 interface Ex{s:number;e:number;t:Transcript;i:number}
@@ -35,24 +40,27 @@ export function buildCohort(samples:SampleInput[],opts:BuildOpts={}):Cohort{
   const warnings:string[]=[];let ref:Interval[]|undefined=opts.targets;
   if(!ref){
     const g:{rep:Interval[];n:number}[]=[];
-    for(const s of samples){const iv=s.regions.intervals,f=g.find(x=>same(x.rep,iv));if(f)f.n++;else g.push({rep:iv,n:1});}
+    for(const s of samples){const iv=s.regions.intervals,f=g.find(x=>align(iv,x.rep));if(f)f.n++;else g.push({rep:iv,n:1});}
     for(const x of g)if(!ref||x.n>g.find(y=>y.rep===ref)!.n)ref=x.rep;
   }
   ref=ref||[];const cand=samples.filter(s=>s.regions.intervals.length===ref!.length).length;
   if(cand*ref.length>MAX_CELLS)throw new Error(`Cohort too large: ${cand} samples x ${ref.length} columns = ${cand*ref.length} cells, limit ${MAX_CELLS}`);
-  const kept:SampleInput[]=[],dropped:string[]=[];
-  for(const s of samples){if(same(s.regions.intervals,ref)&&s.regions.depth.length===ref.length)kept.push(s);else dropped.push(s.name);}
+  const kept:SampleInput[]=[],maps:number[][]=[],dropped:string[]=[];
+  for(const s of samples){const m=s.regions.depth.length===ref.length?align(s.regions.intervals,ref):null;if(m){kept.push(s);maps.push(m);}else dropped.push(s.name);}
   if(dropped.length)warnings.push(`${dropped.length} sample(s) dropped, intervals differ from the reference: ${list(dropped)}`);
   const nc=ref.length,ns=kept.length,rank=new Map<string,number>();
   for(const v of ref){const k=normContig(v.contig);if(!rank.has(k))rank.set(k,rank.size);}
   const perm=Array.from({length:nc},(_,i)=>i).sort((a,b)=>rank.get(normContig(ref![a].contig))!-rank.get(normContig(ref![b].contig))!||ref![a].start-ref![b].start||ref![a].end-ref![b].end||a-b);
   const depth=new Float32Array(ns*nc);
-  kept.forEach((s,i)=>{const d=s.regions.depth;for(let j=0;j<nc;j++)depth[i*nc+j]=d[perm[j]];});
+  kept.forEach((s,i)=>{const d=s.regions.depth;for(let j=0;j<nc;j++)depth[i*nc+j]=d[maps[i][perm[j]]];});
   const th=kept.find(s=>s.thresholds)?.thresholds?.thresholds||[];let bases:Uint32Array|undefined;
   const hasT=kept.some(s=>s.thresholds);
   if(hasT){
-    const nt=th.length,ok=ns>0&&kept.every(s=>s.thresholds&&s.thresholds.thresholds.length===nt&&s.thresholds.thresholds.every((v,i)=>v===th[i])&&s.thresholds.bases.length===nc*nt);
-    if(ok&&nt){bases=new Uint32Array(ns*nc*nt);kept.forEach((s,i)=>{const b=s.thresholds!.bases;for(let j=0;j<nc;j++)for(let t=0;t<nt;t++)bases![(i*nc+j)*nt+t]=b[perm[j]*nt+t];});}
+    const nt=th.length,tm:number[][]=[],ok=ns>0&&kept.every((s,i)=>{
+      const x=s.thresholds;if(!x||x.thresholds.length!==nt||!x.thresholds.every((v,q)=>v===th[q])||x.bases.length!==nc*nt)return false;
+      const m=x.intervals?align(x.intervals,s.regions.intervals):s.regions.intervals.map((_,q)=>q);if(!m)return false;tm[i]=m;return true;
+    });
+    if(ok&&nt){bases=new Uint32Array(ns*nc*nt);kept.forEach((s,i)=>{const b=s.thresholds!.bases;for(let j=0;j<nc;j++){const r=tm[i][maps[i][perm[j]]];for(let t=0;t<nt;t++)bases![(i*nc+j)*nt+t]=b[r*nt+t];}});}
     else warnings.push('thresholds files differ between samples or from the intervals; base fractions omitted');
   }
   const idx=opts.genes?exonIndex(opts.genes):undefined,columns:Column[]=[];let grp=-1,pk:string|undefined;

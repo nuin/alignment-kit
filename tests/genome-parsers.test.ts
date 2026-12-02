@@ -113,3 +113,12 @@ it('no-call, haploid, AD and absent samples',()=>{
   const b=parseVcfLines(l,h,[1,0,-1]);
   expect(Array.from(b.gt)).toEqual([1,0,0, 0,3,0]);expect(Array.from(b.dp)).toEqual([7,-1,-1,-1,-1,-1]);expect(Array.from(b.gq).slice(0,2)).toEqual([60,-1]);expect(b.ad[0]).toBe('3,4');expect(b.ad[1]).toBe('');
 });
+it('keeps the raw GT string, also for filtered records',()=>{
+  const h={samples:['a','b'],contigs:[]},b=parseVcfLines(['chr1\t5\t.\tA\tC,G\t5\tLowQual\t.\tGT\t1/2\t0|1','chr1\t6\t.\tA\tC\t5\tPASS\t.\tGT\t1\t./.'],h,[0,1]);
+  expect(b.gts).toEqual(['1/2','0|1','1','./.']);expect(b.gt[0]).toBe(4);
+});
+it('reads the RefSeq MANE Select tag and thresholds intervals',()=>{
+  const g=parseGenes('chr1\ts\texon\t1\t10\t.\t+\t.\tgene_id "G"; transcript_id "T1"; gene_name "G"; tag "MANE Select";\nchr1\ts\texon\t1\t99\t.\t+\t.\tgene_id "G"; transcript_id "T2"; gene_name "G";\n');
+  expect(g.get('G')!.id).toBe('T1');
+  expect(parseThresholds(THR).intervals.length).toBe(2);
+});

@@ -53,14 +53,14 @@ it('shows genotypes in variant mode and exports GT strings',async()=>{
   const {v}=await make({coverage:cov(),targets:targets(),genes:gtf,variants:{vcf:blob('small.vcf.gz'),index:blob('small.vcf.gz.tbi')}});
   await v.showGenes(['BRCA1']);await v.setMode('variant');
   const l=v.exportTsv().trim().split('\n');expect(l[0].split('\t')[0]).toBe('sample');expect(l[0]).toMatch(/var:.* chr1:\d+-\d+/);
-  expect(l[1].split('\t').slice(1).every(x=>/^(\.\/\.|0\/0|0\/1|1\/1|filtered)$/.test(x))).toBe(true);
+  expect(l[1].split('\t').slice(1).every(x=>/^(\.|[0-9.]+[\/|][0-9.]+|[0-9.]+)$/.test(x))).toBe(true);
   await v.showGenes(null);expect(v.getState().mode).toBe('depth');
 });
 it('warns once when the VCF samples match none of the cohort',async()=>{
   const vcf='##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tq1\tq2\nchr1\t1000\t.\tA\tC\t5\tPASS\t.\tGT\t0/1\t1/1\n';
   const {v}=await make({coverage:cov(),targets:targets(),genes:gtf,variants:{vcf}});
   await v.showGenes(['BRCA1']);await v.setMode('variant');
-  expect(v.exportTsv().split('\n')[1].split('\t').slice(1).every(x=>x==='./.')).toBe(true);
+  expect(v.exportTsv().split('\n')[1].split('\t').slice(1).every(x=>x==='.')).toBe(true);
   expect(v.getCohort()!.warnings.filter(x=>/VCF sample/.test(x))).toHaveLength(1);
 });
 it('round-trips state',async()=>{
@@ -103,7 +103,7 @@ it('applies options, sort keys, scroll state and pre-load calls',async()=>{
   await u.setState({x:5,y:3,sort:'name',descending:true,filter:'',pinned:null,selected:[]});expect(u.getState()).toMatchObject({x:5,y:3,sort:'name',descending:true});
   u.setOptions({mode:'variant'});await Promise.resolve();expect(u.getState().mode).toBe('depth');
 });
-const stub=(n:number,ns:number,total=n)=>({total,warnings:[] as string[],block:{pos:Int32Array.from({length:n},(_,i)=>1000+i),ref:Array(n).fill('A'),alt:Array(n).fill('C'),id:Array(n).fill('.'),gt:new Uint8Array(n*ns).fill(2),dp:new Int32Array(n*ns).fill(30),gq:new Int32Array(n*ns).fill(50),ad:Array(n*ns).fill('10,10')}});
+const stub=(n:number,ns:number,total=n)=>({total,warnings:[] as string[],block:{pos:Int32Array.from({length:n},(_,i)=>1000+i),ref:Array(n).fill('A'),alt:Array(n).fill('C'),id:Array(n).fill('.'),gt:new Uint8Array(n*ns).fill(2),gts:Array(n*ns).fill('0|1'),dp:new Int32Array(n*ns).fill(30),gq:new Int32Array(n*ns).fill(50),ad:Array(n*ns).fill('10,10')}});
 const g2="chr1\tx\texon\t1\t10\t.\t+\t.\tgene_id \"X\"; transcript_id \"TX\"; gene_name \"X\";\nchr1\tx\texon\t11\t20\t.\t+\t.\tgene_id \"Y\"; transcript_id \"TY\"; gene_name \"Y\";\n";
 const widen=(ns:number)=>'#chrom\tstart\tend\tname\t'+Array.from({length:ns},(_,i)=>'q'+i).join('\t')+'\nchr1\t0\t10\tx\t'+Array(ns).fill(5).join('\t')+'\nchr1\t10\t20\ty\t'+Array(ns).fill(7).join('\t')+'\n';
 it('handles 5,000 variants x 30 samples, truncation and the no-transcript fallback',async()=>{
@@ -152,4 +152,19 @@ it('builds a cell for a variant outside any column, labels ids, and reports PNG 
   expect(cells[0]).toMatchObject({depth:NaN,variant:{id:'rs1'}});
   const tb=vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(function(cb:any){cb(null);});
   await expect(v.exportPng()).rejects.toThrow('PNG export failed.');tb.mockRestore();sp.mockRestore();
+});
+it('matches a variant to coverage across chr-prefixed and bare contig names',async()=>{
+  const {v,el}=await make({coverage:cov(),targets:targets(),genes:gtf.replace(/chr1/g,'1'),variants:{vcf:blob('small.vcf.gz'),index:blob('small.vcf.gz.tbi')}});
+  await v.showGenes(['BRCA1']);await v.setMode('variant');
+  const cells:any[]=[],sc=el.querySelector('.ak-genome > div[tabindex="0"]') as HTMLElement;v.on('cellclick',c=>cells.push(c));
+  const key=(k:string)=>sc.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));
+  for(let i=0;i<8;i++){key(i?'ArrowRight':'ArrowDown');key('Enter');}
+  expect(cells.some(c=>Number.isFinite(c.depth))).toBe(true);expect(cells[0].variant.gts).toMatch(/^[0-9.][/|][0-9.]$/);
+});
+it('workerSources resolves relative URLs against the page and clones fetch options',async()=>{
+  const {workerSources}=await import('../src/genome/worker-client');
+  const ac=new AbortController(),s=workerSources({coverage:[{regions:'./a.bed'}],targets:'chr1\t1\t2\n',genes:'/g.gtf',variants:{vcf:'./v.vcf.gz',index:'./v.tbi'},fetchInit:{headers:new Headers({a:'b'}),signal:ac.signal}}) as any;
+  expect(s.coverage[0].regions).toBe(new URL('./a.bed',document.baseURI).href);expect(s.genes).toBe(new URL('/g.gtf',document.baseURI).href);
+  expect(s.targets).toBe('chr1\t1\t2\n');expect(s.variants.index).toBe(new URL('./v.tbi',document.baseURI).href);
+  expect(s.fetchInit).toEqual({headers:{a:'b'}});expect(()=>structuredClone(s)).not.toThrow();
 });

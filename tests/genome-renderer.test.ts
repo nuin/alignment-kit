@@ -38,7 +38,7 @@ it('draws gene, sample and cohort strips and variant mode',()=>{
   const c=cohort(4,30),r=new MatrixRenderer(),cv=()=>document.createElement('canvas');
   const st={mean:new Float32Array([5,10,20,0]),covered:new Float32Array([.5,1,0,0])},cs=new Float32Array(30*2).fill(.5);
   expect(rec(()=>{r.genes(cv(),view(c),200,30);r.samples(cv(),view(c,{pinned:1,selected:new Set([2])}),120,40,st);r.cohort(cv(),view(c),200,30,cs);}).length).toBeGreaterThan(10);
-  const gt=new Uint8Array(30*4).map((_,i)=>i%5),vb={pos:new Int32Array(30),ref:[],alt:[],id:[],gt,dp:new Int32Array(0),gq:new Int32Array(0),ad:[]};
+  const gt=new Uint8Array(30*4).map((_,i)=>i%5),vb={pos:new Int32Array(30),ref:[],alt:[],id:[],gt,gts:[],dp:new Int32Array(0),gq:new Int32Array(0),ad:[]};
   const vv=view(c,{mode:'variant',variants:vb,pinned:0,selected:new Set([1])});
   expect(rec(()=>{r.matrix(cv(),vv,200,40);r.genes(cv(),vv,200,30);r.cohort(cv(),vv,200,30,cs);}).filter(x=>x.fn==='fillRect').length).toBeGreaterThan(0);
   expect(rec(()=>{r.matrix(cv(),view(c,{color:'continuous',dark:true,proportional:true}),200,40);}).length).toBeGreaterThan(0);

@@ -148,3 +148,7 @@ Each item below is the designer's call, open to the user's correction.
 - Internal file splits inside `src/genome/`.
 - Whether to add the "fraction of bases ≥ T" color mode in v1.
 - Task order after the extraction PR.
+
+## Deferred after the branch review
+
+Not in v1, listed in `docs/reference/genome.md`: sex and affected status in the sample strip, a second gene-strip lane for overlapping genes, intron joins, the record marker on its exon in variant mode, and warnings for VCF contigs missing from the coverage.

@@ -1,6 +1,5 @@
 import type {GenomeCell} from './viewer';
 import type {PedRow} from './types';
-const GT=['./.','0/0','0/1','1/1','filtered'];
 const f=(x:number,d=1)=>Number.isFinite(x)?x.toFixed(d):'n/a';
 /** Rows of label and value shown for a clicked cell. Values are numbers and calls as found in the input, with no classification. */
 function detailRows(c:GenomeCell,ped?:PedRow):[string,string][]{
@@ -12,7 +11,7 @@ function detailRows(c:GenomeCell,ped?:PedRow):[string,string][]{
   r.push(['Interval',`${i.contig}:${i.start+1}-${i.end}`],['Mean depth',f(c.depth)]);
   for(const b of c.bases||[])r.push([`Bases at ${b.threshold}x or more`,f(b.fraction*100)+'%']);
   const v=c.variant;
-  if(v){r.push(['Variant',`${v.pos} ${v.ref}>${v.alt}${v.id&&v.id!=='.'?' '+v.id:''}`],['GT',GT[v.gt]??GT[0]],['DP',v.dp>=0?String(v.dp):'.'],['GQ',v.gq>=0?String(v.gq):'.'],['AD',v.ad||'.']);}
+  if(v){r.push(['Variant',`${v.pos} ${v.ref}>${v.alt}${v.id&&v.id!=='.'?' '+v.id:''}`],['GT',v.gts||'.'],['DP',v.dp>=0?String(v.dp):'.'],['GQ',v.gq>=0?String(v.gq):'.'],['AD',v.ad||'.']);}
   return r;
 }
 export function fillDetail(el:HTMLElement,c:GenomeCell,ped:PedRow|undefined,close:()=>void){

@@ -46,7 +46,7 @@ Limits: 50,000,000 cells (samples times columns) raise an error that names the c
 | `setOptions(partial)` | Updates options. `worker` and `workerUrl` apply only at construction. |
 | `exportTsv()` | The visible matrix as TSV text. |
 | `exportPng()` | The visible matrix as a PNG `Blob`. |
-| `on(event, handler)`, `off(event, handler)` | Event subscription. |
+| `on(event, handler)` | Event subscription. Returns a function that removes the handler. |
 | `destroy()` | Removes DOM, listeners and the worker. |
 
 ### Options
@@ -56,7 +56,7 @@ Limits: 50,000,000 cells (samples times columns) raise an error that names the c
 | `worker` | boolean | `true` | `false` parses on the main thread. |
 | `workerUrl` | `WorkerSource` | sibling `genome-worker.js` | Module worker URL or factory, for bundlers and CSP. |
 | `thresholds` | number[] | `[10, 20]` | Depth thresholds. |
-| `mode` | `'depth' \| 'variant'` | `'depth'` | Initial mode. Variant mode waits for a gene selection. |
+| `mode` | `'depth' \| 'variant'` | `'depth'` | Initial mode. `'variant'` needs a gene selection, so `load` only emits a warning and the view stays in depth mode until `showGenes` and `setMode('variant')` run. |
 | `color` | `'class' \| 'continuous'` | `'class'` | Depth classes or a continuous scale. |
 | `proportional` | boolean | `false` | Column width follows interval length. |
 | `cellWidth`, `rowHeight` | number | `12`, `16` | Cell size in px. |
@@ -100,3 +100,11 @@ Statistics definitions (sample mean depth, fraction covered, cohort fraction per
 ## Performance
 
 Measurements and their limits are in [Validation and performance](../performance.md#genome-view).
+
+## Not implemented
+
+- The sample strip shows name, mean depth and covered fraction. Sex and affected status from the PED file are used for sorting and the detail panel (affected, family), not drawn in the strip. The detail panel omits sex.
+- The gene strip keeps one gene per interval, so overlapping genes share one lane. It draws no intron joins.
+- Variant mode draws one tick per column and does not mark the record's position on its exon.
+- Only a coverage contig missing from the gene model raises a contig warning. VCF contigs are not compared with the coverage contigs.
+- GT in the panel, the TSV and the live region is the string found in the VCF (`1/2`, `0|1`, `1`). Cell color uses five classes: no-call, hom-ref, het, hom-alt, filtered. A FILTER-failed record has its own color and still shows its GT.

@@ -1,5 +1,5 @@
 export interface VcfHeader{samples:string[];contigs:string[]}
-export interface VariantBlock{pos:Int32Array;ref:string[];alt:string[];id:string[];gt:Uint8Array;dp:Int32Array;gq:Int32Array;ad:string[]}
+export interface VariantBlock{pos:Int32Array;ref:string[];alt:string[];id:string[];gt:Uint8Array;gts:string[];dp:Int32Array;gq:Int32Array;ad:string[]}
 export function parseVcfHeader(text:string):VcfHeader{
   const h:VcfHeader={samples:[],contigs:[]};
   for(const raw of text.split('\n')){
@@ -22,16 +22,17 @@ export function parseVcfLines(lines:string[],header:VcfHeader,samples:number[],w
     if(c.length<8||!Number.isInteger(p)||p<1){w?.push(`line ${i+1+o}: bad VCF record`);continue;}
     pos.push(p);id.push(c[2]);ref.push(c[3]);alt.push(c[4]);filt.push(c[6]!=='PASS'&&c[6]!=='.');recs.push(c);
   }
-  const n=pos.length,gt=new Uint8Array(n*ns),dp=new Int32Array(n*ns).fill(-1),gq=new Int32Array(n*ns).fill(-1),ad:string[]=new Array(n*ns).fill('');
+  const n=pos.length,gt=new Uint8Array(n*ns),dp=new Int32Array(n*ns).fill(-1),gq=new Int32Array(n*ns).fill(-1),ad:string[]=new Array(n*ns).fill(''),gts:string[]=new Array(n*ns).fill('');
   for(let r=0;r<n;r++){
     const c=recs[r],keys=(c[8]||'').split(':'),gi=keys.indexOf('GT'),di=keys.indexOf('DP'),qi=keys.indexOf('GQ'),ai=keys.indexOf('AD');
     for(let j=0;j<ns;j++){
       const col=samples[j],k=r*ns+j,cell=col>=0&&col<header.samples.length?c[9+col]:undefined;
       if(cell===undefined)continue;
       const f=cell.split(':');
+      if(gi>=0&&f[gi])gts[k]=f[gi];
       gt[k]=filt[r]?4:decodeGt(gi>=0?f[gi]:undefined);
       if(di>=0)dp[k]=num(f[di]);if(qi>=0)gq[k]=num(f[qi]);if(ai>=0&&f[ai]&&f[ai]!=='.')ad[k]=f[ai];
     }
   }
-  return {pos:Int32Array.from(pos),ref,alt,id,gt,dp,gq,ad};
+  return {pos:Int32Array.from(pos),ref,alt,id,gt,gts,dp,gq,ad};
 }

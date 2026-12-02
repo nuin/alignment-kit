@@ -1,6 +1,6 @@
 export type GenomeInput=File|Blob|string|ArrayBuffer;
 export interface ByteSource{size():Promise<number|undefined>;read(start:number,end:number):Promise<Uint8Array>;all():Promise<Uint8Array>}
-const URL_RE=/^(https?:|blob:|data:|\/|\.\/)/;
+export const URL_RE=/^(https?:|blob:|data:|\/|\.\/)/;
 const fromBytes=(b:Uint8Array):ByteSource=>({size:async()=>b.length,read:async(s,e)=>b.subarray(Math.min(s,b.length),Math.max(Math.min(e,b.length),Math.min(s,b.length))),all:async()=>b});
 const fromBlob=(b:Blob):ByteSource=>({size:async()=>b.size,read:async(s,e)=>new Uint8Array(await b.slice(s,Math.max(s,e)).arrayBuffer()),all:async()=>new Uint8Array(await b.arrayBuffer())});
 function fromUrl(url:string,init?:RequestInit):ByteSource {

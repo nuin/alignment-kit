@@ -26,15 +26,16 @@ export function parseRegions(text:string,w?:W):{intervals:Interval[];depth:Float
   }
   return {intervals,depth:Float32Array.from(d)};
 }
-export function parseThresholds(text:string,w?:W):{thresholds:number[];bases:Uint32Array}{
-  const rs=rows(text,s=>/^#?chrom\t/i.test(s));let th:number[]|undefined;const b:number[]=[];
+export function parseThresholds(text:string,w?:W):{thresholds:number[];bases:Uint32Array;intervals:Interval[]}{
+  const rs=rows(text,s=>/^#?chrom\t/i.test(s));let th:number[]|undefined;const b:number[]=[],ivs:Interval[]=[];
   for(const{n,c}of rs){
     if(!th){if(/^#?chrom$/i.test(c[0])){th=c.slice(4).map(x=>parseInt(x,10)).filter(x=>x>=0);}else w?.push(`line ${n}: thresholds header missing`);continue;}
     const v=c.slice(4).map(Number);
     if(v.length!==th.length||v.some(x=>!Number.isInteger(x)||x<0)){w?.push(`line ${n}: bad thresholds line`);continue;}
-    b.push(...v);
+    const r=iv(c,n,w);if(!r)continue;
+    ivs.push(r);b.push(...v);
   }
-  return {thresholds:th||[],bases:Uint32Array.from(b)};
+  return {thresholds:th||[],bases:Uint32Array.from(b),intervals:ivs};
 }
 export function parseWide(text:string,w?:W):{samples:string[];intervals:Interval[];depth:Float32Array}{
   const rs=rows(text,s=>/^#?chrom\t/i.test(s)),h=rs.shift();
@@ -63,7 +64,7 @@ export function parseGenes(text:string,format?:'gtf'|'gff3',w?:W):Map<string,Tra
   for(const{n,c}of rows(text)){
     const s=Number(c[3]),e=Number(c[4]);
     if(c.length<9||!Number.isInteger(s)||!Number.isInteger(e)||s<1||e<s){w?.push(`line ${n}: bad gene line`);continue;}
-    const a=attrs(c[8]),f=c[2],one=(k:string)=>a.get(k)?.[0]||'',mane=(a.get('tag')||[]).includes('MANE_Select');
+    const a=attrs(c[8]),f=c[2],one=(k:string)=>a.get(k)?.[0]||'',mane=(a.get('tag')||[]).some(x=>/^MANE[ _]Select$/.test(x));
     if(gff){
       if(f==='gene'||f==='ncRNA_gene'||f==='pseudogene'){const id=one('ID');if(id)genes.set(id,one('gene_name')||one('Name')||id);continue;}
       if(f==='exon'||f==='CDS'){for(const p of a.get('Parent')||[]){const t=get(p,c[0],c[6],'',one('gene_name'));if(f==='exon')t.exons.push([s-1,e]);else t.coding+=e-s+1;}continue;}

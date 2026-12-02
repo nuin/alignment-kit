@@ -8,5 +8,6 @@ root.innerHTML='<main><a href="/">Alignment Kit</a><h1>Cohort exon matrix</h1><p
 const viewer=createGenomeViewer(document.getElementById('matrix')!,{label:'Synthetic cohort'});
 window.genomeDemo={viewer};
 viewer.on('warning',w=>{document.getElementById('warnings')!.textContent=w.join(' ');});
-const {sources}=syntheticCohort(1);
+/* demo/public/genome/synthetic.vcf.bgz and .tbi are the VCF of syntheticCohort(1) after bgzip and tabix -p vcf, renamed from .gz because Vite serves .gz files with Content-Encoding gzip and the browser then rejects BGZF, so the demo exercises the BGZF and index path. */
+const b=(import.meta as any).env?.BASE_URL??'/',{sources}=syntheticCohort(1);sources.variants={vcf:`${b}genome/synthetic.vcf.bgz`,index:`${b}genome/synthetic.vcf.bgz.tbi`};
 void viewer.load(sources).catch(e=>{document.getElementById('warnings')!.textContent=String(e);});
