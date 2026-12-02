@@ -2,7 +2,7 @@ import type { Records, ContigTable, PairSummary, SyntenyModel } from './model';
 import type { LodLevel } from './lod';
 export interface QueryRow { contig: number; flipped: boolean; y: number; h: number; offset: number; scale: number }
 export interface QueryWin { contig: number; start: number; end: number }
-export interface RowIn { contig: number; flipped: boolean; len?: number }
+export interface RowIn { contig: number; flipped: boolean; len: number }
 const PAD = 10e6, MINH = 12;
 type Piece = { qc: number; ts: number; te: number; qlo: number; qhi: number };
 function pieces(d: { rec?: Records; level?: LodLevel }, win: QueryWin, s: number, e: number): Piece[] {
@@ -21,7 +21,7 @@ export function queryRows(win: QueryWin, rows: RowIn[], data: { rec?: Records; l
   const span = Math.max(1, win.end - win.start), ts = width / span, ps = pieces(data, win, mode === 'centered' ? win.start - PAD : win.start, mode === 'centered' ? win.end + PAD : win.end);
   const h = Math.max(MINH, rows.length ? height / rows.length : height);
   const out = rows.map(rw => {
-    const mine = ps.filter(p => p.qc === rw.contig), len = rw.len ?? 0, d = (q: number) => rw.flipped ? len - q : q;
+    const mine = ps.filter(p => p.qc === rw.contig), len = rw.len, d = (q: number) => rw.flipped ? len - q : q;
     let off = 0, scale = ts, first = Infinity;
     for (const p of mine) first = Math.min(first, p.ts);
     if (mode === 'centered') {
@@ -34,7 +34,7 @@ export function queryRows(win: QueryWin, rows: RowIn[], data: { rec?: Records; l
     }
     return { row: { contig: rw.contig, flipped: rw.flipped, y: 0, h, offset: off, scale } as QueryRow, first };
   });
-  out.sort((a, b) => a.first - b.first);
+  out.sort((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : 0));
   return out.map((o, i) => { o.row.y = top + i * h; return o.row; });
 }
 export const queryX = (row: QueryRow, q: number, len: number): number => (row.flipped ? len - q : q) * row.scale + row.offset;

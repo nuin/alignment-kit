@@ -10,9 +10,9 @@ function blocksOf(c: string[], start: number, end: number): [number, number][] |
 export function parseBed9(text: string, warnings: string[] = []): BedFeature[] {
   const out: BedFeature[] = []; let bad = 0;
   for (const raw of text.split('\n')) {
-    const l = raw.replace(/\r$/, ''); if (!l.trim() || /^(#|track|browser)/.test(l)) continue;
+    const l = raw.replace(/\r$/, ''); if (!l.trim() || /^(#|track\s|browser\s)/.test(l)) continue;
     const c = l.split('\t').length > 2 ? l.split('\t') : l.trim().split(/\s+/), start = +c[1], end = +c[2];
-    if (c.length < 3 || !c[0] || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start) { bad++; continue; }
+    if (c.length < 3 || !c[0] || c[1] === '' || c[2] === '' || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) { bad++; continue; }
     const f: BedFeature = { contig: c[0], start, end, name: c[3] ?? '', score: Number.isFinite(+c[4]) && c[4] !== '' ? +c[4] : 0, strand: c[5] === '+' ? 1 : c[5] === '-' ? -1 : 0 };
     const rgb = /^(\d{1,3}),(\d{1,3}),(\d{1,3})$/.exec((c[8] ?? '').trim());
     if (rgb && [rgb[1], rgb[2], rgb[3]].every(v => +v <= 255)) f.color = `rgb(${rgb[1]},${rgb[2]},${rgb[3]})`;
@@ -29,6 +29,7 @@ export function visibleFeatures(f: BedFeature[], start: number, end: number, max
   return { shown: k, hidden: inv.length - k.length };
 }
 export const mirrorFeature = (f: BedFeature, len: number): BedFeature => ({ ...f, start: len - f.end, end: len - f.start, strand: (f.strand ? -f.strand : 0) as 1 | -1 | 0, ...(f.blocks ? { blocks: f.blocks.map(([a, b]) => [len - b, len - a] as [number, number]).reverse() } : {}) });
+// a trailing +/- is dropped for matching, so the strand suffix is ignored
 const base = (s: string) => s.replace(/[+-]$/, '');
 export function matchContig(name: string, contigs: string[]): number {
   let i = contigs.indexOf(name); if (i >= 0) return i;

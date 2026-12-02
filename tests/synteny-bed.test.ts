@@ -28,4 +28,9 @@ describe('bed', () => {
   it('matches contig names with strand suffixes', () => {
     expect(matchContig('chr1', ['a', 'chr1'])).toBe(1); expect(matchContig('chr1+', ['a', 'chr1'])).toBe(1); expect(matchContig('chr1', ['chr1-'])).toBe(0); expect(matchContig('zz', ['a'])).toBe(-1);
   });
+  it('keeps contigs named like headers, rejects empty and fractional coordinates', () => {
+    const w: string[] = [];
+    const r = parseBed9('tracking_ctg\t1\t5\nbrowser2\t1\t5\ntrack name=x\nbrowser position chr1\nc1\t\t5\nc1\t1.5\t5\nc1\t1\t\n', w);
+    expect(r.map(x => x.contig)).toEqual(['tracking_ctg', 'browser2']); expect(w[0]).toContain('3 BED lines');
+  });
 });
