@@ -21,12 +21,26 @@ and writes a self-contained HTML viewer. Without -o the result goes to standard 
       --json           write the wire format 1 JSON document in place of HTML
   -h, --help           show this text
   -v, --version        show the package version
+
+msa-canvas synteny prep <in.paf[.gz]> -o <out.syn> writes a .syn file (see synteny prep --help).
 `;
 const options={output:{type:'string',short:'o'},config:{type:'string'},state:{type:'string'},theme:{type:'string'},height:{type:'string'},name:{type:'string'},json:{type:'boolean'},help:{type:'boolean',short:'h'},version:{type:'boolean',short:'v'}};
 const json=async(path,what)=>{try{return JSON.parse(await readFile(path,'utf8'));}catch(error){throw new Error(`Cannot read ${what} ${path}: ${error.message}`);}};
 
+const valued=new Set(['-o','--output','--config','--state','--theme','--height','--name','--target-fai','--query-fai','--name-target','--name-query']);
+/** Index of the first two positionals when they read `synteny prep`, else -1; a value after a known option is not a positional. */
+function prepAt(argv){
+  const at=[];
+  for(let i=0;i<argv.length&&at.length<2;i++){const a=argv[i];if(valued.has(a))i++;else if(!a.startsWith('-'))at.push(i);}
+  return at.length===2&&argv[at[0]]==='synteny'&&argv[at[1]]==='prep'?at:null;
+}
 /** Runs the command and returns what it would print; `argv` excludes node and the script path. */
 export async function run(argv) {
+  const at=prepAt(argv);
+  if(at){
+    const {prep}=await import('../dist/synteny-prep.js').catch(()=>{throw new Error('dist/synteny-prep.js is missing. Run "npm run build" first.');});
+    return prep(argv.filter((_,i)=>i!==at[0]&&i!==at[1]));
+  }
   const {values,positionals}=parseArgs({args:argv,options,allowPositionals:true});
   if(values.help)return usage;
   if(values.version)return `${JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version}\n`;

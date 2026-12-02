@@ -17,5 +17,6 @@
   "genome-vue.js": 55296,
   "genome-element.js": 55296,
   "genome-worker.js": 12288,
-  "msa-genome.global.js": 28672
+  "msa-genome.global.js": 28672,
+  "synteny-prep.js": 9216
 }
