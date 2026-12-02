@@ -8,7 +8,7 @@
   "worker.js": 16384,
   "msa-canvas.global.js": 101376,
   "msa-canvas.worker.js": 10752,
-  "style.css": 7680,
+  "style.css": 8704,
   "style.inline.css": 143360,
   "template.html": 245760,
   "genome.js": 54272,
