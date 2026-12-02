@@ -15,7 +15,7 @@ const dir = mkdtempSync(join(tmpdir(), 'syn-prep-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const newest = (d: string): number => readdirSync(d, { withFileTypes: true }).reduce((a, e) => Math.max(a, e.isDirectory() ? newest(join(d, e.name)) : statSync(join(d, e.name)).mtimeMs), 0);
 beforeAll(() => { if (!existsSync('dist/synteny-prep.js') || !existsSync('dist/index.js') || statSync('dist/synteny-prep.js').mtimeMs < newest('src')) execFileSync('node', ['scripts/build.mjs'], { stdio: 'ignore' }); }, 180_000);
-const paf = (n: number, name = 'chr1') => Array.from({ length: n }, (_, i) => ['q1', 100000, i * 100, i * 100 + 80, i % 5 ? '+' : '-', name, 200000, i * 100, i * 100 + 80, 70, 80, 60, 'tp:A:P', `cg:Z:${40}=1X${39}=`, 'cs:Z::40*ag:39'].join('\t')).join('\n') + '\n';
+const paf = (n: number, name = 'chr1') => Array.from({ length: n }, (_, i) => ['q1', 1e8, i * 100, i * 100 + 80, i % 5 ? '+' : '-', name, 1e8, i * 100, i * 100 + 80, 70, 80, 60, 'tp:A:P', `cg:Z:${40}=1X${39}=`, 'cs:Z::40*ag:39'].join('\t')).join('\n') + '\n';
 const file = (n: string, body: string | Buffer) => { const p = join(dir, n); writeFileSync(p, body); return p; };
 describe('prep', () => {
   it('writes a .syn that reads back like the in-memory model, reproducibly', async () => {

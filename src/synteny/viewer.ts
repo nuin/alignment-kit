@@ -137,7 +137,7 @@ export class SyntenyViewer {
     if (h.layout) s.layout = h.layout; if (h.opacity) s.opacity = h.opacity;
     if (h.minId !== undefined) s.minId = clamp(+h.minId || 0, 0, 1); if (h.minLen !== undefined) s.minLen = Math.max(0, +h.minLen || 0); if (h.strand !== undefined) s.strand = h.strand === 1 ? 1 : h.strand === -1 ? -1 : 0;
     const len = i.target.len[this.tIdx()] ?? 0;
-    if (h.start !== undefined || h.end !== undefined) { const a = clamp(h.start ?? s.start, 0, len), b = clamp(h.end ?? s.end, 0, len); if (b > a) { s.start = a; s.end = b; } }
+    if (h.start !== undefined || h.end !== undefined) { const a = clamp(Math.round(h.start ?? s.start), 0, len), b = clamp(Math.round(h.end ?? s.end), 0, len); if (b - a >= 1) { s.start = a; s.end = b; } }
   }
   /** Applies any subset of the state; the returned promise settles when the window data for the new view has arrived. */
   async setState(p: Partial<SyntenyState>): Promise<void> {

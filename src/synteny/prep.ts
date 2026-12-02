@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { open, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
@@ -46,7 +46,7 @@ export async function prep(argv: string[], limit = MAX_RECORDS, heap = heapShare
   add(p.end());
   const fai = async (f?: string) => f ? readFile(f, 'utf8').catch(e => { throw new Error(`Cannot read ${f}: ${e.message}`); }) : undefined;
   const m = buildModel(recs, { targetName: values['name-target'] ?? dflt, queryName: values['name-query'] ?? dflt, targetFai: await fai(values['target-fai']), queryFai: await fai(values['query-fai']) });
-  const out = await writeSyn(m, { inputName: name, inputSha256: sha.digest('hex'), tool: TOOL, keepCigar: values['keep-cigar'] ? recs : undefined }), tmp = `${values.output}.tmp-${process.pid}`;
-  try { await writeFile(tmp, out); await rename(tmp, values.output); } catch (e) { await rm(tmp, { force: true }); throw e; }
+  const out = await writeSyn(m, { inputName: name, inputSha256: sha.digest('hex'), tool: TOOL, keepCigar: values['keep-cigar'] ? recs : undefined }), tmp = `${values.output}.tmp-${randomBytes(8).toString('hex')}`;
+  try { await writeFile(tmp, out, { flag: 'wx' }); await rename(tmp, values.output); } catch (e) { await rm(tmp, { force: true }); throw e; }
   return `${[...p.warnings, ...m.warnings].map(w => `warning: ${w}\n`).join('')}wrote ${values.output}: ${recs.length} records, ${out.length} bytes\n`;
 }

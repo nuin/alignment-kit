@@ -4,11 +4,15 @@ export interface LodLevel { bin: number; n: number; tc: Uint32Array; ts: Float64
 const T = [Math.fround(0.999), Math.fround(0.99), Math.fround(0.95)];
 export const idClass = (id: number) => id >= T[0] ? 0 : id >= T[1] ? 1 : id >= T[2] ? 2 : 3;
 type E = { b: number; tc: number; ts: number; te: number; qc: number; qs: number; qe: number; strand: number; cls: number; w: number; idw: number; count: number };
-function level(r: Records, bin: number, cap: number): LodLevel | null {
+const MAXBINS = 1 << 20;
+const clampTo = (t: ContigTable | undefined, c: number, v: number) => { const l = t?.len[c]; return l === undefined ? v : Math.min(v, l); };
+function level(r: Records, bin: number, cap: number, target?: ContigTable, query?: ContigTable): LodLevel | null {
   const mp = new Map<string, E>();
   for (let i = 0; i < r.n; i++) {
-    const ts = r.ts[i], te = r.te[i], qs = r.qs[i], qe = r.qe[i], span = te - ts, ql = qe - qs, st = r.strand[i], cls = idClass(r.id[i]);
-    for (let b = Math.floor(ts / bin), z = Math.floor((te - 1) / bin); b <= z; b++) {
+    const ts = r.ts[i], te = clampTo(target, r.tc[i], r.te[i]), qs = r.qs[i], qe = clampTo(query, r.qc[i], r.qe[i]); if (!(te > ts) || !(qe > qs)) continue;
+    const span = te - ts, ql = qe - qs, st = r.strand[i], cls = idClass(r.id[i]);
+    const b0 = Math.floor(ts / bin), z = Math.floor((te - 1) / bin); if (z - b0 >= MAXBINS) return null;
+    for (let b = b0; b <= z; b++) {
       const ps = Math.max(ts, b * bin), pe = Math.min(te, (b + 1) * bin), a = (ps - ts) / span, c = (pe - ts) / span;
       const lo = st > 0 ? qs + a * ql : qe - c * ql, hi = st > 0 ? qs + c * ql : qe - a * ql, k = `${r.tc[i]}:${b}:${r.qc[i]}:${st}:${cls}`;
       let e = mp.get(k);
@@ -22,12 +26,12 @@ function level(r: Records, bin: number, cap: number): LodLevel | null {
   es.forEach((e, i) => { L.tc[i] = e.tc; L.ts[i] = e.ts; L.te[i] = e.te; L.qc[i] = e.qc; L.qs[i] = e.qs; L.qe[i] = e.qe; L.strand[i] = e.strand; L.id[i] = e.idw / e.w; L.bases[i] = e.w; L.count[i] = e.count; L.cls[i] = e.cls; });
   return L;
 }
-export function buildLod(r: Records, target: ContigTable): LodLevel[] {
+export function buildLod(r: Records, target: ContigTable, query?: ContigTable): LodLevel[] {
   if (!r.n) return [];
   let mx = 1; for (const l of target.len) mx = Math.max(mx, l);
   let bin = 1; while (mx / bin > 4096) bin *= 10;
   const out: LodLevel[] = [], cap = Math.ceil(r.n / 2) - 1;
-  for (; bin >= 1; bin /= 10) { const L = cap > 0 ? level(r, bin, cap) : null; if (!L) break; out.push(L); }
+  for (; bin >= 1; bin /= 10) { const L = cap > 0 ? level(r, bin, cap, target, query) : null; if (!L) break; out.push(L); }
   return out;
 }
 export function lodRange(l: LodLevel, contig: number, start: number, end: number): [number, number] {
@@ -52,10 +56,10 @@ const gridOf = (r: Records, target?: ContigTable, query?: ContigTable): SummaryG
   const sum = (t: ContigTable | undefined, c: Uint32Array, e: Float64Array) => { if (t) { let s = 0; for (const l of t.len) s += l; return s; } const m = new Map<number, number>(); for (let i = 0; i < r.n; i++) m.set(c[i], Math.max(m.get(c[i]) ?? 0, e[i])); let s = 0; for (const v of m.values()) s += v; return s; };
   const tb = Math.max(1, Math.ceil(sum(target, r.tc, r.te) / GRID)), qb = Math.max(1, Math.ceil(sum(query, r.qc, r.qe) / GRID)), cells = new Map<string, { bases: number; fwd: number }>();
   for (let i = 0; i < r.n; i++) {
-    const ts = r.ts[i], te = r.te[i], span = te - ts, qs = r.qs[i], ql = r.qe[i] - qs, st = r.strand[i]; if (!(span > 0)) continue;
-    for (let b = Math.floor(ts / tb), z = Math.floor((te - 1) / tb); b <= z; b++) {
+    const ts = r.ts[i], te = clampTo(target, r.tc[i], r.te[i]), span = te - ts, qs = r.qs[i], ql = clampTo(query, r.qc[i], r.qe[i]) - qs, st = r.strand[i]; if (!(span > 0) || !(ql > 0)) continue;
+    for (let b = Math.floor(ts / tb), z = Math.min(Math.floor((te - 1) / tb), Math.floor(ts / tb) + GRID); b <= z; b++) {
       const ps = Math.max(ts, b * tb), pe = Math.min(te, (b + 1) * tb), m = ((ps + pe) / 2 - ts) / span, q = st > 0 ? qs + m * ql : qs + (1 - m) * ql, k = `${r.tc[i]}:${b}:${r.qc[i]}:${Math.floor(q / qb)}`;
-      let c = cells.get(k); if (!c) cells.set(k, c = { bases: 0, fwd: 0 });
+      let c = cells.get(k); if (!c) { if (cells.size >= GRID * GRID) continue; cells.set(k, c = { bases: 0, fwd: 0 }); }
       c.bases += pe - ps; if (st > 0) c.fwd += pe - ps;
     }
   }

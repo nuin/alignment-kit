@@ -32,7 +32,7 @@ export function buildModel(recs: PafRecord[], opts: ModelOpts = {}): SyntenyMode
     rec.strand[i] = r.strand; rec.id[i] = r.identity; rec.src[i] = r.source; rec.mapq[i] = Math.min(255, r.mapq); rec.tp[i] = r.tp; rec.line[i] = r.line;
   }
   const target = done(T), query = done(Q);
-  return { target, query, rec, tIndex: buildIndex(n, target.name.length, rec.tc, rec.ts, rec.te, true), qIndex: buildIndex(n, query.name.length, rec.qc, rec.qs, rec.qe), lod: buildLod(rec, target), summary: buildSummary(rec, target, query), warnings: [] };
+  return { target, query, rec, tIndex: buildIndex(n, target.name.length, rec.tc, rec.ts, rec.te, true), qIndex: buildIndex(n, query.name.length, rec.qc, rec.qs, rec.qe), lod: buildLod(rec, target, query), summary: buildSummary(rec, target, query), warnings: [] };
 }
 export { rangeQuery, hitTest } from './index';
 export { pickLevel } from './lod';

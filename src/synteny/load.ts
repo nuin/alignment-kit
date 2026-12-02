@@ -17,7 +17,7 @@ const LIMITS: Limits = { records: 500_000, bytes: 200 * 2 ** 20 };
 const abort = () => new DOMException('Operation cancelled', 'AbortError'), CHUNK = 1 << 20;
 const src_ = (i: GenomeInput, n?: Net) => byteSource(i, n?.fetchInit, { origin: n?.pageOrigin, allow: n?.allowOrigins });
 async function* chunks(b: Uint8Array): AsyncGenerator<Uint8Array> {
-  if (isGzip(b)) { const r = new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(); for (;;) { const { done, value } = await r.read(); if (done) return; yield value as Uint8Array; } }
+  if (isGzip(b)) { const r = new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(); try { for (;;) { const { done, value } = await r.read(); if (done) return; yield value as Uint8Array; } } finally { await r.cancel().catch(() => {}); } }
   else for (let i = 0; i < b.length; i += CHUNK) yield b.subarray(i, i + CHUNK);
 }
 /** The file name without .gz and .paf, as `synteny prep` names genomes of non-PanSN contigs; '' for text and buffers. */
@@ -45,14 +45,16 @@ export async function openSynteny(s: SyntenySources, ses: Session, net?: Net, on
   }
   const all = await src.all(); live();
   const p = new PafLineParser({ keepCigar: true }), dc = new TextDecoder(), recs: PafRecord[] = [];
-  let bytes = 0, total = 0;
+  let bytes = 0, total = 0, stopped = false;
   const add = (rs: PafRecord[]) => { total += rs.length; for (const r of rs) if (recs.length < lim.records && bytes <= lim.bytes) recs.push(r); };
-  for await (const c of chunks(all)) { live(); add(p.push(dc.decode(c, { stream: true }))); bytes += c.length; onProgress?.(bytes); }
-  add(p.push(dc.decode())); add(p.end()); live();
+  for await (const c of chunks(all)) { live(); if (bytes >= lim.bytes || recs.length >= lim.records) { stopped = true; break; } add(p.push(dc.decode(c, { stream: true }))); bytes += c.length; onProgress?.(bytes); }
+  if (!stopped) { add(p.push(dc.decode())); add(p.end()); } live();
+  const gz = isGzip(all); let rest = 0; if (stopped && !gz) for (let i = all.indexOf(10, bytes); i >= 0; i = all.indexOf(10, i + 1)) rest++;
+  total += rest;
   const [tf, qf] = [await text(s.targetFai, net), await text(s.queryFai, net)]; live();
   const m = buildModel(recs, { targetName: s.targetName ?? stemOf(s.alignments), queryName: s.queryName ?? stemOf(s.alignments), targetFai: tf, queryFai: qf }), warnings = [...p.warnings];
   const hidden = total - recs.length;
-  if (hidden > 0 || bytes > lim.bytes) warnings.push(`${hidden} of ${total} PAF records not loaded (limit ${lim.records} records or ${Math.round(lim.bytes / 2 ** 20)} MB uncompressed). Run msa-canvas synteny prep to make a .syn file.`);
+  if (hidden > 0 || bytes > lim.bytes || stopped) warnings.push(`${stopped && gz ? 'at least ' : ''}${hidden} of ${stopped && gz ? 'at least ' : ''}${total} PAF records not loaded (limit ${lim.records} records or ${Math.round(lim.bytes / 2 ** 20)} MB uncompressed). Run msa-canvas synteny prep to make a .syn file.`);
   const cig = new Map<number, Cig>(); for (const r of recs) if (r.cg || r.cs) cig.set(r.line, { ...(r.cg ? { cg: r.cg } : {}), ...(r.cs ? { cs: r.cs } : {}) });
   ses.reader = undefined; ses.model = m; ses.cig = cig;
   return { target: m.target, query: m.query, pairs: pairsOf(m.target, m.query, m.summary.cells.keys()), records: recs.length, format: 'paf', cigar: cig.size > 0, warnings: [...warnings, ...m.warnings] };

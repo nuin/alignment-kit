@@ -31,17 +31,21 @@ export function splitPanSN(name: string): { genome: string | null; contig: strin
   const p = name.split('#');
   return p.length === 3 ? { genome: `${p[0]}#${p[1]}`, contig: p[2] } : { genome: null, contig: name };
 }
+/** Longest pending line the parser keeps; a longer one is skipped as invalid. */
+export const MAXLINE = 1 << 24;
 const TP = new Map([['P', 0], ['S', 1], ['I', 2], ['i', 3]]);
 const int = (s: string) => /^\d+$/.test(s) ? +s : NaN;
 export class PafLineParser {
   warnings: string[] = []; skipped: Record<string, number> = {};
-  private rest = ''; private n = 0; private keep: boolean;
+  private rest = ''; private n = 0; private keep: boolean; private drop = false;
   constructor(opts?: { keepCigar?: boolean }) { this.keep = !!opts?.keepCigar; }
   push(chunk: string): PafRecord[] {
-    const t = this.rest + chunk, out: PafRecord[] = [];
+    let t = this.rest + chunk; const out: PafRecord[] = [];
+    if (this.drop) { const j = t.indexOf('\n'); if (j < 0) { this.rest = ''; return out; } t = t.slice(j + 1); this.drop = false; }
     let a = 0;
     for (let i = t.indexOf('\n'); i >= 0; a = i + 1, i = t.indexOf('\n', a)) this.line(t.slice(a, i), out);
     this.rest = t.slice(a);
+    if (this.rest.length > MAXLINE) { this.rest = ''; this.drop = true; this.n++; this.skip('invalid', 'invalid lines skipped'); }
     return out;
   }
   end(): PafRecord[] {
@@ -63,7 +67,7 @@ export class PafLineParser {
     if (c[5] === '*' || c[0] === '*') return this.skip('unmapped', 'unmapped lines skipped');
     const qLen = int(c[1]), qStart = int(c[2]), qEnd = int(c[3]), tLen = int(c[6]), tStart = int(c[7]), tEnd = int(c[8]), matches = int(c[9]), blockLen = int(c[10]), mapq = int(c[11]);
     const strand = c[4] === '+' ? 1 : c[4] === '-' ? -1 : 0;
-    if (!strand || [qLen, qStart, qEnd, tLen, tStart, tEnd, matches, blockLen, mapq].some(Number.isNaN) || qEnd <= qStart || tEnd <= tStart) return this.skip('invalid', 'invalid lines skipped');
+    if (!strand || [qLen, qStart, qEnd, tLen, tStart, tEnd, matches, blockLen, mapq].some(Number.isNaN) || qEnd <= qStart || tEnd <= tStart || tEnd > tLen || qEnd > qLen) return this.skip('invalid', 'invalid lines skipped');
     let cg: string | undefined, cs: string | undefined, nm: number | undefined, gi: number | undefined, de: number | undefined, dv: number | undefined, tp = 0;
     for (let i = 12; i < c.length; i++) {
       const g = c[i], v = g.slice(5);

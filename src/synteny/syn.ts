@@ -6,7 +6,7 @@ import type { LodLevel } from './lod';
 // Preamble: magic, u16 major, u16 minor, u32 flags (1 = f64 positions, 2 = cigars), u32 offset+length of header, index, contigs, 16-byte file id, u32 CRC of bytes 0..56, u32 CRC of the header JSON.
 // Index entry: u8 kind, u8 flags (1 = required), u16 level, u32 contig start, u32 contig end, f64 first start, f64 last start, f64 max end, f64 prefix max end, u32 count, u32 packed length, u32 raw length, u32 CRC of the packed bytes.
 // Column blocks hold typed columns in header schema order, each padded to 8 bytes. The schema stores name, dtype, offset (in a block of blockRecords rows) and length (bytes per row); a reader skips a column of an unknown dtype by its length, so minor versions may add columns. LOD sections key first/last start on bin numbers.
-const MAGIC = 'MSASYN\0\0', MAJOR = 1, MINOR = 1, GZ_HEAD = 10, WHOLE = 262144, GAP = 65536, SEC = 1 << 20, MAXRAW = 1 << 28;
+const MAGIC = 'MSASYN\0\0', MAJOR = 1, MINOR = 1, GZ_HEAD = 10, WHOLE = 262144, GAP = 65536, SEC = 1 << 20, MAXRAW = 1 << 28, MAXCONTIGS = 1 << 26;
 export interface SynHeader { version: number; minor: number; inputName: string; inputSha256: string; tool: string; records: number; bigPos: boolean; blockRecords: number; schema: Record<string, { name: string; dtype: string; offset: number; length: number }[]>; levels: { bin: number; n: number }[]; indexCrc: number; contigsCrc: number }
 export interface SynOpts { inputName: string; inputSha256: string; tool: string; keepCigar?: PafRecord[]; blockRecords?: number }
 type Kind = 1 | 2 | 3 | 4 | 5 | 6; type DT = 'u8' | 'i8' | 'u32' | 'f32' | 'f64';
@@ -32,6 +32,8 @@ async function gz(raw: Uint8Array): Promise<Uint8Array> {
 }
 /** Inflates at most `cap` bytes plus one chunk, so a caller comparing the length with the declared one rejects a bomb before it grows. */
 const gunzip = (b: Uint8Array, cap?: number) => pipe(b, new DecompressionStream('gzip'), cap);
+/** Inflates the contigs section, failing once it passes 64 MiB. */
+export const inflateContigs = async (cg: Uint8Array): Promise<Uint8Array> => { const r = await gunzip(cg, MAXCONTIGS).catch(() => fail('contigs section is not valid gzip')); if (r.length > MAXCONTIGS) throw new Error('contigs section is too large'); return r; };
 const lay = (cols: { name: string; dtype: DT }[], n: number) => { let o = 0; return cols.map(c => { const r = { name: c.name, dtype: c.dtype as string, offset: o, length: W[c.dtype] }; o += pad8(n * W[c.dtype]); return r; }); };
 type Col = { name: string; dtype: DT; arr: ArrayLike<number> & { buffer?: ArrayBufferLike; byteOffset?: number } };
 function enc(n: number, cols: Col[]): Uint8Array {
@@ -174,7 +176,7 @@ export class SynReader {
     this.header = JSON.parse(new TextDecoder().decode(hj));
     const idx = await this.span(io, io + il, first); if (crc32(idx) !== this.header.indexCrc) throw new Error('index CRC mismatch');
     const cg = await this.span(co, co + cl, first); if (crc32(cg) !== this.header.contigsCrc) throw new Error('contigs CRC mismatch');
-    const cj = JSON.parse(new TextDecoder().decode(await gunzip(cg).catch(() => fail('contigs section is not valid gzip'))));
+    const cj = JSON.parse(new TextDecoder().decode(await inflateContigs(cg)));
     const ct = (t: { genome: string[]; name: string[]; len: number[] }): ContigTable => ({ genome: t.genome, name: t.name, len: Float64Array.from(t.len) });
     this.target = ct(cj.target); this.query = ct(cj.query);
     const dv = new DataView(idx.buffer, idx.byteOffset, idx.length); let off = co + cl;

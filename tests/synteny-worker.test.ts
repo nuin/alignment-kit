@@ -5,7 +5,7 @@ import { buildModel } from '../src/synteny/model';
 import { PafLineParser } from '../src/synteny/paf';
 import { writeSyn } from '../src/synteny/syn';
 import { SyntenyWorker, workerNet, workerSources } from '../src/synteny/worker-client';
-const paf = (n: number, o = '') => Array.from({ length: n }, (_, i) => ['q1', 100000, i * 100, i * 100 + 80, i % 5 ? '+' : '-', 'chr1', 200000, i * 100, i * 100 + 80, 70, 80, 60, 'tp:A:P', `cg:Z:40=1X39=`].join('\t')).join('\n') + '\n' + o;
+const paf = (n: number, o = '', L = 0) => Array.from({ length: n }, (_, i) => ['q1', L || 100000, i * 100, i * 100 + 80, i % 5 ? '+' : '-', 'chr1', L || 200000, i * 100, i * 100 + 80, 70, 80, 60, 'tp:A:P', `cg:Z:40=1X39=`].join('\t')).join('\n') + '\n' + o;
 const syn = async (n: number) => { const p = new PafLineParser({ keepCigar: true }), r = [...p.push(paf(n)), ...p.end()]; return writeSyn(buildModel(r, { targetName: 'a', queryName: 'a' }), { inputName: 'a.paf', inputSha256: 'ab'.repeat(32), tool: 't', keepCigar: r }); };
 const text = (s: string) => ({ text: s });
 /** A Worker that runs the same handlers as src/synteny-worker.js in this thread, replying on a later tick. */
@@ -78,7 +78,7 @@ describe('SyntenyWorker, main thread', () => {
   it('warns over the byte limit', async () => {
     const o = await openSynteny({ alignments: text(paf(100)) }, newSession(), undefined, undefined, { records: 1e6, bytes: 10 });
     expect(o.records).toBe(100); expect(o.warnings[0]).toContain('0 of 100 PAF records not loaded'); expect(o.warnings[0]).toContain('msa-canvas synteny prep');
-    const big = paf(30000), s = newSession(), p = await openSynteny({ alignments: text(big) }, s, undefined, undefined, { records: 1e6, bytes: 1 << 20 });
+    const big = paf(30000, '', 1e8), s = newSession(), p = await openSynteny({ alignments: text(big) }, s, undefined, undefined, { records: 1e6, bytes: 1 << 20 });
     expect(p.records).toBeLessThan(30000); expect(p.warnings[0]).toMatch(/\d+ of 30000 PAF records not loaded/);
   });
   it('cancel rejects with AbortError and a superseded open installs nothing', async () => {
