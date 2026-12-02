@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23752287.svg)](https://doi.org/10.5281/zenodo.23752287)
 
-An embeddable multiple sequence alignment viewer for JavaScript, React and Svelte. It combines a virtualized residue matrix with a pinned reference, annotation tracks and exact column statistics. Nightingale residue palettes are included with attribution.
+An embeddable multiple sequence alignment viewer for JavaScript, React and Svelte. It combines a virtualized residue matrix with a pinned reference, annotation tracks and exact column statistics. Nightingale residue palettes are included with attribution. A separate [synteny atlas](docs/reference/synteny.md) entry draws minimap2 PAF between two assemblies and opens any record as a two-row alignment.
 
 ```sh
 npm install @nuin/msa-canvas
@@ -27,6 +27,10 @@ Actual browser captures from the bundled real alignments. Click an image to insp
 **Minimal embedding:** the same alignment with toolbars, overview, inspector and selected tracks hidden.
 
 ![Minimal alignment viewer with only sequence labels and selected tracks](https://bioinformat.org/images/msa-canvas/minimal-embed.png)
+
+**Synteny atlas:** synthetic data, two assemblies with a 400 kb inversion, a tandem duplication and a gap.
+
+![Synteny ribbons with a minimap, identity strip and dot plot](docs/screenshots/synteny.png)
 
 ## Try it
 
@@ -110,6 +114,7 @@ The [quick start](docs/reference/quick-start.md) has complete pages for Vite, pl
 | [Motif search](docs/reference/search.md) | IUPAC, PROSITE and regex search, strands, limits and timeouts |
 | [Export and shareable links](docs/reference/export.md) | FASTA, CLUSTAL, Stockholm, PHYLIP, NEXUS, SVG, PNG, copy and paste, view links |
 | [Genome view](docs/reference/genome.md) | `@nuin/msa-canvas/genome`: samples by exons matrix of mosdepth depth and VCF genotypes, inputs, options, events, wrappers, limits |
+| [Synteny atlas](docs/reference/synteny.md) | `@nuin/msa-canvas/synteny`: PAF or `.syn` ribbons between two assemblies, `msa-canvas synteny prep`, opening a block, options, events, wrappers, limits |
 | [Architecture](docs/reference/architecture.md) | Source layers, the `viewer.ts` and `src/viewer/` split, renderer, worker protocol, framework wrappers, build entries |
 | [Contributing](CONTRIBUTING.md) | Setup, branch and pull request rules, test layers, documentation checks, dataset checks |
 | [Changelog](CHANGELOG.md) | Changes per release from 0.1.0, and upgrade notes |
@@ -143,7 +148,7 @@ npm run screenshots    # capture docs images from a running local demo
 npm run release:check  # package preparation checks; does not publish
 ```
 
-Install the test browsers with `npx playwright install chromium webkit` before running browser tests. Development tooling requires Node 22.20 or later; CI uses Node 22. Browser tests cover both frameworks, workers, exports, keyboard navigation, accessibility checks and narrow layouts. The [performance report](docs/performance.md) records the benchmark method and native screen-reader audit limits. Aligning sequences, gene retrieval, clinical interpretation, editing alignments, structure viewers and model-based tree inference are outside this library's scope. The built-in neighbor-joining tree is a p-distance guide tree for exploration. The genome view shows coverage and genotype calls as given in the input files. It does not interpret them.
+Install the test browsers with `npx playwright install chromium webkit` before running browser tests. Development tooling requires Node 22.20 or later; CI uses Node 22. Browser tests cover both frameworks, workers, exports, keyboard navigation, accessibility checks and narrow layouts. The [performance report](docs/performance.md) records the benchmark method and native screen-reader audit limits. Aligning sequences, gene retrieval, clinical interpretation, editing alignments, structure viewers and model-based tree inference are outside this library's scope. The built-in neighbor-joining tree is a p-distance guide tree for exploration. The genome view shows coverage and genotype calls as given in the input files. It does not interpret them. The synteny atlas shows alignments as given in a PAF file. It never runs an aligner.
 
 ## Citation
 

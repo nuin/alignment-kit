@@ -45,3 +45,9 @@ node scripts/similarity-audit.mjs corpus.json docs/source-similarity-results.jso
 ```
 
 No viewer implementation was changed as a result of this audit.
+
+## Synteny atlas and SafFire
+
+The synteny atlas (`src/synteny/`, added 2026-12-02) was written from the design spec (`docs/superpowers/specs/2026-12-02-synteny-atlas-design.md`) and the PAF, `.fai` and BED formats. No SafFire, JBrowse or SVbyEye code was copied. The lexical screening script was not run against SafFire or the other two projects, so this entry carries no match counts and supports no claim beyond that statement of method. The files in `src/synteny/` are also outside the 22-file snapshot above.
+
+Behavior shared on purpose, because users of SafFire expect it: the `+` and `-` ribbon colors `#2081f9` and `#f99820`, the 0.5 to 0.7 relative-opacity range, the centered and own-coordinates layouts, the four absolute identity bins and the BED9 and URL-hash parameter names. These are product behaviors and color values, not implementation code.

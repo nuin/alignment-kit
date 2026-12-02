@@ -42,6 +42,32 @@ Targets and results:
 
 Memory was not sampled for the genome view. Input generation is excluded from the load timer. These are results on the recorded machine and fixtures, not guarantees for other browsers, devices or input shapes.
 
+## Synteny atlas
+
+Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made by `msa-canvas synteny prep` without `--keep-cigar`). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.
+
+| Measurement | Result |
+|---|---|
+| Parse 500,000 records in Node (`openSynteny`, main thread, no worker) | 1010–1038 ms |
+| Parse 100 MiB of PAF with 60-operation CIGARs (415,878 records), same method | 1987–2047 ms |
+| `msa-canvas synteny prep` of the 48.2 MiB PAF | 1477 ms |
+| First view of the PAF in Chromium (`load`, module worker, two animation frames) | 948–980 ms |
+| First view of the `.syn` file in Chromium, same method, local server | 78–78 ms |
+| Draw time of the viewer's animation-frame callback at 20,000 ribbons | p50 1.9–1.9 ms, p95 2.0–2.6 ms |
+| Interval between animation frames while redrawing every frame at 20,000 ribbons | p95 41.8–42.1 ms (PAF), 42.4–43.2 ms (`.syn`) |
+| `goto()` on a 20 Mb window (20,000 ribbons) plus the next frame | p50 66.7–67.1 ms, p95 69.9–70.9 ms (PAF); p50 67.8–69.6 ms, p95 71.5–72.7 ms (`.syn`) |
+| Main-thread JS heap after load and after 8 s of panning | 20–83 MiB across all runs |
+
+Targets and results:
+
+- 16 ms per frame at 20,000 visible ribbons: **missed on the frame interval**. The animation-frame callback itself took about 2 ms, but the p95 gap between frames was 42–43 ms in headless Chromium. Canvas raster and presentation time is not in the callback time, and the headless cadence differs from a display's. The measurement does not separate raster cost from throttling, so it neither shows that the draw is fast nor the cause of the interval.
+- 100 MB PAF parsed in under 5 s: met on the main thread in Node, 2.0–2.0 s for 100 MiB. The worker path was not timed for this size, and the 500,000-record limit stops a PAF of short lines before 100 MB.
+- A `.syn` file opens its first view in under 2 s from a local file: met, 78–78 ms from a local HTTP server. A remote host adds its own latency, one range request for the header and one per window.
+- About 20 MB for record columns at 500,000 records: **not measured**. The model lives in the worker, and `performance.memory` reports the main thread only. The main-thread heap figure above excludes it. The Node process held 1350 MiB resident after the 500,000-record parses, which includes the 48 MiB PAF text and its line strings, so it is not a record-column size.
+- 200 stacked query rows and a 1,000 × 1,000 contig dot plot were not measured. The viewer shows 30 query rows.
+
+The update row measures `goto()` and a frame, which includes the worker window request. A first run of this benchmark served the PAF through `vite preview`, which gzipped the response; after a Range request Chromium read a truncated body of the PAF and the viewer reported thousands of skipped lines. The benchmark checks the viewer's warning box after each run and fails on skipped or unloaded records. These are results on the recorded machine and fixture, not guarantees for other browsers, devices or input shapes.
+
 ## Accessibility
 
 Automated checks use axe-core 4.14 with WCAG 2 A/AA and 2.1 A/AA rules in Chromium and WebKit. They cover light/dark themes, an open color menu, the color inspector and the text view. Keyboard checks exercise menu focus return, grid navigation, range selection, all inspector tabs at desktop/narrow widths, and focus transfer to the text alternative. Unit regressions cover independent active-cell IDs, clearing stale alignment state and complemented residue announcements.

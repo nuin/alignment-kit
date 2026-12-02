@@ -34,7 +34,7 @@ function build(seed: number): Rec[] {
       t = e;
     }
   }
-  const x = EVENTS.translocation; for (let t = x.start; t < x.end;) { const e = Math.min(x.end, t + 3000 + Math.floor(r() * 3000)); out.push(tile(r, 'T2', 'Q3', 1, 2, t, e, x.qStart + (t - x.start), '+', 3e6, 2e6)); t = e; }
+  const x = EVENTS.translocation; for (let t: number = x.start; t < x.end;) { const e = Math.min(x.end, t + 3000 + Math.floor(r() * 3000)); out.push(tile(r, 'T2', 'Q3', 1, 2, t, e, x.qStart + (t - x.start), '+', 3e6, 2e6)); t = e; }
   return out;
 }
 const paf = (rs: Rec[]) => rs.map(x => { const bl = x.ops.reduce((a, [, n]) => a + n, 0), mt = x.ops.reduce((a, [k, n]) => a + (k === 'M' ? n : 0), 0) - x.mm, nm = x.mm + x.ops.reduce((a, [k, n]) => a + (k === 'M' ? 0 : n), 0); return [x.qn, x.qlen, x.qs, x.qe, x.strand, x.tn, x.tlen, x.ts, x.te, mt, bl, 60, 'tp:A:P', `NM:i:${nm}`, `cg:Z:${cigar(x.ops)}`].join('\t'); }).join('\n') + '\n';

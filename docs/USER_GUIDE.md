@@ -458,6 +458,19 @@ Controls have accessible names and focus indicators, and selections have textual
 | Export unavailable or too large | Wait for statistics and reduce selected rows/columns; SVG avoids raster size limits but retains the cell limit. |
 | Browser slows on a large file | Reduce the input size and compare selected rows instead of all pairs. Rendering is virtualized but full input and exact statistics still use memory. |
 
+## Compare two assemblies
+
+The synteny atlas is a separate entry, `@nuin/msa-canvas/synteny`. It shows where one assembly (the query) aligns to another (the target). Try it at `/examples/synteny/`, which uses synthetic data.
+
+1. Align the assemblies yourself, for example `minimap2 -x asm5 -c --eqx target.fa query.fa > pair.paf`. The viewer never runs an aligner. `-c` and `--eqx` give exact identity and let you open a record as an alignment.
+2. Load the PAF. A PAF over 500,000 records or 200 MB loads its first records only and says so. Run `msa-canvas synteny prep pair.paf -o pair.syn --keep-cigar` to make a file of any size that opens by range request.
+3. Read the ribbons. Blue ribbons are forward (`+`) records and orange ones are reverse (`-`). A fainter ribbon has lower identity. **Opacity** switches between relative identity (lowest to highest in view) and four absolute bins.
+4. Move around. Wheel or `+` and `-` zoom, arrow keys pan, `Home` shows the whole contig, and the dot plot below brushes the window. **Go to** takes `contig:start-end` or a BED feature name.
+5. Click a ribbon for its details: coordinates, strand, identity and where the identity came from, mapping quality. **Open alignment** shows the two sequences in an alignment viewer when you supplied FASTA files, their `.fai` indexes and a PAF with `cg` strings.
+6. **Flip** (key `F`) mirrors a query row, **Invert** swaps the two assemblies, and **Min %ID**, **Min length** and **Strand** hide records. The count of hidden records stays on screen.
+
+Identity is the number in the file or computed from its CIGAR, as given. The atlas does not call rearrangements. See the [synteny reference](reference/synteny.md) for inputs, limits and the `.syn` workflow.
+
 ## Embedding and support
 
 The library has a framework-independent JavaScript API, a React component, and a Svelte 5 component/action. The [README](../README.md) and the [developer reference](reference/api.md) include working examples, event semantics, custom palettes, annotation schema, coordinate helpers, worker/CSP guidance and SSR behavior. The [quick start](reference/quick-start.md) has a complete page for Vite, plain HTML, Next.js, SvelteKit and Deno. The [release notes](RELEASE.md) describe package preparation and publication status.

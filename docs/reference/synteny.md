@@ -1,0 +1,143 @@
+# Synteny atlas
+
+`@nuin/msa-canvas/synteny` draws the alignments between two assemblies as ribbons between a target contig and the query contigs that align to it. It reads minimap2 or wfmash PAF, or a `.syn` file made by `msa-canvas synteny prep`. The view shows records as given in the input. It does not run an aligner, call variants or interpret rearrangements.
+
+```ts
+import { createSyntenyViewer } from '@nuin/msa-canvas/synteny';
+import '@nuin/msa-canvas/style.css';
+const viewer = createSyntenyViewer(document.getElementById('atlas')!, { hash: true });
+await viewer.load({ alignments: { url: '/pair.paf' }, targetFai: { url: '/target.fai' }, queryFai: { url: '/query.fai' }, targetName: 'GRCh38', queryName: 'CHM13' });
+await viewer.goto('chr1:1,000,000-2,000,000');
+```
+
+A runnable page with synthetic data is at `/examples/synteny/` in the demo.
+
+## Make the input
+
+The package never runs an aligner. Align first, for example:
+
+```sh
+minimap2 -x asm5 -c --eqx target.fa query.fa > pair.paf
+```
+
+`-c` writes the `cg` CIGAR string and `--eqx` writes `=` and `X` operations. With them the viewer computes exact identity and can open a block. `wfmash` output with `gi` tags works too. Index each FASTA with `samtools faidx` if you want contig order and lengths from `.fai` files, or to open blocks.
+
+## Inputs
+
+`load(sources)` takes `SyntenyLoad`. Each input is a `File`, `Blob`, `ArrayBuffer`, `{url}`, `{text}` or a string, with the same string rule as the [genome view](genome.md#inputs). Gzip is detected by bytes. A `.syn` file is detected by its magic bytes.
+
+| Key | Content |
+|---|---|
+| `alignments` | PAF (plain or gzip) or `.syn`. Required. |
+| `targetFai`, `queryFai` | `.fai` files. They set contig order and lengths, and are required to open a block. |
+| `targetName`, `queryName` | Genome names for contigs without PanSN names (`genome#haplotype#contig`). PanSN names split into a genome and a contig. A name with one `#` is kept whole. |
+| `targetBed`, `queryBed` | Arrays of BED3 to BED12 files (BED9 with `itemRgb` and BED12 blocks drawn). Features match a contig by exact name, then by the contig part of a PanSN name. |
+| `targetFasta`, `queryFasta` | Plain FASTA, read by byte range through the `.fai`. Needed only to open a block. Gzipped FASTA is rejected. |
+
+PAF lines with fewer than 12 columns, `*` names (unmapped), or bad numbers are skipped and counted in a warning. CRLF endings and a trailing blank line are accepted.
+
+### Identity
+
+Identity comes from the first source in this list that a record carries:
+
+1. `cg` with `=` and `X`: exact.
+2. `cs`: exact.
+3. wfmash `gi`: exact, gap-compressed.
+4. `cg` with `M` and column 10 (matches), or `NM` when column 10 is not usable: exact only for `-c` output.
+5. `de`: 1 - de.
+6. `dv`: 1 - dv, an estimate.
+7. Column 10 / column 11, an estimate drawn with a dashed outline.
+
+Gap-compressed identity is matches / (matches + mismatches + I events + D events), one event per I or D operation. BLAST identity divides by the alignment length instead. The record detail panel shows which source was used. Records from the last two sources are marked as estimates.
+
+## Viewer
+
+`createSyntenyViewer(element, options)` or `new SyntenyViewer(element, options)`.
+
+| Method | Effect |
+|---|---|
+| `load(sources)` | Opens an alignment and shows the contig of the first genome pair with the most aligned bases. |
+| `loadDataset(name)` | Loads a `manifest` entry (`SyntenyDataset`). |
+| `getInfo()` | `OpenResult`: contig tables, genome pairs, record count, format, whether CIGARs exist, warnings. |
+| `getManifest()` | The `manifest` option. |
+| `getState()`, `setState(partial)` | `SyntenyState`: dataset, genomes, target, queries, `start` (0-based), `end` (exclusive), layout, opacity, `minId` (0 to 1), `minLen`, `strand`, `flipped`, `inverted`. |
+| `goto(region)` | `name`, `name:start-end` (1-based, inclusive, commas allowed), `target:` or `query:` prefix, or a BED feature name. A query region moves to the target region it aligns to. |
+| `zoom(factor, at)`, `pan(fraction)` | Change the window. Zoom stops at the viewport width in bp. |
+| `setTarget(contig)`, `setQueries(list or 'all')` | Choose the target contig and the query rows. |
+| `flip(query)`, `invert(on?)` | Mirror one query row, or swap which assembly is the top track. |
+| `setFilters({minId, minLen, strand})` | Hide records. The count of hidden records is shown. |
+| `setOptions(partial)` | Change options. `worker` and `workerUrl` apply at construction only. |
+| `blockData(line)` | Record, CIGAR and sources for the record on PAF line `line`. Used by `openBlock`. |
+| `exportSvg()`, `svgFileName()`, `exportPng(scale)`, `exportPaf()` | SVG of the view, PNG at 1, 2 or 3 times, and the PAF lines of the records in view. SVG and PNG stop above 200,000 cells. |
+| `on(type, fn)` | Subscribe. Returns an unsubscribe function. |
+| `destroy()` | Remove the DOM, listeners and worker. |
+
+Events: `load` (`OpenResult`), `regionchange` (`{target, start, end}`), `select` (`SyntenyRecord` or null), `blockclick` (`SyntenyRecord`, from **Open alignment**), `warning` (`string[]`), `state` (`SyntenyState`), `error` (`Error`).
+
+Options (`SyntenyViewerOptions`): `worker` (default true), `workerUrl`, `fetchInit`, `allowOrigins`, `theme` (`light`, `dark`, `auto`), `layout` (`centered` or `own`), `opacity` (`relative` or `absolute`), `palette` (`default` or `colorblind`), `idFloor` (default 0.9), `maxBedItems` (default 500), `hash` (read and write the URL hash), `manifest`, `label`.
+
+Exported types: `SyntenyState`, `SyntenyLoad`, `SyntenyRecord`, `SyntenyEvents`, `SyntenyDataset`, `SyntenySources`, `OpenResult`, `BedFeature`. `parseBed9(text, warnings?)` parses BED text.
+
+### Drawing
+
+- Colors: `+` records `#2081f9`, `-` records `#f99820` (`--ak-syn-fwd`, `--ak-syn-rev`). The colorblind palette uses `#0072B2` and `#D55E00`.
+- Relative opacity maps the lowest and highest %ID in view onto 0.5 to 0.7. Absolute opacity uses four bins: at least 99.9, 99 to 99.9, 95 to 99, below 95. The %ID strip under the ribbons plots each record.
+- Centered layout puts each query row at the length-weighted mean offset of its records. Own layout shows each query at the target's bp per pixel when it fits.
+- A minimap above the tracks shows the whole target contig. The dot plot below the strip shows every contig pair and a brush for the current window. Dragging the brush moves the window.
+- Every hidden record, query row or feature count is shown under the strip.
+
+### Keyboard
+
+On the ribbon area: `+` and `-` zoom, left and right arrows pan by a quarter window, `Home` shows the whole contig, `Enter` opens details for the selected record, else the hovered one, else the first visible one, `F` flips the selected record's query row, else the first row, `C` copies the region, `/` focuses **Go to**, `Escape` closes details.
+
+### URL hash
+
+With `hash: true`, the view state is written 500 ms after changes stop: `dataset`, `tg`, `qg`, `t`, `q`, `s`, `e`, `layout`, `op`, `id`, `ml`, `st`, `fl`, `inv` and `url`. `pos`, `mbi` (max BED items) and `save` are read. An address with `url` loads that file only from the page origin or `allowOrigins`.
+
+## Open alignment
+
+`@nuin/msa-canvas/synteny/msa` has `openBlock(viewer, line, alignmentViewer)`. It reads both slices from the FASTA files by byte range, reverse-complements the query for `-` records, places gaps from the CIGAR, and calls `setAlignment` on the alignment viewer you pass. Wire it to the `blockclick` event:
+
+```ts
+viewer.on('blockclick', r => openBlock(viewer, r.line, msaViewer));
+```
+
+A record longer than 200,000 columns opens the 200,000 columns around the middle of the view. Without `cg` or `cs` (a PAF without `-c`, or a `.syn` made without `--keep-cigar`), the button says why it is unavailable. Also exported: `blockToAlignment`, `revComp`, `MAX_COLS`, `parseFai`, `readSlice` and the types `BlockRec`, `BlockCig`, `BlockOpts`, `FaiEntry`.
+
+## Prepare a large file
+
+```sh
+msa-canvas synteny prep pair.paf.gz -o pair.syn --target-fai target.fa.fai --query-fai query.fa.fai --keep-cigar
+```
+
+The command reads PAF in one pass, sorts in memory and writes a `.syn` file the viewer opens by range request. Options: `-o` (required), `--target-fai`, `--query-fai`, `--keep-cigar` (keep `cg` and `cs` so blocks open), `--name-target`, `--name-query`. Output is byte-reproducible and stores only the input file's base name. It stops above 50,000,000 records, or when the V8 heap passes 80%, with a message. It needs `npm run build` output (`dist/synteny-prep.js`) in a source checkout.
+
+A `.syn` file opens its first view from a header read (256 KiB) and then range requests per window. A host that ignores `Range` and returns 200 still works: the file is read once. If the file changes between requests, the reader reopens it.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Records held for a PAF | 500,000, or 200 MB uncompressed. Records past the limit are not loaded, and a warning gives the count and points to `prep`. |
+| `.syn` records | not limited by the viewer; prep stops above 50,000,000 |
+| Ribbons drawn per frame | 20,000. Above that the viewer draws level-of-detail bins and says so. |
+| Query rows | 30 shown, the rest counted. |
+| BED features | All under 100 in view; otherwise features longer than span/3000, at most `maxBedItems` (500), longest first. |
+| Block open | 200,000 columns |
+| Export | 200,000 cells for SVG and PNG |
+
+## Frameworks
+
+| Entry | Content |
+|---|---|
+| `@nuin/msa-canvas/synteny/react` | `<SyntenyViewer sources options onReady onLoad onSelect onRegionChange onWarning onError className style id />` |
+| `@nuin/msa-canvas/synteny/svelte` | `syntenyViewer` action and `SyntenyViewer.svelte` |
+| `@nuin/msa-canvas/synteny/vue` | Vue 3 component |
+| `@nuin/msa-canvas/synteny/element` | `<msa-synteny>`; set `sources` and `options` as properties. Events `synteny-ready`, `synteny-load`, `synteny-select`, `synteny-region`, `synteny-warning`, `synteny-error`. |
+| `msa-synteny.global.js` | Script-tag bundle, global `MsaSynteny`, worker inlined |
+
+The wrappers reload when `sources` is a different object and call `setOptions` when the options differ in value. `./synteny-worker.js` is the module worker; pass `workerUrl` when a bundler does not resolve it. Every entry is safe to import during server-side rendering.
+
+## Security
+
+URL inputs follow the genome rules: `fetchInit` goes only to the page origin and to `allowOrigins`, and a request that carries it uses `redirect: 'error'`. A URL in the page hash loads only from those origins. The worker applies the same rule. FASTA, PAF and BED text is parsed as data. The viewer builds its toolbar and tooltips from text nodes and escaped attributes, and file text is never inserted as HTML.

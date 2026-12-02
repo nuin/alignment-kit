@@ -19,7 +19,14 @@ await ebuild({stdin:{contents:`export {openSynteny,newSession} from './src/synte
 const {openSynteny,newSession,prep}=await import(join(tmp,'lib.mjs'));
 const node={heapBefore:process.memoryUsage().heapUsed};
 const parse=[];for(let k=0;k<repetitions;k++){const t=performance.now(),res=await openSynteny({alignments:{text:paf},targetName:'T',queryName:'Q'},newSession());parse.push(performance.now()-t);if(res.records!==N)throw new Error(`parsed ${res.records}`);}
-node.parseMs=parse;node.rssMiB=process.memoryUsage().rss/2**20;
+node.parseMs=parse;
+{ // about 100 MiB of PAF with long CIGAR strings: 380 bp ops per line
+  const cg=Array.from({length:60},(_,i)=>i%2?`${1+i%3}I`:`${40+i}M`).join(''),rr=rng(11),big=[];let size=0,n=0;
+  while(size<100*2**20){const s=n*5000,l=3000,mm=Math.round(l*0.05*rr()),line=['Q',CONTIG,s,s+l,'+','T',CONTIG,s,s+l,l-mm,l,60,'tp:A:P',`NM:i:${mm}`,`cg:Z:${cg}`].join('\t')+'\n';big.push(line);size+=line.length;n++;}
+  const text=big.join(''),runs=[];big.length=0;
+  for(let k=0;k<repetitions;k++){const t=performance.now(),res=await openSynteny({alignments:{text},targetName:'T',queryName:'Q'},newSession());runs.push(performance.now()-t);if(res.records!==n)throw new Error(`parsed ${res.records} of ${n}`);}
+  node.parse100={records:n,mib:size/2**20,ms:runs};
+}node.rssMiB=process.memoryUsage().rss/2**20;
 await mkdir(outDir,{recursive:true});await writeFile(join(tmp,'bench.paf'),paf);
 const t0=performance.now();await prep([join(tmp,'bench.paf'),'-o',join(tmp,'bench.syn'),'--name-target','T','--name-query','Q']);node.prepMs=performance.now()-t0;
 node.pafMiB=(await stat(join(tmp,'bench.paf'))).size/2**20;node.synMiB=(await stat(join(tmp,'bench.syn'))).size/2**20;
@@ -35,7 +42,7 @@ const server={httpServer:createServer(async(req,res)=>{
   else{res.writeHead(200,{'content-type':type,'content-length':size,'accept-ranges':'bytes'});createReadStream(file).pipe(res);}
 }).listen(4184,'127.0.0.1')};
 await new Promise(r=>server.httpServer.once('listening',r));
-const report={date:new Date().toISOString(),environment:{platform:os.platform(),release:os.release(),arch:os.arch(),cpu:os.cpus()[0].model,logicalCpus:os.cpus().length,ramGiB:os.totalmem()/2**30,node:process.version},method:{records:N,contig:`${CONTIG/1e6} Mb`,visibleRibbons:VIEW/SPAN,viewport:{width:1440,height:900},repetitions,panMs:8000,parse:'openSynteny on the PAF text in Node, main thread, no worker; three runs.',load:'viewer.load of the file by URL in the module worker plus two animation frames.',redraw:'4 s of setOptions({opacity}) alternating each frame, which redraws every visible ribbon; draw time is the duration of the viewer animation-frame callback, the frame interval is the gap between callbacks.',update:'goto() on a 20 Mb window plus the next animation frame, windows stepped by 7 Mb; not a compositor presentation measurement.',heap:'performance.memory.usedJSHeapSize after load and after panning, Chromium with precise memory info; sampled, not a peak tracker.'},node,results:[]};
+const report={date:new Date().toISOString(),environment:{platform:os.platform(),release:os.release(),arch:os.arch(),cpu:os.cpus()[0].model,logicalCpus:os.cpus().length,ramGiB:os.totalmem()/2**30,node:process.version},method:{records:N,contig:`${CONTIG/1e6} Mb`,visibleRibbons:VIEW/SPAN,viewport:{width:1440,height:900},repetitions,panMs:8000,parse:'openSynteny on the PAF text in Node, main thread, no worker; three runs. parse100 is the same on about 100 MiB of PAF with 60-operation CIGAR strings; the worker adds thread start and structured clone of the result.',load:'viewer.load of the file by URL in the module worker plus two animation frames.',redraw:'4 s of setOptions({opacity}) alternating each frame, which redraws every visible ribbon; draw time is the duration of the viewer animation-frame callback, the frame interval is the gap between callbacks.',update:'goto() on a 20 Mb window plus the next animation frame, windows stepped by 7 Mb; not a compositor presentation measurement.',heap:'performance.memory.usedJSHeapSize after load and after panning, Chromium with precise memory info; sampled, not a peak tracker.'},node,results:[]};
 const browser=await chromium.launch({args:['--enable-precise-memory-info']});
 try {
   report.environment.browser=browser.version();
@@ -56,5 +63,5 @@ try {
     }
     report.results.push({format:kind,runs});await page.close();
   }
-  await writeFile(output,JSON.stringify(report,null,2)+'\n');console.log(`Parse ${node.parseMs.map(x=>x.toFixed(0))} ms; prep ${node.prepMs.toFixed(0)} ms; .syn ${node.synMiB.toFixed(1)} MiB from ${node.pafMiB.toFixed(1)} MiB PAF\nReport: ${output}`);
+  await writeFile(output,JSON.stringify(report,null,2)+'\n');console.log(`Parse 100 MiB (${node.parse100.records} records) ${node.parse100.ms.map(x=>x.toFixed(0))} ms; parse ${node.parseMs.map(x=>x.toFixed(0))} ms; prep ${node.prepMs.toFixed(0)} ms; .syn ${node.synMiB.toFixed(1)} MiB from ${node.pafMiB.toFixed(1)} MiB PAF\nReport: ${output}`);
 } finally {await browser.close();await new Promise((resolve,reject)=>server.httpServer.close(e=>e?reject(e):resolve()));}
