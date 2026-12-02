@@ -17,5 +17,5 @@ export function order(c:Cohort,st:GenomeState,stats:{mean:Float32Array;covered:F
   if(p>0)rows.unshift(...rows.splice(p,1));
   return rows;
 }
-export const topThreshold=(t:number[])=>t[t.length-1]??1;
+const topThreshold=(t:number[])=>t[t.length-1]??1;
 export const statsFor=(c:Cohort,t:number[])=>sampleStats(c,topThreshold(t));

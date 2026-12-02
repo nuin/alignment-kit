@@ -8,14 +8,15 @@ const opts=(a:[string,string][])=>a.map(([v,l])=>`<option value="${v}">${l}</opt
 export function buildToolbar(v:GenomeViewer,label?:string,after?:()=>void):{el:HTMLElement;sync:()=>void;destroy:()=>void}{
   const el=document.createElement('div'),ac=new AbortController(),sg={signal:ac.signal};
   const id=`ak-genome-genes-${++nid}`;el.className='ak-toolbar ak-genome-toolbar';
-  el.innerHTML=`<label>Gene <input type="text" data-action="gene" list="${id}" aria-label="Gene symbols" placeholder="BRCA1, TP53" autocomplete="off"><datalist id="${id}"></datalist></label>
+  const tpl=document.createElement('template');
+  tpl.innerHTML=`<label>Gene <input type="text" data-action="gene" list="${id}" aria-label="Gene symbols" placeholder="BRCA1, TP53" autocomplete="off"><datalist id="${id}"></datalist></label>
 <label>View <select data-action="mode" aria-label="Matrix mode"><option value="depth">Depth</option><option value="variant">Genotype</option></select></label>
 <label>Thresholds <input type="text" data-action="thresholds" aria-label="Depth thresholds" value="10, 20" title="Comma-separated depths used to color cells"></label>
 <label>Color <select data-action="color" aria-label="Cell color"><option value="class">By threshold</option><option value="continuous">Continuous</option></select></label>
 <label class="ak-export-columns"><input type="checkbox" data-action="proportional" aria-label="Column width by interval length"> Proportional</label>
 <label>Sort <select data-action="sort" aria-label="Sort samples">${opts(SORTS)}</select></label>
 <label class="ak-search"><input type="search" data-action="filter" aria-label="Filter samples" placeholder="Filter samples…"></label>
-<button type="button" data-action="export-tsv">TSV</button><button type="button" data-action="export-png">PNG</button>${label?`<span class="ak-genome-label" role="note">${label.replace(/[<>&]/g,c=>`&#${c.charCodeAt(0)};`)}</span>`:''}`;
+<button type="button" data-action="export-tsv">TSV</button><button type="button" data-action="export-png">PNG</button>${label?`<span class="ak-genome-label" role="note">${label.replace(/[<>&]/g,c=>`&#${c.charCodeAt(0)};`)}</span>`:''}`;el.append(tpl.content);
   const q=<T extends HTMLElement>(a:string)=>el.querySelector<T>(`[data-action="${a}"]`)!;
   const gene=q<HTMLInputElement>('gene'),mode=q<HTMLSelectElement>('mode'),th=q<HTMLInputElement>('thresholds'),color=q<HTMLSelectElement>('color'),prop=q<HTMLInputElement>('proportional'),sort=q<HTMLSelectElement>('sort'),filt=q<HTMLInputElement>('filter'),list=el.querySelector('datalist')!;
   const on=(e:HTMLElement,t:string,f:()=>void)=>e.addEventListener(t,f,sg);

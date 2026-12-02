@@ -44,6 +44,11 @@
       "svelte": "./dist/svelte/AlignmentViewer.svelte",
       "default": "./dist/svelte/AlignmentViewer.svelte"
     },
+    "./svelte/GenomeViewer.svelte": {
+      "types": "./dist/svelte/GenomeViewer.svelte.d.ts",
+      "svelte": "./dist/svelte/GenomeViewer.svelte",
+      "default": "./dist/svelte/GenomeViewer.svelte"
+    },
     "./vue": {
       "types": "./dist/vue.d.ts",
       "default": "./dist/vue.js"
@@ -56,9 +61,31 @@
       "types": "./dist/pavi.d.ts",
       "default": "./dist/pavi.js"
     },
+    "./genome": {
+      "types": "./dist/genome.d.ts",
+      "default": "./dist/genome.js"
+    },
+    "./genome/react": {
+      "types": "./dist/genome-react.d.ts",
+      "default": "./dist/genome-react.js"
+    },
+    "./genome/svelte": {
+      "types": "./dist/genome-svelte.d.ts",
+      "default": "./dist/genome-svelte.js"
+    },
+    "./genome/vue": {
+      "types": "./dist/genome-vue.d.ts",
+      "default": "./dist/genome-vue.js"
+    },
+    "./genome/element": {
+      "types": "./dist/genome-element.d.ts",
+      "default": "./dist/genome-element.js"
+    },
     "./worker.js": "./dist/worker.js",
     "./msa-canvas.global.js": "./dist/msa-canvas.global.js",
     "./msa-canvas.worker.js": "./dist/msa-canvas.worker.js",
+    "./genome-worker.js": "./dist/genome-worker.js",
+    "./msa-genome.global.js": "./dist/msa-genome.global.js",
     "./style.css": "./dist/style.css",
     "./style.inline.css": "./dist/style.inline.css",
     "./config.schema.json": "./config/viewer-config.schema.json",
@@ -70,7 +97,9 @@
   "sideEffects": [
     "**/*.css",
     "./dist/element.js",
-    "./dist/msa-canvas.global.js"
+    "./dist/msa-canvas.global.js",
+    "./dist/genome-element.js",
+    "./dist/msa-genome.global.js"
   ],
   "scripts": {
     "dev": "vite --host 127.0.0.1",

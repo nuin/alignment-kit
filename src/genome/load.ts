@@ -9,7 +9,7 @@ import type {Cohort,SampleInput} from './types';
 export interface CoverageEntry{name?:string;regions:GenomeInput;thresholds?:GenomeInput}
 export interface GenomeSources{coverage:CoverageEntry[]|FileList|GenomeInput;targets?:GenomeInput;genes?:GenomeInput;variants?:{vcf:GenomeInput;index?:GenomeInput};pedigree?:GenomeInput;fetchInit?:RequestInit}
 export interface VariantResult{block:VariantBlock;total:number;warnings:string[]}
-export interface Vcf{header:VcfHeader;src?:ByteSource;index?:TabixIndex;lines?:string[]}
+interface Vcf{header:VcfHeader;src?:ByteSource;index?:TabixIndex;lines?:string[]}
 /** Open VCF state of one GenomeWorker (or of the worker script); `gen` numbers loads so a superseded or cancelled load installs nothing. */
 export interface Session{vcf?:Vcf;gen:number}
 export const newSession=():Session=>({gen:0});

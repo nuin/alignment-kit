@@ -1,14 +1,21 @@
 {
-  "index.js": 116736,
-  "react.js": 116736,
-  "svelte.js": 116736,
+  "index.js": 118784,
+  "react.js": 118784,
+  "svelte.js": 118784,
   "pavi.js": 12800,
-  "element.js": 117760,
-  "vue.js": 116736,
-  "worker.js": 15360,
+  "element.js": 119808,
+  "vue.js": 118784,
+  "worker.js": 16384,
   "msa-canvas.global.js": 101376,
   "msa-canvas.worker.js": 10752,
   "style.css": 7680,
   "style.inline.css": 143360,
-  "template.html": 245760
+  "template.html": 245760,
+  "genome.js": 54272,
+  "genome-react.js": 55296,
+  "genome-svelte.js": 55296,
+  "genome-vue.js": 55296,
+  "genome-element.js": 55296,
+  "genome-worker.js": 12288,
+  "msa-genome.global.js": 28672
 }
