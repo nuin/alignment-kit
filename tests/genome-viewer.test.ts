@@ -103,3 +103,53 @@ it('applies options, sort keys, scroll state and pre-load calls',async()=>{
   await u.setState({x:5,y:3,sort:'name',descending:true,filter:'',pinned:null,selected:[]});expect(u.getState()).toMatchObject({x:5,y:3,sort:'name',descending:true});
   u.setOptions({mode:'variant'});await Promise.resolve();expect(u.getState().mode).toBe('depth');
 });
+const stub=(n:number,ns:number,total=n)=>({total,warnings:[] as string[],block:{pos:Int32Array.from({length:n},(_,i)=>1000+i),ref:Array(n).fill('A'),alt:Array(n).fill('C'),id:Array(n).fill('.'),gt:new Uint8Array(n*ns).fill(2),dp:new Int32Array(n*ns).fill(30),gq:new Int32Array(n*ns).fill(50),ad:Array(n*ns).fill('10,10')}});
+const g2="chr1\tx\texon\t1\t10\t.\t+\t.\tgene_id \"X\"; transcript_id \"TX\"; gene_name \"X\";\nchr1\tx\texon\t11\t20\t.\t+\t.\tgene_id \"Y\"; transcript_id \"TY\"; gene_name \"Y\";\n";
+const widen=(ns:number)=>'#chrom\tstart\tend\tname\t'+Array.from({length:ns},(_,i)=>'q'+i).join('\t')+'\nchr1\t0\t10\tx\t'+Array(ns).fill(5).join('\t')+'\nchr1\t10\t20\ty\t'+Array(ns).fill(7).join('\t')+'\n';
+it('handles 5,000 variants x 30 samples, truncation and the no-transcript fallback',async()=>{
+  const {v}=await make({coverage:widen(30),genes:g2}),w:string[][]=[];v.on('warning',x=>w.push(x));
+  const sp=vi.spyOn(GenomeWorker.prototype,'variants').mockResolvedValue(stub(5000,30,6000) as any);
+  await v.showGenes(['x']);await v.setMode('variant');
+  expect(sp).toHaveBeenCalledWith('chr1',0,10,5000);
+  expect(v.exportTsv().trim().split('\n')[0].split('\t')).toHaveLength(5001);
+  expect(w.some(x=>x.includes('6000 variants in range, showing the first 5000'))).toBe(true);
+  sp.mockRestore();
+});
+it('concatenates several genes and truncates above the cap',async()=>{
+  const {v}=await make({coverage:widen(2),genes:g2}),sp=vi.spyOn(GenomeWorker.prototype,'variants').mockResolvedValue(stub(3000,2) as any);
+  await v.showGenes(['x','y']);await v.setMode('variant');
+  expect(sp).toHaveBeenCalledTimes(2);expect(v.exportTsv().trim().split('\n')[0].split('\t')).toHaveLength(5001);
+  sp.mockRestore();
+});
+it('emits variant details on a cell click in variant mode',async()=>{
+  const {v,el}=await make({coverage:cov(),targets:targets(),genes:gtf,variants:{vcf:blob('small.vcf.gz'),index:blob('small.vcf.gz.tbi')}}),cells:any[]=[];v.on('cellclick',c=>cells.push(c));
+  await v.showGenes(['BRCA1']);await v.setMode('variant');
+  (el.querySelector('.ak-genome > div:nth-child(4)') as HTMLElement).dispatchEvent(new MouseEvent('click',{clientX:2,clientY:2,bubbles:true}));
+  expect(cells[0].variant).toMatchObject({pos:expect.any(Number),ref:expect.any(String)});expect(cells[0].sample).toBe('s1');
+});
+it('leaves state untouched when setState fails, treats an empty gene list as null, and reports draw errors',async()=>{
+  const {v}=await make(),before=v.getState();
+  await expect(v.setState({mode:'variant',sort:'mean',filter:'s1',pinned:'s2'})).rejects.toThrow('Variant mode needs a gene selection.');
+  expect(v.getState()).toEqual(before);
+  await v.showGenes(['G2']);await v.showGenes([]);expect(v.getState().genes).toBeNull();
+  const sel:string[][]=[];v.on('selectionchange',x=>sel.push(x));await v.setState({selected:['s1','zz'],pinned:'zz'});
+  expect(v.getState()).toMatchObject({selected:['s1'],pinned:null});expect(sel).toEqual([['s1']]);
+  const errs:Error[]=[];v.on('error',e=>errs.push(e));
+  const {MatrixRenderer}=await import('../src/genome/renderer');const sp=vi.spyOn(MatrixRenderer.prototype,'matrix').mockImplementation(()=>{throw new Error('boom');});
+  v.setThresholds([7]);await new Promise(r=>setTimeout(r,60));expect(errs[0]?.message).toBe('boom');sp.mockRestore();
+});
+it('falls back to column intervals when the gene model has no transcript',async()=>{
+  const {v}=await make({coverage:widen(2),genes:g2}),sp=vi.spyOn(GenomeWorker.prototype,'variants').mockResolvedValue(stub(3,2) as any);
+  v.getCohort()!.genes!.clear();await v.showGenes(['Y']);await v.setMode('variant');
+  expect(sp).toHaveBeenCalledWith('chr1',10,20,5000);sp.mockRestore();
+});
+it('builds a cell for a variant outside any column, labels ids, and reports PNG failures',async()=>{
+  const {v,el}=await make({coverage:widen(2),genes:g2}),cells:any[]=[],s=stub(2,2);s.block.pos=Int32Array.from([500,5]);s.block.id=['rs1','.'];
+  const sp=vi.spyOn(GenomeWorker.prototype,'variants').mockResolvedValue(s as any);v.on('cellclick',c=>cells.push(c));
+  await v.showGenes(['X']);await v.setMode('variant');
+  expect(v.exportTsv().split('\n')[0]).toMatch(/var:rs1 chr1:500-500\tvar:A>C chr1:5-5/);
+  (el.querySelector('.ak-genome > div:nth-child(4)') as HTMLElement).dispatchEvent(new MouseEvent('click',{clientX:2,clientY:2,bubbles:true}));
+  expect(cells[0]).toMatchObject({depth:NaN,variant:{id:'rs1'}});
+  const tb=vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(function(cb:any){cb(null);});
+  await expect(v.exportPng()).rejects.toThrow('PNG export failed.');tb.mockRestore();sp.mockRestore();
+});

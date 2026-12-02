@@ -16,11 +16,12 @@ type Ev=keyof GenomeEvents;
 interface Vars{block:VariantBlock;contigs:string[]}
 const SW=200,GH=36,CH=28,GT=['./.','0/0','0/1','1/1','filtered'],CAP=5000;
 const abort=(e:unknown)=>(e as Error)?.name==='AbortError';
+const cat=<T>(d:T[],a:ArrayLike<T>)=>{for(let i=0;i<a.length;i++)d.push(a[i]);};
 const dedupe=(a:string[])=>[...new Set(a)];
 function concat(parts:Vars[],ns:number):Vars{
   const n=parts.reduce((s,p)=>s+p.block.pos.length,0),pos=new Int32Array(n),gt=new Uint8Array(n*ns),dp=new Int32Array(n*ns),gq=new Int32Array(n*ns),ref:string[]=[],alt:string[]=[],id:string[]=[],ad:string[]=[],contigs:string[]=[];
   let o=0;
-  for(const p of parts){const b=p.block;pos.set(b.pos,o);gt.set(b.gt,o*ns);dp.set(b.dp,o*ns);gq.set(b.gq,o*ns);ref.push(...b.ref);alt.push(...b.alt);id.push(...b.id);ad.push(...b.ad);contigs.push(...p.contigs);o+=b.pos.length;}
+  for(const p of parts){const b=p.block;pos.set(b.pos,o);gt.set(b.gt,o*ns);dp.set(b.dp,o*ns);gq.set(b.gq,o*ns);cat(ref,b.ref);cat(alt,b.alt);cat(id,b.id);cat(ad,b.ad);cat(contigs,p.contigs);o+=b.pos.length;}
   return {block:{pos,ref,alt,id,gt,dp,gq,ad},contigs};
 }
 const raf=(f:()=>void):number=>typeof requestAnimationFrame==='function'?requestAnimationFrame(f):(setTimeout(f,16) as unknown as number);
@@ -94,8 +95,8 @@ export class GenomeViewer {
   showGenes(symbols:string[]|null):Promise<void>{return this.apply(symbols,this.st.mode);}
   setMode(m:'depth'|'variant'):Promise<void>{return this.apply(this.st.genes,m);}
   private async apply(symbols:string[]|null,mode:'depth'|'variant'):Promise<void>{
-    const c=this.cohort;
-    if(mode==='variant'&&!symbols?.length){
+    const c=this.cohort;if(symbols&&!symbols.length)symbols=null;
+    if(mode==='variant'&&!symbols){
       if(this.st.mode==='variant'&&symbols===null&&this.st.genes){this.emit('warning',['Variant mode needs a gene selection; back to depth mode.']);mode='depth';symbols=null;}
       else throw new Error('Variant mode needs a gene selection.');
     }
@@ -123,7 +124,7 @@ export class GenomeViewer {
       if(t){contig=t.contig;s=Math.min(...t.exons.map(x=>x[0]));e=Math.max(...t.exons.map(x=>x[1]));}
       else{const own=cols.filter(j=>c.columns[j].gene===g).map(j=>c.columns[j].interval);contig=own[0].contig;s=Math.min(...own.map(x=>x.start));e=Math.max(...own.map(x=>x.end));}
       const r=await this.worker.variants(contig,s,e,CAP);if(my!==this.rev)return undefined;
-      total+=r.total;w.push(...r.warnings);parts.push({block:r.block,contigs:Array.from(r.block.pos,()=>contig)});
+      total+=r.total;cat(w,r.warnings);parts.push({block:r.block,contigs:Array.from(r.block.pos,()=>contig)});
     }
     let v=concat(parts,c.samples.length);
     if(v.block.pos.length>CAP){const k=CAP,ns=c.samples.length,b=v.block;v={block:{pos:b.pos.slice(0,k),ref:b.ref.slice(0,k),alt:b.alt.slice(0,k),id:b.id.slice(0,k),gt:b.gt.slice(0,k*ns),dp:b.dp.slice(0,k*ns),gq:b.gq.slice(0,k*ns),ad:b.ad.slice(0,k*ns)},contigs:v.contigs.slice(0,k)};}
@@ -136,7 +137,7 @@ export class GenomeViewer {
     this.st.thresholds=n;this.restats();this.refresh();
   }
   setOptions(o:Partial<GenomeViewerOptions>):void{
-    const {thresholds,mode,...rest}=o;Object.assign(this.opts,rest);
+    const {thresholds,mode,worker:_w,workerUrl:_u,...rest}=o;Object.assign(this.opts,rest);
     if(o.theme)this.root.dataset.theme=o.theme;
     if(thresholds)this.setThresholds(thresholds);
     if(mode&&mode!==this.st.mode)this.setMode(mode).catch(()=>{});
@@ -152,11 +153,12 @@ export class GenomeViewer {
   getState():GenomeState{const s=this.st;return {...s,genes:s.genes&&[...s.genes],thresholds:[...s.thresholds],selected:[...s.selected]};}
   async setState(s:Partial<GenomeState>):Promise<void>{
     const st=this.st;
+    if(s.genes!==undefined||s.mode)await this.apply(s.genes!==undefined?s.genes:st.genes,s.mode??st.mode);
     if(s.thresholds){const n=cleanThresholds(s.thresholds);if(n.length)st.thresholds=n;}
     if(s.sort)st.sort=s.sort;if(s.descending!==undefined)st.descending=s.descending;if(s.filter!==undefined)st.filter=s.filter;
-    if(s.pinned!==undefined)st.pinned=s.pinned;if(s.selected)st.selected=[...s.selected];
+    if(s.pinned!==undefined)st.pinned=s.pinned!==null&&this.cohort?.samples.includes(s.pinned)?s.pinned:null;
+    if(s.selected){const have=new Set(this.cohort?.samples||[]),n=dedupe(s.selected).filter(x=>have.has(x));if(n.join('\0')!==st.selected.join('\0')){st.selected=n;this.emit('selectionchange',[...n]);}}
     this.restats();this.reorder();
-    if(s.genes!==undefined||s.mode)await this.apply(s.genes!==undefined?s.genes:st.genes,s.mode??st.mode);
     if(s.x!==undefined||s.y!==undefined){if(s.x!==undefined)st.x=s.x;if(s.y!==undefined)st.y=s.y;this.scroll.scrollLeft=st.x;this.scroll.scrollTop=st.y;}
     this.refresh();
   }
