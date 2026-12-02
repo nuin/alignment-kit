@@ -18,7 +18,7 @@ export function svgOf(shapes: RibbonShape[], w: number, h: number, o: { dark: bo
 }
 export const svgName = (target: string, start: number, end: number) => `synteny_${target.replace(/[^\w.-]+/g, '_')}_${start + 1}-${end}.svg`;
 const TP = ['P', 'S', 'I', 'i'];
-/** PAF lines for the given record indexes. Match count and block length are rebuilt from the identity and the target span. */
+/** PAF lines for the given record indexes. Match count and block length are rebuilt from the identity and the target span, so a re-parsed file takes its identity from those two columns and a gapped record gets a block length equal to its target span, not the original value. */
 export function pafOf(r: Records, ids: ArrayLike<number>, target: ContigTable, query: ContigTable): string {
   const nm = (t: ContigTable, c: number) => t.genome[c].includes('#') ? `${t.genome[c]}#${t.name[c]}` : t.name[c], out: string[] = [];
   for (let k = 0; k < ids.length; k++) {
@@ -27,9 +27,12 @@ export function pafOf(r: Records, ids: ArrayLike<number>, target: ContigTable, q
   }
   return out.length ? out.join('\n') + '\n' : '';
 }
+/** Largest canvas area in pixels; Safari refuses canvases above 16,777,216 pixels. */
+export const PNG_MAX_PIXELS = 16777216;
 export interface PngLayer { y: number; h: number; draw: (c: HTMLCanvasElement) => void }
 /** Draws each layer on its own canvas at `scale` device pixels per CSS pixel, stacks them on one canvas and encodes it. */
 export function pngOf(w: number, h: number, scale: 1 | 2 | 3, bg: string, layers: PngLayer[]): Promise<Blob> {
+  if (w * scale * h * scale > PNG_MAX_PIXELS) return Promise.reject(new Error(`PNG export at ${scale}x would be ${w * scale}x${h * scale} pixels; use a smaller scale or a narrower window.`));
   const out = document.createElement('canvas'), ctx = out.getContext('2d');
   if (!ctx) return Promise.reject(new Error('Canvas is not available.'));
   out.width = w * scale; out.height = h * scale; ctx.fillStyle = bg; ctx.fillRect(0, 0, out.width, out.height);

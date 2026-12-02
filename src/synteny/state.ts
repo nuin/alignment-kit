@@ -1,5 +1,5 @@
 import type { WorkerSource } from '../types';
-interface SyntenyDataset { name: string; target: string; query: string; alignments: string; targetFai?: string; queryFai?: string; targetBed?: string[]; queryBed?: string[]; targetFasta?: string; queryFasta?: string }
+export interface SyntenyDataset { name: string; target: string; query: string; alignments: string; targetFai?: string; queryFai?: string; targetBed?: string[]; queryBed?: string[]; targetFasta?: string; queryFasta?: string }
 export interface SyntenyViewerOptions { worker?: boolean; workerUrl?: WorkerSource; fetchInit?: RequestInit; allowOrigins?: string[]; theme?: 'light' | 'dark' | 'auto'; layout?: 'centered' | 'own'; opacity?: 'relative' | 'absolute'; palette?: 'default' | 'colorblind'; idFloor?: number; maxBedItems?: number; hash?: boolean; manifest?: SyntenyDataset[]; label?: string }
 /** `minId` is a fraction from 0 to 1; `start` is 0-based and `end` exclusive, both on the target contig. */
 export interface SyntenyState { dataset: string | null; targetGenome: string; queryGenome: string; target: string; queries: string[] | 'all'; start: number; end: number; layout: 'centered' | 'own'; opacity: 'relative' | 'absolute'; minId: number; minLen: number; strand: 0 | 1 | -1; flipped: string[]; inverted: boolean }

@@ -36,6 +36,8 @@ export class SyntenyWorker {
   private next = 0;
   private ses = newSession();
   constructor(private source?: WorkerSource, private enabled = true, private net?: Net) {}
+  /** New fetch options and origin rules; they apply from the next `open`. */
+  setNet(n?: Net) { this.net = n; }
   private job<T>(kind: Kind, key: string, payload: Record<string, unknown>, fallback: (progress?: (b: number) => void) => Promise<T>, progress?: (bytes: number) => void, replace = false): Promise<T> {
     if (replace) this.drop(key);
     return new Promise<T>((resolve, reject) => {

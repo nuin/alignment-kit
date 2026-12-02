@@ -37,13 +37,13 @@ export class SyntenyViewer {
   private worker: SyntenyWorker; private rr = new RibbonRenderer(); private dr = new DotPlotRenderer();
   private st: SyntenyState; private info: OpenResult | null = null; private summary: PairSummary | null = null; private win: Win | null = null; private rows: QueryRow[] = []; private hiddenRows = 0; private H = MM + RIB + 40; private lw = 0;
   private bed: { t: BedFeature[][]; q: BedFeature[][] } = { t: [], q: [] }; private src: SyntenyLoad | null = null; private dot: { key: string; sum: PairSummary } | null = null;
-  private hover = -1; private selLine = -1; private frame = 0; private disposed = false; private rev = 0; private wrev = 0; private warnings: string[] = []; private pending: HashState | null = null; private hashTimer?: ReturnType<typeof setTimeout>;
+  private hover = -1; private selLine = -1; private frame = 0; private disposed = false; private rev = 0; private wrev = 0; private warnings: string[] = []; private pending: HashState | null = null; private hashUrl = ''; private hashTimer?: ReturnType<typeof setTimeout>;
   private ro?: ResizeObserver; private listeners = new Map<Ev, Set<(e: any) => void>>(); private off: (() => void)[] = [];
   constructor(element: HTMLElement, options: SyntenyViewerOptions = {}) {
     this.element = element; this.opts = { palette: 'default', idFloor: 0.9, theme: 'auto', ...options }; this.st = defaultState(options);
     this.worker = new SyntenyWorker(options.workerUrl, options.worker !== false, { fetchInit: options.fetchInit, allowOrigins: options.allowOrigins });
     const r = this.root; r.className = 'ak-viewer ak-synteny'; r.dataset.theme = this.opts.theme; r.setAttribute('role', 'region'); r.setAttribute('aria-label', options.label ?? 'Synteny view');
-    this.stage.className = 'ak-synteny-stage'; this.stage.style.cssText = 'position:relative;transition:opacity 750ms;opacity:0';
+    this.stage.className = 'ak-synteny-stage'; this.stage.style.cssText = `position:relative;transition:opacity ${typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 750}ms;opacity:0`;
     this.cv.tk.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none'; this.cv.rb.style.cssText = 'display:block;touch-action:none;cursor:grab';
     this.cv.rb.setAttribute('role', 'img'); this.cv.rb.setAttribute('aria-label', 'Synteny ribbons between the target and query contigs');
     for (const k of ['mm', 'tk', 'st', 'dp'] as const) this.cv[k].setAttribute('aria-hidden', 'true');
@@ -67,9 +67,9 @@ export class SyntenyViewer {
     if (h.layout) this.st.layout = h.layout; if (h.opacity) this.st.opacity = h.opacity;
     if (h.url) {
       let ok = false; try { const o = new URL(h.url, location.href).origin; ok = o === location.origin || !!this.opts.allowOrigins?.includes(o); } catch { /* not a URL */ }
-      if (ok) queueMicrotask(() => { this.load({ alignments: { url: h.url as string } }).catch(() => {}); });
+      if (ok) queueMicrotask(() => { this.hashUrl = h.url as string; this.load({ alignments: { url: h.url as string } }).catch(() => {}); });
       else queueMicrotask(() => this.warn('URL not in allowed origins'));
-    }
+    } else if (h.dataset && this.opts.manifest?.some(d => d.name === h.dataset)) queueMicrotask(() => { this.loadDataset(h.dataset as string).catch(() => {}); });
   }
   private tIdx(): number { const i = this.info; if (!i) return -1; for (let k = 0; k < i.target.name.length; k++) if (i.target.genome[k] === this.st.targetGenome && i.target.name[k] === this.st.target) return k; return -1; }
   private find(side: 't' | 'q', name: string): number {
@@ -85,6 +85,7 @@ export class SyntenyViewer {
   }
   /** Opens an alignment and shows the contig of the first genome pair with the most aligned bases. */
   async load(s: SyntenyLoad): Promise<void> {
+    if (this.hashUrl && (s.alignments as { url?: string })?.url !== this.hashUrl) this.hashUrl = '';
     const rev = ++this.rev; this.wrev++; this.warnings = []; this.warnBox.hidden = true; this.warnBox.textContent = '';
     try {
       const res = await this.worker.open({ alignments: s.alignments, targetFai: s.targetFai, queryFai: s.queryFai, targetName: s.targetName, queryName: s.queryName });
@@ -102,7 +103,7 @@ export class SyntenyViewer {
   }
   async loadDataset(name: string): Promise<void> {
     const d = this.opts.manifest?.find(x => x.name === name); if (!d) throw new Error(`Unknown dataset "${name}".`);
-    this.st.dataset = name;
+    this.st.dataset = name; this.hashUrl = '';
     await this.load({ alignments: d.alignments, targetFai: d.targetFai, queryFai: d.queryFai, targetName: d.target, queryName: d.query, targetBed: d.targetBed, queryBed: d.queryBed, targetFasta: d.targetFasta, queryFasta: d.queryFasta });
   }
   getState(): SyntenyState { const s = this.st; return { ...s, queries: s.queries === 'all' ? 'all' : [...s.queries], flipped: [...s.flipped] }; }
@@ -130,7 +131,7 @@ export class SyntenyViewer {
   }
   private setRange(start: number, end: number, wait = false): Promise<void> {
     const before = `${this.st.target}:${this.st.start}-${this.st.end}`; this.st.start = start; this.st.end = end; this.layoutRows(); this.afterChange(before);
-    const p = this.refresh(); return wait ? p : Promise.resolve();
+    const p = this.refresh(); if (wait) return p; p.catch(() => {}); return Promise.resolve();
   }
   private tLen(): number { return this.info?.target.len[this.tIdx()] ?? 0; }
   zoom(factor: number, at = 0.5): void {
@@ -146,8 +147,8 @@ export class SyntenyViewer {
     const k = this.find('t', contig); if (k < 0) throw new Error(`Unknown target contig "${contig}".`);
     const before = `${this.st.target}:${this.st.start}-${this.st.end}`; this.st.target = (this.info as OpenResult).target.name[k]; this.st.start = 0; this.st.end = (this.info as OpenResult).target.len[k]; this.win = null; this.rows = []; this.afterChange(before); await this.refresh();
   }
-  async setQueries(q: string[] | 'all'): Promise<void> { this.st.queries = q === 'all' ? 'all' : [...q]; this.layoutRows(); this.afterChange(`${this.st.target}:${this.st.start}-${this.st.end}`); this.schedule(); }
-  flip(query: string): void { const f = this.st.flipped, k = f.indexOf(query); if (k >= 0) f.splice(k, 1); else f.push(query); this.layoutRows(); this.afterChange(this.regionKey()); }
+  async setQueries(q: string[] | 'all'): Promise<void> { if (q !== 'all') for (const n of q) if (this.find('q', n) < 0) throw new Error(`Unknown query contig "${n}".`); this.st.queries = q === 'all' ? 'all' : [...q]; this.layoutRows(); this.afterChange(`${this.st.target}:${this.st.start}-${this.st.end}`); this.schedule(); }
+  flip(query: string): void { if (this.find('q', query) < 0) throw new Error(`Unknown query contig "${query}".`); const f = this.st.flipped, k = f.indexOf(query); if (k >= 0) f.splice(k, 1); else f.push(query); this.layoutRows(); this.afterChange(this.regionKey()); }
   invert(on?: boolean): void { this.st.inverted = on ?? !this.st.inverted; this.layoutRows(); this.afterChange(this.regionKey()); }
   private regionKey() { return `${this.st.target}:${this.st.start}-${this.st.end}`; }
   setFilters(f: { minId?: number; minLen?: number; strand?: 0 | 1 | -1 }): void {
@@ -158,13 +159,15 @@ export class SyntenyViewer {
     const { worker: _w, workerUrl: _u, ...rest } = o; Object.assign(this.opts, rest);
     if (o.layout) { this.st.layout = o.layout; this.layoutRows(); } if (o.opacity) this.st.opacity = o.opacity;
     if (o.theme) this.root.dataset.theme = o.theme;
+    if (o.label !== undefined) this.root.setAttribute('aria-label', o.label || 'Synteny view');
+    if ('fetchInit' in o || 'allowOrigins' in o) this.worker.setNet({ fetchInit: this.opts.fetchInit, allowOrigins: this.opts.allowOrigins });
     this.afterChange(this.regionKey());
   }
-  /** `chr:start-end` (1-based, commas allowed), a contig name, or a BED feature name, on either side. A query region moves the target to the aligned region. */
+  /** `chr:start-end` (1-based, commas allowed), a contig name, or a BED feature name, on either side; a name on both sides is read as the target unless prefixed `query:` (or `target:`). A query region moves the target to the aligned region. */
   async goto(region: string): Promise<void> {
-    const r = parseRegion(region), i = this.info; if (!r) throw new Error(`Cannot read region "${region}".`); if (!i) throw new Error('No alignment is open.');
-    let side: 't' | 'q' = 't', k = this.find('t', r.name), s = r.start, e = r.end;
-    if (k < 0) { k = this.find('q', r.name); side = 'q'; }
+    const pre = /^(target|query):(?=.)/.exec(region.trim()), r = parseRegion(pre ? region.trim().slice(pre[0].length) : region), i = this.info; if (!r) throw new Error(`Cannot read region "${region}".`); if (!i) throw new Error('No alignment is open.');
+    let side: 't' | 'q' = pre?.[1] === 'query' ? 'q' : 't', k = this.find(side, r.name), s = r.start, e = r.end;
+    if (k < 0 && !pre) { k = this.find('q', r.name); side = 'q'; }
     if (k < 0) {
       const low = r.name.toLowerCase(); for (const [sd, beds] of [['t', this.bed.t], ['q', this.bed.q]] as const) for (const fs of beds) { const f = fs.find(x => x.name.toLowerCase() === low); if (f && k < 0) { const c = this.find(sd, f.contig); if (c >= 0) { k = c; side = sd; s = f.start; e = f.end; } } }
     }
@@ -241,16 +244,16 @@ export class SyntenyViewer {
   }
   private local(e: MouseEvent, el: HTMLElement) { const b = el.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
   private pointers() {
-    const rb = this.cv.rb, dp = this.cv.dp; let drag: { x: number; start: number; end: number; moved: boolean } | null = null, dot: ReturnType<DotPlotRenderer['hit']> = null;
+    const rb = this.cv.rb, dp = this.cv.dp; let moved = false, drag: { x: number; start: number; end: number; moved: boolean } | null = null, dot: ReturnType<DotPlotRenderer['hit']> = null;
     const on = (el: HTMLElement, t: string, f: (e: any) => void, o?: AddEventListenerOptions) => { el.addEventListener(t, f, o); this.off.push(() => el.removeEventListener(t, f)); };
-    on(rb, 'pointerdown', (e: PointerEvent) => { if (!this.info) return; drag = { x: e.clientX, start: this.st.start, end: this.st.end, moved: false }; rb.setPointerCapture?.(e.pointerId); });
+    on(rb, 'pointerdown', (e: PointerEvent) => { if (!this.info) return; moved = false; drag = { x: e.clientX, start: this.st.start, end: this.st.end, moved: false }; rb.setPointerCapture?.(e.pointerId); });
     on(rb, 'pointermove', (e: PointerEvent) => {
       if (!this.info) return;
       if (drag) { const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true; if (drag.moved) { const span = drag.end - drag.start, len = this.tLen(), s = clamp(drag.start - dx * span / this.vw, 0, len - span); this.setRange(s, s + span); } return; }
       const p = this.local(e, rb), h = this.rr.hit(this.view(), p.x, p.y); if (h !== this.hover) { this.hover = h; this.schedule(); const d = this.detail(h); rb.title = d ? `${d.query}:${fmt(d.qStart + 1)}-${fmt(d.qEnd)} ${d.strand > 0 ? '+' : '-'} ${(d.identity * 100).toFixed(2)}%${d.estimate ? ' (estimate)' : ''}` : ''; }
     });
-    const up = () => { drag = null; }; on(rb, 'pointerup', up); on(rb, 'pointercancel', up);
-    on(rb, 'click', (e: MouseEvent) => { if (!this.info) return; const p = this.local(e, rb); this.select(this.rr.hit(this.view(), p.x, p.y)); });
+    const up = () => { moved = !!drag?.moved; drag = null; }; on(rb, 'pointerup', up); on(rb, 'pointercancel', up);
+    on(rb, 'click', (e: MouseEvent) => { if (moved) { moved = false; return; } if (!this.info) return; const p = this.local(e, rb); this.select(this.rr.hit(this.view(), p.x, p.y)); });
     on(rb, 'dblclick', (e: MouseEvent) => { if (!this.info) return; const p = this.local(e, rb), d = this.detail(this.rr.hit(this.view(), p.x, p.y)); if (d) this.emit('blockclick', d); });
     on(rb, 'wheel', (e: WheelEvent) => { if (!this.info) return; e.preventDefault(); const p = this.local(e, rb); this.zoom(Math.exp(-e.deltaY * 0.002), clamp(p.x / this.vw, 0, 1)); }, { passive: false });
     on(dp, 'pointerdown', (e: PointerEvent) => { if (!this.info) return; const p = this.local(e, dp); dot = this.dr.hit(this.dotView(), p.x, p.y); });
@@ -264,7 +267,7 @@ export class SyntenyViewer {
   }
   private hashSoon() {
     if (!this.opts.hash || typeof history === 'undefined' || this.disposed) return; clearTimeout(this.hashTimer);
-    this.hashTimer = setTimeout(() => { try { history.replaceState(null, '', `${location.pathname}${location.search}#${writeHash(this.st)}`); } catch { /* replaceState can be blocked */ } }, 500);
+    this.hashTimer = setTimeout(() => { try { history.replaceState(null, '', `${location.pathname}${location.search}#${writeHash(this.st, this.hashUrl)}`); } catch { /* replaceState can be blocked */ } }, 500);
   }
   private labels(w: number, h: number) {
     const i = this.info as OpenResult, bars: { x0: number; x1: number; y: number }[] = [], labels: { x: number; y: number; text: string }[] = [];

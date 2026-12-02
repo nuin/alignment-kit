@@ -149,4 +149,40 @@ describe('SyntenyViewer hash', () => {
     history.replaceState(null, '', '#url=' + encodeURIComponent('http://[bad'));
     const v4 = createSyntenyViewer(document.createElement('div'), { worker: false, hash: true }); await tick(); v4.destroy();
   });
+  it('a window failure on pan is reported as an error event, not an unhandled rejection', async () => {
+    const { v } = await mk(), errs: Error[] = [], un: unknown[] = [], h = (e: unknown) => { un.push(e); }; process.on('unhandledRejection', h);
+    v.on('error', e => errs.push(e)); (v as any).worker.window = () => Promise.reject(new Error('range failed'));
+    v.pan(0.1); v.zoom(2); await tick(60); process.off('unhandledRejection', h); expect(errs.map(e => e.message)).toContain('range failed'); expect(un).toEqual([]); v.destroy();
+  });
+  it('a drag-pan does not select the ribbon under the release point', async () => {
+    const { v, el } = await mk(), rb = el.querySelector('canvas[role=img]')!, sel: unknown[] = []; v.on('select', e => sel.push(e)); await v.goto('chr1:50,001-100,000');
+    rb.dispatchEvent(new MouseEvent('pointerdown', { clientX: 400 })); rb.dispatchEvent(new MouseEvent('pointermove', { clientX: 300 })); rb.dispatchEvent(new MouseEvent('pointerup')); rb.dispatchEvent(new MouseEvent('click', { clientX: 300, clientY: 1 }));
+    expect(sel).toEqual([]); rb.dispatchEvent(new MouseEvent('click', { clientX: 300, clientY: 1 })); expect(sel).toHaveLength(1); v.destroy();
+  });
+  it('goto reaches the query side by prefix when both genomes share contig names', async () => {
+    const same = paf.replace(/\tq1\t|^q1\t/gm, m => m.replace('q1', 'chr1')), { v } = await mk({}, { ...src, alignments: { text: same } });
+    await v.goto('query:chr1:1-8,000'); const s = v.getState(); expect(s.target).toBe('chr1'); await v.goto('chr1:1-100'); expect(v.getState()).toMatchObject({ start: 0, end: 100 });
+    await v.goto('target:chr2'); expect(v.getState().target).toBe('chr2'); await expect(v.goto('query:chr2')).rejects.toThrow('Unknown region'); v.destroy();
+  });
+  it('keeps the data url in the hash and loads a manifest dataset named in the hash', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); const f = vi.fn(async () => new Response(paf)); vi.stubGlobal('fetch', f);
+    history.replaceState(null, '', '#url=' + encodeURIComponent('/a.paf')); const v = createSyntenyViewer(document.createElement('div'), { worker: false, hash: true });
+    await vi.advanceTimersByTimeAsync(50); v.invert(true); vi.advanceTimersByTime(600); expect(new URLSearchParams(location.hash.slice(1)).get('url')).toBe('/a.paf'); v.destroy();
+    history.replaceState(null, '', '#dataset=d1&inv=1'); f.mockClear();
+    const v2 = createSyntenyViewer(document.createElement('div'), { worker: false, hash: true, manifest: [{ name: 'd1', target: 'T', query: 'Q', alignments: '/d1.paf' }] }); await vi.advanceTimersByTimeAsync(50);
+    expect(f).toHaveBeenCalled(); expect(v2.getState()).toMatchObject({ dataset: 'd1', inverted: true }); vi.advanceTimersByTime(600); expect(location.hash).toContain('dataset=d1'); expect(location.hash).not.toContain('url='); v2.destroy();
+  });
+  it('rejects flip and setQueries for unknown contigs and applies label and options', async () => {
+    const { v, el } = await mk(); expect(() => v.flip('nope')).toThrow('Unknown query contig'); await expect(v.setQueries(['q1', 'nope'])).rejects.toThrow('Unknown query contig'); expect(v.getState()).toMatchObject({ flipped: [], queries: 'all' });
+    v.flip('q2'); expect(v.getState().flipped).toEqual(['q2']); await v.setQueries(['q1']); expect(v.getState().queries).toEqual(['q1']);
+    const wn = vi.spyOn((v as any).worker, 'setNet'); v.setOptions({ label: 'Mine', allowOrigins: ['https://x.example'] }); expect(el.querySelector('.ak-synteny')!.getAttribute('aria-label')).toBe('Mine'); expect(wn).toHaveBeenCalledWith({ fetchInit: undefined, allowOrigins: ['https://x.example'] }); v.destroy();
+  });
+  it('drops the fade when reduced motion is requested', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }));
+    const el = document.createElement('div'), v = createSyntenyViewer(el, { worker: false }); expect((el.querySelector('.ak-synteny-stage') as HTMLElement).style.transition).toContain('0ms'); v.destroy();
+  });
+  it('pngOf refuses a canvas above the pixel cap', async () => {
+    const { pngOf } = await import('../src/synteny/export'); await expect(pngOf(2000, 1000, 3, '#fff', [])).rejects.toThrow('16'.length ? /pixels/ : '');
+    spy.mockReturnValue(null); await expect(pngOf(100, 100, 1, '#fff', [])).rejects.toThrow('Canvas is not available');
+  });
 });

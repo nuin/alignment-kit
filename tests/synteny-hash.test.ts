@@ -23,4 +23,9 @@ describe('parseRegion', () => {
     expect(parseRegion('a#b#c:5-9')).toEqual({ name: 'a#b#c', start: 4, end: 9 });
     expect(parseRegion('chr2:0-10')).toBeNull(); expect(parseRegion('chr2:9-5')).toBeNull(); expect(parseRegion('  ')).toBeNull();
   });
+  it('drops a field with a malformed percent escape instead of throwing', () => {
+    expect(() => readHash('#q=%25zz&fl=%25zz&t=chr1')).not.toThrow(); expect(readHash('q=%25zz&fl=%25zz&t=chr1')).toEqual({ target: 'chr1' });
+    expect(readHash('q=a%252Cb').queries).toEqual(['a,b']);
+  });
+  it('writes the data url when given', () => { expect(new URLSearchParams(writeHash(defaultState(), '/a.paf')).get('url')).toBe('/a.paf'); expect(readHash(writeHash(defaultState(), '/a.paf')).url).toBe('/a.paf'); });
 });
