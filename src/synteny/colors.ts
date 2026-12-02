@@ -7,5 +7,4 @@ export function opacityFor(id: number, mode: 'relative' | 'absolute', min: numbe
   if (!(max > min)) return 0.6;
   return 0.5 + 0.2 * Math.min(1, Math.max(0, (id - min) / (max - min)));
 }
-export const idClassLabels = ['≥ 99.9%', '99 to 99.9%', '95 to 99%', '< 95%'];
 export const idClassOpacity = (c: number): number => ABS[c];
