@@ -3,7 +3,7 @@ import type { SyntenyViewer } from './viewer';
 let nid = 0;
 const esc = (s: string) => s.replace(/[<>&"]/g, c => `&#${c.charCodeAt(0)};`);
 const opt = (v: string, l: string) => `<option value="${esc(v)}">${esc(l)}</option>`;
-const fill = (s: HTMLSelectElement | HTMLDataListElement, vals: string[], mk: (v: string) => string) => { const k = vals.join('\n'); if (s.dataset.key === k) return false; s.dataset.key = k; s.innerHTML = vals.map(mk).join(''); return true; };
+const fill = (s: HTMLSelectElement | HTMLDataListElement, vals: string[], lab: (v: string) => string = v => v) => { const k = vals.join('\n'); if (s.dataset.key === k) return; s.dataset.key = k; s.replaceChildren(...vals.map(v => new Option(lab(v), v))); };
 /** Builds the toolbar bound to a viewer. Returns the element, a sync that mirrors viewer state into the controls, and a teardown. */
 export function buildToolbar(v: SyntenyViewer, label?: string, after?: () => void): { el: HTMLElement; sync: () => void; destroy: () => void } {
   const el = document.createElement('div'), ac = new AbortController(), sg = { signal: ac.signal }, id = ++nid; el.className = 'ak-toolbar ak-synteny-toolbar';
@@ -43,11 +43,11 @@ export function buildToolbar(v: SyntenyViewer, label?: string, after?: () => voi
   });
   function sync() {
     const s = v.getState(), i = v.getInfo(), man = v.getManifest(), h = el.ownerDocument.activeElement, has = !!i;
-    ds.closest('label')!.hidden = !man.length; fill(ds, man.map(d => d.name), n => opt(n, n)); if (man.length) ds.value = s.dataset ?? '';
+    ds.closest('label')!.hidden = !man.length; fill(ds, man.map(d => d.name)); if (man.length) ds.value = s.dataset ?? '';
     const uniq = (a: string[]) => [...new Set(a)];
-    fill(tg, uniq(i?.target.genome ?? []), n => opt(n, n || '(target)')); fill(qg, uniq(i?.query.genome ?? []), n => opt(n, n || '(query)')); tg.value = s.targetGenome; qg.value = s.queryGenome;
+    fill(tg, uniq(i?.target.genome ?? []), n => n || '(target)'); fill(qg, uniq(i?.query.genome ?? []), n => n || '(query)'); tg.value = s.targetGenome; qg.value = s.queryGenome;
     const names = (t: { genome: string[]; name: string[] } | undefined, g: string) => t ? t.name.filter((_, k) => t.genome[k] === g) : [];
-    fill(tl[0], names(i?.target, s.targetGenome), n => `<option value="${esc(n)}"></option>`); fill(tl[1], names(i?.query, s.queryGenome), n => `<option value="${esc(n)}"></option>`);
+    fill(tl[0], names(i?.target, s.targetGenome), () => ''); fill(tl[1], names(i?.query, s.queryGenome), () => '');
     if (h !== tc) tc.value = s.target; if (h !== qc) qc.value = s.queries === 'all' ? '' : s.queries.join(', ');
     lay.value = s.layout; op.value = s.opacity; if (h !== mi) mi.value = String(Math.round(s.minId * 1000) / 10); if (h !== ml) ml.value = String(s.minLen); st.value = String(s.strand); inv.setAttribute('aria-pressed', String(s.inverted));
     for (const e of el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input,select,button')) e.disabled = !has && e !== ds;
