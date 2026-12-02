@@ -22,6 +22,7 @@
     "src/synteny-worker.js",
     "src/synteny/synteny-worker.js",
     "src/synteny/prep.ts",
+    "src/synteny-msa.ts",
     "scripts/browser-benchmark-client.ts",
     "scripts/genome-benchmark-client.ts"
   ],

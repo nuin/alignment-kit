@@ -250,6 +250,13 @@ export class SyntenyViewer {
     const r = this.win?.rec, n = this.info; if (!r || !n || i < 0 || i >= r.n) return null;
     return { line: r.line[i], target: n.target.name[r.tc[i]], tStart: r.ts[i], tEnd: r.te[i], query: n.query.name[r.qc[i]], qStart: r.qs[i], qEnd: r.qe[i], strand: r.strand[i] >= 0 ? 1 : -1, identity: r.id[i], source: r.src[i], mapq: r.mapq[i], tp: r.tp[i], estimate: ESTIMATE.has(r.src[i]) };
   }
+  /** The record with PAF line `line` in the current window, its cigar and the FASTA sources, for `./synteny/msa`. */
+  async blockData(line: number): Promise<{ rec: SyntenyRecord; cig: { cg?: string; cs?: string } | null; net: Net; targetFasta?: GenomeInput; queryFasta?: GenomeInput; targetFai?: GenomeInput; queryFai?: GenomeInput }> {
+    const r = this.win?.rec; let i = -1; if (r) for (let k = 0; k < r.n; k++) if (r.line[k] === line) { i = k; break; }
+    const rec = i >= 0 ? this.detail(i) : null; if (!rec) throw new Error(`Record at line ${line} is not in view.`);
+    const s = this.src, cig = this.info?.cigar ? await this.worker.cigar(line) : null;
+    return { rec, cig, net: this.net(), targetFasta: s?.targetFasta, queryFasta: s?.queryFasta, targetFai: s?.targetFai, queryFai: s?.queryFai };
+  }
   private select(i: number) {
     const d = this.detail(i); this.selLine = d ? d.line : -1; this.emit('select', d); this.schedule();
     if (d) { const s = this.src, why = !this.info?.cigar ? 'This alignment has no CIGAR strings.' : !s?.targetFasta || !s.queryFasta ? 'Load target and query FASTA files to open the alignment.' : ''; fillDetail(this.detailEl, d, why, () => this.emit('blockclick', d), () => this.select(-1)); } else emptyDetail(this.detailEl);
