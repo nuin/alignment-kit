@@ -216,3 +216,22 @@ it('uses letters instead of dots when the reference row is neither pinned nor fi
   viewer.setOptions({colorMode:'consensus-matches'});expect(v.view().matchDots).toBe(true);
   viewer.setOptions({colorMode:'all'});viewer.setFilter('');expect(v.view().matchDots).toBe(true);
 });
+it('compares options deeply for plain data and by identity otherwise',async()=>{
+  const {sameOptions}=await import('../src/lifecycle');
+  expect(sameOptions({a:[1,{b:2}]},{a:[1,{b:2}]})).toBe(true);
+  expect(sameOptions({a:new Uint8Array(1)},{a:new Uint8Array(1)})).toBe(false);
+  expect(sameOptions({a:1},{a:1,b:2})).toBe(false);
+});
+it('exports a constructible ElementBase when HTMLElement is undefined',async()=>{
+  vi.resetModules();const saved=globalThis.HTMLElement;vi.stubGlobal('HTMLElement',undefined);
+  try{const {ElementBase}=await import('../src/lifecycle');expect(typeof ElementBase).toBe('function');expect(()=>new (ElementBase as unknown as new()=>object)()).not.toThrow();}
+  finally{vi.stubGlobal('HTMLElement',saved);}
+});
+it('prepareCanvas sizes the canvas by the clamped pixel ratio',async()=>{
+  const {pixelRatio,prepareCanvas}=await import('../src/canvas');
+  Object.defineProperty(window,'devicePixelRatio',{value:5,configurable:true});expect(pixelRatio()).toBe(3);
+  Object.defineProperty(window,'devicePixelRatio',{value:0,configurable:true});expect(pixelRatio()).toBe(1);
+  const c=document.createElement('canvas'),ctx={setTransform:vi.fn(),clearRect:vi.fn()};c.getContext=(()=>ctx) as never;
+  Object.defineProperty(window,'devicePixelRatio',{value:2,configurable:true});
+  expect(prepareCanvas(c,10.4,5)).toBe(ctx);expect([c.width,c.height,c.style.width]).toEqual([20,10,'10px']);expect(ctx.setTransform).toHaveBeenCalledWith(2,0,0,2,0,0);
+});
