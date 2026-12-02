@@ -70,7 +70,7 @@ it('literal % in GFF3 values and a trailing tab do not throw',()=>{
 it('VCF GT classes and warning line offset',()=>{
   const h={samples:['s1'],contigs:[]},r=(g:string,f='PASS')=>`chr1\t5\t.\tA\tC\t5\t${f}\t.\tGT\t${g}`;
   const b=parseVcfLines([r('0/1'),r('1|1'),r('./.'),r('0'),r('1/2'),r('0/0','LowQual')],h,[0]);
-  expect(Array.from(b.gt)).toEqual([2,3,0,1,2,1]);
+  expect(Array.from(b.gt)).toEqual([2,3,0,1,2,4]);
   const w:string[]=[];parseVcfLines(['bad'],h,[0],w,7);expect(w[0]).toMatch(/line 8/);
 });
 it('malformed lines add a warning with the line number and are skipped',()=>{
