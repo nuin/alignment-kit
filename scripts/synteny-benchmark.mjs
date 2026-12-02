@@ -20,7 +20,7 @@ const {openSynteny,newSession,prep}=await import(join(tmp,'lib.mjs'));
 const node={heapBefore:process.memoryUsage().heapUsed};
 const parse=[];for(let k=0;k<repetitions;k++){const t=performance.now(),res=await openSynteny({alignments:{text:paf},targetName:'T',queryName:'Q'},newSession());parse.push(performance.now()-t);if(res.records!==N)throw new Error(`parsed ${res.records}`);}
 node.parseMs=parse;
-{ // about 100 MiB of PAF with long CIGAR strings: 380 bp ops per line. BIG covers 415,878 lines at 5,000 bp steps, since the parser drops records that end past their contig length.
+{ // about 100 MiB of PAF with long CIGAR strings: 380 bp ops per line. BIG covers about 413,000 lines at 5,000 bp steps, since the parser drops records that end past their contig length.
   const BIG=3e9;
   const cg=Array.from({length:60},(_,i)=>i%2?`${1+i%3}I`:`${40+i}M`).join(''),rr=rng(11),big=[];let size=0,n=0;
   while(size<100*2**20){const s=n*5000,l=3000,mm=Math.round(l*0.05*rr()),line=['Q',BIG,s,s+l,'+','T',BIG,s,s+l,l-mm,l,60,'tp:A:P',`NM:i:${mm}`,`cg:Z:${cg}`].join('\t')+'\n';big.push(line);size+=line.length;n++;}
