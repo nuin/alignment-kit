@@ -1,0 +1,138 @@
+import { prepareCanvas } from '../canvas';
+import { chrome } from '../genome/colors';
+import { lodRange, type LodLevel } from './lod';
+import { ESTIMATE } from './types';
+import { queryX, targetX, type QueryRow } from './layout';
+import { visibleFeatures, mirrorFeature, matchContig, type BedFeature } from './bed';
+import { syntenyColors, opacityFor, type Palette } from './colors';
+import type { ContigTable, Records } from './model';
+export interface RibbonView { target: ContigTable; query: ContigTable; win: { contig: number; start: number; end: number }; rows: QueryRow[]; rec: Records | null; level: LodLevel | null; opacity: 'relative' | 'absolute'; palette: Palette; minId: number; minLen: number; strand: 0 | 1 | -1; idFloor: number; hover: number; selected: number; dark: boolean; targetBed: BedFeature[][]; queryBed: BedFeature[][] }
+type Cols = Records | LodLevel;
+const BAR = 6, BAND = 20, LANE = 7, MONO = 'system-ui, sans-serif';
+const nTop = (v: RibbonView) => v.targetBed.length * BAND;
+const yT = (v: RibbonView, h: number) => h - nTop(v) - BAR;
+const bez = (t: number) => 3 * t * t - 2 * t * t * t;
+interface Vis { r: Cols; ids: number[]; lod: boolean; rowOf: Map<number, QueryRow> }
+function collect(v: RibbonView): Vis {
+  const lod = !!v.level, r: Cols | null = v.level ?? v.rec, rowOf = new Map(v.rows.map(x => [x.contig, x])), ids: number[] = [];
+  if (!r) return { r: v.rec as unknown as Cols, ids, lod, rowOf };
+  const { contig, start, end } = v.win, id0 = Math.fround(v.minId);
+  let a = 0, b = (lod ? (r as LodLevel).n : (r as Records).n);
+  if (lod) [a, b] = lodRange(r as LodLevel, contig, start, end);
+  else { let lo = 0, hi = b; while (lo < hi) { const m = (lo + hi) >> 1; if (r.tc[m] < contig) lo = m + 1; else hi = m; } a = lo; }
+  for (let i = a; i < b; i++) {
+    if (r.tc[i] !== contig) { if (r.tc[i] > contig) break; continue; }
+    if (r.ts[i] >= end && !lod) break;
+    if (r.te[i] <= start || r.ts[i] >= end || !rowOf.has(r.qc[i])) continue;
+    if (v.strand && r.strand[i] !== v.strand) continue;
+    if (r.id[i] < id0 || r.te[i] - r.ts[i] < v.minLen) continue;
+    ids.push(i);
+  }
+  return { r, ids, lod, rowOf };
+}
+interface Geo { tx0: number; tx1: number; qa: number; qb: number; y0: number; y1: number }
+function geo(v: RibbonView, vis: Vis, i: number, w: number, h: number): Geo {
+  const r = vis.r, row = vis.rowOf.get(r.qc[i]) as QueryRow, len = v.query.len[r.qc[i]], f = r.strand[i] >= 0;
+  const xs = queryX(row, r.qs[i], len), xe = queryX(row, r.qe[i], len);
+  return { tx0: targetX(v.win, w, r.ts[i]), tx1: targetX(v.win, w, r.te[i]), qa: f ? xs : xe, qb: f ? xe : xs, y0: row.y + row.h, y1: yT(v, h) };
+}
+export class RibbonRenderer {
+  stats = { drawn: 0, level: false, hiddenFeatures: 0 };
+  private last = { w: 0, h: 0 };
+  private pat = new Map<string, CanvasPattern | null>();
+  private hatch(ctx: CanvasRenderingContext2D, color: string): CanvasPattern | string {
+    if (typeof document === 'undefined') return color;
+    let p = this.pat.get(color);
+    if (p === undefined) {
+      const t = document.createElement('canvas'); t.width = t.height = 6; const c = t.getContext('2d');
+      if (c) { c.strokeStyle = color; c.lineWidth = 1.5; c.beginPath(); c.moveTo(0, 6); c.lineTo(6, 0); c.stroke(); }
+      p = c ? ctx.createPattern(t, 'repeat') : null; this.pat.set(color, p ?? null);
+    }
+    return p ?? color;
+  }
+  ribbons(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
+    const ctx = prepareCanvas(canvas, w, h), vis = collect(v), { r, ids, lod } = vis, col = syntenyColors(v.dark, v.palette);
+    this.last = { w, h }; this.stats.drawn = ids.length; this.stats.level = lod;
+    if (!ids.length) return;
+    let mn = Infinity, mx = -Infinity; for (const i of ids) { mn = Math.min(mn, r.id[i]); mx = Math.max(mx, r.id[i]); }
+    const one = (i: number, a: number, hot: boolean) => {
+      const g = geo(v, vis, i, w, h), x1 = Math.max(g.tx1, g.tx0 + 1), lo = Math.min(g.tx0, x1, g.qa, g.qb), hi = Math.max(g.tx0, x1, g.qa, g.qb);
+      if (hi < 0 || lo > w) return;
+      const fwd = r.strand[i] >= 0, color = fwd ? col.fwd : col.rev, ym = (g.y0 + g.y1) / 2, est = !lod && ESTIMATE.has((r as Records).src[i]);
+      ctx.beginPath(); ctx.moveTo(g.tx0, g.y1); ctx.bezierCurveTo(g.tx0, ym, g.qa, ym, g.qa, g.y0); ctx.lineTo(g.qb, g.y0); ctx.bezierCurveTo(g.qb, ym, x1, ym, x1, g.y1); ctx.closePath();
+      ctx.globalAlpha = hot ? 1 : a; ctx.fillStyle = color; ctx.fill();
+      if (lod) { ctx.fillStyle = this.hatch(ctx, color); ctx.globalAlpha = Math.min(1, a + 0.2); ctx.fill(); }
+      if (est || hot) { ctx.globalAlpha = 1; ctx.strokeStyle = hot ? chrome(v.dark).ink : color; ctx.lineWidth = hot ? 1.5 : 1; ctx.setLineDash(est && !hot ? [3, 2] : []); ctx.stroke(); ctx.setLineDash([]); }
+    };
+    const skip = new Set([v.hover, v.selected]);
+    for (const i of ids) { if (!lod && skip.has(i)) continue; one(i, opacityFor(r.id[i], v.opacity, mn, mx), false); }
+    if (!lod) for (const i of [v.selected, v.hover]) if (i >= 0 && ids.includes(i)) one(i, 1, true);
+    ctx.globalAlpha = 1;
+  }
+  tracks(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
+    const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), r = v.rec ?? v.level, { contig, start, end } = v.win, ts = w / Math.max(1, end - start);
+    ctx.font = `11px ${MONO}`; ctx.textBaseline = 'middle'; this.stats.hiddenFeatures = 0;
+    const span = new Map<number, [number, number]>(); let ta = Infinity, tb = -Infinity;
+    if (r) { const n = (r as Records).n ?? (r as LodLevel).n; for (let i = 0; i < n; i++) if (r.tc[i] === contig) { ta = Math.min(ta, r.ts[i]); tb = Math.max(tb, r.te[i]); const s = span.get(r.qc[i]) ?? [Infinity, -Infinity]; s[0] = Math.min(s[0], r.qs[i]); s[1] = Math.max(s[1], r.qe[i]); span.set(r.qc[i], s); } }
+    const bar = (x0: number, x1: number, y: number, a: [number, number] | undefined, tx: (p: number) => number) => {
+      ctx.strokeStyle = t.muted; ctx.lineWidth = BAR; ctx.globalAlpha = 0.45; ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.moveTo(x0, y + BAR / 2); ctx.lineTo(x1, y + BAR / 2); ctx.stroke(); ctx.setLineDash([]);
+      if (a) { ctx.globalAlpha = 1; ctx.strokeStyle = t.ink; ctx.beginPath(); ctx.moveTo(tx(a[0]), y + BAR / 2); ctx.lineTo(tx(a[1]), y + BAR / 2); ctx.stroke(); }
+      ctx.globalAlpha = 1;
+    };
+    const label = (s: string, x: number, y: number) => { const m = ctx.measureText(s).width; ctx.fillStyle = t.bg; ctx.globalAlpha = 0.85; ctx.fillRect(x - 2, y - 7, m + 4, 14); ctx.globalAlpha = 1; ctx.fillStyle = t.ink; ctx.fillText(s, x, y); };
+    const feats = (fs: BedFeature[], name: string, len: number, flip: boolean, s: number, e: number, x: (p: number) => number, y: number, hh: number) => {
+      const own = fs.filter(f => matchContig(f.contig, [name]) === 0).map(f => flip ? mirrorFeature(f, len) : f), sh = visibleFeatures(own, s, e); this.stats.hiddenFeatures += sh.hidden;
+      for (const f of sh.shown) {
+        const a = Math.min(x(f.start), x(f.end)), b = Math.max(x(f.start), x(f.end)), bw = Math.max(1, b - a); ctx.fillStyle = f.color ?? t.accent;
+        if (f.blocks?.length) { ctx.fillRect(a, y + hh / 2 - 0.5, bw, 1); for (const [bs, be] of f.blocks) { const p = Math.min(x(f.start + bs), x(f.start + be)), q = Math.max(x(f.start + bs), x(f.start + be)); ctx.fillRect(p, y, Math.max(1, q - p), hh); } } else ctx.fillRect(a, y, bw, hh);
+        if (f.strand && bw > 8) { ctx.fillStyle = t.bg; ctx.fillText(f.strand > 0 ? '›' : '‹', a + bw / 2 - 2, y + hh / 2); }
+      }
+    };
+    for (const row of v.rows) {
+      const len = v.query.len[row.contig], y = row.y + row.h - BAR, qx = (p: number) => queryX(row, p, len), a = span.get(row.contig);
+      bar(Math.max(0, Math.min(qx(0), qx(len))), Math.min(w, Math.max(qx(0), qx(len))), y, a, qx);
+      const nm = v.query.name[row.contig], sc = Math.abs(row.scale - ts) > 1e-9 * ts ? ` ${Math.round(1 / row.scale * 100) / 100} bp/px` : '';
+      label(nm + (row.flipped ? ' (flipped)' : '') + sc, 4, row.y + Math.max(7, (row.h - BAR) / 2));
+      v.queryBed.forEach((fs, k) => { const yy = row.y + k * LANE; if (yy + LANE <= y) feats(fs, nm, len, row.flipped, 0, len, qx, yy, LANE - 1); });
+    }
+    const y = yT(v, h), tx = (p: number) => targetX(v.win, w, p), len = v.target.len[contig];
+    bar(Math.max(0, tx(0)), Math.min(w, tx(len)), y, ta <= tb ? [ta, tb] : undefined, tx);
+    label(v.target.name[contig] ?? '', 4, y + BAR + 8);
+    v.targetBed.forEach((fs, k) => feats(fs, v.target.name[contig] ?? '', len, false, start, end, tx, y + BAR + k * BAND + 2, BAND - 6));
+  }
+  idStrip(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
+    const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), vis = collect(v), { r, ids } = vis, col = syntenyColors(v.dark, v.palette);
+    ctx.font = `10px ${MONO}`; ctx.textBaseline = 'middle'; if (!ids.length) return;
+    let mn = Infinity, mx = -Infinity; for (const i of ids) { mn = Math.min(mn, r.id[i]); mx = Math.max(mx, r.id[i]); }
+    const lo = Math.max(Math.fround(v.idFloor), mn), hi = Math.max(mx, lo + 1e-4), pad = 4, y = (id: number) => h - pad - (Math.min(hi, Math.max(lo, id)) - lo) / (hi - lo) * (h - 2 * pad);
+    ctx.strokeStyle = t.line; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
+    for (const i of ids) {
+      const x0 = targetX(v.win, w, r.ts[i]), x1 = Math.max(targetX(v.win, w, r.te[i]), x0 + 1), yy = y(r.id[i]);
+      ctx.fillStyle = r.strand[i] >= 0 ? col.fwd : col.rev; ctx.fillRect(x0, yy - 1, x1 - x0, 2);
+      if (r.id[i] < lo) { ctx.beginPath(); ctx.moveTo(x0, yy - 4); ctx.lineTo(x0 + 3, yy - 1); ctx.lineTo(x0 - 3, yy - 1); ctx.closePath(); ctx.fill(); }
+    }
+    ctx.fillStyle = t.muted; ctx.fillText((hi * 100).toFixed(1) + '%', 4, 8); ctx.fillText((lo * 100).toFixed(1) + '%', 4, h - 8);
+  }
+  minimap(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
+    const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), r = v.rec ?? v.level, { contig, start, end } = v.win, len = Math.max(1, v.target.len[contig] ?? 1), col = syntenyColors(v.dark, v.palette);
+    const f = new Int32Array(w + 2), q = new Int32Array(w + 2), px = (p: number) => Math.max(0, Math.min(w, Math.floor(p / len * w)));
+    if (r) { const n = (r as Records).n ?? (r as LodLevel).n; for (let i = 0; i < n; i++) if (r.tc[i] === contig) { const d = r.strand[i] >= 0 ? f : q; d[px(r.ts[i])]++; d[Math.max(px(r.ts[i]) + 1, px(r.te[i]) + 1)]--; } }
+    let a = 0, b = 0; const mid = h / 2, bh = Math.max(2, h - 8);
+    for (let x = 0; x < w; x++) { a += f[x]; b += q[x]; if (a > 0 || b > 0) { ctx.fillStyle = a >= b ? col.fwd : col.rev; ctx.globalAlpha = 0.7; ctx.fillRect(x, mid - bh / 2, 1, bh); } }
+    ctx.globalAlpha = 1; const x0 = start / len * w, x1 = Math.max(x0 + 2, end / len * w);
+    ctx.fillStyle = t.accent; ctx.globalAlpha = 0.18; ctx.fillRect(x0, 0, x1 - x0, h); ctx.globalAlpha = 1; ctx.strokeStyle = t.accent; ctx.lineWidth = 1.5; ctx.strokeRect(x0, 0.5, x1 - x0, h - 1);
+  }
+  hit(v: RibbonView, x: number, y: number): number {
+    if (v.level || !v.rec || !this.last.h) return -1;
+    const vis = collect(v), { w, h } = this.last;
+    for (let k = vis.ids.length - 1; k >= 0; k--) {
+      const i = vis.ids[k], g = geo(v, vis, i, w, h);
+      if (y < Math.min(g.y0, g.y1) || y > Math.max(g.y0, g.y1)) continue;
+      const f = (y - g.y0) / Math.max(1e-9, g.y1 - g.y0); let lo = 0, hi = 1;
+      for (let s = 0; s < 30; s++) { const m = (lo + hi) / 2; if (1.5 * m - 1.5 * m * m + m * m * m < f) lo = m; else hi = m; }
+      const e = bez(lo), xa = g.qa + (g.tx0 - g.qa) * e, xb = g.qb + (Math.max(g.tx1, g.tx0 + 1) - g.qb) * e;
+      if (x >= Math.min(xa, xb) - 0.5 && x <= Math.max(xa, xb) + 0.5) return i;
+    }
+    return -1;
+  }
+}
