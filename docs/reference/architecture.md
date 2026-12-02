@@ -24,7 +24,7 @@ Inside `src/genome/`:
 | `viewer.ts` | `GenomeViewer`: state, events |
 | `load.ts`, `source.ts`, `bgzf.ts`, `tabix.ts` | Inputs, byte ranges, BGZF and index reading |
 | `cohort.ts` | Columns and statistics |
-| `renderer.ts` | Five canvases (corner, gene strip, sample strip, matrix, cohort strip) |
+| `renderer.ts` | Six canvases (head corner, gene strip, sample strip, matrix, cohort strip, foot corner) |
 | `worker-client.ts`, `../genome-worker.js` | Load and variants jobs; one worker for the viewer's life |
 | `../genome-integration.ts` | `mountGenome` |
 

@@ -2,7 +2,7 @@
 
 MSA Canvas displays **already aligned** protein, DNA and RNA sequences. Use it to explore a family, compare residues, inspect supplied annotations and export a region. It runs in your browser; the library does not upload your alignment. Loading a remote URL requests that file from its server.
 
-This guide describes the standalone Explorer. Applications embedding the library can hide controls or supply their own data and annotations. For installation and JavaScript, React and Svelte examples, see the [developer README](../README.md) and the [developer reference](reference/api.md).
+This guide describes the standalone Explorer. Applications embedding the library can hide controls or supply their own data and annotations. For installation and JavaScript, React, Svelte, Vue and custom element examples, see the [developer README](../README.md) and the [developer reference](reference/api.md).
 
 ## Start with a real alignment
 
@@ -406,7 +406,7 @@ Hiding the pinned reference returns that sequence to the scrolling matrix, subje
 
 *The same real alignment in a minimal embedding: sequence labels, ruler, consensus and reference remain visible.*
 
-Embedded applications configure these switches through `visibility` in the JavaScript, React or Svelte options. They may provide their own settings panel; the standalone Explorer's customization panel is not automatically added to an embedded viewer. The [interface configuration reference](reference/configuration.md) lists every flag, update behavior and code examples. Developers can also supply a JSON configuration file; the [configuration reference](reference/configuration.md) includes a checked parser, an example and a JSON Schema for editor assistance.
+Embedded applications configure these switches through `visibility` in the JavaScript, React, Svelte, Vue or custom element options. They may provide their own settings panel; the standalone Explorer's customization panel is not automatically added to an embedded viewer. The [interface configuration reference](reference/configuration.md) lists every flag, update behavior and code examples. Developers can also supply a JSON configuration file; the [configuration reference](reference/configuration.md) includes a checked parser, an example and a JSON Schema for editor assistance.
 
 Visibility affects presentation only. Keyboard shortcuts, file dropping and API methods remain available. SVG/PNG exports use their own figure layout; they are not screenshots of the configured interface. Exported view-state JSON retains visibility settings.
 

@@ -1,6 +1,6 @@
 # Genome view: cohort exon matrix
 
-`@nuin/msa-canvas/genome` draws one row per sample and one column per target interval. Cells hold mosdepth mean depth or VCF genotypes. The view shows the numbers and calls found in the input files. It makes no pathogenicity, ACMG, pass/fail or "reportable" statement, and thresholds only choose colors. Nothing leaves the browser except requests to URLs the caller passes. The demo at `/examples/genome/` uses synthetic data.
+`@nuin/msa-canvas/genome` draws one row per sample and one column per target interval. Cells hold mosdepth mean depth or VCF genotypes. The view shows the numbers and calls found in the input files. It makes no pathogenicity, ACMG, pass/fail or "reportable" statement, and thresholds only choose colors. Nothing leaves the browser except requests to URLs the caller passes. The demo at `/examples/genome/` uses synthetic data. Load `@nuin/msa-canvas/style.css` and give the host element a height, for example `720px`. A zero-height host renders nothing.
 
 ```ts
 import { createGenomeViewer } from '@nuin/msa-canvas/genome';
@@ -18,7 +18,7 @@ await viewer.showGenes(['BRCA1']);
 |---|---|
 | `coverage` | An array of `CoverageEntry` (`{name?, regions, thresholds?}`), a `FileList` or array of `File` named `<sample>.regions.bed[.gz]` and `<sample>.thresholds.bed[.gz]`, or one wide TSV (`chrom start end name` then one mean-depth column per sample). Required. A single input that is not an array is the wide TSV. Its first non-comment line is the header (a leading `#` is allowed). A data line with fewer than 4 + samples fields or a non-numeric depth is skipped with a warning. A regions line needs 4 or more tab-separated fields and takes the last as the mean depth. Lines starting with `#`, `track` or `browser` are skipped. A `thresholds` file only supplies the base fractions shown in the detail panel. It is dropped with a warning unless every sample has a thresholds file with the same thresholds and intervals. A `File` not named `*.regions.bed[.gz]` or `*.thresholds.bed[.gz]` is ignored with a warning. |
 | `targets` | A BED that defines the expected intervals. Without it, the interval set shared by most samples defines them, and a tie goes to the first set seen. A sample with different intervals is dropped with a warning. Samples match on contig, start and end, and names are ignored. Columns are ordered by contig (first appearance), then start, then end. `Column.interval` and `Transcript.exons` are 0-based half-open as in BED. The detail panel, TSV and live region show 1-based inclusive. |
-| `genes` | GTF or GFF3, detected from the text. The `MANE_Select` transcript is used, else the transcript with most coding bases, else the longest. The symbol is `gene_name`, else `gene_id` (GTF), or `gene_name`, else `Name` (GFF3). Lookups ignore case. A transcript needs at least one exon line. A target interval takes the gene with the most overlapping bases and lists every overlapped exon number in transcript order. An interval with no overlap has no gene. |
+| `genes` | GTF or GFF3, detected from the text. The `MANE_Select` transcript is used, else the transcript with most coding bases, else the longest. The symbol is `gene_name`, else `gene_id` (GTF), or `gene_name`, else `Name`, else `ID` (GFF3). Lookups ignore case. A transcript needs at least one exon line. A target interval takes the gene with the most overlapping bases and lists every overlapped exon number in transcript order. An interval with no overlap has no gene. |
 | `variants` | `{vcf, index?}`. A joint multi-sample VCF.gz with `.tbi` or `.csi` is read by byte range, one gene at a time. A `.csi` must carry tabix header data. The server should answer `Range` requests with 206. On a 200 the whole file is downloaded once and reused. A query covers the gene transcript span (first exon start to last exon end). Without `index` the whole VCF is read, and a plain uncompressed VCF is accepted. Variant mode without `variants` rejects with `No variants loaded`. Contig names match with the chr and M/MT folding. BCF and per-sample VCFs are not read. |
 | `pedigree` | PED, six columns: family, sample, father, mother, sex, affected. Whitespace-separated, `#` lines skipped. Sex 1 is M, 2 is F, else unknown. Affected 2 is yes, 1 is no, else unknown. Only affected 2 draws the strip tick. Rows whose sample is not in coverage warn. |
 | `fetchInit` | `RequestInit` for URL fetches to the page origin and to `allowOrigins`, for example credentials or headers. A URL on any other origin is fetched without it. When it is sent, the request uses `redirect: 'error'` (a `redirect` value in `fetchInit` is ignored), so an authenticated URL must not redirect. With the worker, `signal` is ignored and `headers` are copied as a plain object. A `fetchInit` passed to `load` replaces the option of the same name. |
@@ -39,6 +39,8 @@ The `warning` event and `Cohort.warnings` carry these strings. Names beyond 5 ar
 - `M of N cohort sample(s) not found in the VCF` and `N variants in range, showing the first 5000` (variant query)
 - `<source>: N line(s) skipped, first line L: <reason>` (bad input lines)
 - `Unknown gene(s): ...`
+- `thresholds file without a regions file: <sample>` (load)
+- `Variant mode needs a gene selection.` (load with `mode: 'variant'`)
 - `thresholds files differ between samples or from the intervals; base fractions omitted`
 - `coverage file ignored, name is not *.regions.bed[.gz] or *.thresholds.bed[.gz]: <file>`
 
@@ -83,6 +85,8 @@ The `element` property is the host element passed to the constructor.
 | `fetchInit` | `RequestInit` | none | Default for URL fetches, sent only to the page origin and `allowOrigins`. |
 | `allowOrigins` | string[] | none | Extra origins that receive `fetchInit`. Also sent to the worker. |
 | `label` | string | none | Text shown at the right of the toolbar. |
+
+CSP: `worker-src 'self'` (module worker) or `blob:` (global bundle), and `connect-src` for each data origin. See [Workers and bundlers](frameworks.md#workers-and-bundlers).
 
 ### Events
 

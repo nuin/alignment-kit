@@ -64,7 +64,7 @@ The same options work in both integrations; replace the options object when chan
 
 ## Configure from a JSON file
 
-A developer can keep viewer settings in JSON, validate them with `parseViewerConfig`, and use the same configuration in JavaScript, React or Svelte. The package includes an [example configuration](../../config/viewer-config.example.json) and a [JSON Schema](../../config/viewer-config.schema.json) for editor validation and autocomplete. Copy both files together or adjust the example's `$schema` path to your copy of the schema.
+A developer can keep viewer settings in JSON, validate them with `parseViewerConfig`, and use the same configuration in JavaScript, React, Svelte, Vue or the custom element. The genome view does not read it. The package includes an [example configuration](../../config/viewer-config.example.json) and a [JSON Schema](../../config/viewer-config.schema.json) for editor validation and autocomplete. Copy both files together or adjust the example's `$schema` path to your copy of the schema.
 
 ```json
 {
