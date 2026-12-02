@@ -1,4 +1,5 @@
 import { mountViewer, type IntegrationProps } from './integration';
+import { ElementBase } from './lifecycle';
 import type { AlignmentViewer } from './viewer';
 import type { Alignment, Annotation, CellClick, CellInfo, ParseWarning, SearchResult, Selection, ViewerOptions, Viewport } from './types';
 /** Event name to `detail` type. Every IntegrationProps callback has one bubbling CustomEvent. */
@@ -9,10 +10,8 @@ export interface MsaCanvasEventMap {
 export type MsaCanvasEvents={[K in keyof MsaCanvasEventMap]:CustomEvent<MsaCanvasEventMap[K]>};
 export type MsaCanvasSource=string|Blob|ArrayBuffer;
 const keys=['alignment','options','source'] as const;
-// Node has no HTMLElement; the empty base keeps the import SSR-safe and is never constructed.
-const Base=(typeof HTMLElement==='undefined'?class{}:HTMLElement) as typeof HTMLElement;
 /** `<msa-canvas>`: a light-DOM host over mountViewer. Set `alignment`, `options` and `source` as properties; the page stylesheet styles the viewer. */
-export class MsaCanvasElement extends Base {
+export class MsaCanvasElement extends ElementBase {
   private controller?:ReturnType<typeof mountViewer>;
   private live?:AlignmentViewer;
   private held:{alignment?:Alignment;options?:Omit<ViewerOptions,'alignment'>;source?:MsaCanvasSource|null}={};
