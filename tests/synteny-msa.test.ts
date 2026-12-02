@@ -40,6 +40,15 @@ describe('blockToAlignment', () => {
     a = blockToAlignment(r, s, s, c, { center: 10 }); expect(a.rows[0].metadata?.start).toBe(1); a = blockToAlignment(r, s, s, c, { center: 299990 }); expect(a.rows[0].metadata?.start).toBe(100001);
     a = blockToAlignment(r, s, s, c, { max: 1000, center: 500 }); expect(a.width).toBe(1000);
   });
+  it('names the column range when truncated and not otherwise', () => {
+    const r = rec({ tStart: 0, tEnd: 300000, qStart: 0, qEnd: 300000 }), s = 'A'.repeat(300000);
+    expect(blockToAlignment(r, s, s, { cg: '300000M' }).name).toBe('chr1 vs q1 (columns 50001-250000 of 300000)'); expect(blockToAlignment(rec(), 'AACCGGTT', 'AACCGTT', { cg: '4M1D3M' }).name).toBe('chr1 vs q1');
+  });
+  it('truncates a - record from the query end and accepts a zero-length target', () => {
+    const q = 'ACGTACGTAC', r = rec({ tEnd: 1010, qStart: 100, qEnd: 110, strand: -1 }), a = blockToAlignment(r, 'A'.repeat(10), q, { cg: '10M' }, { max: 4, center: 8 });
+    expect(rows(a)[1]).toBe(revComp(q).slice(6, 10)); expect(a.rows.map(x => x.metadata?.start)).toEqual([1007, 104]); expect(a.rows[1].name).toBe('q1:101-104 (-)'); expect(a.name).toContain('(columns 7-10 of 10)');
+    const z = blockToAlignment(rec({ tEnd: 1000, qEnd: 103, strand: -1 }), '', 'AAC', { cg: '3I' }); expect(rows(z)).toEqual(['---', 'GTT']);
+  });
   it('keeps numbering when the window starts after an indel and for - records', () => {
     const r = rec({ tEnd: 1008, qEnd: 108, strand: -1 }), a = blockToAlignment(r, 'AAAACCCC', revComp('AAGGCCCC'), { cg: '8M' }, { max: 4, center: 6 });
     expect(rows(a)).toEqual(['CCCC', 'CCCC']); expect(a.rows.map(x => x.metadata?.start)).toEqual([1005, 104]);
@@ -70,6 +79,9 @@ describe('openBlock', () => {
   it('opens a - record with an indel, reverse-complemented', async () => {
     const { v, target } = await ctx(paf('-', '5M1D10M')); await openBlock(v, 1, target as any);
     const a = target.setAlignment.mock.calls[0][0] as any, q = revComp(qq.slice(5, 20)); expect(rows(a)).toEqual([tt.slice(10, 26), q.slice(0, 5) + '-' + q.slice(5)]); expect(a.rows.map((r: any) => r.metadata.start)).toEqual([11, 20]); v.destroy();
+  });
+  it('rejects a block after the viewer reloads during the CIGAR fetch', async () => {
+    const { v } = await ctx(paf('+', '16M', 21)), p = v.blockData(1); await v.load({ alignments: { text: paf('+', '16M', 21) } }); await expect(p).rejects.toThrow('reloaded'); v.destroy();
   });
   it('explains missing pieces', async () => {
     const { v, target } = await ctx(paf('+', '16M', 21), { targetFasta: undefined }); await expect(openBlock(v, 1, target as any)).rejects.toThrow('FASTA'); await expect(openBlock(v, 77, target as any)).rejects.toThrow('not in view'); v.destroy();

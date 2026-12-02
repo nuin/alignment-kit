@@ -56,7 +56,7 @@ function buildBlock(rec: BlockRec, p: BlockPlan, tS: string, qS: string): Alignm
   return createAlignment([
     { id: 'target', name: `${rec.tName}:${ts}-${rec.tStart + p.t1}`, sequence: T.join(''), metadata: { start: ts } },
     { id: 'query', name: `${rec.qName}:${fwd ? `${qs}-${rec.qStart + p.q1}` : `${rec.qEnd - p.q1 + 1}-${qs}`} (${fwd ? '+' : '-'})`, sequence: Q.join(''), metadata: { start: qs } }],
-  { name: `${rec.tName} vs ${rec.qName}`, metadata: { format: 'synteny-block', synteny: { ...rec, columns: p.total, firstColumn: p.c0 + 1, lastColumn: p.c1, truncated: p.total > p.c1 - p.c0 } } });
+  { name: `${rec.tName} vs ${rec.qName}${p.total > p.c1 - p.c0 ? ` (columns ${p.c0 + 1}-${p.c1} of ${p.total})` : ''}`, metadata: { format: 'synteny-block', synteny: { ...rec, columns: p.total, firstColumn: p.c0 + 1, lastColumn: p.c1, truncated: p.total > p.c1 - p.c0 } } });
 }
 /** The 2-row alignment of a record from full target and query slices (query as in the forward genome); capped at 200,000 columns around `center`. */
 export function blockToAlignment(rec: BlockRec, tSeq: string, qSeq: string, cig: BlockCig, opts: BlockOpts = {}): Alignment {

@@ -78,8 +78,12 @@ describe('detail panel and tooltips', () => {
     const o = act(p, 'open-alignment'); expect(o.disabled).toBe(true); expect(o.title).toContain('FASTA'); act(p, 'detail-close').click(); expect(p.textContent).toContain('Click a ribbon'); v.destroy();
   });
   it('enables Open alignment with both FASTA inputs and emits blockclick', async () => {
-    const { v, el } = await mk({}, { ...src, targetFasta: fa, queryFasta: fa }), bc: any[] = []; v.on('blockclick', e => bc.push(e));
+    const { v, el } = await mk({}, { ...src, targetFasta: fa, queryFasta: fa, targetFai: fa, queryFai: fa }), bc: any[] = []; v.on('blockclick', e => bc.push(e));
     await v.setState({ start: 0, end: 10000 }); await tick(); rb(el).dispatchEvent(new MouseEvent('click', mid(v))); const o = act(el, 'open-alignment'); expect(o.disabled).toBe(false); o.click(); expect(bc).toHaveLength(1); v.destroy();
+  });
+  it('disables Open alignment and names the .fai indexes when they are missing', async () => {
+    const { v, el } = await mk({}, { ...src, targetFasta: fa, queryFasta: fa });
+    await v.setState({ start: 0, end: 10000 }); await tick(); rb(el).dispatchEvent(new MouseEvent('click', mid(v))); const o = act(el, 'open-alignment'); expect(o.disabled).toBe(true); expect(o.title).toContain('.fai'); v.destroy();
   });
   it('explains a missing CIGAR', async () => {
     const { v, el } = await mk({}, { ...src, alignments: { text: paf.replace(/cg:Z:\d+M\t/g, '') }, targetFasta: fa, queryFasta: fa });

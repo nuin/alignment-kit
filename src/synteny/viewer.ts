@@ -254,12 +254,12 @@ export class SyntenyViewer {
   async blockData(line: number): Promise<{ rec: SyntenyRecord; cig: { cg?: string; cs?: string } | null; net: Net; targetFasta?: GenomeInput; queryFasta?: GenomeInput; targetFai?: GenomeInput; queryFai?: GenomeInput }> {
     const r = this.win?.rec; let i = -1; if (r) for (let k = 0; k < r.n; k++) if (r.line[k] === line) { i = k; break; }
     const rec = i >= 0 ? this.detail(i) : null; if (!rec) throw new Error(`Record at line ${line} is not in view.`);
-    const s = this.src, cig = this.info?.cigar ? await this.worker.cigar(line) : null;
+    const s = this.src, rev = this.rev, cig = this.info?.cigar ? await this.worker.cigar(line) : null; if (rev !== this.rev || this.disposed) throw new Error('The alignment was reloaded; open the block again.');
     return { rec, cig, net: this.net(), targetFasta: s?.targetFasta, queryFasta: s?.queryFasta, targetFai: s?.targetFai, queryFai: s?.queryFai };
   }
   private select(i: number) {
     const d = this.detail(i); this.selLine = d ? d.line : -1; this.emit('select', d); this.schedule();
-    if (d) { const s = this.src, why = !this.info?.cigar ? 'This alignment has no CIGAR strings.' : !s?.targetFasta || !s.queryFasta ? 'Load target and query FASTA files to open the alignment.' : ''; fillDetail(this.detailEl, d, why, () => this.emit('blockclick', d), () => this.select(-1)); } else emptyDetail(this.detailEl);
+    if (d) { const s = this.src, why = !this.info?.cigar ? 'This alignment has no CIGAR strings.' : !s?.targetFasta || !s.queryFasta || !s.targetFai || !s.queryFai ? 'Load target and query FASTA files and their .fai indexes to open the alignment.' : ''; fillDetail(this.detailEl, d, why, () => this.emit('blockclick', d), () => this.select(-1)); } else emptyDetail(this.detailEl);
     if (d) this.live.textContent = `${d.query}:${fmt(d.qStart + 1)}-${fmt(d.qEnd)} aligned to ${d.target}:${fmt(d.tStart + 1)}-${fmt(d.tEnd)}, ${d.strand > 0 ? 'forward' : 'reverse'}, ${(d.identity * 100).toFixed(2)}% identity${d.estimate ? ' (estimate)' : ''}`;
   }
   private local(e: MouseEvent, el: HTMLElement) { const b = el.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
