@@ -1,6 +1,6 @@
 # Standalone functions and types
 
-Every export of `@nuin/msa-canvas` is listed on this page, grouped by source module. The functions need no viewer and no DOM, except `createViewer` and `exportPng`, which need a browser. The rest run in Node 22, Deno and workers.
+Every export of the root entry `@nuin/msa-canvas` is listed on this page, grouped by source module. The functions need no viewer and no DOM, except `createViewer` and `exportPng`, which need a browser. The rest run in Node 22, Deno and workers.
 
 ```ts
 import { parseAlignment, calculateStats, consensusSequence } from '@nuin/msa-canvas';
@@ -236,7 +236,28 @@ The JSON document that Python, R, the CLI and the HTML template send to the view
 | `alignmentViewer` | `@nuin/msa-canvas/svelte` | Svelte action that takes an `IntegrationProps` object |
 | `IntegrationProps` | both | `alignment`, `options`, `onReady`, `onSelectionChange`, `onViewportChange`, `onAnnotationClick`, `onHover`, `onCellClick`, `onError`, `onSearch`, `onWarnings` |
 
+| `GenomeViewer` (React) | `@nuin/msa-canvas/genome/react` | Props `GenomeViewerProps`: `GenomeProps` plus `className`, `style` and `id` |
+| `genomeViewer`, `GenomeProps` | `@nuin/msa-canvas/genome/svelte` | Svelte action and its props type |
+| `GenomeViewer` | `@nuin/msa-canvas/svelte/GenomeViewer.svelte` | Svelte 5 component |
+| `GenomeViewer` | `@nuin/msa-canvas/genome/vue` | Vue 3 component. Events `ready`, `load`, `cellClick`, `selectionChange`, `warning`, `error` |
+| `MsaGenomeElement` | `@nuin/msa-canvas/genome/element` | `<msa-genome>` custom element |
+
 See [React, Svelte, workers and Deno](frameworks.md).
+
+## Genome view (`@nuin/msa-canvas/genome`)
+
+The genome entry exports the viewer, six parsers and the types below. Intervals are 0-based half-open, as in BED. `parseGenes` takes `format` second, so `warnings` is third there. The viewer is described in [Genome view](genome.md#exports).
+
+| Function | Returns |
+|---|---|
+| `parseBed(text, warnings?)` | `Interval[]` |
+| `parseRegions(text, warnings?)` | `{ intervals, depth: Float32Array }` (mosdepth `regions.bed`, the last column is the mean) |
+| `parseThresholds(text, warnings?)` | `{ thresholds, bases: Uint32Array, intervals }` |
+| `parseWide(text, warnings?)` | `{ samples, intervals, depth }` (depth is samples by intervals) |
+| `parseGenes(text, format?, warnings?)` | `Map<string, Transcript>` (`format` is `'gtf'` or `'gff3'`, detected when omitted; the key is the upper-case gene symbol; one transcript per gene) |
+| `parsePed(text, warnings?)` | `PedRow[]` |
+
+Types: `GenomeViewer`, `createGenomeViewer`, `GenomeViewerOptions`, `GenomeCell`, `GenomeEvents`, `GenomeState`, `SortKey`, `GenomeSources`, `CoverageEntry`, `Cohort`, `Column`, `Interval`, `Transcript`, `PedRow`.
 
 ## Types
 

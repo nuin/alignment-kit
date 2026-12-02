@@ -102,6 +102,8 @@ A JSON configuration controls presentation, not access rights. Hidden controls d
 
 ## Option defaults
 
+The genome view has its own options (`worker`, `workerUrl`, `thresholds`, `mode`, `color`, `proportional`, `cellWidth`, `rowHeight`, `theme`, `fetchInit`, `allowOrigins`, `label`). They are passed in code to `createGenomeViewer` or `setOptions`, are not read by `parseViewerConfig` and have no JSON Schema. Defaults are in [Genome view](genome.md#options).
+
 Every key of a JSON configuration is optional. The table states the value the viewer uses when a key is absent. `parseViewerConfig` rejects a value outside the range, and the [JSON Schema](../../config/viewer-config.schema.json) carries the same defaults and ranges for editor hints. `tests/docs-api.test.ts` compares this table and the schema with the `AlignmentViewer` constructor.
 
 | Option | JSON type | Range | Default |
@@ -167,6 +169,8 @@ viewer.setOptions({ theme: 'dark' });
 ```
 
 Residue fills on the canvas come from the color scheme and are the same in every theme.
+
+The genome view takes `theme` `'light'`, `'dark'` or `'auto'` (default `'auto'`, which follows `prefers-color-scheme`). Its toolbar, panel, legend and canvas chrome read the `--ak-*` properties of its `.ak-viewer` root. Depth and genotype class colors are fixed palettes (see Layout in [Genome view](genome.md#layout)), and no custom property overrides them.
 
 ### CSS properties
 

@@ -1,6 +1,6 @@
 # Wire format, schemas, HTML template and CLI
 
-Wire format 1 is the JSON document that carries an alignment into the viewer from any language. `toJson` writes it, `fromJson` reads it, and the Python package, the R package, the `msa-canvas` command and `dist/template.html` all use it.
+Wire format 1 is the JSON document that carries an alignment into the viewer from any language. `toJson` writes it, `fromJson` reads it, and the Python package, the R package, the `msa-canvas` command and `dist/template.html` all use it. Wire format 1 carries one alignment, its annotations, tree, config and state. Cohort data for the genome view (coverage, VCF, GTF, PED) has no wire form, `template.html` does not include `msa-genome.global.js`, and the `msa-canvas` command reads one alignment file and nothing else.
 
 ## Document
 

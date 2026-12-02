@@ -1,6 +1,6 @@
 # Quick start
 
-Five setups work with the published package: Vite, plain HTML with a module script, a Next.js client component, SvelteKit and Deno. Each recipe below shows the smallest working page for one of them.
+Six setups work with the published package: Vite, plain HTML with a module script, a Next.js client component, SvelteKit, the genome view and Deno. Each recipe below shows the smallest working page for one of them. The genome view recipe covers the `@nuin/msa-canvas/genome` entry. In Next.js it uses `@nuin/msa-canvas/genome/react`, which starts with `"use client"`.
 
 Every browser recipe needs three things:
 
@@ -8,7 +8,7 @@ Every browser recipe needs three things:
 2. A host element. The viewer sets its own height from the `height` option (default 740 pixels) and fills the host width.
 3. An alignment that is already aligned. `parseAlignment` reads aligned FASTA, Stockholm, CLUSTAL, PHYLIP, NEXUS, MSF and PIR.
 
-The package ships ES modules only. `dist/` holds `index.js`, `react.js`, `svelte.js`, `pavi.js`, `worker.js`, shared chunks, `style.css` and fonts. No script-tag build with a global variable exists, so a classic `<script src>` tag cannot load the package.
+The package ships ES modules plus two script-tag bundles. `dist/` holds `index.js`, `react.js`, `svelte.js`, `vue.js`, `element.js`, `pavi.js`, `worker.js`, the `genome*.js` entries and `genome-worker.js`, shared chunks, `style.css`, `style.inline.css` and fonts. `msa-canvas.global.js` (global `MsaCanvas`) and `msa-genome.global.js` (global `MsaGenome`) load with a classic `<script src>` tag; see [React, Svelte, workers and Deno](frameworks.md).
 
 | Setup | Entry | Automated check |
 |---|---|---|
@@ -16,6 +16,7 @@ The package ships ES modules only. `dist/` holds `index.js`, `react.js`, `svelte
 | [Plain HTML](#plain-html-with-a-module-script) | `dist/index.js` from an ESM CDN or your own server | None; see the notes in that section |
 | [Next.js](#next-client-component) | `@nuin/msa-canvas/react` | `npm run check:package` renders the component with `react-dom/server` |
 | [SvelteKit](#sveltekit) | `@nuin/msa-canvas/svelte/AlignmentViewer.svelte` | `npm run check:package` renders the component with `svelte/server` |
+| [Genome view](#genome-view) | `@nuin/msa-canvas/genome` | `npm run check:package` builds React, Svelte, Vue and element consumers and loads `msa-genome.global.js` in jsdom |
 | [Deno](#deno) | `jsr:@nuin/msa-canvas` | CI runs `deno publish --dry-run` |
 
 ## Vite
@@ -132,6 +133,28 @@ Import the Svelte 5 component in a page. It renders an empty `<div>` on the serv
 
 SvelteKit builds with Vite, so the worker needs no configuration. The package ships the component as Svelte source, and `@sveltejs/vite-plugin-svelte` compiles it. The action form is `use:alignmentViewer={{ alignment, options }}` from `@nuin/msa-canvas/svelte`. See [React, Svelte, workers and Deno](frameworks.md#svelte-action).
 
+## Genome view
+
+```sh
+npm install @nuin/msa-canvas
+```
+
+```html
+<div id="matrix" style="height:720px"></div>
+```
+
+```ts
+import { createGenomeViewer } from '@nuin/msa-canvas/genome';
+import '@nuin/msa-canvas/style.css';
+
+const viewer = createGenomeViewer(document.getElementById('matrix')!, { thresholds: [10, 20] });
+viewer.on('warning', w => console.warn(w));
+await viewer.load({ coverage: [{ name: 'S1', regions: text }] });
+await viewer.showGenes(['BRCA1']);
+```
+
+The host needs a height. In Vite the module worker `genome-worker.js` is bundled from `new URL(..., import.meta.url)`. For a CDN page set `worker: false`, or use `msa-genome.global.js` (worker inlined, defines `<msa-genome>` and the global `MsaGenome`). `{text}` and bare strings not starting with `http:`, `https:`, `blob:`, `data:`, `/` or `./` are treated as text. See [Genome view](genome.md) for inputs, options and events.
+
 ## Deno
 
 JSR publishes the core TypeScript source. Parsing, statistics, consensus and text exports run in Deno without a DOM.
@@ -149,11 +172,12 @@ console.log(consensusSequence(stats, alignment.alphabet));
 console.log(exportFasta(alignment, {}, { gaps: 'remove' }));
 ```
 
-The JSR package has no CSS and no React, Svelte or PAVI entry. The viewer itself needs a browser. For those parts, use the npm package through an `npm:` specifier, for example `npm:@nuin/msa-canvas/react`.
+The JSR package has no CSS and no React, Svelte, Vue, element, PAVI or genome entry. The viewer itself needs a browser. For those parts, use the npm package through an `npm:` specifier, for example `npm:@nuin/msa-canvas/react`.
 
 ## Next steps
 
 - [API, events and controls](api.md) lists every viewer method, event and option.
 - [Standalone functions and types](functions.md) lists every export that works without a viewer.
 - [Configuration, colors and themes](configuration.md) covers the `visibility` switches and JSON configuration.
+- [Genome view](genome.md) lists inputs, options, events and limits of `@nuin/msa-canvas/genome`: cohort exon matrix from mosdepth, GTF and VCF files.
 - [React, Svelte, workers and Deno](frameworks.md) covers callbacks, worker bundling, CSP and SSR.
