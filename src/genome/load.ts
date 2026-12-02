@@ -1,4 +1,4 @@
-import {byteSource,type ByteSource,type GenomeInput} from './source';
+import {byteSource,type ByteSource,type GenomeInput,type Net} from './source';
 import {inflate,readBgzfRange} from './bgzf';
 import {readIndex,queryLines,type TabixIndex} from './tabix';
 import {parseRegions,parseThresholds,parseWide,parseBed,parseGenes,parsePed} from './parsers';
@@ -7,14 +7,15 @@ import {buildCohort} from './cohort';
 import {normContig} from './contigs';
 import type {Cohort,SampleInput} from './types';
 export interface CoverageEntry{name?:string;regions:GenomeInput;thresholds?:GenomeInput}
-export interface GenomeSources{coverage:CoverageEntry[]|FileList|GenomeInput;targets?:GenomeInput;genes?:GenomeInput;variants?:{vcf:GenomeInput;index?:GenomeInput};pedigree?:GenomeInput;fetchInit?:RequestInit}
+export interface GenomeSources{coverage:CoverageEntry[]|FileList|GenomeInput;targets?:GenomeInput;genes?:GenomeInput;variants?:{vcf:GenomeInput;index?:GenomeInput};pedigree?:GenomeInput;fetchInit?:RequestInit;/** Origins besides the page's that also receive `fetchInit`. */allowOrigins?:string[];/** Set by the viewer for the worker. */pageOrigin?:string}
 export interface VariantResult{block:VariantBlock;total:number;warnings:string[]}
 interface Vcf{header:VcfHeader;src?:ByteSource;index?:TabixIndex;lines?:string[]}
 /** Open VCF state of one GenomeWorker (or of the worker script); `gen` numbers loads so a superseded or cancelled load installs nothing. */
 export interface Session{vcf?:Vcf;gen:number}
 export const newSession=():Session=>({gen:0});
 const isBlob=(x:unknown):x is Blob=>typeof Blob!=='undefined'&&x instanceof Blob;
-const txt=async(i:GenomeInput,f?:RequestInit)=>new TextDecoder().decode(await inflate(await byteSource(i,f).all()));
+const src_=(i:GenomeInput,n?:Net)=>byteSource(i,n?.fetchInit,{origin:n?.pageOrigin,allow:n?.allowOrigins});
+const txt=async(i:GenomeInput,n?:Net)=>new TextDecoder().decode(await inflate(await src_(i,n).all()));
 const list=(a:string[])=>a.length>5?a.slice(0,5).join(', ')+` and ${a.length-5} more`:a.join(', ');
 const KEY=/^(.*?)\.(regions|thresholds)\.bed(\.gz)?$/i;
 function pair(files:File[]):{entries:CoverageEntry[];warnings:string[]}{
@@ -35,10 +36,10 @@ async function minStart(index:TabixIndex){
   for(const c of index.contigs)for(const k of index.chunks(c,0,2**29))if(!m||k.start.block<m.block||(k.start.block===m.block&&k.start.offset<m.offset))m=k.start;
   return m;
 }
-async function openVcf(v:{vcf:GenomeInput;index?:GenomeInput},f?:RequestInit):Promise<Vcf>{
-  const src=byteSource(v.vcf,f);
+async function openVcf(v:{vcf:GenomeInput;index?:GenomeInput},n?:Net):Promise<Vcf>{
+  const src=src_(v.vcf,n);
   if(v.index){
-    const index=await readIndex(await byteSource(v.index,f).all()),m=await minStart(index);
+    const index=await readIndex(await src_(v.index,n).all()),m=await minStart(index);
     const text=new TextDecoder().decode(m?await readBgzfRange(src,{block:0,offset:0},m):await inflate(await src.all()));
     return {src,index,header:parseVcfHeader(text)};
   }
@@ -49,14 +50,14 @@ export async function loadCohort(src:GenomeSources,ses:Session=newSession()):Pro
   const my=++ses.gen,w:string[]=[],inputs:SampleInput[]=[],c=src.coverage;ses.vcf=undefined;
   if(Array.isArray(c)&&c.length&&c.every(isBlob)||(typeof FileList!=='undefined'&&c instanceof FileList)){
     const p=pair(Array.from(c as ArrayLike<File>));w.push(...p.warnings);
-    return finish(ses,my,src,w,await entries(p.entries,w,src.fetchInit));
+    return finish(ses,my,src,w,await entries(p.entries,w,src));
   }
-  if(Array.isArray(c))return finish(ses,my,src,w,await entries(c as CoverageEntry[],w,src.fetchInit));
-  const ws:string[]=[],t=parseWide(await txt(c as GenomeInput,src.fetchInit),ws),ni=t.intervals.length;header('coverage table',ws,w);
+  if(Array.isArray(c))return finish(ses,my,src,w,await entries(c as CoverageEntry[],w,src));
+  const ws:string[]=[],t=parseWide(await txt(c as GenomeInput,src),ws),ni=t.intervals.length;header('coverage table',ws,w);
   t.samples.forEach((name,i)=>inputs.push({name,regions:{intervals:t.intervals,depth:t.depth.subarray(i*ni,(i+1)*ni)}}));
   return finish(ses,my,src,w,inputs);
 }
-async function entries(es:CoverageEntry[],w:string[],f?:RequestInit):Promise<SampleInput[]>{
+async function entries(es:CoverageEntry[],w:string[],f?:Net):Promise<SampleInput[]>{
   const out:SampleInput[]=[];
   for(let i=0;i<es.length;i++){
     const e=es[i],fn=isBlob(e.regions)&&'name' in e.regions?KEY.exec(String((e.regions as File).name)):null,name=e.name??(fn?fn[1]:`sample${i+1}`),ws:string[]=[];
@@ -67,12 +68,12 @@ async function entries(es:CoverageEntry[],w:string[],f?:RequestInit):Promise<Sam
   return out;
 }
 async function finish(ses:Session,my:number,src:GenomeSources,w:string[],inputs:SampleInput[]):Promise<Cohort>{
-  const pw:string[]=[],targets=src.targets?parseBed(await txt(src.targets,src.fetchInit),pw):undefined,genes=src.genes?parseGenes(await txt(src.genes,src.fetchInit),undefined,pw):undefined,ped=src.pedigree?parsePed(await txt(src.pedigree,src.fetchInit),pw):undefined;
+  const pw:string[]=[],targets=src.targets?parseBed(await txt(src.targets,src),pw):undefined,genes=src.genes?parseGenes(await txt(src.genes,src),undefined,pw):undefined,ped=src.pedigree?parsePed(await txt(src.pedigree,src),pw):undefined;
   header('annotation input',pw,w);
   const cohort=buildCohort(inputs,{targets,genes,ped});cohort.warnings.push(...w);if(genes)cohort.genes=genes;
   let v:Vcf|undefined;
   if(src.variants){
-    v=await openVcf(src.variants,src.fetchInit);const have=new Set(cohort.samples),extra=v.header.samples.filter(s=>!have.has(s));
+    v=await openVcf(src.variants,src);const have=new Set(cohort.samples),extra=v.header.samples.filter(s=>!have.has(s));
     if(extra.length)cohort.warnings.push(`${extra.length} VCF sample(s) not in coverage: ${list(extra)}`);
   }
   if(my===ses.gen)ses.vcf=v;

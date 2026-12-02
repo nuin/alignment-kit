@@ -1,4 +1,4 @@
-import {URL_RE} from './source';
+import {URL_RE,resolveUrl} from './source';
 import {loadCohort,queryVariants,newSession,type GenomeSources,type CoverageEntry,type VariantResult} from './load';
 import type {Cohort} from './types';
 import type {WorkerSource} from '../types';
@@ -11,13 +11,14 @@ export function spawnGenomeWorker(source?:WorkerSource):Worker {
   if(source)return new Worker(source,{type:'module'});
   return typeof __MSA_GENOME_WORKER__==='string' ? new Worker(inlineUrl??=URL.createObjectURL(new Blob([__MSA_GENOME_WORKER__],{type:'text/javascript'}))) : new Worker(new URL('./genome-worker.js',import.meta.url),{type:'module'});
 }
-const abs=<T>(x:T):T=>typeof x==='string'&&URL_RE.test(x)&&typeof document!=='undefined'?new URL(x,document.baseURI).href as T:x;
+const abs=<T>(x:T):T=>typeof x==='string'?(URL_RE.test(x)&&!x.startsWith('//')?resolveUrl(x) as T:x):x&&typeof x==='object'&&typeof (x as {url?:unknown}).url==='string'?{url:resolveUrl((x as unknown as {url:string}).url)} as unknown as T:x;
 const absE=(e:CoverageEntry):CoverageEntry=>e&&typeof e==='object'&&!(typeof Blob!=='undefined'&&e instanceof Blob)?{...e,regions:abs(e.regions),...(e.thresholds?{thresholds:abs(e.thresholds)}:{})}:e;
 /** The copy of the sources sent to a worker: URLs resolved against the page, fetch options reduced to cloneable fields. */
 export function workerSources(s:GenomeSources):GenomeSources{
   const c=s.coverage,o:GenomeSources={...s,coverage:Array.isArray(c)?(c as CoverageEntry[]).map(absE):abs(c)};
   for(const k of ['targets','genes','pedigree'] as const)if(s[k]!==undefined)o[k]=abs(s[k]);
   if(s.variants)o.variants={...s.variants,vcf:abs(s.variants.vcf),...(s.variants.index!==undefined?{index:abs(s.variants.index)}:{})};
+  if(typeof location!=='undefined')o.pageOrigin=location.origin;
   if(s.fetchInit){const {signal:_s,headers,...r}=s.fetchInit;o.fetchInit={...r,...(headers?{headers:Object.fromEntries(new Headers(headers))}:{})};}
   return o;
 }

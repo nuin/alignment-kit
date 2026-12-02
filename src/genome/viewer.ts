@@ -13,7 +13,7 @@ import type {VariantBlock} from './vcf';
 import type {Cohort,Column} from './types';
 import type {WorkerSource} from '../types';
 export type {GenomeState,SortKey};
-export interface GenomeViewerOptions{worker?:boolean;workerUrl?:WorkerSource;thresholds?:number[];mode?:'depth'|'variant';color?:'class'|'continuous';proportional?:boolean;cellWidth?:number;rowHeight?:number;theme?:'light'|'dark'|'auto';fetchInit?:RequestInit;label?:string}
+export interface GenomeViewerOptions{worker?:boolean;workerUrl?:WorkerSource;thresholds?:number[];mode?:'depth'|'variant';color?:'class'|'continuous';proportional?:boolean;cellWidth?:number;rowHeight?:number;theme?:'light'|'dark'|'auto';fetchInit?:RequestInit;allowOrigins?:string[];label?:string}
 export interface GenomeCell{sample:string;column:Column;depth:number;bases?:{threshold:number;fraction:number}[];variant?:{pos:number;ref:string;alt:string;id:string;gt:number;gts:string;dp:number;gq:number;ad:string}}
 export interface GenomeEvents{load:Cohort;cellclick:GenomeCell;selectionchange:string[];warning:string[];state:GenomeState;error:Error}
 type Ev=keyof GenomeEvents;
@@ -92,7 +92,7 @@ export class GenomeViewer {
   private restats(){if(!this.cohort)return;this.stats=statsFor(this.cohort,this.st.thresholds);this.cstats=cohortStats(this.cohort,this.st.thresholds);}
   async load(src:GenomeSources):Promise<void>{
     const my=++this.lrev;++this.rev;let c:Cohort;
-    try{c=await this.worker.load(this.opts.fetchInit&&!src.fetchInit?{...src,fetchInit:this.opts.fetchInit}:src);}
+    try{c=await this.worker.load({...src,...(this.opts.fetchInit&&!src.fetchInit?{fetchInit:this.opts.fetchInit}:{}),...(this.opts.allowOrigins&&!src.allowOrigins?{allowOrigins:this.opts.allowOrigins}:{})});}
     catch(e){if(abort(e)||my!==this.lrev||this.disposed)return;this.emit('error',e as Error);throw e;}
     if(my!==this.lrev||this.disposed)return;
     this.cohort=c;this.vars=undefined;this.st={...defaultState(),thresholds:this.st.thresholds,sort:this.st.sort,descending:this.st.descending};

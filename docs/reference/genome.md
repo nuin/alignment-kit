@@ -12,7 +12,7 @@ await viewer.showGenes(['BRCA1']);
 
 ## Inputs
 
-`load(sources)` takes `GenomeSources`. Each input is a `File`, `Blob`, `ArrayBuffer`, URL string (`http:`, `https:`, `blob:`, `data:`, `/`, `./`) or the text itself. Plain text, single-member gzip and BGZF all read. CRLF line endings, blank lines and `#` comment lines parse like LF files.
+`load(sources)` takes `GenomeSources`. Each input is a `File`, `Blob`, `ArrayBuffer`, `{url}`, `{text}` or a string. A string is a URL when it starts with `http:`, `https:`, `blob:`, `data:`, `/` or `./`, and the text itself otherwise. A string starting with `//` is rejected, because it would read as a cross-origin URL. `{url: string}` is always fetched, `{text: string}` is never fetched. URLs resolve against `document.baseURI`. Plain text, single-member gzip and BGZF all read. CRLF line endings, blank lines and `#` comment lines parse like LF files.
 
 | Key | Content |
 |---|---|
@@ -21,7 +21,8 @@ await viewer.showGenes(['BRCA1']);
 | `genes` | GTF or GFF3. The `MANE_Select` transcript is used, else the transcript with most coding bases, else the longest. |
 | `variants` | `{vcf, index?}`. A joint multi-sample VCF.gz with `.tbi` or `.csi` is read by byte range, one gene at a time. Without `index` the whole VCF is read. BCF and per-sample VCFs are not read. |
 | `pedigree` | PED, six columns: family, sample, father, mother, sex, affected. |
-| `fetchInit` | `RequestInit` for every URL fetch, for example credentials or headers. |
+| `fetchInit` | `RequestInit` for URL fetches to the page origin and to `allowOrigins`, for example credentials or headers. A URL on any other origin is fetched without it. When it is sent, the request uses `redirect: 'error'` (a `redirect` value in `fetchInit` is ignored), so an authenticated URL must not redirect. |
+| `allowOrigins` | Origins besides the page's that also receive `fetchInit`, for example `['https://data.example.org']`. Compared as scheme, host and port. |
 
 Sample names come from the file prefix, the wide TSV header or `CoverageEntry.name`. VCF and PED names match coverage names exactly. Unmatched names, contigs missing from one input and dropped samples each produce a warning. `chr1` and `1` are the same contig, and so are `chrM`, `MT` and `M`.
 
@@ -61,7 +62,8 @@ Limits: 50,000,000 cells (samples times columns) raise an error that names the c
 | `proportional` | boolean | `false` | Column width follows interval length. |
 | `cellWidth`, `rowHeight` | number | `12`, `16` | Cell size in px. |
 | `theme` | `'light' \| 'dark' \| 'auto'` | `'light'` | Theme. |
-| `fetchInit` | `RequestInit` | none | Default for URL fetches. |
+| `fetchInit` | `RequestInit` | none | Default for URL fetches, sent only to the page origin and `allowOrigins`. |
+| `allowOrigins` | string[] | none | Extra origins that receive `fetchInit`. Also sent to the worker. |
 | `label` | string | none | Text shown at the right of the toolbar. |
 
 ### Events
