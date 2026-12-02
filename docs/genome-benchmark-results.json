@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-02T04:10:22.866Z",
+  "environment": {
+    "platform": "darwin",
+    "release": "27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M3 Max",
+    "logicalCpus": 16,
+    "ramGiB": 64,
+    "node": "v26.13.1",
+    "browser": "145.0.7632.6"
+  },
+  "method": {
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "repetitions": 3,
+    "scrollMs": 10000,
+    "load": "viewer.load of one wide TSV Blob (parse in the module worker, statistics, first two animation frames). Generation of the Blob is excluded.",
+    "frames": "requestAnimationFrame intervals during scripted two-axis scrolling in headless Chromium; not a compositor or GPU presentation measurement."
+  },
+  "results": [
+    {
+      "samples": 2000,
+      "columns": 5000,
+      "cells": 10000000,
+      "inputMiB": 47.8196907043457,
+      "runs": [
+        {
+          "loadMs": 1688,
+          "p95FrameMs": 9.299999999999272,
+          "frames": 1201
+        },
+        {
+          "loadMs": 2164.3000000715256,
+          "p95FrameMs": 9.200000000000728,
+          "frames": 1204
+        },
+        {
+          "loadMs": 1673.8999999761581,
+          "p95FrameMs": 9.19999999999709,
+          "frames": 1200
+        }
+      ]
+    },
+    {
+      "samples": 200,
+      "columns": 200000,
+      "cells": 40000000,
+      "inputMiB": 196.45777416229248,
+      "runs": [
+        {
+          "loadMs": 14181.600000023842
+        },
+        {
+          "loadMs": 14969.900000095367
+        },
+        {
+          "loadMs": 14361
+        }
+      ]
+    }
+  ]
+}

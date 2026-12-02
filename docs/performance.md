@@ -25,6 +25,23 @@ Ten load/destroy cycles left no viewer DOM and no live workers after each dispos
 
 Rendering uses viewport-bounded Canvas 2D with a glyph cache and bounded DOM labels. Exact analysis still scales with total cells and the full input is retained. Pairwise analysis is limited to 200 selected rows. SVG and PNG figures are limited to 200,000 cells (rows × columns). PNG also caps the image at 16,384 px per side and 32,000,000 px in area. Figure cells are 16 px wide and 22 px tall, with a 274 px horizontal margin and a 172 px vertical margin, so one row allows 1,006 columns and one column allows 736 rows. The area cap binds first when both grow: 500 columns allow 167 rows, and 1,000 columns allow 81 rows. The PNG check runs before the figure is built. See [Export data and figures](USER_GUIDE.md#export-data-and-figures). These constraints do not imply unlimited input sizes.
 
+## Genome view
+
+Recorded 2026-12-01 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 1000. Run `npm run benchmark:genome`; it writes [genome-benchmark-results.json](genome-benchmark-results.json). Each fixture had one discarded warm-up and three measured runs. The table gives the range over the three runs.
+
+| Samples × columns | Cells | Input | Load | p95 frame interval over 10 s of scripted scrolling |
+|---|---:|---:|---:|---:|
+| 2,000 × 5,000 | 10,000,000 | 48 MiB wide TSV | 1,674–2,164 ms | 9.2–9.3 ms (1,200 frames per run) |
+| 200 × 200,000 | 40,000,000 | 196 MiB wide TSV | 14,182–14,970 ms | not measured |
+
+Targets and results:
+
+- 2,000 × 5,000 scrolls without dropped frames: met in this run. The p95 interval of 9.2–9.3 ms is shorter than the 30 Hz cadence recorded for the alignment benchmark, so headless frame cadence differs between the two runs. The figure does not show paint cost or compositor presentation.
+- 200 × 200,000 loads in under 3 s: **missed**. Load took 14.2–15.0 s. The input was one 196 MiB wide TSV read from a `Blob`, not 200 mosdepth files. Load includes parsing in the worker, structured-clone transfer of 40M `Float32` cells, statistics and two animation frames. Where the time goes was not profiled.
+- A tabix query for one gene in a 1M-record VCF returns in under 200 ms: met in Node. A VCF with 1,000,000 records and 2 samples (bgzip and tabix, 2.1 MiB, local `Blob`) answered 30–200 kb ranges holding 150–1,000 records in 1.3–1.8 ms each on the main thread. A cohort of 300 samples and a URL source add transfer and parse time that this check does not cover.
+
+Memory was not sampled for the genome view. Input generation is excluded from the load timer. These are results on the recorded machine and fixtures, not guarantees for other browsers, devices or input shapes.
+
 ## Accessibility
 
 Automated checks use axe-core 4.14 with WCAG 2 A/AA and 2.1 A/AA rules in Chromium and WebKit. They cover light/dark themes, an open color menu, the color inspector and the text view. Keyboard checks exercise menu focus return, grid navigation, range selection, all inspector tabs at desktop/narrow widths, and focus transfer to the text alternative. Unit regressions cover independent active-cell IDs, clearing stale alignment state and complemented residue announcements.

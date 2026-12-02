@@ -29,6 +29,9 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ### Added
 
+- `@nuin/msa-canvas/genome`: a virtualized samples by exons matrix of mosdepth depth and joint-VCF genotypes, with gene, sample and cohort strips, depth and genotype modes, sorting, filtering, pinning, TSV and PNG export. Reads mosdepth regions and thresholds files, a wide TSV, GTF or GFF3, PED, and a VCF by tabix or CSI byte range. It parses in a persistent worker and has no runtime dependency. See [Genome view](docs/reference/genome.md).
+- React, Svelte, Vue and custom element wrappers (`./genome/react`, `./genome/svelte`, `./genome/vue`, `./genome/element`) and the `msa-genome.global.js` bundle.
+- A synthetic cohort demo at `/examples/genome/`, `npm run benchmark:genome` and its measurements in `docs/performance.md`.
 - `buildTree()` and a **Tree** toolbar button build a neighbor-joining guide tree from p-distances over every row, in the worker, up to 1,000 rows. The tree goes through `setTree`, so rows sort by it.
 - `neighborJoiningTree`, `neighborJoining`, `pDistances`, `MAX_NJ_ROWS` and the `NjTree` type.
 - The **Tree** button is an on/off toggle next to **Text**. The first press builds the tree; later presses hide and show the tree column. The pinned reference draws its leaf in the reference row. **Tree view** sits next to it as an on/off button for the full-size tree, which covers the whole viewer.

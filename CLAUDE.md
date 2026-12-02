@@ -25,7 +25,7 @@ npm run benchmark:browser # built package, repeated Chromium startup/scroll/RSS/
 npm run preview:files     # self-contained offline HTML demos in .preview/ (blob workers)
 ```
 
-`*.test.ts` runs under Vitest, `*.spec.ts` under Playwright; the split is by filename suffix. Set `AK_STATIC_PREVIEW` to stop Playwright starting its own dev server. Direct `npx playwright test` invocations bypass the build hook; run `npm run build` first when including the packed-consumer spec.
+`*.test.ts` runs under Vitest, `*.spec.ts` under Playwright; the split is by filename suffix. Set `AK_STATIC_PREVIEW` to stop Playwright starting its own dev server. `AK_PORT` moves the dev server and Playwright off 4173, for example when another checkout's server holds that port. Direct `npx playwright test` invocations bypass the build hook; run `npm run build` first when including the packed-consumer spec.
 
 ## Architecture
 

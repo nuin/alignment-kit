@@ -67,3 +67,13 @@ The **Summary** inspector tab (`summaryTab`) shows these numbers and a table of 
 Consensus sequence: the modal non-gap residue per column. With a `consensusThreshold` above 0, a column whose modal frequency (among non-gap rows) is below the threshold becomes `X` (protein) or `N` (DNA/RNA). Ties become the IUPAC code covering every tied base for DNA/RNA (A+G is `R`, A+R is `R`, U counts as T; a tie involving `*` becomes `N`) and `X` for protein. All-gap columns stay `-`, so the sequence keeps the alignment width. The consensus track draws these symbols as colored cells; `getConsensus({ threshold? })` returns the full-width sequence and `consensusSequence(stats, alphabet, threshold?, start?, end?)` is exported as a pure function.
 
 Color threshold: `colorThreshold` (0–1) leaves residues uncolored when their column value is below it, for the `conservation` (support) and `percent-identity` (fraction of scoped rows sharing the residue) schemes. `blosum62` ignores it and uses `consensusThreshold` to decide which columns have a consensus. Row filters: `minIdentity` keeps rows with at least that percent identity to the reference (canonical positions, as in the identity sort); `minCoverage` keeps rows with at least that percent non-gap fraction. The tools row has controls for all four, each behind its own `visibility` key.
+
+## Genome view
+
+All three statistics use the interval mean depth from mosdepth `regions.bed`. Thresholds are coloring choices set by the caller. Base fractions from a thresholds file appear only in the detail panel.
+
+- Sample mean depth: the mean of the sample's interval mean depths over all columns. Each interval counts once, whatever its length. A cohort with no columns gives 0.
+- Sample fraction covered: the number of columns whose depth is at least the top threshold, divided by the number of columns. A sample with depth 0 everywhere gives mean 0 and fraction 0.
+- Cohort fraction per column: for each threshold T, the number of samples whose depth at that column is at least T, divided by the number of samples. A cohort with no samples gives 0.
+- Depth class: the number of thresholds at or below the depth. 0 is below the first threshold. The count of thresholds is at or above the last.
+- Exon numbers follow transcript order. On a minus-strand gene the leftmost column carries the highest exon number. An interval overlapping several exons lists each. When several genes overlap an interval, the gene with the most overlapping bases labels it.

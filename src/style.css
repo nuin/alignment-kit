@@ -337,3 +337,34 @@
 @container ak (max-width:600px){.ak-variant-cards-header{gap:8px;padding-inline:10px;flex-wrap:wrap}.ak-variant-card-list{padding-inline:10px}.ak-viewer .ak-variant-card{flex-basis:215px}.ak-variant-cards-count{min-width:140px}}
 
 .ak-annotation-details{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:4px 8px;margin:0 0 12px;font-size:var(--ak-text-xs);line-height:1.5;overflow-wrap:anywhere}.ak-annotation-details dt{color:var(--ak-muted)}.ak-annotation-details dd{margin:0}.ak-tooltip .ak-annotation-details{margin:6px 0}.ak-column-table{max-height:240px;overflow:auto}.ak-column-table thead{position:sticky;top:0}.ak-column-residues td:first-child{max-width:130px}.ak-column-residues td:nth-child(2),.ak-column-residues td:nth-child(3){font-family:var(--ak-mono)}.ak-column-residues .ak-caption{margin-top:0}
+
+.ak-genome{background:var(--ak-bg);color:var(--ak-ink);font-size:var(--ak-text-sm);display:grid;grid-template-columns:minmax(0,1fr) 260px;grid-template-rows:auto minmax(0,1fr) auto;min-height:320px;height:100%;position:relative;border:1px solid var(--ak-line);border-radius:var(--ak-radius)}
+.ak-genome-bar{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px;border-bottom:1px solid var(--ak-line);background:var(--ak-panel);color:var(--ak-ink)}
+.ak-genome-bar label{display:flex;align-items:center;gap:5px;white-space:nowrap;color:var(--ak-muted)}
+.ak-genome-bar input[data-action=gene]{width:230px}
+.ak-genome-bar input[data-action=thresholds]{width:90px}
+.ak-genome-bar input[aria-invalid=true]{border-color:var(--ak-danger);background:var(--ak-danger-bg)}
+.ak-genome-bar :is(select,button,.ak-select-trigger):disabled{opacity:.55;cursor:not-allowed}
+.ak-genome .ak-genome-bar :is(input,select,button,.ak-select-trigger){color:var(--ak-ink);background:var(--ak-bg)}
+.ak-genome-bar input::placeholder{color:var(--ak-muted);opacity:1}
+.ak-genome-mode{display:inline-flex}
+.ak-genome-mode button{border-radius:0;margin-left:-1px}
+.ak-genome-mode button:first-child{border-radius:var(--ak-radius) 0 0 var(--ak-radius);margin-left:0}
+.ak-genome-mode button:last-child{border-radius:0 var(--ak-radius) var(--ak-radius) 0}
+.ak-genome .ak-genome-bar button[aria-pressed=true]{background:var(--ak-accent);color:var(--ak-bg);border-color:var(--ak-accent)}
+.ak-genome-label{margin-left:auto;font-size:var(--ak-text-xs);color:var(--ak-ink);background:var(--ak-hover);border:1px solid var(--ak-line);border-radius:var(--ak-radius-sm);padding:2px 7px}
+.ak-genome-main{display:grid;min-width:0;min-height:0;grid-column:1;grid-row:2}
+.ak-genome-cell{overflow:hidden;position:relative}
+.ak-genome-cell canvas{display:block}
+.ak-genome-scroll{overflow:auto;position:relative;min-height:0;scrollbar-width:thin;scrollbar-color:var(--ak-scrollbar) transparent}
+.ak-genome-focus{position:absolute;pointer-events:none;box-sizing:border-box;border:2px solid var(--ak-accent);outline:1px solid var(--ak-bg);z-index:1}
+.ak-genome-detail{grid-column:2;grid-row:2;padding:10px 12px;border-left:1px solid var(--ak-line);background:var(--ak-panel);font-size:var(--ak-text-xs);overflow:auto;min-height:0}
+.ak-genome-detail h3{margin:0 0 8px;font-size:var(--ak-text-sm)}
+.ak-genome-detail dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0}
+.ak-genome-detail dt{color:var(--ak-muted)}.ak-genome-detail dd{margin:0;overflow-wrap:anywhere}
+.ak-genome-placeholder{margin:0;color:var(--ak-muted)}
+.ak-genome-detail>button{margin-top:10px}
+.ak-genome-legend{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;padding:6px 8px;border-top:1px solid var(--ak-line);font-size:var(--ak-text-xs);color:var(--ak-muted)}
+.ak-genome-legend span{display:inline-flex;align-items:center;gap:4px}
+.ak-genome-legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+@media(max-width:760px){.ak-genome{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(280px,1fr) auto auto;height:auto}.ak-genome-main{height:60vh;min-height:280px}.ak-genome-detail{grid-column:1;grid-row:3;border-left:0;border-top:1px solid var(--ak-line)}}

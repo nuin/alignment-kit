@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genome matrix mockup</title>
+<style>
+:root{--bg:#fff;--panel:#f6f8fa;--ink:#1d2733;--muted:#607489;--line:#e1e7ee;--accent:#2563c9;--sel:rgba(37,99,201,.18)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121a24;--panel:#18222e;--ink:#d9e1ea;--muted:#8fa3b8;--line:#2a3646;--accent:#6ea3ff;--sel:rgba(110,163,255,.22)}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.4 -apple-system,system-ui,sans-serif}
+.note{padding:8px 16px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line)}
+.viewer{margin:12px 16px;border:1px solid var(--line);border-radius:6px;overflow:hidden;display:grid;grid-template-columns:1fr 260px}
+.bar{grid-column:1/3;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px;border-bottom:1px solid var(--line);background:var(--panel)}
+.bar label{display:flex;gap:4px;align-items:center;color:var(--muted)}
+.bar input,.bar select,.bar button{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:3px 6px}
+.bar button[aria-pressed=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.tag{margin-left:auto;font-size:11px;padding:2px 6px;border-radius:3px;background:#f2c94c33;color:var(--ink);border:1px solid #d9a80066}
+.main{position:relative;min-width:0}
+canvas{display:block}
+.detail{border-left:1px solid var(--line);padding:10px 12px;background:var(--panel);font-size:12px}
+.detail h3{margin:0 0 8px;font-size:13px}.detail dl{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0}.detail dt{color:var(--muted)}
+.legend{display:flex;gap:10px;flex-wrap:wrap;padding:6px 8px;border-top:1px solid var(--line);font-size:11px;color:var(--muted);grid-column:1/3}
+.legend span{display:inline-flex;align-items:center;gap:4px}.legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
+@media(max-width:760px){.viewer{grid-template-columns:1fr}.detail{border-left:0;border-top:1px solid var(--line)}}
+</style></head><body>
+<div class="note">Mockup of <code>@nuin/msa-canvas/genome</code>. 120 synthetic samples × 8 genes. Samples 61 to 90 are a low-depth batch; BRCA2 exon 11b drops out in every sample. Click a cell.</div>
+<div class="viewer">
+  <div class="bar">
+    <label>Genes <input id="genes" value="BRCA1, BRCA2, TP53, PALB2, ATM, CHEK2, MLH1, MSH2" size="40"></label>
+    <span><button id="m-depth" aria-pressed="true">Depth</button><button id="m-var" aria-pressed="false">Variants</button></span>
+    <label>Thresholds <input id="thr" value="10, 20" size="6"></label>
+    <label>Sort <select id="sort"><option value="name">Name</option><option value="mean">Mean depth</option><option value="covered">% ≥ top</option><option value="affected">Affected</option></select></label>
+    <label>Filter <input id="filter" placeholder="sample" size="8"></label>
+    <button>TSV</button><button>PNG</button>
+    <span class="tag">Synthetic data</span>
+  </div>
+  <div class="main"><canvas id="c"></canvas></div>
+  <aside class="detail" id="detail"><h3>Cell details</h3><p style="color:var(--muted)">Click a cell in the matrix.</p></aside>
+  <div class="legend" id="legend"></div>
+</div>
+<script>
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const gauss=()=>{let u=0,v=0;while(!u)u=rnd();while(!v)v=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);};
+const genes=[['BRCA1','-',23],['BRCA2','+',27],['TP53','-',11],['PALB2','-',13],['ATM','+',62],['CHEK2','-',15],['MLH1','+',19],['MSH2','+',16]];
+const cols=[];genes.forEach(([g,s,n],gi)=>{for(let k=0;k<n;k++){const ex=s==='+'?k+1:n-k;cols.push({g,gi,ex,label:g==='BRCA2'&&ex===11?'11b':String(ex),contig:'chr'+(13+gi),start:100000+gi*50000+k*900,len:80+Math.floor(rnd()*260),hard:rnd()<.08});}});
+const N=120,samples=[];for(let i=0;i<N;i++){const batch=i>=60&&i<90,base=(batch?32:58)*(1+.15*gauss());samples.push({name:'S'+String(i+1).padStart(3,'0'),batch,affected:rnd()<.3,sex:rnd()<.5?'F':'M',fail:i===104});}
+const depth=new Float32Array(N*cols.length),gt=new Uint8Array(N*cols.length);
+samples.forEach((s,i)=>{const b=s.fail?3:(s.batch?32:58)*(1+.12*gauss());cols.forEach((c,j)=>{let d=b*(c.hard?.35:1)*(1+.25*gauss());if(c.g==='BRCA2'&&c.label==='11b')d=2+rnd()*3;depth[i*cols.length+j]=Math.max(0,d);
+  const r=rnd();gt[i*cols.length+j]=d<4?0:r<.82?1:r<.95?2:r<.985?3:4;});});
+const st={mode:'depth',thr:[10,20],sort:'name',filter:'',sel:null,y:0};
+const dark=()=>matchMedia('(prefers-color-scheme: dark)').matches;
+const depthCol=()=>dark()?['#e0605a','#e0a23b','#4f8fe0']:['#d6453d','#e8a21f','#2f6fc7'];
+const gtCol=()=>dark()?['#3a4757','#5d6f84','#e0a23b','#d6453d','#8a6bd1']:['#e6ebf0','#c9d3de','#e8a21f','#d6453d','#7a5cc4'];
+const gtName=['no call','hom-ref','het','hom-alt','filtered'];
+const cls=d=>{let k=0;for(const t of st.thr)if(d>=t)k++;return k;};
+const LW=150,TOP=46,BOT=40,RH=7,GAP=3,CW=4;
+const canvas=document.getElementById('c'),ctx=canvas.getContext('2d');
+let rows=[],xs=[];
+function order(){rows=samples.map((_,i)=>i).filter(i=>samples[i].name.toLowerCase().includes(st.filter.toLowerCase()));
+  const mean=i=>{let s=0;for(let j=0;j<cols.length;j++)s+=depth[i*cols.length+j];return s/cols.length;};
+  const cov=i=>{let k=0,t=st.thr[st.thr.length-1];for(let j=0;j<cols.length;j++)if(depth[i*cols.length+j]>=t)k++;return k/cols.length;};
+  if(st.sort==='mean')rows.sort((a,b)=>mean(a)-mean(b));else if(st.sort==='covered')rows.sort((a,b)=>cov(a)-cov(b));else if(st.sort==='affected')rows.sort((a,b)=>samples[b].affected-samples[a].affected);
+  return {mean,cov};}
+function draw(){
+  const {mean,cov}=order(),w=canvas.parentElement.clientWidth,h=TOP+rows.length*RH+BOT+4,dpr=devicePixelRatio||1;
+  canvas.width=w*dpr;canvas.height=h*dpr;canvas.style.width=w+'px';canvas.style.height=h+'px';ctx.setTransform(dpr,0,0,dpr,0,0);
+  const css=getComputedStyle(document.documentElement),ink=css.getPropertyValue('--ink'),muted=css.getPropertyValue('--muted'),line=css.getPropertyValue('--line');
+  ctx.fillStyle=css.getPropertyValue('--bg');ctx.fillRect(0,0,w,h);
+  const avail=w-LW-8,raw=cols.length*CW+(genes.length-1)*GAP,cw=Math.max(2,(avail-(genes.length-1)*GAP)/cols.length);
+  xs=[];let x=LW;cols.forEach((c,j)=>{if(j&&c.gi!==cols[j-1].gi)x+=GAP;xs.push(x);x+=cw;});
+  // gene strip
+  ctx.font='11px system-ui';ctx.textBaseline='middle';
+  genes.forEach(([g,s],gi)=>{const js=cols.map((c,j)=>c.gi===gi?j:-1).filter(j=>j>=0),x0=xs[js[0]],x1=xs[js.at(-1)]+cw;
+    ctx.fillStyle=ink;ctx.fillText(`${g} ${s==='+'?'→':'←'}`,x0,10);ctx.strokeStyle=muted;ctx.beginPath();ctx.moveTo(x0,30);ctx.lineTo(x1,30);ctx.stroke();
+    js.forEach(j=>{ctx.fillStyle=muted;ctx.fillRect(xs[j]+.5,24,Math.max(1,cw-1),12);});
+    ctx.fillStyle=muted;ctx.font='9px system-ui';ctx.fillText('ex '+cols[js[0]].label,x0,41);const lt='ex '+cols[js.at(-1)].label;ctx.fillText(lt,x1-ctx.measureText(lt).width,41);ctx.font='11px system-ui';});
+  // sample strip header
+  ctx.fillStyle=muted;ctx.font='10px system-ui';ctx.fillText('sample',6,38);ctx.fillText('mean',62,38);ctx.fillText('% ≥'+st.thr.at(-1),104,38);
+  const top=st.thr.at(-1),dc=depthCol(),gc=gtCol();
+  rows.forEach((i,r)=>{const y=TOP+r*RH,s=samples[i];
+    if(r%5===0||RH>=10){ctx.fillStyle=s.batch?'#e8a21f':ink;ctx.font='8px ui-monospace,monospace';ctx.fillText(s.name,6,y+RH/2);}
+    const m=mean(i);ctx.fillStyle=muted;ctx.fillRect(46+16,y+1,Math.min(36,m/80*36),RH-2);
+    const cv=cov(i);ctx.fillStyle=cv>.95?dc[2]:cv>.85?dc[1]:dc[0];ctx.fillRect(104,y+1,cv*36,RH-2);
+    if(s.affected){ctx.fillStyle=ink;ctx.fillRect(LW-8,y+2,3,RH-4);}
+    cols.forEach((c,j)=>{const k=i*cols.length+j;ctx.fillStyle=st.mode==='depth'?dc[cls(depth[k])]:gc[gt[k]];ctx.fillRect(xs[j],y,Math.max(1,cw-.6),RH-.6);});
+    if(st.sel&&st.sel.i===i){ctx.strokeStyle=css.getPropertyValue('--accent');ctx.lineWidth=1.5;ctx.strokeRect(1,y,w-2,RH);}
+  });
+  if(st.sel){const j=st.sel.j;ctx.strokeStyle=ink;ctx.lineWidth=1.5;const r=rows.indexOf(st.sel.i);if(r>=0)ctx.strokeRect(xs[j]-1,TOP+r*RH-1,cw+1.4,RH+1.4);}
+  // cohort strip
+  const cy=TOP+rows.length*RH+6;ctx.fillStyle=muted;ctx.font='10px system-ui';ctx.fillText('cohort ≥'+st.thr.join(' / ≥'),6,cy+16);
+  cols.forEach((c,j)=>{st.thr.forEach((t,ti)=>{let k=0;rows.forEach(i=>{if(depth[i*cols.length+j]>=t)k++;});const f=k/rows.length,bh=(BOT-8)/st.thr.length;
+    ctx.fillStyle=line;ctx.fillRect(xs[j],cy+ti*bh,Math.max(1,cw-.6),bh-1);ctx.fillStyle=dc[ti+1]||dc[2];ctx.fillRect(xs[j],cy+ti*bh+(bh-1)*(1-f),Math.max(1,cw-.6),(bh-1)*f);});});
+  legend();
+}
+function legend(){const el=document.getElementById('legend');const dc=depthCol(),gc=gtCol();
+  el.innerHTML=st.mode==='depth'?[`< ${st.thr[0]}x`,...st.thr.slice(0,-1).map((t,i)=>`${t} to ${st.thr[i+1]}x`),`≥ ${st.thr.at(-1)}x`].map((l,i)=>`<span><i style="background:${dc[Math.min(i,2)]}"></i>${l}</span>`).join('')+'<span>│ orange names: batch B</span><span>│ black tick: affected (PED)</span>'
+  :gtName.map((l,i)=>`<span><i style="background:${gc[i]}"></i>${l}</span>`).join('')+'<span>│ columns are VCF records in the shown genes (mockup reuses exon columns)</span>';}
+canvas.addEventListener('click',e=>{const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,ri=Math.floor((y-TOP)/RH);if(ri<0||ri>=rows.length)return;
+  let j=-1;for(let k=0;k<xs.length;k++)if(x>=xs[k]&&x<(xs[k+1]??Infinity)){j=k;break;}if(j<0||x<LW)return;
+  const i=rows[ri],c=cols[j],s=samples[i],d=depth[i*cols.length+j];st.sel={i,j};
+  const g=gt[i*cols.length+j],fr=st.thr.map(t=>`${Math.round(Math.max(0,Math.min(1,(d-t*0.6)/(t*0.8)))*100)}% ≥ ${t}x`).join(', ');
+  document.getElementById('detail').innerHTML=`<h3>Cell details</h3><dl><dt>Sample</dt><dd>${s.name}${s.batch?' (batch B)':''}</dd><dt>Sex / affected</dt><dd>${s.sex} / ${s.affected?'yes':'no'}</dd><dt>Gene</dt><dd>${c.g}</dd><dt>Exon</dt><dd>${c.label}</dd><dt>Interval</dt><dd>${c.contig}:${(c.start+1).toLocaleString()}-${(c.start+c.len).toLocaleString()}</dd><dt>Mean depth</dt><dd>${d.toFixed(1)}x</dd><dt>Bases</dt><dd>${fr}</dd>`+(st.mode==='variant'?`<dt>GT</dt><dd>${gtName[g]}</dd><dt>DP / GQ</dt><dd>${Math.round(d)} / ${g?Math.round(20+rnd()*79):'.'}</dd>`:'')+`</dl>`;draw();});
+const mode=m=>{st.mode=m;document.getElementById('m-depth').setAttribute('aria-pressed',m==='depth');document.getElementById('m-var').setAttribute('aria-pressed',m==='variant');draw();};
+document.getElementById('m-depth').onclick=()=>mode('depth');document.getElementById('m-var').onclick=()=>mode('variant');
+document.getElementById('sort').onchange=e=>{st.sort=e.target.value;draw();};
+document.getElementById('filter').oninput=e=>{st.filter=e.target.value;draw();};
+document.getElementById('thr').onchange=e=>{const t=e.target.value.split(',').map(Number).filter(n=>n>0).sort((a,b)=>a-b);if(t.length){st.thr=t.slice(0,2);e.target.removeAttribute('aria-invalid');draw();}else e.target.setAttribute('aria-invalid','true');};
+addEventListener('resize',draw);matchMedia('(prefers-color-scheme: dark)').addEventListener('change',draw);draw();
+</script></body></html>

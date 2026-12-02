@@ -9,8 +9,18 @@
     "src/element.ts",
     "src/vue.ts",
     "src/global.ts",
+    "src/genome.ts",
+    "src/genome-react.tsx",
+    "src/genome-svelte.ts",
+    "src/svelte/GenomeViewer.svelte",
+    "src/genome-element.ts",
+    "src/genome-vue.ts",
+    "src/genome-global.ts",
+    "src/genome-worker.js",
+    "src/genome/genome-worker.js",
     "src/worker.js",
-    "scripts/browser-benchmark-client.ts"
+    "scripts/browser-benchmark-client.ts",
+    "scripts/genome-benchmark-client.ts"
   ],
   "ignore": [
     "python/**",
