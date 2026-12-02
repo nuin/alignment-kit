@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildModel } from '../src/synteny/model';
 import { pickLevel } from '../src/synteny/lod';
 import { queryRows, queryX } from '../src/synteny/layout';
-import { RibbonRenderer, type RibbonView } from '../src/synteny/renderer';
+import { RibbonRenderer, queryBandsH, type RibbonView } from '../src/synteny/renderer';
 import { syntenyColors, opacityFor, idClassOpacity } from '../src/synteny/colors';
 import { chrome } from '../src/genome/colors';
+import { buildIndex } from '../src/synteny/index';
 import type { PafRecord } from '../src/synteny/types';
 type Call = { fn: string; args: any[] };
 const rec = (o: Partial<PafRecord>): PafRecord => ({ qName: 'q1', qLen: 1e6, qStart: 0, qEnd: 1000, strand: 1, tName: 't1', tLen: 1e6, tStart: 0, tEnd: 1000, matches: 900, blockLen: 1000, mapq: 60, tp: 0, identity: Math.fround(0.9), blast: Math.fround(0.9), source: 0, line: 1, ...o });
@@ -48,13 +49,13 @@ describe('renderer', () => {
   it('hit returns the record under a point between the tracks and -1 elsewhere', () => {
     const v = view([rec({ tStart: 100, tEnd: 300, qStart: 100, qEnd: 300 }), rec({ tStart: 600, tEnd: 800, qStart: 600, qEnd: 800, line: 2 })]), r = new RibbonRenderer();
     expect(r.hit(v, 200, 60)).toBe(-1); run(cv => r.ribbons(cv, v, 1000, 100));
-    const row = v.rows[0], ym = (row.y + row.h + 94) / 2, mid = (t: number, q: number) => (t + queryX(row, q, 1e6)) / 2;
-    expect(r.hit(v, mid(200, 200), ym)).toBe(0); expect(r.hit(v, mid(700, 700), ym)).toBe(1); expect(r.hit(v, 450, ym)).toBe(-1); expect(r.hit(v, 200, 99)).toBe(-1); expect(r.hit(v, 200, 10)).toBe(-1);
+    const row = v.rows[0], ym = (row.y + row.h + 80) / 2, mid = (t: number, q: number) => (t + queryX(row, q, 1e6)) / 2;
+    expect(r.hit(v, mid(200, 200), ym)).toBe(0); expect(r.hit(v, mid(700, 700), ym)).toBe(1); expect(r.hit(v, 450, ym)).toBe(-1); expect(r.hit(v, 200, 99)).toBe(-1); expect(r.hit(v, 200, 85)).toBe(-1); expect(r.hit(v, 200, 10)).toBe(-1);
     expect(r.hit({ ...v, level: {} as any }, 200, 50)).toBe(-1);
   });
   it('hit follows the twist of a - record', () => {
     const v = view([rec({ tStart: 100, tEnd: 300, qStart: 100, qEnd: 300, strand: -1 })]), r = new RibbonRenderer(); run(cv => r.ribbons(cv, v, 1000, 100));
-    const row = v.rows[0], ym = (row.y + row.h + 94) / 2, qm = queryX(row, 200, 1e6);
+    const row = v.rows[0], ym = (row.y + row.h + 80) / 2, qm = queryX(row, 200, 1e6);
     expect(r.hit(v, (200 + qm) / 2, ym)).toBe(0); expect(r.hit(v, (150 + queryX(row, 150, 1e6)) / 2 + 40, ym)).toBe(-1);
   });
   it('filters by strand, identity and length', () => {
@@ -68,7 +69,7 @@ describe('renderer', () => {
     const x = run(cv => new RibbonRenderer().ribbons(cv, view([rec({})]), 1000, 100));
     expect(x.some(c => c.fn === 'stroke')).toBe(false);
     const hv = run(cv => new RibbonRenderer().ribbons(cv, view([rec({})], { hover: 0, selected: 0 }), 1000, 100));
-    expect(hv.filter(c => c.fn === 'stroke').length).toBe(2);
+    expect(hv.filter(c => c.fn === 'stroke').length).toBe(1); expect(hv.filter(c => c.fn === 'fill').length).toBe(1);
   });
   it('hatches level entries with a pattern and draws nothing without data', () => {
     const recs = Array.from({ length: 30 }, (_, i) => rec({ tStart: i * 40, tEnd: i * 40 + 30, qStart: i * 40, qEnd: i * 40 + 30, line: i + 1 })), m = buildModel(recs);
@@ -102,6 +103,39 @@ describe('renderer', () => {
     expect(run(cv => new RibbonRenderer().minimap(cv, { ...v, rec: null }, 800, 24)).filter(x => x.fn === 'strokeRect')).toHaveLength(1);
   });
 });
+describe('renderer fixes', () => {
+  const bed = (c: string) => ({ contig: c, start: 100, end: 400, name: 'g', score: 0, strand: 1 as const });
+  it('puts the target label inside the canvas and above the bands and ribbons', () => {
+    for (const k of [0, 2]) {
+      const v = view([rec({})], { targetBed: Array.from({ length: k }, () => [bed('t1')]) }), r = new RibbonRenderer(), c = run(cv => r.tracks(cv, v, 1000, 160));
+      const lab = c.find(x => x.fn === 'fillText' && x.args[0] === 't1')!, bands = c.filter(x => x.fn === 'fillRect' && x.args[3] === 14 && x.args[0] > 10);
+      expect(lab.args[2]).toBeLessThan(160); expect(lab.args[2] + 7).toBeLessThanOrEqual(160 - k * 20);
+      for (const b of bands) expect(b.args[1]).toBeGreaterThanOrEqual(lab.args[2] + 7);
+    }
+    const v = view([rec({})]), r = new RibbonRenderer();run(c => r.ribbons(c, v, 1000, 100));
+    expect(r.hit(v, 150, 85)).toBe(-1);
+  });
+  it('keeps query annotation lanes clear of the row label', () => {
+    const v = view([rec({})], { queryBed: [[bed('q1')], [bed('q1')]] }), c = run(cv => new RibbonRenderer().tracks(cv, v, 1000, 160));
+    const lab = c.find(x => x.fn === 'fillText' && /^q1/.test(x.args[0]))!;
+    expect(queryBandsH(v)).toBe(14); expect(lab.args[2] - 7).toBeGreaterThanOrEqual(v.rows[0].y + queryBandsH(v));
+    const lanes = c.filter(x => x.fn === 'fillRect' && x.args[3] === 6); expect(lanes.map(x => x.args[1])).toEqual([v.rows[0].y, v.rows[0].y + 7]);
+  });
+  it('reads far fewer records with the target index and gives the same result', () => {
+    const recs = Array.from({ length: 5000 }, (_, i) => rec({ tStart: i * 100, tEnd: i * 100 + 50, qStart: i * 100, qEnd: i * 100 + 50, line: i + 1 })), m = buildModel(recs);
+    let reads = 0; const ts = new Proxy(m.rec.ts, { get: (t, k, rc) => { if (typeof k === 'string' && /^\d+$/.test(k)) reads++; return Reflect.get(t, k, t); } }) as Float64Array;
+    const win = { contig: 0, start: 480000, end: 481000 }, rows = queryRows(win, [{ contig: 0, flipped: false, len: m.query.len[0] }], { rec: m.rec }, 'own', 1000, 0, 40);
+    const base: RibbonView = { ...view(recs), target: m.target, query: m.query, win, rows, rec: { ...m.rec, ts } };
+    const a = new RibbonRenderer(), b = new RibbonRenderer(); run(cv => a.ribbons(cv, base, 1000, 100)); const r0 = reads; reads = 0;
+    run(cv => b.ribbons(cv, { ...base, tIndex: m.tIndex }, 1000, 100));
+    expect(b.stats.drawn).toBe(a.stats.drawn); expect(a.stats.drawn).toBe(10); expect(r0).toBeGreaterThan(4000); expect(reads).toBeLessThan(100);
+  });
+  it('counts records hidden by strand, identity and length', () => {
+    const recs = [rec({}), rec({ strand: -1, tStart: 2000, tEnd: 2100, line: 2 }), rec({ identity: Math.fround(0.5), tStart: 3000, tEnd: 3010, line: 3 })], r = new RibbonRenderer(), v = view(recs, { minId: 0.8, strand: 1 });
+    v.win = { contig: 0, start: 0, end: 5000 }; run(cv => r.ribbons(cv, v, 1000, 100)); expect(r.stats.drawn).toBe(1); expect(r.stats.hiddenRecords).toBe(2);
+    run(cv => r.ribbons(cv, { ...v, minId: 0, strand: 0 }, 1000, 100)); expect(r.stats.hiddenRecords).toBe(0);
+  });
+});
 describe('colors', () => {
   it('uses SafFire defaults and colorblind pair', () => {
     expect(syntenyColors(false, 'default')).toEqual({ fwd: '#2081f9', rev: '#f99820' }); expect(syntenyColors(true, 'colorblind')).toEqual({ fwd: '#0072B2', rev: '#D55E00' });
@@ -111,9 +145,15 @@ describe('colors', () => {
   });
   it('absolute opacity follows the class', () => {
     expect([1, 0.995, 0.97, 0.5].map(i => opacityFor(i, 'absolute', 0, 1))).toEqual([0.85, 0.7, 0.55, 0.4]); expect(idClassOpacity(3)).toBe(0.4);
+    expect([0.999, 0.99, 0.95, 0.9499].map(i => opacityFor(Math.fround(i), 'absolute', 0, 1))).toEqual([0.85, 0.7, 0.55, 0.4]);
   });
   it('chrome ink used for labels passes 4.5:1', () => {
     const L = (h: string) => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return c[0] * .2126 + c[1] * .7152 + c[2] * .0722; };
     for (const d of [false, true]) { const t = chrome(d), a = L(t.ink), b = L(t.bg); expect((Math.max(a, b) + .05) / (Math.min(a, b) + .05)).toBeGreaterThanOrEqual(4.5); }
+  });
+  it('muted text and colorblind strip marks keep contrast on the chrome background', () => {
+    const L = (h: string) => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return c[0] * .2126 + c[1] * .7152 + c[2] * .0722; };
+    const cr = (p: string, q: string) => { const a = L(p), b = L(q); return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); };
+    for (const d of [false, true]) { const t = chrome(d), k = syntenyColors(d, 'colorblind'); expect(cr(t.muted, t.bg)).toBeGreaterThanOrEqual(4.5); expect(cr(k.fwd, t.bg)).toBeGreaterThanOrEqual(3); expect(cr(k.rev, t.bg)).toBeGreaterThanOrEqual(3); }
   });
 });

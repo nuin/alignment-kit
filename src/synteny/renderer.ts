@@ -6,29 +6,33 @@ import { queryX, targetX, type QueryRow } from './layout';
 import { visibleFeatures, mirrorFeature, matchContig, type BedFeature } from './bed';
 import { syntenyColors, opacityFor, type Palette } from './colors';
 import type { ContigTable, Records } from './model';
-export interface RibbonView { target: ContigTable; query: ContigTable; win: { contig: number; start: number; end: number }; rows: QueryRow[]; rec: Records | null; level: LodLevel | null; opacity: 'relative' | 'absolute'; palette: Palette; minId: number; minLen: number; strand: 0 | 1 | -1; idFloor: number; hover: number; selected: number; dark: boolean; targetBed: BedFeature[][]; queryBed: BedFeature[][] }
+import type { SideIndex } from './index';
+export interface RibbonView { target: ContigTable; query: ContigTable; win: { contig: number; start: number; end: number }; rows: QueryRow[]; rec: Records | null; level: LodLevel | null; opacity: 'relative' | 'absolute'; palette: Palette; minId: number; minLen: number; strand: 0 | 1 | -1; idFloor: number; hover: number; selected: number; dark: boolean; targetBed: BedFeature[][]; queryBed: BedFeature[][]; tIndex?: SideIndex }
 type Cols = Records | LodLevel;
-const BAR = 6, BAND = 20, LANE = 7, MONO = 'system-ui, sans-serif';
-const nTop = (v: RibbonView) => v.targetBed.length * BAND;
+const BAR = 6, BAND = 20, LANE = 7, LBL = 14, MONO = 'system-ui, sans-serif';
+const nTop = (v: RibbonView) => v.targetBed.length * BAND + LBL;
+export const queryBandsH = (v: Pick<RibbonView, 'queryBed'>) => v.queryBed.length * LANE;
+const lb = (a: ArrayLike<number>, n: number, key: number) => { let lo = 0, hi = n; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < key) lo = m + 1; else hi = m; } return lo; };
+const crange = (r: Cols, contig: number): [number, number] => { const n = r.n; return [lb(r.tc, n, contig), lb(r.tc, n, contig + 1)]; };
 const yT = (v: RibbonView, h: number) => h - nTop(v) - BAR;
 const bez = (t: number) => 3 * t * t - 2 * t * t * t;
-interface Vis { r: Cols; ids: number[]; lod: boolean; rowOf: Map<number, QueryRow> }
+interface Vis { r: Cols; ids: number[]; lod: boolean; rowOf: Map<number, QueryRow>; hidden: number }
 function collect(v: RibbonView): Vis {
   const lod = !!v.level, r: Cols | null = v.level ?? v.rec, rowOf = new Map(v.rows.map(x => [x.contig, x])), ids: number[] = [];
-  if (!r) return { r: v.rec as unknown as Cols, ids, lod, rowOf };
+  if (!r) return { r: v.rec as unknown as Cols, ids, lod, rowOf, hidden: 0 };
   const { contig, start, end } = v.win, id0 = Math.fround(v.minId);
-  let a = 0, b = (lod ? (r as LodLevel).n : (r as Records).n);
+  let a = 0, b = r.n, hidden = 0;
   if (lod) [a, b] = lodRange(r as LodLevel, contig, start, end);
-  else { let lo = 0, hi = b; while (lo < hi) { const m = (lo + hi) >> 1; if (r.tc[m] < contig) lo = m + 1; else hi = m; } a = lo; }
+  else if (v.tIndex && contig + 1 < v.tIndex.contigStart.length) { const ix = v.tIndex, e0 = ix.contigStart[contig + 1]; let lo = ix.contigStart[contig], hi = e0; while (lo < hi) { const m = (lo + hi) >> 1; if (ix.prefixMaxEnd[m] > start) hi = m; else lo = m + 1; } a = lo; b = e0; }
+  else a = lb(r.tc, b, contig);
   for (let i = a; i < b; i++) {
     if (r.tc[i] !== contig) { if (r.tc[i] > contig) break; continue; }
     if (r.ts[i] >= end && !lod) break;
     if (r.te[i] <= start || r.ts[i] >= end || !rowOf.has(r.qc[i])) continue;
-    if (v.strand && r.strand[i] !== v.strand) continue;
-    if (r.id[i] < id0 || r.te[i] - r.ts[i] < v.minLen) continue;
+    if ((v.strand && r.strand[i] !== v.strand) || r.id[i] < id0 || r.te[i] - r.ts[i] < v.minLen) { hidden++; continue; }
     ids.push(i);
   }
-  return { r, ids, lod, rowOf };
+  return { r, ids, lod, rowOf, hidden };
 }
 interface Geo { tx0: number; tx1: number; qa: number; qb: number; y0: number; y1: number }
 function geo(v: RibbonView, vis: Vis, i: number, w: number, h: number): Geo {
@@ -37,7 +41,7 @@ function geo(v: RibbonView, vis: Vis, i: number, w: number, h: number): Geo {
   return { tx0: targetX(v.win, w, r.ts[i]), tx1: targetX(v.win, w, r.te[i]), qa: f ? xs : xe, qb: f ? xe : xs, y0: row.y + row.h, y1: yT(v, h) };
 }
 export class RibbonRenderer {
-  stats = { drawn: 0, level: false, hiddenFeatures: 0 };
+  stats = { drawn: 0, level: false, hiddenFeatures: 0, hiddenRecords: 0 };
   private last = { w: 0, h: 0 };
   private pat = new Map<string, CanvasPattern | null>();
   private hatch(ctx: CanvasRenderingContext2D, color: string): CanvasPattern | string {
@@ -52,7 +56,7 @@ export class RibbonRenderer {
   }
   ribbons(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
     const ctx = prepareCanvas(canvas, w, h), vis = collect(v), { r, ids, lod } = vis, col = syntenyColors(v.dark, v.palette);
-    this.last = { w, h }; this.stats.drawn = ids.length; this.stats.level = lod;
+    this.last = { w, h }; this.stats.drawn = ids.length; this.stats.level = lod; this.stats.hiddenRecords = vis.hidden;
     if (!ids.length) return;
     let mn = Infinity, mx = -Infinity; for (const i of ids) { mn = Math.min(mn, r.id[i]); mx = Math.max(mx, r.id[i]); }
     const one = (i: number, a: number, hot: boolean) => {
@@ -66,14 +70,14 @@ export class RibbonRenderer {
     };
     const skip = new Set([v.hover, v.selected]);
     for (const i of ids) { if (!lod && skip.has(i)) continue; one(i, opacityFor(r.id[i], v.opacity, mn, mx), false); }
-    if (!lod) for (const i of [v.selected, v.hover]) if (i >= 0 && ids.includes(i)) one(i, 1, true);
+    if (!lod) for (const i of new Set([v.selected, v.hover])) if (i >= 0 && ids.includes(i)) one(i, 1, true);
     ctx.globalAlpha = 1;
   }
   tracks(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
     const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), r = v.rec ?? v.level, { contig, start, end } = v.win, ts = w / Math.max(1, end - start);
     ctx.font = `11px ${MONO}`; ctx.textBaseline = 'middle'; this.stats.hiddenFeatures = 0;
     const span = new Map<number, [number, number]>(); let ta = Infinity, tb = -Infinity;
-    if (r) { const n = (r as Records).n ?? (r as LodLevel).n; for (let i = 0; i < n; i++) if (r.tc[i] === contig) { ta = Math.min(ta, r.ts[i]); tb = Math.max(tb, r.te[i]); const s = span.get(r.qc[i]) ?? [Infinity, -Infinity]; s[0] = Math.min(s[0], r.qs[i]); s[1] = Math.max(s[1], r.qe[i]); span.set(r.qc[i], s); } }
+    if (r) { const [a0, b0] = crange(r, contig); for (let i = a0; i < b0; i++) { ta = Math.min(ta, r.ts[i]); tb = Math.max(tb, r.te[i]); const s = span.get(r.qc[i]) ?? [Infinity, -Infinity]; s[0] = Math.min(s[0], r.qs[i]); s[1] = Math.max(s[1], r.qe[i]); span.set(r.qc[i], s); } }
     const bar = (x0: number, x1: number, y: number, a: [number, number] | undefined, tx: (p: number) => number) => {
       ctx.strokeStyle = t.muted; ctx.lineWidth = BAR; ctx.globalAlpha = 0.45; ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.moveTo(x0, y + BAR / 2); ctx.lineTo(x1, y + BAR / 2); ctx.stroke(); ctx.setLineDash([]);
       if (a) { ctx.globalAlpha = 1; ctx.strokeStyle = t.ink; ctx.beginPath(); ctx.moveTo(tx(a[0]), y + BAR / 2); ctx.lineTo(tx(a[1]), y + BAR / 2); ctx.stroke(); }
@@ -92,13 +96,13 @@ export class RibbonRenderer {
       const len = v.query.len[row.contig], y = row.y + row.h - BAR, qx = (p: number) => queryX(row, p, len), a = span.get(row.contig);
       bar(Math.max(0, Math.min(qx(0), qx(len))), Math.min(w, Math.max(qx(0), qx(len))), y, a, qx);
       const nm = v.query.name[row.contig], sc = Math.abs(row.scale - ts) > 1e-9 * ts ? ` ${Math.round(1 / row.scale * 100) / 100} bp/px` : '';
-      label(nm + (row.flipped ? ' (flipped)' : '') + sc, 4, row.y + Math.max(7, (row.h - BAR) / 2));
+      const qh = queryBandsH(v); label(nm + (row.flipped ? ' (flipped)' : '') + sc, 4, row.y + qh + Math.max(7, (row.h - BAR - qh) / 2));
       v.queryBed.forEach((fs, k) => { const yy = row.y + k * LANE; if (yy + LANE <= y) feats(fs, nm, len, row.flipped, 0, len, qx, yy, LANE - 1); });
     }
     const y = yT(v, h), tx = (p: number) => targetX(v.win, w, p), len = v.target.len[contig];
     bar(Math.max(0, tx(0)), Math.min(w, tx(len)), y, ta <= tb ? [ta, tb] : undefined, tx);
-    label(v.target.name[contig] ?? '', 4, y + BAR + 8);
-    v.targetBed.forEach((fs, k) => feats(fs, v.target.name[contig] ?? '', len, false, start, end, tx, y + BAR + k * BAND + 2, BAND - 6));
+    label(v.target.name[contig] ?? '', 4, y + BAR + 7);
+    v.targetBed.forEach((fs, k) => feats(fs, v.target.name[contig] ?? '', len, false, start, end, tx, y + BAR + LBL + k * BAND + 2, BAND - 6));
   }
   idStrip(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
     const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), vis = collect(v), { r, ids } = vis, col = syntenyColors(v.dark, v.palette);
@@ -116,7 +120,7 @@ export class RibbonRenderer {
   minimap(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
     const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), r = v.rec ?? v.level, { contig, start, end } = v.win, len = Math.max(1, v.target.len[contig] ?? 1), col = syntenyColors(v.dark, v.palette);
     const f = new Int32Array(w + 2), q = new Int32Array(w + 2), px = (p: number) => Math.max(0, Math.min(w, Math.floor(p / len * w)));
-    if (r) { const n = (r as Records).n ?? (r as LodLevel).n; for (let i = 0; i < n; i++) if (r.tc[i] === contig) { const d = r.strand[i] >= 0 ? f : q; d[px(r.ts[i])]++; d[Math.max(px(r.ts[i]) + 1, px(r.te[i]) + 1)]--; } }
+    if (r) { const [a0, b0] = crange(r, contig); for (let i = a0; i < b0; i++) { const d = r.strand[i] >= 0 ? f : q; d[px(r.ts[i])]++; d[Math.max(px(r.ts[i]) + 1, px(r.te[i]) + 1)]--; } }
     let a = 0, b = 0; const mid = h / 2, bh = Math.max(2, h - 8);
     for (let x = 0; x < w; x++) { a += f[x]; b += q[x]; if (a > 0 || b > 0) { ctx.fillStyle = a >= b ? col.fwd : col.rev; ctx.globalAlpha = 0.7; ctx.fillRect(x, mid - bh / 2, 1, bh); } }
     ctx.globalAlpha = 1; const x0 = start / len * w, x1 = Math.max(x0 + 2, end / len * w);

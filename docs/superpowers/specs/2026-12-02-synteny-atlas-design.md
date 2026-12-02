@@ -124,7 +124,7 @@ Top to bottom in one `.ak-viewer.ak-synteny` root:
 
 1. Toolbar: dataset, target genome, query genome, target contig, query contig, search, layout (centered / own coordinates), opacity (relative / absolute), minimum identity, minimum length, strand, Invert query, export menu.
 2. Minimap of the whole target contig with the window rectangle.
-3. Query annotation bands.
+3. Query annotation bands (drawn at the top of each query row, since each contig has its own x scale; `queryBandsH` gives the height to reserve).
 4. Query rows, with an axis in own-coordinates layout.
 5. Ribbons.
 6. Target line, annotation bands, axis (10 ticks), readout, %ID strip.
