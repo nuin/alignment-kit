@@ -31,8 +31,9 @@ export function buildLod(r: Records, target: ContigTable): LodLevel[] {
   return out;
 }
 export function lodRange(l: LodLevel, contig: number, start: number, end: number): [number, number] {
-  const f = (p: number) => { let lo = 0, hi = l.n; while (lo < hi) { const m = (lo + hi) >> 1; if (l.tc[m] < contig || (l.tc[m] === contig && l.ts[m] < p)) lo = m + 1; else hi = m; } return lo; };
-  return [f(Math.floor(Math.max(0, start) / l.bin) * l.bin), f(end)];
+  const f = (b0: number) => { let lo = 0, hi = l.n; while (lo < hi) { const m = (lo + hi) >> 1; if (l.tc[m] < contig || (l.tc[m] === contig && Math.floor(l.ts[m] / l.bin) < b0)) lo = m + 1; else hi = m; } return lo; };
+  const a = f(Math.floor(Math.max(0, start) / l.bin)), z = f(Math.floor((end - 1) / l.bin) + 1);
+  return [a, Math.max(a, z)];
 }
 export function pickLevel(m: { lod: LodLevel[]; rec: Records; tIndex: SideIndex }, contig: number, start: number, end: number, max = 20000): LodLevel | null {
   if (!m.lod.length || visible(m.rec, m.tIndex, contig, start, end, max) <= max) return null;
@@ -51,7 +52,7 @@ export function buildSummary(r: Records): PairSummary {
   for (let i = 0; i < r.n; i++) {
     const k = `${r.tc[i]}:${r.qc[i]}`, w = r.te[i] - r.ts[i]; let c = cells.get(k);
     if (!c) cells.set(k, c = { bases: 0, id: 0, fwd: 0 });
-    c.id = (c.id * c.bases + r.id[i] * w) / (c.bases + w); c.bases += w; if (r.strand[i] > 0) c.fwd += w;
+    if (c.bases + w > 0) c.id = (c.id * c.bases + r.id[i] * w) / (c.bases + w); c.bases += w; if (r.strand[i] > 0) c.fwd += w;
   }
   return { cells };
 }

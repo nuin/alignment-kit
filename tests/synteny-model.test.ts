@@ -73,4 +73,12 @@ describe('model', () => {
     let sb = 0, sf = 0; for (const c of m.summary.cells.values()) { sb += c.bases; sf += c.fwd; expect(c.id).toBeGreaterThan(0.5); }
     expect(sb).toBe(b); expect(sf).toBe(f); expect(m.summary.cells.size).toBe(2);
   });
+  it('lodRange keeps every entry of the end bin when several query contigs share it', () => {
+    const l = { bin: 1000, n: 3, tc: Uint32Array.of(0, 0, 0), ts: Float64Array.of(0, 500, 0), te: Float64Array.of(10, 600, 10), qc: Uint32Array.of(0, 0, 1) } as unknown as import('../src/synteny/lod').LodLevel;
+    expect(lodRange(l, 0, 0, 100)).toEqual([0, 3]); expect(lodRange(l, 0, 1000, 2000)).toEqual([3, 3]); expect(lodRange(l, 1, 0, 100)).toEqual([3, 3]);
+  });
+  it('summary identity stays finite when the first record has zero span', () => {
+    const m = buildModel([rec({ tStart: 5, tEnd: 5, qStart: 5, qEnd: 5 }), rec({ tStart: 10, tEnd: 110, line: 2 })]);
+    for (const c of m.summary.cells.values()) expect(Number.isNaN(c.id)).toBe(false);
+  });
 });
