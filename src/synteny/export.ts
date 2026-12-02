@@ -28,7 +28,7 @@ export function pafOf(r: Records, ids: ArrayLike<number>, target: ContigTable, q
   return out.length ? out.join('\n') + '\n' : '';
 }
 /** Largest canvas area in pixels; Safari refuses canvases above 16,777,216 pixels. */
-export const PNG_MAX_PIXELS = 16777216;
+const PNG_MAX_PIXELS = 16777216;
 export interface PngLayer { y: number; h: number; draw: (c: HTMLCanvasElement) => void }
 /** Draws each layer on its own canvas at `scale` device pixels per CSS pixel, stacks them on one canvas and encodes it. */
 export function pngOf(w: number, h: number, scale: 1 | 2 | 3, bg: string, layers: PngLayer[]): Promise<Blob> {

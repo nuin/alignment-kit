@@ -3,8 +3,8 @@ import type { BedFeature } from './bed';
 const n = (x: number) => Math.round(x).toLocaleString('en-US');
 const SRC = ['CIGAR (=/X)', 'cs tag', 'gap-compressed (gi tag)', 'CIGAR (M)', 'divergence (de tag)', 'divergence (dv tag)', 'matches over block length'];
 const PLACEHOLDER = 'Click a ribbon to see its alignment.';
-export const idText = (r: Pick<SyntenyRecord, 'identity' | 'source' | 'estimate'>) => `${(r.identity * 100).toFixed(2)}%${r.estimate ? ' (estimate)' : ''}`;
-export const span1 = (name: string, s: number, e: number) => `${name}:${n(s + 1)}-${n(e)}`;
+const idText = (r: Pick<SyntenyRecord, 'identity' | 'source' | 'estimate'>) => `${(r.identity * 100).toFixed(2)}%${r.estimate ? ' (estimate)' : ''}`;
+const span1 = (name: string, s: number, e: number) => `${name}:${n(s + 1)}-${n(e)}`;
 /** Tooltip text for a ribbon: both spans, %ID and the exact aligned lengths in bp. */
 export const ribbonTip = (r: SyntenyRecord) => `${span1(r.query, r.qStart, r.qEnd)} ${r.strand > 0 ? '+' : '-'} to ${span1(r.target, r.tStart, r.tEnd)}, ${idText(r)}, ${n(r.qEnd - r.qStart)} bp query, ${n(r.tEnd - r.tStart)} bp target`;
 /** Tooltip text for a BED feature: name, 1-based coordinates, strand and score. */
