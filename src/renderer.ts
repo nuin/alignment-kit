@@ -10,6 +10,8 @@ import { identityColumns, columnSpan, type ColumnMap } from './mask';
 import { complementTable } from './strand';
 import { annotationColor, type VariantShape } from './variants';
 import type { VariantLayout } from './viewer/variants';
+import { pixelRatio, prepareCanvas } from './canvas';
+export { prepareCanvas };
 export interface GroupInfo { name:string; count:number; color:string; collapsed:boolean }
 export interface TreeHit { node:number; x:number; y:number }
 /** `rows` holds row indexes; a negative entry -n is the header of groups[n-1]. */
@@ -36,7 +38,6 @@ const colMap=(v:RenderView):ColumnMap=>v.columns??identityColumns(v.a.width);
 const identityCodes=Uint8Array.from({length:128},(_,i)=>i);
 /** Canvas letters use system monospace fonts; fonts.css ships no monospace face. */
 const MONO='ui-monospace, monospace';
-const pixelRatio=()=>Math.min(window.devicePixelRatio||1,3);
 /** Per-frame lookups shared by every row: the glyph atlas with its cell size in device pixels, the scheme and the complement tables. */
 interface Frame { atlas:HTMLCanvasElement; cellW:number; cellH:number; dpr:number; scheme:ColorScheme; dynamic:boolean; letters:boolean; comp?:Uint8Array; ref:Uint8Array; view:Uint8Array; font:string }
 const refNumbers=new WeakMap<Uint8Array,Map<number,{first:number;nums:Int32Array}>>();
@@ -49,12 +50,6 @@ const referenceNumbers=(a:Alignment,row:number,first:number):Int32Array=>{
 const drawTable=(v:RenderView,row:number,comp:Uint8Array|undefined):Uint8Array=>comp&&!!v.reverse!==!!v.strands?.has(v.a.rows[row].id)?comp:identityCodes;
 /** Complement of a consensus or logo symbol in the reverse-complement view. */
 const viewSymbol=(v:RenderView,symbol:string):string=>v.reverse&&v.a.alphabet!=='protein'&&symbol.length===1&&symbol.charCodeAt(0)<128?String.fromCharCode(complementTable(v.a.alphabet)[symbol.charCodeAt(0)]):symbol;
-export function prepareCanvas(canvas:HTMLCanvasElement,w:number,h:number):CanvasRenderingContext2D {
-  const dpr=pixelRatio();
-  w=Math.max(1,Math.round(w));h=Math.max(1,Math.round(h));
-  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)) {canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);canvas.style.width=w+'px';canvas.style.height=h+'px';}
-  const ctx=canvas.getContext('2d')!;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);return ctx;
-}
 export class Renderer {
   private atlas?:HTMLCanvasElement;private cells:[number,number]=[0,0];
   private drawn?:{cw:number;rh:number;dpr:number;letters:boolean;scheme:ColorScheme};

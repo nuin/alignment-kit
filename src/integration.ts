@@ -2,6 +2,7 @@ import { createViewer, type AlignmentViewer } from './viewer';
 import type { Alignment, ViewerOptions, Selection, Viewport, Annotation, SearchResult, ParseWarning, CellInfo, CellClick, ViewState } from './types';
 import { fromJson } from './wire';
 import type { ViewerConfig } from './config';
+import { sameOptions } from './lifecycle';
 export interface IntegrationProps {
   alignment?:Alignment;
   options?:Omit<ViewerOptions,'alignment'>;
@@ -17,14 +18,6 @@ export interface IntegrationProps {
   onSearch?:(result:SearchResult|null)=>void;
   /** The parser warnings of each loaded alignment; empty when it had none. */
   onWarnings?:(warnings:ParseWarning[])=>void;
-}
-const plain=(x:unknown):x is Record<string,unknown>=>{if(typeof x!=='object'||x===null)return false;const p=Object.getPrototypeOf(x);return p===Object.prototype||p===null;};
-/** Equal values in plain objects and arrays at any depth. Functions, typed arrays and class instances compare by identity. */
-function sameOptions(a:unknown,b:unknown):boolean {
-  if(Object.is(a,b))return true;
-  if(Array.isArray(a))return Array.isArray(b)&&a.length===b.length&&a.every((x,i)=>sameOptions(x,b[i]));
-  if(!plain(a)||!plain(b))return false;
-  const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>k in b&&sameOptions(a[k],b[k]));
 }
 /** A single lifecycle controller shared by framework integrations. */
 export function mountViewer(element:HTMLElement,initial:IntegrationProps={}) {
