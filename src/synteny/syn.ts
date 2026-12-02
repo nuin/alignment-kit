@@ -6,11 +6,11 @@ import type { LodLevel } from './lod';
 // Preamble: magic, u16 major, u16 minor, u32 flags (1 = f64 positions, 2 = cigars), u32 offset+length of header, index, contigs, 16-byte file id, u32 CRC of bytes 0..56, u32 CRC of the header JSON.
 // Index entry: u8 kind, u8 flags (1 = required), u16 level, u32 contig start, u32 contig end, f64 first start, f64 last start, f64 max end, f64 prefix max end, u32 count, u32 packed length, u32 raw length, u32 CRC of the packed bytes.
 // Column blocks hold typed columns in header schema order, each padded to 8 bytes. The schema stores name, dtype, offset (in a block of blockRecords rows) and length (bytes per row); a reader skips a column of an unknown dtype by its length, so minor versions may add columns. LOD sections key first/last start on bin numbers.
-const MAGIC = 'MSASYN\0\0', MAJOR = 1, MINOR = 0, GZ_HEAD = 10, WHOLE = 262144, GAP = 65536, SEC = 1 << 20, MAXRAW = 1 << 28;
+const MAGIC = 'MSASYN\0\0', MAJOR = 1, MINOR = 1, GZ_HEAD = 10, WHOLE = 262144, GAP = 65536, SEC = 1 << 20, MAXRAW = 1 << 28;
 export interface SynHeader { version: number; minor: number; inputName: string; inputSha256: string; tool: string; records: number; bigPos: boolean; blockRecords: number; schema: Record<string, { name: string; dtype: string; offset: number; length: number }[]>; levels: { bin: number; n: number }[]; indexCrc: number; contigsCrc: number }
 export interface SynOpts { inputName: string; inputSha256: string; tool: string; keepCigar?: PafRecord[]; blockRecords?: number }
-type Kind = 1 | 2 | 3 | 4 | 5; type DT = 'u8' | 'i8' | 'u32' | 'f32' | 'f64';
-const KN: Record<number, string> = { 1: 'records', 2: 'qindex', 3: 'lod', 4: 'summary', 5: 'cigar' }, REQ: Record<number, number> = { 1: 1, 2: 1, 3: 0, 4: 1, 5: 0 };
+type Kind = 1 | 2 | 3 | 4 | 5 | 6; type DT = 'u8' | 'i8' | 'u32' | 'f32' | 'f64';
+const KN: Record<number, string> = { 1: 'records', 2: 'qindex', 3: 'lod', 4: 'summary', 5: 'cigar', 6: 'grid' }, REQ: Record<number, number> = { 1: 1, 2: 1, 3: 0, 4: 1, 5: 0, 6: 0 };
 const W: Record<string, number> = { u8: 1, i8: 1, u32: 4, f32: 4, f64: 8 }, CT: Record<DT, { new (b: ArrayBuffer): ArrayLike<number>; from(a: number[]): ArrayLike<number> }> = { u8: Uint8Array, i8: Int8Array, u32: Uint32Array, f32: Float32Array, f64: Float64Array };
 const GET: Record<DT, 'getUint8' | 'getInt8' | 'getUint32' | 'getFloat32' | 'getFloat64'> = { u8: 'getUint8', i8: 'getInt8', u32: 'getUint32', f32: 'getFloat32', f64: 'getFloat64' };
 const SET: Record<DT, 'setUint8' | 'setInt8' | 'setUint32' | 'setFloat32' | 'setFloat64'> = { u8: 'setUint8', i8: 'setInt8', u32: 'setUint32', f32: 'setFloat32', f64: 'setFloat64' };
@@ -114,8 +114,9 @@ export async function writeSyn(m: SyntenyModel, o: SynOpts): Promise<Uint8Array>
     secs.push({ kind: 2, level: 0, cs: qc[0], ce: qc[k - 1], first: qs[0], last: qs[k - 1], maxEnd: num(qe, 0, k), prefix: m.qIndex.prefixMaxEnd[q - 1], count: k, raw: enc(k, [qc, id, qs, qe].map((arr, i) => ({ ...QCOLS[i], arr }))) });
   }
   secs.push({ kind: 4, level: 0, cs: 0, ce: 0, first: 0, last: 0, maxEnd: 0, prefix: 0, count: m.summary.cells.size, raw: new TextEncoder().encode(JSON.stringify([...m.summary.cells].map(([k, c]) => [k, c.bases, c.id, c.fwd]))) });
+  const g = m.summary.grid; if (g) secs.push({ kind: 6, level: 0, cs: 0, ce: 0, first: 0, last: 0, maxEnd: 0, prefix: 0, count: g.cells.size, raw: new TextEncoder().encode(JSON.stringify({ tb: g.tb, qb: g.qb, cells: [...g.cells].map(([k, c]) => [k, c.bases, c.fwd]) })) });
   if (o.keepCigar) secs.push(...cigarBlocks(o.keepCigar));
-  secs.sort((a, b) => (a.kind === 4 ? 0 : 1) - (b.kind === 4 ? 0 : 1));
+  const rank = (k: number) => k === 4 ? 0 : k === 6 ? 1 : 2; secs.sort((a, b) => rank(a.kind) - rank(b.kind));
   const packed = await Promise.all(secs.map(s => gz(s.raw))), idx = new Uint8Array(secs.length * IDX), iv = new DataView(idx.buffer);
   secs.forEach((s, i) => {
     const b = i * IDX, c = packed[i];
@@ -243,8 +244,9 @@ export class SynReader {
   }
   async summary(): Promise<PairSummary> {
     const [e] = this.of(4); if (!e) return { cells: new Map() };
-    const [raw] = await this.load([e]);
-    return { cells: new Map((JSON.parse(new TextDecoder().decode(raw)) as [string, number, number, number][]).map(([k, bases, id, fwd]) => [k, { bases, id, fwd }])) };
+    const [raw] = await this.load([e]), out: PairSummary = { cells: new Map((JSON.parse(new TextDecoder().decode(raw)) as [string, number, number, number][]).map(([k, bases, id, fwd]) => [k, { bases, id, fwd }])) }, [ge] = this.of(6);
+    if (ge) { const [gr] = await this.load([ge]), g = JSON.parse(new TextDecoder().decode(gr)) as { tb: number; qb: number; cells: [string, number, number][] }; out.grid = { tb: g.tb, qb: g.qb, cells: new Map(g.cells.map(([k, bases, fwd]) => [k, { bases, fwd }])) }; }
+    return out;
   }
   /** The stored cg or cs of the PAF record on this 1-based line, or null when the file holds none for it. */
   async cigar(line: number): Promise<{ cg?: string; cs?: string } | null> {

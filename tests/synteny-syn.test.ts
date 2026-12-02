@@ -81,7 +81,7 @@ describe('.syn bytes', () => {
   it('is reproducible and matches the golden hash', async () => {
     const a = await writeSyn(model, opts), b = await writeSyn(model, opts);
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
-    expect(contentHash(a)).toBe('439b57ebf29995147602bfda8fe4dea87e4af3e85213cfa7c157937acabf6cbc'); // hashes the inflated sections and index fields, so a zlib change cannot move it
+    expect(contentHash(a)).toBe('fdb7f2ea238e9c47396aac8d3a41f5708342e0b8b31116e20555ee96e0dfff8b'); // hashes the inflated sections and index fields, so a zlib change cannot move it
   });
   it('reads a source that ignores Range and returns the whole body', async () => {
     const b = await writeSyn(model, { ...opts, blockRecords: 256 }), reads: number[] = [];

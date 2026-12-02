@@ -1,4 +1,4 @@
-import type { Records, ContigTable, PairSummary } from './model';
+import type { Records, ContigTable, PairSummary, SummaryGrid } from './model';
 import type { SideIndex } from './index';
 export interface LodLevel { bin: number; n: number; tc: Uint32Array; ts: Float64Array; te: Float64Array; qc: Uint32Array; qs: Float64Array; qe: Float64Array; strand: Int8Array; id: Float32Array; bases: Float64Array; count: Uint32Array; cls: Uint8Array }
 const T = [Math.fround(0.999), Math.fround(0.99), Math.fround(0.95)];
@@ -47,12 +47,26 @@ function visible(r: Records, ix: SideIndex, contig: number, start: number, end: 
   for (let i = lo; i < e; i++) { const k = ix.order[i]; if (r.ts[k] >= end) break; if (r.te[k] > start && ++n > cap) break; }
   return n;
 }
-export function buildSummary(r: Records): PairSummary {
+const GRID = 512;
+const gridOf = (r: Records, target?: ContigTable, query?: ContigTable): SummaryGrid => {
+  const sum = (t: ContigTable | undefined, c: Uint32Array, e: Float64Array) => { if (t) { let s = 0; for (const l of t.len) s += l; return s; } const m = new Map<number, number>(); for (let i = 0; i < r.n; i++) m.set(c[i], Math.max(m.get(c[i]) ?? 0, e[i])); let s = 0; for (const v of m.values()) s += v; return s; };
+  const tb = Math.max(1, Math.ceil(sum(target, r.tc, r.te) / GRID)), qb = Math.max(1, Math.ceil(sum(query, r.qc, r.qe) / GRID)), cells = new Map<string, { bases: number; fwd: number }>();
+  for (let i = 0; i < r.n; i++) {
+    const ts = r.ts[i], te = r.te[i], span = te - ts, qs = r.qs[i], ql = r.qe[i] - qs, st = r.strand[i]; if (!(span > 0)) continue;
+    for (let b = Math.floor(ts / tb), z = Math.floor((te - 1) / tb); b <= z; b++) {
+      const ps = Math.max(ts, b * tb), pe = Math.min(te, (b + 1) * tb), m = ((ps + pe) / 2 - ts) / span, q = st > 0 ? qs + m * ql : qs + (1 - m) * ql, k = `${r.tc[i]}:${b}:${r.qc[i]}:${Math.floor(q / qb)}`;
+      let c = cells.get(k); if (!c) cells.set(k, c = { bases: 0, fwd: 0 });
+      c.bases += pe - ps; if (st > 0) c.fwd += pe - ps;
+    }
+  }
+  return { tb, qb, cells };
+};
+export function buildSummary(r: Records, target?: ContigTable, query?: ContigTable): PairSummary {
   const cells = new Map<string, { bases: number; id: number; fwd: number }>();
   for (let i = 0; i < r.n; i++) {
     const k = `${r.tc[i]}:${r.qc[i]}`, w = r.te[i] - r.ts[i]; let c = cells.get(k);
     if (!c) cells.set(k, c = { bases: 0, id: 0, fwd: 0 });
     if (c.bases + w > 0) c.id = (c.id * c.bases + r.id[i] * w) / (c.bases + w); c.bases += w; if (r.strand[i] > 0) c.fwd += w;
   }
-  return { cells };
+  return { cells, grid: gridOf(r, target, query) };
 }

@@ -3,7 +3,8 @@ import { buildIndex, type SideIndex } from './index';
 import { buildLod, buildSummary, type LodLevel } from './lod';
 export interface ContigTable { genome: string[]; name: string[]; len: Float64Array }
 export interface Records { n: number; tc: Uint32Array; ts: Float64Array; te: Float64Array; qc: Uint32Array; qs: Float64Array; qe: Float64Array; strand: Int8Array; id: Float32Array; src: Uint8Array; mapq: Uint8Array; tp: Uint8Array; line: Uint32Array }
-export interface PairSummary { cells: Map<string, { bases: number; id: number; fwd: number }> }
+export interface SummaryGrid { tb: number; qb: number; cells: Map<string, { bases: number; fwd: number }> }
+export interface PairSummary { cells: Map<string, { bases: number; id: number; fwd: number }>; grid?: SummaryGrid }
 export interface SyntenyModel { target: ContigTable; query: ContigTable; rec: Records; tIndex: SideIndex; qIndex: SideIndex; lod: LodLevel[]; summary: PairSummary; warnings: string[] }
 export interface ModelOpts { targetName?: string; queryName?: string; targetFai?: string; queryFai?: string; limit?: number }
 type Tab = { ids: Map<string, number>; genome: string[]; name: string[]; len: number[]; dflt: string };
@@ -31,7 +32,7 @@ export function buildModel(recs: PafRecord[], opts: ModelOpts = {}): SyntenyMode
     rec.strand[i] = r.strand; rec.id[i] = r.identity; rec.src[i] = r.source; rec.mapq[i] = Math.min(255, r.mapq); rec.tp[i] = r.tp; rec.line[i] = r.line;
   }
   const target = done(T), query = done(Q);
-  return { target, query, rec, tIndex: buildIndex(n, target.name.length, rec.tc, rec.ts, rec.te, true), qIndex: buildIndex(n, query.name.length, rec.qc, rec.qs, rec.qe), lod: buildLod(rec, target), summary: buildSummary(rec), warnings: [] };
+  return { target, query, rec, tIndex: buildIndex(n, target.name.length, rec.tc, rec.ts, rec.te, true), qIndex: buildIndex(n, query.name.length, rec.qc, rec.qs, rec.qe), lod: buildLod(rec, target), summary: buildSummary(rec, target, query), warnings: [] };
 }
 export { rangeQuery, hitTest } from './index';
 export { pickLevel } from './lod';
