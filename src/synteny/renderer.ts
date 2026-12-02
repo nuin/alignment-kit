@@ -7,7 +7,7 @@ import { visibleFeatures, mirrorFeature, matchContig, type BedFeature } from './
 import { syntenyColors, opacityFor, type Palette } from './colors';
 import type { ContigTable, Records } from './model';
 import type { SideIndex } from './index';
-export interface RibbonView { target: ContigTable; query: ContigTable; win: { contig: number; start: number; end: number }; rows: QueryRow[]; rec: Records | null; level: LodLevel | null; opacity: 'relative' | 'absolute'; palette: Palette; minId: number; minLen: number; strand: 0 | 1 | -1; idFloor: number; hover: number; selected: number; dark: boolean; targetBed: BedFeature[][]; queryBed: BedFeature[][]; tIndex?: SideIndex }
+export interface RibbonView { target: ContigTable; query: ContigTable; win: { contig: number; start: number; end: number }; rows: QueryRow[]; rec: Records | null; level: LodLevel | null; opacity: 'relative' | 'absolute'; palette: Palette; minId: number; minLen: number; strand: 0 | 1 | -1; idFloor: number; hover: number; selected: number; dark: boolean; targetBed: BedFeature[][]; queryBed: BedFeature[][]; tIndex?: SideIndex; maxBed?: number }
 type Cols = Records | LodLevel;
 const BAR = 6, BAND = 20, LANE = 7, LBL = 14, MONO = 'system-ui, sans-serif';
 const nTop = (v: RibbonView) => v.targetBed.length * BAND + LBL;
@@ -39,6 +39,15 @@ function geo(v: RibbonView, vis: Vis, i: number, w: number, h: number): Geo {
   const r = vis.r, row = vis.rowOf.get(r.qc[i]) as QueryRow, len = v.query.len[r.qc[i]], f = r.strand[i] >= 0;
   const xs = queryX(row, r.qs[i], len), xe = queryX(row, r.qe[i], len);
   return { tx0: targetX(v.win, w, r.ts[i]), tx1: targetX(v.win, w, r.te[i]), qa: f ? xs : xe, qb: f ? xe : xs, y0: row.y + row.h, y1: yT(v, h) };
+}
+export const targetTrackH = (v: Pick<RibbonView, 'targetBed'>) => v.targetBed.length * BAND + LBL + BAR;
+/** Records or bins drawn for a view, in drawing order, with the filters and row set applied. */
+export function visibleRibbons(v: RibbonView): { r: Cols; ids: number[]; hidden: number } { const { r, ids, hidden } = collect(v); return { r, ids, hidden }; }
+export interface RibbonShape { i: number; tx0: number; tx1: number; qa: number; qb: number; y0: number; y1: number; fwd: boolean; alpha: number; lod: boolean; est: boolean }
+/** The ribbon geometry the canvas draws, for SVG export. */
+export function ribbonList(v: RibbonView, w: number, h: number): RibbonShape[] {
+  const vis = collect(v), { r, ids, lod } = vis; let mn = Infinity, mx = -Infinity; for (const i of ids) { mn = Math.min(mn, r.id[i]); mx = Math.max(mx, r.id[i]); }
+  return ids.map(i => { const g = geo(v, vis, i, w, h); return { i, ...g, tx1: Math.max(g.tx1, g.tx0 + 1), fwd: r.strand[i] >= 0, alpha: opacityFor(r.id[i], v.opacity, mn, mx), lod, est: !lod && ESTIMATE.has((r as Records).src[i]) }; });
 }
 export class RibbonRenderer {
   stats = { drawn: 0, level: false, hiddenFeatures: 0, hiddenRecords: 0 };
@@ -85,7 +94,7 @@ export class RibbonRenderer {
     };
     const label = (s: string, x: number, y: number) => { const m = ctx.measureText(s).width; ctx.fillStyle = t.bg; ctx.globalAlpha = 0.85; ctx.fillRect(x - 2, y - 7, m + 4, 14); ctx.globalAlpha = 1; ctx.fillStyle = t.ink; ctx.fillText(s, x, y); };
     const feats = (fs: BedFeature[], name: string, len: number, flip: boolean, s: number, e: number, x: (p: number) => number, y: number, hh: number) => {
-      const own = fs.filter(f => matchContig(f.contig, [name]) === 0).map(f => flip ? mirrorFeature(f, len) : f), sh = visibleFeatures(own, s, e); this.stats.hiddenFeatures += sh.hidden;
+      const own = fs.filter(f => matchContig(f.contig, [name]) === 0).map(f => flip ? mirrorFeature(f, len) : f), sh = visibleFeatures(own, s, e, v.maxBed); this.stats.hiddenFeatures += sh.hidden;
       for (const f of sh.shown) {
         const a = Math.min(x(f.start), x(f.end)), b = Math.max(x(f.start), x(f.end)), bw = Math.max(1, b - a); ctx.fillStyle = f.color ?? t.accent;
         if (f.blocks?.length) { ctx.fillRect(a, y + hh / 2 - 0.5, bw, 1); for (const [bs, be] of f.blocks) { const p = Math.min(x(f.start + bs), x(f.start + be)), q = Math.max(x(f.start + bs), x(f.start + be)); ctx.fillRect(p, y, Math.max(1, q - p), hh); } } else ctx.fillRect(a, y, bw, hh);
