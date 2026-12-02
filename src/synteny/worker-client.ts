@@ -6,7 +6,7 @@ import type { PairSummary } from './model';
 declare const __MSA_SYNTENY_WORKER__: string | undefined;
 let inlineUrl: string | undefined;
 /** A factory result, a module worker at `source`, the inlined worker from a blob URL, or the sibling synteny-worker.js, in that order. */
-export function spawnSyntenyWorker(source?: WorkerSource): Worker {
+function spawnSyntenyWorker(source?: WorkerSource): Worker {
   if (typeof source === 'function') return source();
   if (source) return new Worker(source, { type: 'module' });
   return typeof __MSA_SYNTENY_WORKER__ === 'string' ? new Worker(inlineUrl ??= URL.createObjectURL(new Blob([__MSA_SYNTENY_WORKER__], { type: 'text/javascript' }))) : new Worker(new URL('./synteny-worker.js', import.meta.url), { type: 'module' });

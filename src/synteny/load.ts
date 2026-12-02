@@ -13,7 +13,7 @@ type Cig = { cg?: string; cs?: string };
 /** Open alignment of one SyntenyWorker (or of the worker script); `gen` numbers opens so a superseded or cancelled open installs nothing. */
 export interface Session { gen: number; model?: SyntenyModel; reader?: SynReader; cig?: Map<number, Cig> }
 export const newSession = (): Session => ({ gen: 0 });
-export const LIMITS: Limits = { records: 500_000, bytes: 200 * 2 ** 20 };
+const LIMITS: Limits = { records: 500_000, bytes: 200 * 2 ** 20 };
 const abort = () => new DOMException('Operation cancelled', 'AbortError'), CHUNK = 1 << 20;
 const src_ = (i: GenomeInput, n?: Net) => byteSource(i, n?.fetchInit, { origin: n?.pageOrigin, allow: n?.allowOrigins });
 async function* chunks(b: Uint8Array): AsyncGenerator<Uint8Array> {
