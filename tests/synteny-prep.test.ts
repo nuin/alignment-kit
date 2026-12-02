@@ -1,18 +1,20 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { run } from '../bin/msa-canvas.mjs';
+import { prepAt, run } from '../bin/msa-canvas.mjs';
 import { buildModel } from '../src/synteny/model';
 import { PafLineParser } from '../src/synteny/paf';
-import { MAX_RECORDS, prep } from '../src/synteny/prep';
+import { MAX_RECORDS, prep, prepOptions } from '../src/synteny/prep';
 import { nodeFileSource } from '../src/synteny/node-source';
 import { SynReader } from '../src/synteny/syn';
 const dir = mkdtempSync(join(tmpdir(), 'syn-prep-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
-beforeAll(() => { if (!existsSync('dist/synteny-prep.js') || !existsSync('dist/index.js')) execFileSync('node', ['scripts/build.mjs'], { stdio: 'ignore' }); }, 180_000);
+const newest = (d: string): number => readdirSync(d, { withFileTypes: true }).reduce((a, e) => Math.max(a, e.isDirectory() ? newest(join(d, e.name)) : statSync(join(d, e.name)).mtimeMs), 0);
+beforeAll(() => { if (!existsSync('dist/synteny-prep.js') || !existsSync('dist/index.js') || statSync('dist/synteny-prep.js').mtimeMs < newest('src')) execFileSync('node', ['scripts/build.mjs'], { stdio: 'ignore' }); }, 180_000);
 const paf = (n: number, name = 'chr1') => Array.from({ length: n }, (_, i) => ['q1', 100000, i * 100, i * 100 + 80, i % 5 ? '+' : '-', name, 200000, i * 100, i * 100 + 80, 70, 80, 60, 'tp:A:P', `cg:Z:${40}=1X${39}=`, 'cs:Z::40*ag:39'].join('\t')).join('\n') + '\n';
 const file = (n: string, body: string | Buffer) => { const p = join(dir, n); writeFileSync(p, body); return p; };
 describe('prep', () => {
@@ -43,8 +45,15 @@ describe('prep', () => {
   });
   it('stops above the record limit with the count in the message', async () => {
     expect(MAX_RECORDS).toBe(50_000_000);
-    await expect(prep([file('e.paf', paf(3)), '-o', join(dir, 'e.syn')], 2)).rejects.toThrow(/3 records exceed the prep limit of 2/);
+    await expect(prep([file('e.paf', paf(3)), '-o', join(dir, 'e.syn')], 2)).rejects.toThrow(/at least 3 records exceed the prep limit of 2/);
     expect(existsSync(join(dir, 'e.syn'))).toBe(false);
+  });
+  it('stops before the heap is exhausted and streams gzip and plain input in small chunks', async () => {
+    await expect(prep([file('i.paf', paf(50)), '-o', join(dir, 'i.syn')], MAX_RECORDS, () => 0.9)).rejects.toThrow(/ran out of memory after at least \d+ records/);
+    const big = paf(60000), a = await prep([file('j.paf', big), '-o', join(dir, 'j.syn')]), b = await prep([file('j.paf.gz', gzipSync(big)), '-o', join(dir, 'j2.syn')]);
+    expect(a).toContain('60000 records'); expect(b).toContain('60000 records');
+    expect(readFileSync(join(dir, 'j.syn')).subarray(64, 400).toString('latin1').match(/"inputSha256":"[0-9a-f]{64}"/)![0]).toBe(`"inputSha256":"${createHash('sha256').update(big).digest('hex')}"`);
+    await expect(prep([file('k.paf.gz', Buffer.from([31, 139, 8, 0, 1, 2, 3])), '-o', join(dir, 'k.syn')])).rejects.toThrow();
   });
   it('rejects missing or extra arguments and unreadable files', async () => {
     await expect(prep([])).rejects.toThrow(/Expected one PAF file/);
@@ -53,6 +62,17 @@ describe('prep', () => {
     await expect(prep([file('g.paf', paf(1)), '-o', join(dir, 'x.syn'), '--target-fai', join(dir, 'none.fai')])).rejects.toThrow(/Cannot read .*none\.fai/);
     await expect(prep([file('g.paf', paf(1)), '-o', join(dir, 'nodir', 'x.syn')])).rejects.toThrow();
     expect(await prep(['--help'])).toMatch(/Usage: msa-canvas synteny prep/);
+  });
+});
+describe('prepAt', () => {
+  it('treats the value of every prep option as a value, not a positional', () => {
+    for (const [k, o] of Object.entries(prepOptions)) if (o.type === 'string') for (const f of [`--${k}`, ...('short' in o ? [`-${o.short}`] : [])]) expect(prepAt([f, 'v', 'synteny', 'prep', 'x']), f).toEqual([2, 3]);
+    expect(prepAt(['synteny', 'prep'])).toEqual([0, 1]); expect(prepAt(['synteny', 'x'])).toBeNull();
+  });
+  it('reports an error inside the prep module in place of calling it missing', () => {
+    const at = (body?: string) => { const d = mkdtempSync(join(dir, 'bin-')); mkdirSync(join(d, 'bin')); copyFileSync('bin/msa-canvas.mjs', join(d, 'bin', 'msa-canvas.mjs')); if (body !== undefined) { mkdirSync(join(d, 'dist')); writeFileSync(join(d, 'dist', 'synteny-prep.js'), body); } return spawnSync('node', [join(d, 'bin', 'msa-canvas.mjs'), 'synteny', 'prep', 'x'], { encoding: 'utf8' }).stderr; };
+    expect(at()).toMatch(/dist\/synteny-prep\.js is missing/); expect(at('throw new SyntaxError("boom");')).toContain('boom'); expect(at('import "./nope.js";')).toMatch(/nope\.js/);
+    expect(at('import "./nope.js";')).not.toMatch(/is missing/);
   });
 });
 describe('node file source', () => {

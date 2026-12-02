@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { basename } from 'node:path';
 import { parseArgs } from 'node:util';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const usage=`Usage: msa-canvas <file> [-o view.html] [options]
 
@@ -27,9 +27,10 @@ msa-canvas synteny prep <in.paf[.gz]> -o <out.syn> writes a .syn file (see synte
 const options={output:{type:'string',short:'o'},config:{type:'string'},state:{type:'string'},theme:{type:'string'},height:{type:'string'},name:{type:'string'},json:{type:'boolean'},help:{type:'boolean',short:'h'},version:{type:'boolean',short:'v'}};
 const json=async(path,what)=>{try{return JSON.parse(await readFile(path,'utf8'));}catch(error){throw new Error(`Cannot read ${what} ${path}: ${error.message}`);}};
 
-const valued=new Set(['-o','--output','--config','--state','--theme','--height','--name','--target-fai','--query-fai','--name-target','--name-query']);
+// Options that take a value, from the option table above plus the prep ones (tests compare these with prepOptions in src/synteny/prep.ts).
+const valued=new Set([...Object.entries(options).filter(([,o])=>o.type==='string').flatMap(([k,o])=>[`--${k}`,...(o.short?[`-${o.short}`]:[])]),'--target-fai','--query-fai','--name-target','--name-query']);
 /** Index of the first two positionals when they read `synteny prep`, else -1; a value after a known option is not a positional. */
-function prepAt(argv){
+export function prepAt(argv){
   const at=[];
   for(let i=0;i<argv.length&&at.length<2;i++){const a=argv[i];if(valued.has(a))i++;else if(!a.startsWith('-'))at.push(i);}
   return at.length===2&&argv[at[0]]==='synteny'&&argv[at[1]]==='prep'?at:null;
@@ -38,7 +39,7 @@ function prepAt(argv){
 export async function run(argv) {
   const at=prepAt(argv);
   if(at){
-    const {prep}=await import('../dist/synteny-prep.js').catch(()=>{throw new Error('dist/synteny-prep.js is missing. Run "npm run build" first.');});
+    const {prep}=await import('../dist/synteny-prep.js').catch(error=>{throw error?.code==='ERR_MODULE_NOT_FOUND'&&error.message.startsWith(`Cannot find module '${fileURLToPath(new URL('../dist/synteny-prep.js',import.meta.url))}'`)?new Error('dist/synteny-prep.js is missing. Run "npm run build" first.'):error;});
     return prep(argv.filter((_,i)=>i!==at[0]&&i!==at[1]));
   }
   const {values,positionals}=parseArgs({args:argv,options,allowPositionals:true});

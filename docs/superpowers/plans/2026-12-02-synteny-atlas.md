@@ -90,6 +90,7 @@
   - `nodeFileSource(path:string):ByteSource` over `fs.FileHandle.read`.
   - `prep(argv:string[]):Promise<string>` for `msa-canvas synteny prep <in.paf[.gz]> -o <out.syn> [--target-fai f] [--query-fai f] [--keep-cigar] [--name-target T] [--name-query Q]`; stops above 50,000,000 records with the count in the message; writes a temp file and renames; stores the input base name only.
   - `bin/msa-canvas.mjs` dispatches to `prep` when the first two positionals are `synteny prep`; all other calls unchanged.
+- Review fixes: the header schema stores (name, dtype, offset, length) per column and readers skip unknown dtypes by length; prep streams the file (read stream, optional gunzip, hash while streaming) and stops at the record cap or at 80% of the V8 heap with an "at least N records" message; cigar sections are cut before a record would pass 1 MiB; sections inflate at most to their declared length (cap 256 MiB).
 - [ ] **Step 1:** Tests: round trip of a 3,000-record fixture gives identical `Records`, levels and summary to the in-memory model (Node); two prep runs give byte-identical output (golden SHA-256 committed); a window in the middle of a long record finds it; query-side window works; a corrupted index CRC throws naming `index`; major version 2 throws; a `ByteSource` that returns the whole body (200 instead of 206) still opens (Review Focus 3); `cigar(line)` returns the stored string; prep with 50,000,001 fake records (mocked count) errors; CLI `msa-canvas file.fa -o x.html` still works.
 - [ ] **Step 2:** Run `npx vitest run tests/synteny-syn.test.ts tests/synteny-prep.test.ts`. Expected: FAIL.
 - [ ] **Step 3:** Implement.
@@ -154,6 +155,7 @@
 
 **Interfaces:**
 - Consumes: `PairSummary`, `LodLevel`, `dotOrder`, colors.
+- Deferred from Task 3: the `.syn` summary section holds contig-by-contig cells only. The coarse target-bin by query-bin grid is added here as a new optional section kind with a minor version bump (1.1); the reader falls back to the contig cells for 1.0 files.
 - Produces: `class DotPlotRenderer{draw(c,v:{target:ContigTable;query:ContigTable;order:{t:number[];q:number[];flip:Set<number>};level:LodLevel|null;summary:PairSummary;brush:{tc:number;start:number;end:number;qc:number}|null;dark:boolean},w,h):void;hit(v,x,y):{tc:number;t:number;qc:number;q:number}|null}`; contig grid lines; segments by strand color; brush rectangle.
 - [ ] **Step 1:** Tests: grid line count equals contigs + 1 per axis; a forward segment rises left to right; a flipped query contig reverses it; `hit` maps a point to contig coordinates.
 - [ ] **Step 2:** Run. Expected: FAIL.

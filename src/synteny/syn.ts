@@ -5,9 +5,9 @@ import type { LodLevel } from './lod';
 // .syn layout: 64-byte preamble | header JSON | section index (60 bytes per entry) | contig tables (one gzip member) | gzip member per section | trailer (magic, f64 total length).
 // Preamble: magic, u16 major, u16 minor, u32 flags (1 = f64 positions, 2 = cigars), u32 offset+length of header, index, contigs, 16-byte file id, u32 CRC of bytes 0..56, u32 CRC of the header JSON.
 // Index entry: u8 kind, u8 flags (1 = required), u16 level, u32 contig start, u32 contig end, f64 first start, f64 last start, f64 max end, f64 prefix max end, u32 count, u32 packed length, u32 raw length, u32 CRC of the packed bytes.
-// Column blocks hold typed columns in header schema order, each padded to 8 bytes; the offset of a column follows from the row count and the dtypes before it. LOD sections key first/last start on bin numbers.
-const MAGIC = 'MSASYN\0\0', MAJOR = 1, MINOR = 0, GZ_HEAD = 10, WHOLE = 262144, GAP = 65536;
-export interface SynHeader { version: number; minor: number; inputName: string; inputSha256: string; tool: string; records: number; bigPos: boolean; blockRecords: number; schema: Record<string, { name: string; dtype: string }[]>; levels: { bin: number; n: number }[]; indexCrc: number; contigsCrc: number }
+// Column blocks hold typed columns in header schema order, each padded to 8 bytes. The schema stores name, dtype, offset (in a block of blockRecords rows) and length (bytes per row); a reader skips a column of an unknown dtype by its length, so minor versions may add columns. LOD sections key first/last start on bin numbers.
+const MAGIC = 'MSASYN\0\0', MAJOR = 1, MINOR = 0, GZ_HEAD = 10, WHOLE = 262144, GAP = 65536, SEC = 1 << 20, MAXRAW = 1 << 28;
+export interface SynHeader { version: number; minor: number; inputName: string; inputSha256: string; tool: string; records: number; bigPos: boolean; blockRecords: number; schema: Record<string, { name: string; dtype: string; offset: number; length: number }[]>; levels: { bin: number; n: number }[]; indexCrc: number; contigsCrc: number }
 export interface SynOpts { inputName: string; inputSha256: string; tool: string; keepCigar?: PafRecord[]; blockRecords?: number }
 type Kind = 1 | 2 | 3 | 4 | 5; type DT = 'u8' | 'i8' | 'u32' | 'f32' | 'f64';
 const KN: Record<number, string> = { 1: 'records', 2: 'qindex', 3: 'lod', 4: 'summary', 5: 'cigar' }, REQ: Record<number, number> = { 1: 1, 2: 1, 3: 0, 4: 1, 5: 0 };
@@ -18,9 +18,11 @@ const LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1, pad8 = (n: numb
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 export function crc32(b: Uint8Array): number { let c = ~0; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0; }
 const ascii = (s: string) => Uint8Array.from(s, ch => ch.charCodeAt(0));
-async function pipe(b: Uint8Array, s: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+async function pipe(b: Uint8Array, s: CompressionStream | DecompressionStream, cap = Infinity): Promise<Uint8Array> {
   const w = s.writable.getWriter(); w.write(b as BufferSource).catch(() => {}); w.close().catch(() => {});
-  return new Uint8Array(await new Response(s.readable).arrayBuffer());
+  const rd = s.readable.getReader(), parts: Uint8Array[] = []; let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; if (n > cap) { rd.cancel().catch(() => {}); break; } }
+  const o = new Uint8Array(n); let p = 0; for (const x of parts) { o.set(x, p); p += x.length; } return o;
 }
 /** One gzip member with a fixed header (mtime 0, OS 255) around a raw deflate stream, so equal input gives equal bytes. */
 async function gz(raw: Uint8Array): Promise<Uint8Array> {
@@ -28,7 +30,9 @@ async function gz(raw: Uint8Array): Promise<Uint8Array> {
   o.set([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255]); o.set(d, GZ_HEAD); v.setUint32(GZ_HEAD + d.length, crc32(raw), true); v.setUint32(GZ_HEAD + d.length + 4, raw.length >>> 0, true);
   return o;
 }
-const gunzip = (b: Uint8Array) => pipe(b, new DecompressionStream('gzip'));
+/** Inflates at most `cap` bytes plus one chunk, so a caller comparing the length with the declared one rejects a bomb before it grows. */
+const gunzip = (b: Uint8Array, cap?: number) => pipe(b, new DecompressionStream('gzip'), cap);
+const lay = (cols: { name: string; dtype: DT }[], n: number) => { let o = 0; return cols.map(c => { const r = { name: c.name, dtype: c.dtype as string, offset: o, length: W[c.dtype] }; o += pad8(n * W[c.dtype]); return r; }); };
 type Col = { name: string; dtype: DT; arr: ArrayLike<number> & { buffer?: ArrayBufferLike; byteOffset?: number } };
 function enc(n: number, cols: Col[]): Uint8Array {
   const out = new Uint8Array(cols.reduce((a, c) => a + pad8(n * W[c.dtype]), 0)), v = new DataView(out.buffer); let off = 0;
@@ -40,17 +44,17 @@ function enc(n: number, cols: Col[]): Uint8Array {
   }
   return out;
 }
-function dec(raw: Uint8Array, n: number, schema: { name: string; dtype: string }[]): Record<string, ArrayLike<number>> {
+function dec(raw: Uint8Array, n: number, schema: { name: string; dtype: string; length: number }[]): Record<string, ArrayLike<number>> {
   const out: Record<string, ArrayLike<number>> = {}; let off = 0;
   for (const c of schema) {
-    const w = W[c.dtype], k = CT[c.dtype as DT];
-    if (!w || !k) throw new Error(`unknown column type ${c.dtype}`);
+    const w = W[c.dtype], k = CT[c.dtype as DT], step = pad8(n * (w || c.length));
+    if (!w || !k) { if (!(c.length > 0)) throw new Error(`column ${c.name} has no length`); off += step; continue; }
     const b = raw.slice(off, off + n * w);
     if (b.length < n * w) throw new Error(`column ${c.name} is truncated`);
     if (LE) out[c.name] = new k(b.buffer as ArrayBuffer);
     /* v8 ignore next */
     else { const v = new DataView(b.buffer); out[c.name] = k.from(Array.from({ length: n }, (_, i) => (v[GET[c.dtype as DT]] as (o: number, le: boolean) => number)(i * w, true))); }
-    off += pad8(n * w);
+    off += step;
   }
   return out;
 }
@@ -80,8 +84,9 @@ function cigarBlocks(recs: PafRecord[]): Sec[] {
     const e: { r: PafRecord; cg?: number[]; cs?: Uint8Array } = { r };
     if (r.cg) e.cg = [...r.cg.matchAll(CGR)].map(m => { if (+m[1] >= 2 ** 28) throw new Error(`CIGAR run of ${m[1]} bases on line ${r.line} is too long`); return +m[1] * 16 + OPS.indexOf(m[2]); });
     if (r.cs) e.cs = new TextEncoder().encode(r.cs);
-    cur.push(e); size += (e.cg ? e.cg.length * 4 + 4 : 0) + (e.cs ? e.cs.length + 4 : 0) + 9;
-    if (size >= 1 << 20) flush();
+    const add = (e.cg ? e.cg.length * 4 + 4 : 0) + (e.cs ? e.cs.length + 4 : 0) + 9;
+    if (cur.length && size + add > SEC) flush();
+    cur.push(e); size += add;
   }
   flush(); return out;
 }
@@ -119,7 +124,7 @@ export async function writeSyn(m: SyntenyModel, o: SynOpts): Promise<Uint8Array>
     iv.setUint32(b + 44, s.count, true); iv.setUint32(b + 48, c.length, true); iv.setUint32(b + 52, s.raw.length, true); iv.setUint32(b + 56, crc32(c), true);
   });
   const contigs = await gz(new TextEncoder().encode(JSON.stringify({ target: { genome: m.target.genome, name: m.target.name, len: [...m.target.len] }, query: { genome: m.query.genome, name: m.query.name, len: [...m.query.len] } })));
-  const head: SynHeader = { version: MAJOR, minor: MINOR, inputName: o.inputName, inputSha256: o.inputSha256, tool: o.tool, records: n, bigPos: big, blockRecords: blk, schema: { records: schema, qindex: QCOLS, lod: LCOLS }, levels: m.lod.map(l => ({ bin: l.bin, n: l.n })), indexCrc: crc32(idx), contigsCrc: crc32(contigs) };
+  const head: SynHeader = { version: MAJOR, minor: MINOR, inputName: o.inputName, inputSha256: o.inputSha256, tool: o.tool, records: n, bigPos: big, blockRecords: blk, schema: { records: lay(schema, blk), qindex: lay(QCOLS, blk), lod: lay(LCOLS, blk) }, levels: m.lod.map(l => ({ bin: l.bin, n: l.n })), indexCrc: crc32(idx), contigsCrc: crc32(contigs) };
   const hj = new TextEncoder().encode(JSON.stringify(head)), total = 64 + hj.length + idx.length + contigs.length + packed.reduce((a, c) => a + c.length, 0) + 16, out = new Uint8Array(total), v = new DataView(out.buffer);
   let p = 64; out.set(hj, p); const ho = p; p += hj.length; out.set(idx, p); const io = p; p += idx.length; out.set(contigs, p); const co = p; p += contigs.length;
   for (const c of packed) { out.set(c, p); p += c.length; }
@@ -194,7 +199,8 @@ export class SynReader {
       for (let k = i; k <= j; k++) {
         const e = need[k], c = buf.subarray(e.off - s, e.off - s + e.clen);
         if (c.length !== e.clen || crc32(c) !== e.crc) throw new Error(`${KN[e.kind]} section CRC mismatch`);
-        const raw = await gunzip(c).catch(() => fail(`${KN[e.kind]} section is not valid gzip`));
+        if (e.rlen > MAXRAW) throw new Error(`${KN[e.kind]} section is too large`);
+        const raw = await gunzip(c, e.rlen).catch(() => fail(`${KN[e.kind]} section is not valid gzip`));
         if (raw.length !== e.rlen) throw new Error(`${KN[e.kind]} section length mismatch`);
         if (this.cache.size >= 32) this.cache.delete(this.cache.keys().next().value as Ent);
         this.cache.set(e, raw); got.set(e, raw);
@@ -229,7 +235,7 @@ export class SynReader {
     const es = this.of(2).filter(e => cand(e, contig, start, end)), ids: number[] = [], raws = await this.load(es);
     es.forEach((e, k) => { const c = dec(raws[k], e.count, this.header.schema.qindex); for (let i = 0; i < e.count; i++) if (c.qc[i] === contig && c.qs[i] < end && c.qe[i] > start) ids.push(c.id[i]); });
     const keep = ids.slice(0, max), blocks = this.of(1), by = new Map<number, number[]>();
-    for (const id of keep) { let b = this.starts.length - 1; while (this.starts[b] > id) b--; (by.get(b) ?? by.set(b, []).get(b)!).push(id); }
+    for (const id of keep) { let a = 0, z = this.starts.length - 1; while (a < z) { const m = (a + z + 1) >> 1; if (this.starts[m] <= id) a = m; else z = m - 1; } const b = a; (by.get(b) ?? by.set(b, []).get(b)!).push(id); }
     const rs = new Map<number, { r: Records; i: number }>(), bl = [...by.keys()], raw = await this.load(bl.map(b => blocks[b]));
     bl.forEach((b, k) => { const r = recOf(raw[k], blocks[b].count, this.header); for (const id of by.get(b)!) rs.set(id, { r, i: id - this.starts[b] }); });
     return { level: null, rec: take(keep.map(id => rs.get(id)!)), hidden: ids.length - keep.length };

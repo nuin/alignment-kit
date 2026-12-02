@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { ByteSource } from '../src/genome/source';
 import { buildModel, hitTest, pickLevel, rangeQuery } from '../src/synteny/model';
@@ -14,6 +15,22 @@ const mem = (b: Uint8Array): ByteSource => ({ size: async () => b.length, read: 
 const opts = { inputName: 'x.paf', inputSha256: 'ab'.repeat(32), tool: 'test' };
 const model = buildModel(fixture(3000));
 const dense = (() => { let s = 7; const rnd = () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff; return buildModel(Array.from({ length: 40000 }, (_, i) => { const ts = Math.floor(rnd() * 999000), len = 50 + Math.floor(rnd() * 400); return rec({ tStart: ts, tEnd: ts + len, qStart: ts, qEnd: ts + len, identity: Math.fround(0.97), line: i + 1 }); })); })();
+const contentHash = (b: Uint8Array) => {
+  const v = new DataView(b.buffer, b.byteOffset), ho = v.getUint32(16, true), hl = v.getUint32(20, true), io = v.getUint32(24, true), il = v.getUint32(28, true), co = v.getUint32(32, true), cl = v.getUint32(36, true), h = createHash('sha256');
+  const hd = JSON.parse(new TextDecoder().decode(b.subarray(ho, ho + hl))); delete hd.indexCrc; delete hd.contigsCrc; h.update(JSON.stringify(hd)); h.update(gunzipSync(b.subarray(co, co + cl)));
+  let off = co + cl; for (let i = io; i < io + il; i += 60) { const c = v.getUint32(i + 48, true); h.update(b.subarray(i, i + 48)); h.update(b.subarray(i + 52, i + 56)); h.update(gunzipSync(b.subarray(off, off + c))); off += c; }
+  return h.digest('hex');
+};
+/** Rewrites the header JSON and index of a file with `edit`, fixing offsets, CRCs and the trailer. */
+const rebuild = (b: Uint8Array, edit: (h: any, idx: Uint8Array) => void) => {
+  const v = new DataView(b.buffer), ho = v.getUint32(16, true), hl = v.getUint32(20, true), io = v.getUint32(24, true), il = v.getUint32(28, true), idx = b.slice(io, io + il), h = JSON.parse(new TextDecoder().decode(b.subarray(ho, ho + hl)));
+  edit(h, idx); h.indexCrc = crc32(idx);
+  const hj = new TextEncoder().encode(JSON.stringify(h)), d = hj.length - hl, o = new Uint8Array(b.length + d), ov = new DataView(o.buffer);
+  o.set(b.subarray(0, ho)); o.set(hj, ho); o.set(idx, ho + hj.length); o.set(b.subarray(io + il), ho + hj.length + il);
+  ov.setUint32(20, hj.length, true); ov.setUint32(24, io + d, true); ov.setUint32(32, v.getUint32(32, true) + d, true); ov.setFloat64(o.length - 8, o.length, true);
+  ov.setUint32(56, crc32(o.subarray(0, 56)), true); ov.setUint32(60, crc32(hj), true); return o;
+};
+const entries = (b: Uint8Array, kind: number) => { const v = new DataView(b.buffer), io = v.getUint32(24, true), il = v.getUint32(28, true), r: number[] = []; for (let i = io; i < io + il; i += 60) if (b[i] === kind) r.push(i); return r; };
 const same = (a: object, b: object, ids: number[]) => { for (const [k, x] of Object.entries(a)) { if (typeof x !== 'object') continue; const y = (b as Record<string, ArrayLike<number>>)[k]; expect(Array.from(x as ArrayLike<number>), k).toEqual(ids.map(i => y[i])); } };
 describe('.syn round trip', () => {
   it('matches the in-memory records, levels and summary', async () => {
@@ -64,7 +81,7 @@ describe('.syn bytes', () => {
   it('is reproducible and matches the golden hash', async () => {
     const a = await writeSyn(model, opts), b = await writeSyn(model, opts);
     expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
-    if (/^(22|24)\./.test(process.versions.node)) expect(createHash('sha256').update(a).digest('hex')).toBe('8e6b9a7c923d2bdc7b62649b02598069e7ed4fc7f581fbf1b626d17a45992043'); // golden: deflate output of the zlib in Node 22 and 24; Node 26 compresses differently
+    expect(contentHash(a)).toBe('439b57ebf29995147602bfda8fe4dea87e4af3e85213cfa7c157937acabf6cbc'); // hashes the inflated sections and index fields, so a zlib change cannot move it
   });
   it('reads a source that ignores Range and returns the whole body', async () => {
     const b = await writeSyn(model, { ...opts, blockRecords: 256 }), reads: number[] = [];
@@ -109,6 +126,24 @@ describe('.syn bytes', () => {
     expect(ok.header.version).toBe(1);
   });
 });
+describe('.syn review fixes', () => {
+  it('stores name, dtype, offset and length per column and skips a column of an unknown dtype', async () => {
+    const b = await writeSyn(model, { ...opts, blockRecords: 256 }), r0 = await SynReader.open(mem(b));
+    const cols = r0.header.schema.records; expect(cols.map(c => c.offset)).toEqual(cols.map((_, i) => cols.slice(0, i).reduce((a, c) => a + ((256 * c.length + 7) & ~7), 0))); expect(cols.find(c => c.name === 'ts')!.length).toBe(4);
+    const f = rebuild(b, h => { h.schema.records.push({ name: 'future', dtype: 'q16', offset: 0, length: 16 }); h.schema.lod.push({ name: 'future', dtype: 'q16', offset: 0, length: 16 }); h.schema.qindex.push({ name: 'future', dtype: 'q16', offset: 0, length: 16 }); });
+    const r = await SynReader.open(mem(f)), w = await r.window('t', 1, 1e5, 2e5, 20000), q = await r.window('q', 0, 0, 1e6);
+    expect(w.rec!.n).toBe(rangeQuery(model, 't', 1, 1e5, 2e5).length); expect(q.rec!.n).toBe(rangeQuery(model, 'q', 0, 0, 1e6).length);
+  });
+  it('maps query ids to blocks across every block boundary', async () => {
+    const m = buildModel(fixture(200)), r = await SynReader.open(mem(await writeSyn(m, { ...opts, blockRecords: 7 })));
+    for (const c of [0, 1, 2, 3]) { const ids = [...rangeQuery(m, 'q', c, 0, 1e6)], w = await r.window('q', c, 0, 1e6, 1e6); same(w.rec!, m.rec, ids); }
+  });
+  it('rejects a section that inflates past its declared length, or declares an absurd one', async () => {
+    const b = await writeSyn(model, { ...opts, blockRecords: 256 }), [e] = entries(b, 1);
+    await expect((await SynReader.open(mem(rebuild(b, (_, i) => new DataView(i.buffer).setUint32(e - new DataView(b.buffer).getUint32(24, true) + 52, 10, true))))).window('t', 0, 0, 1e6)).rejects.toThrow(/records section length mismatch/);
+    await expect((await SynReader.open(mem(rebuild(b, (_, i) => new DataView(i.buffer).setUint32(e - new DataView(b.buffer).getUint32(24, true) + 52, 2 ** 30, true))))).window('t', 0, 0, 1e6)).rejects.toThrow(/records section is too large/);
+  });
+});
 describe('.syn cigars', () => {
   it('returns the stored cg and cs for a line', async () => {
     const recs = fixture(50).map((x, i) => ({ ...x, line: i + 1, ...(i % 3 === 0 ? { cg: `${10 + i}=1X3I${i + 1}D5M` } : i % 3 === 1 ? { cs: `:10*ag+ac:${i}` } : {}), ...(i === 4 ? { cg: '5=', cs: ':5' } : {}) }));
@@ -120,6 +155,7 @@ describe('.syn cigars', () => {
     const big = Array.from({ length: 6 }, (_, i) => rec({ line: i + 1, tStart: i * 10, tEnd: i * 10 + 5, cs: ':5' + '+a'.repeat(120000) }));
     const b = await writeSyn(buildModel(big), { ...opts, keepCigar: big }), r = await SynReader.open(mem(b));
     expect((await r.cigar(6))!.cs!.length).toBe(2 + 240000); expect((await r.cigar(1))!.cs!.length).toBe(240002);
+    const sizes = entries(b, 5).map(i => new DataView(b.buffer).getUint32(i + 52, true)); expect(sizes.length).toBeGreaterThan(1); expect(Math.max(...sizes)).toBeLessThanOrEqual(1 << 20);
     await expect(writeSyn(buildModel([rec({ cg: '300000000M' })]), { ...opts, keepCigar: [rec({ cg: '300000000M' })] })).rejects.toThrow(/too long/);
   });
 });
