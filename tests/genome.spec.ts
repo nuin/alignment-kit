@@ -19,12 +19,14 @@ test('gene jump, sort, cell click and TSV download',async({page})=>{
   const dl=page.waitForEvent('download');await page.getByRole('button',{name:'TSV'}).click();
   expect((await dl).suggestedFilename()).toBe('genome-matrix.tsv');
 });
+test('the detail panel starts with a placeholder',async({page})=>{
+  await ready(page);const d=page.getByRole('region',{name:'Cell details'});await expect(d).toBeVisible();await expect(d).toContainText('Click a cell in the matrix.');
+});
 test('variant mode shows genotype colors and the page passes axe',async({page})=>{
   await ready(page);
   const sym=await page.evaluate(()=>window.genomeDemo.viewer.getCohort()!.columns.find(c=>c.gene)!.gene!);
   await page.getByLabel('Gene symbols').fill(sym);await page.getByLabel('Gene symbols').press('Enter');
-  await expect(page.getByRole('combobox',{name:'Matrix mode'})).toBeEnabled();
-  await page.getByRole('combobox',{name:'Matrix mode'}).click();await page.getByRole('option',{name:'Genotype'}).click();
+  const vb=page.getByRole('button',{name:'Variants'});await expect(vb).toBeEnabled();await vb.click();await expect(vb).toHaveAttribute('aria-pressed','true');
   await expect.poll(()=>page.evaluate(()=>window.genomeDemo.viewer.getState().mode)).toBe('variant');
   await page.locator('.ak-genome [role=img]').click({position:{x:6,y:6}});
   await expect(page.getByRole('region',{name:'Cell details'})).toContainText('GT');

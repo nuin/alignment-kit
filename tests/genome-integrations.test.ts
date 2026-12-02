@@ -7,7 +7,7 @@ import {MsaGenomeElement} from '../src/genome-element';
 vi.stubGlobal('Blob',NodeBlob);
 const dir='tests/fixtures/genome/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)).buffer as ArrayBuffer;
 const mk=()=>({coverage:[{name:'s1',regions:raw('s1.regions.bed.gz'),thresholds:raw('s1.thresholds.bed.gz')},{name:'s2',regions:raw('s2.regions.bed.gz')}],targets:new TextDecoder().decode(new Uint8Array(readFileSync(dir+'targets.bed')))});
-vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(new Proxy({},{get:(_,k)=>k==='canvas'?undefined:()=>{},set:()=>true}) as any);
+vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(new Proxy({},{get:(_,k)=>k==='canvas'?undefined:()=>k==='measureText'?{width:5}:undefined,set:()=>true}) as any);
 afterEach(()=>{document.body.innerHTML='';});
 const host=()=>{const el=document.createElement('div');document.body.appendChild(el);return el;};
 it('mounts, loads sources once and calls the callbacks',async()=>{

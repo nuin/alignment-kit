@@ -10,7 +10,7 @@ const cov=()=>[{name:'s1',regions:blob('s1.regions.bed.gz'),thresholds:blob('s1.
 const gtf='chr1\tx\texon\t901\t1100\t.\t+\t.\tgene_id "BRCA1"; transcript_id "T1"; gene_name "BRCA1";\nchr1\tx\texon\t1901\t2100\t.\t+\t.\tgene_id "BRCA1"; transcript_id "T1"; gene_name "BRCA1";\nchr1\tx\texon\t3001\t3200\t.\t-\t.\tgene_id "G2"; transcript_id "T2"; gene_name "G2";\n';
 const targets=()=>new TextDecoder().decode(raw('targets.bed'));
 const wide='#chrom\tstart\tend\tname\ta\tz\tb\nchr1\t0\t10\tx\t5\t0\t9\nchr1\t10\t20\ty\t7\t0\t1\n';
-const ctx=new Proxy({},{get:(_,k)=>k==='canvas'?undefined:()=>{},set:()=>true});
+const ctx=new Proxy({},{get:(_,k)=>k==='canvas'?undefined:()=>k==='measureText'?{width:5}:undefined,set:()=>true});
 vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(ctx as any);
 let v:GenomeViewer|undefined;
 const make=async(src:any={coverage:cov(),targets:targets(),genes:gtf})=>{const el=document.createElement('div');document.body.appendChild(el);v=createGenomeViewer(el,{worker:false});await v.load(src);return {el,v};};
@@ -73,7 +73,7 @@ it('sanitizes thresholds and emits state, cell clicks and PNG',async()=>{
   const {v,el}=await make(),st:number[]=[],cells:any[]=[];v.on('state',s=>st.push(s.thresholds.length));v.on('cellclick',c=>cells.push(c));
   v.setThresholds([30,-1,10,10,NaN]);expect(v.getState().thresholds).toEqual([10,30]);v.setThresholds([]);expect(v.getState().thresholds).toEqual([10,30]);
   expect(st).toEqual([2]);
-  const sc=el.querySelector('.ak-genome > div[tabindex="0"]') as HTMLElement;sc.dispatchEvent(new MouseEvent('click',{clientX:2,clientY:2,bubbles:true}));
+  const sc=el.querySelector('.ak-genome [tabindex="0"]') as HTMLElement;sc.dispatchEvent(new MouseEvent('click',{clientX:2,clientY:2,bubbles:true}));
   expect(cells[0]).toMatchObject({sample:'s1',depth:25});expect(cells[0].bases).toHaveLength(2);
   vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(function(cb:any){cb(new Blob(['x'],{type:'image/png'}));});
   expect((await v.exportPng()).type).toBe('image/png');
@@ -124,7 +124,7 @@ it('concatenates several genes and truncates above the cap',async()=>{
 it('emits variant details on a cell click in variant mode',async()=>{
   const {v,el}=await make({coverage:cov(),targets:targets(),genes:gtf,variants:{vcf:blob('small.vcf.gz'),index:blob('small.vcf.gz.tbi')}}),cells:any[]=[];v.on('cellclick',c=>cells.push(c));
   await v.showGenes(['BRCA1']);await v.setMode('variant');
-  (el.querySelector('.ak-genome > div[tabindex="0"]') as HTMLElement).dispatchEvent(new MouseEvent('click',{clientX:2,clientY:2,bubbles:true}));
+  (el.querySelector('.ak-genome [tabindex="0"]') as HTMLElement).dispatchEvent(new MouseEvent('click',{clientX:2,clientY:2,bubbles:true}));
   expect(cells[0].variant).toMatchObject({pos:expect.any(Number),ref:expect.any(String)});expect(cells[0].sample).toBe('s1');
 });
 it('leaves state untouched when setState fails, treats an empty gene list as null, and reports draw errors',async()=>{
@@ -148,7 +148,7 @@ it('builds a cell for a variant outside any column, labels ids, and reports PNG 
   const sp=vi.spyOn(GenomeWorker.prototype,'variants').mockResolvedValue(s as any);v.on('cellclick',c=>cells.push(c));
   await v.showGenes(['X']);await v.setMode('variant');
   expect(v.exportTsv().split('\n')[0]).toMatch(/var:rs1 chr1:500-500\tvar:A>C chr1:5-5/);
-  (el.querySelector('.ak-genome > div[tabindex="0"]') as HTMLElement).dispatchEvent(new MouseEvent('click',{clientX:2,clientY:2,bubbles:true}));
+  (el.querySelector('.ak-genome [tabindex="0"]') as HTMLElement).dispatchEvent(new MouseEvent('click',{clientX:2,clientY:2,bubbles:true}));
   expect(cells[0]).toMatchObject({depth:NaN,variant:{id:'rs1'}});
   const tb=vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(function(cb:any){cb(null);});
   await expect(v.exportPng()).rejects.toThrow('PNG export failed.');tb.mockRestore();sp.mockRestore();
@@ -156,7 +156,7 @@ it('builds a cell for a variant outside any column, labels ids, and reports PNG 
 it('matches a variant to coverage across chr-prefixed and bare contig names',async()=>{
   const {v,el}=await make({coverage:cov(),targets:targets(),genes:gtf.replace(/chr1/g,'1'),variants:{vcf:blob('small.vcf.gz'),index:blob('small.vcf.gz.tbi')}});
   await v.showGenes(['BRCA1']);await v.setMode('variant');
-  const cells:any[]=[],sc=el.querySelector('.ak-genome > div[tabindex="0"]') as HTMLElement;v.on('cellclick',c=>cells.push(c));
+  const cells:any[]=[],sc=el.querySelector('.ak-genome [tabindex="0"]') as HTMLElement;v.on('cellclick',c=>cells.push(c));
   const key=(k:string)=>sc.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));
   for(let i=0;i<8;i++){key(i?'ArrowRight':'ArrowDown');key('Enter');}
   expect(cells.some(c=>Number.isFinite(c.depth))).toBe(true);expect(cells[0].variant.gts).toMatch(/^[0-9.][/|][0-9.]$/);

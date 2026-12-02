@@ -60,8 +60,8 @@ Limits: 50,000,000 cells (samples times columns) raise an error that names the c
 | `mode` | `'depth' \| 'variant'` | `'depth'` | Initial mode. `'variant'` needs a gene selection, so `load` only emits a warning and the view stays in depth mode until `showGenes` and `setMode('variant')` run. |
 | `color` | `'class' \| 'continuous'` | `'class'` | Depth classes or a continuous scale. |
 | `proportional` | boolean | `false` | Column width follows interval length. |
-| `cellWidth`, `rowHeight` | number | `12`, `16` | Cell size in px. |
-| `theme` | `'light' \| 'dark' \| 'auto'` | `'light'` | Theme. |
+| `cellWidth`, `rowHeight` | number | `12`, `16` | Cell size in px. The demo uses `3.2` and `7` to fit a few hundred columns. |
+| `theme` | `'light' \| 'dark' \| 'auto'` | `'auto'` | Theme. Toolbar, panel, legend and canvases follow the `--ak-*` tokens, so `auto` follows `prefers-color-scheme`. |
 | `fetchInit` | `RequestInit` | none | Default for URL fetches, sent only to the page origin and `allowOrigins`. |
 | `allowOrigins` | string[] | none | Extra origins that receive `fetchInit`. Also sent to the worker. |
 | `label` | string | none | Text shown at the right of the toolbar. |
@@ -103,10 +103,13 @@ Statistics definitions (sample mean depth, fraction covered, cohort fraction per
 
 Measurements and their limits are in [Validation and performance](../performance.md#genome-view).
 
+## Layout
+
+The toolbar sits on top, the sample strip, gene strip, matrix and cohort strip in the left column and the detail panel in a 260 px right column (below the matrix under 760 px). A legend row lists depth classes (from the thresholds) or genotype classes in variant mode. The sample strip has the name, a mean-depth bar, a bar for the fraction at or above the top threshold (blue above 95%, amber above 85%, red below) and a tick for an affected sample from the PED. The gene strip has the gene name with a strand arrow, a line with one box per column and the first and last exon numbers. The cohort strip has one bar per threshold and column. Depth and genotype colors are the mockup palettes with two exceptions kept at 3:1 contrast on the theme background: the light amber is `#c3881a` and the neutral no-call and hom-ref colors are darker (light) or lighter (dark) than in the mockup.
+
 ## Not implemented
 
-- The sample strip shows name, mean depth and covered fraction. Sex and affected status from the PED file are used for sorting and the detail panel (affected, family), not drawn in the strip. The detail panel omits sex.
-- The gene strip keeps one gene per interval, so overlapping genes share one lane. It draws no intron joins.
+- The gene strip keeps one gene per interval, so overlapping genes share one lane.
 - Variant mode draws one tick per column and does not mark the record's position on its exon.
 - Only a coverage contig missing from the gene model raises a contig warning. VCF contigs are not compared with the coverage contigs.
 - GT in the panel, the TSV and the live region is the string found in the VCF (`1/2`, `0|1`, `1`). Cell color uses five classes: no-call, hom-ref, het, hom-alt, filtered. A FILTER-failed record has its own color and still shows its GT.

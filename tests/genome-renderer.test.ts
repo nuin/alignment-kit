@@ -12,7 +12,7 @@ function cohort(ns:number,nc:number,gene=10):Cohort{
   return {samples:Array.from({length:ns},(_,i)=>'s'+i),columns,depth,thresholds:[10,20],ped:new Map(),warnings:[]};
 }
 const view=(c:Cohort,o:Partial<MatrixView>={}):MatrixView=>({cohort:c,rows:c.samples.map((_,i)=>i),cols:c.columns.map((_,i)=>i),mode:'depth',color:'class',thresholds:[10,20],x:0,y:0,cw:8,rh:10,proportional:false,dark:false,selected:new Set(),pinned:-1,...o});
-function rec(f:(ctx:any)=>void){const calls:Call[]=[],ctx=new Proxy({},{get:(_,k)=>(...a:any[])=>{calls.push({fn:String(k),args:a});},set:()=>true});const s=vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(ctx as any);f(ctx);s.mockRestore();return calls;}
+function rec(f:(ctx:any)=>void){const calls:Call[]=[],ctx=new Proxy({},{get:(_,k)=>(...a:any[])=>{calls.push({fn:String(k),args:a});return k==='measureText'?{width:5}:undefined;},set:()=>true});const s=vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(ctx as any);f(ctx);s.mockRestore();return calls;}
 it('draws only visible cells of a 2000 x 5000 cohort',()=>{
   const c=cohort(2000,5000),v=view(c,{x:10000,y:5000}),h=200,w=300;
   const calls=rec(()=>new MatrixRenderer().matrix(document.createElement('canvas'),v,w,h));
@@ -37,7 +37,7 @@ it('keeps proportional column x monotonic with a 3 px minimum',()=>{
 it('draws gene, sample and cohort strips and variant mode',()=>{
   const c=cohort(4,30),r=new MatrixRenderer(),cv=()=>document.createElement('canvas');
   const st={mean:new Float32Array([5,10,20,0]),covered:new Float32Array([.5,1,0,0])},cs=new Float32Array(30*2).fill(.5);
-  expect(rec(()=>{r.genes(cv(),view(c),200,30);r.samples(cv(),view(c,{pinned:1,selected:new Set([2])}),120,40,st);r.cohort(cv(),view(c),200,30,cs);}).length).toBeGreaterThan(10);
+  expect(rec(()=>{r.genes(cv(),view(c),200,30);r.samples(cv(),view(c,{pinned:1,selected:new Set([2])}),120,40,st);r.cohort(cv(),view(c),200,30,cs);r.corner(cv(),view(c),170,48,true);r.corner(cv(),view(c),170,34,false);}).length).toBeGreaterThan(10);
   const gt=new Uint8Array(30*4).map((_,i)=>i%5),vb={pos:new Int32Array(30),ref:[],alt:[],id:[],gt,gts:[],dp:new Int32Array(0),gq:new Int32Array(0),ad:[]};
   const vv=view(c,{mode:'variant',variants:vb,pinned:0,selected:new Set([1])});
   expect(rec(()=>{r.matrix(cv(),vv,200,40);r.genes(cv(),vv,200,30);r.cohort(cv(),vv,200,30,cs);}).filter(x=>x.fn==='fillRect').length).toBeGreaterThan(0);

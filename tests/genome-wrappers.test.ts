@@ -11,7 +11,7 @@ import {GenomeViewer as VueViewer} from '../src/genome-vue';
 vi.stubGlobal('Blob',NodeBlob);(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
 const dir='tests/fixtures/genome/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)).buffer as ArrayBuffer;
 const mk=()=>({coverage:[{name:'s1',regions:raw('s1.regions.bed.gz')},{name:'s2',regions:raw('s2.regions.bed.gz')}]});
-vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(new Proxy({},{get:(_,k)=>k==='canvas'?undefined:()=>{},set:()=>true}) as any);
+vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(new Proxy({},{get:(_,k)=>k==='canvas'?undefined:()=>k==='measureText'?{width:5}:undefined,set:()=>true}) as any);
 afterEach(()=>{document.body.innerHTML='';});
 const host=()=>{const el=document.createElement('div');document.body.appendChild(el);return el;};
 const o={worker:false as const};
