@@ -1,0 +1,90 @@
+import {byteSource,type ByteSource,type GenomeInput} from './source';
+import {inflate,readBgzfRange} from './bgzf';
+import {readIndex,queryLines,type TabixIndex} from './tabix';
+import {parseRegions,parseThresholds,parseWide,parseBed,parseGenes,parsePed} from './parsers';
+import {parseVcfHeader,parseVcfLines,type VcfHeader,type VariantBlock} from './vcf';
+import {buildCohort} from './cohort';
+import {normContig} from './contigs';
+import type {Cohort,SampleInput} from './types';
+export interface CoverageEntry{name?:string;regions:GenomeInput;thresholds?:GenomeInput}
+export interface GenomeSources{coverage:CoverageEntry[]|FileList|GenomeInput;targets?:GenomeInput;genes?:GenomeInput;variants?:{vcf:GenomeInput;index?:GenomeInput};pedigree?:GenomeInput}
+export interface VariantResult{block:VariantBlock;total:number;warnings:string[]}
+interface Vcf{header:VcfHeader;src?:ByteSource;index?:TabixIndex;lines?:string[]}
+let vcf:Vcf|undefined,gen=0;
+const isBlob=(x:unknown):x is Blob=>typeof Blob!=='undefined'&&x instanceof Blob;
+const txt=async(i:GenomeInput)=>new TextDecoder().decode(await inflate(await byteSource(i).all()));
+const list=(a:string[])=>a.length>5?a.slice(0,5).join(', ')+` and ${a.length-5} more`:a.join(', ');
+const KEY=/^(.*?)\.(regions|thresholds)\.bed(\.gz)?$/i;
+function pair(files:File[]):{entries:CoverageEntry[];warnings:string[]}{
+  const m=new Map<string,{name:string;regions?:File;thresholds?:File}>(),warnings:string[]=[];
+  for(const f of files){
+    const k=KEY.exec(f.name);if(!k){warnings.push(`coverage file ignored, name is not *.regions.bed[.gz] or *.thresholds.bed[.gz]: ${f.name}`);continue;}
+    let e=m.get(k[1]);if(!e){e={name:k[1]};m.set(k[1],e);}e[k[2].toLowerCase() as 'regions'|'thresholds']=f;
+  }
+  const entries:CoverageEntry[]=[];
+  for(const e of m.values()){if(e.regions)entries.push({name:e.name,regions:e.regions,...(e.thresholds?{thresholds:e.thresholds}:{})});else warnings.push(`thresholds file without a regions file: ${e.name}`);}
+  return {entries,warnings};
+}
+/** Pairs `<sample>.regions.bed[.gz]` with `<sample>.thresholds.bed[.gz]` by prefix; a thresholds file with no regions file is dropped. */
+export const pairCoverage=(files:File[]):CoverageEntry[]=>pair(files).entries;
+const header=(n:string,ws:string[],w:string[])=>{if(ws.length)w.push(`${n}: ${ws.length} line(s) skipped, first ${ws[0]}`);};
+async function minStart(index:TabixIndex){
+  let m:{block:number;offset:number}|undefined;
+  for(const c of index.contigs)for(const k of index.chunks(c,0,2**29))if(!m||k.start.block<m.block||(k.start.block===m.block&&k.start.offset<m.offset))m=k.start;
+  return m;
+}
+async function openVcf(v:{vcf:GenomeInput;index?:GenomeInput}):Promise<Vcf>{
+  const src=byteSource(v.vcf);
+  if(v.index){
+    const index=await readIndex(await byteSource(v.index).all()),m=await minStart(index);
+    const text=new TextDecoder().decode(m?await readBgzfRange(src,{block:0,offset:0},m):await inflate(await src.all()));
+    return {src,index,header:parseVcfHeader(text)};
+  }
+  const lines=new TextDecoder().decode(await inflate(await src.all())).split('\n'),h=parseVcfHeader(lines.filter(l=>l[0]==='#').join('\n'));
+  return {header:h,lines:lines.filter(l=>l&&l[0]!=='#')};
+}
+export async function loadCohort(src:GenomeSources):Promise<Cohort>{
+  const my=++gen,w:string[]=[],inputs:SampleInput[]=[],c=src.coverage;
+  if(Array.isArray(c)&&c.length&&c.every(isBlob)||(typeof FileList!=='undefined'&&c instanceof FileList)){
+    const p=pair(Array.from(c as ArrayLike<File>));w.push(...p.warnings);
+    return finish(my,src,w,await entries(p.entries,w));
+  }
+  if(Array.isArray(c))return finish(my,src,w,await entries(c as CoverageEntry[],w));
+  const ws:string[]=[],t=parseWide(await txt(c as GenomeInput),ws),ni=t.intervals.length;header('coverage table',ws,w);
+  t.samples.forEach((name,i)=>inputs.push({name,regions:{intervals:t.intervals,depth:t.depth.subarray(i*ni,(i+1)*ni)}}));
+  return finish(my,src,w,inputs);
+}
+async function entries(es:CoverageEntry[],w:string[]):Promise<SampleInput[]>{
+  const out:SampleInput[]=[];
+  for(let i=0;i<es.length;i++){
+    const e=es[i],fn=isBlob(e.regions)&&'name' in e.regions?KEY.exec(String((e.regions as File).name)):null,name=e.name??(fn?fn[1]:`sample${i+1}`),ws:string[]=[];
+    const s:SampleInput={name,regions:parseRegions(await txt(e.regions),ws)};header(name,ws,w);
+    if(e.thresholds){const wt:string[]=[];s.thresholds=parseThresholds(await txt(e.thresholds),wt);header(name,wt,w);}
+    out.push(s);
+  }
+  return out;
+}
+async function finish(my:number,src:GenomeSources,w:string[],inputs:SampleInput[]):Promise<Cohort>{
+  const pw:string[]=[],targets=src.targets?parseBed(await txt(src.targets),pw):undefined,genes=src.genes?parseGenes(await txt(src.genes),undefined,pw):undefined,ped=src.pedigree?parsePed(await txt(src.pedigree),pw):undefined;
+  header('annotation input',pw,w);
+  const cohort=buildCohort(inputs,{targets,genes,ped});cohort.warnings.push(...w);
+  let v:Vcf|undefined;
+  if(src.variants){
+    v=await openVcf(src.variants);const have=new Set(cohort.samples),extra=v.header.samples.filter(s=>!have.has(s));
+    if(extra.length)cohort.warnings.push(`${extra.length} VCF sample(s) not in coverage: ${list(extra)}`);
+  }
+  if(my===gen)vcf=v;
+  return cohort;
+}
+const span=(f:string[])=>{const s=+f[1]-1,m=/(?:^|;)END=(\d+)/.exec(f[7]||'');return [s,Math.max(m?+m[1]:s+(f[3]?.length||1),s+1)];};
+/** Genotypes of the cohort samples for records overlapping the 0-based half-open range; at most `limit` records, `total` counts all of them. */
+export async function queryVariants(samples:string[],contig:string,start:number,end:number,limit:number):Promise<VariantResult>{
+  const v=vcf;if(!v)throw new Error('No variants loaded');
+  let lines:string[];
+  if(v.index)lines=await queryLines(v.src!,v.index,contig,start,end);
+  else{const want=normContig(contig);lines=v.lines!.filter(l=>{const f=l.replace(/\r$/,'').split('\t');if(normContig(f[0])!==want)return false;const [s,e]=span(f);return s<end&&e>start;});}
+  const total=lines.length,w:string[]=[],at=new Map(v.header.samples.map((s,i)=>[s,i])),cols=samples.map(s=>at.get(s)??-1),miss=cols.filter(x=>x<0).length;
+  if(miss)w.push(`${miss} of ${samples.length} cohort sample(s) not found in the VCF`);
+  if(total>limit){lines=lines.slice(0,limit);w.push(`${total} variants in range, showing the first ${limit}`);}
+  return {block:parseVcfLines(lines,v.header,cols,w),total,warnings:w};
+}
