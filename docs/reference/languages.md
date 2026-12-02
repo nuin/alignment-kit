@@ -10,6 +10,9 @@ Every binding sends [wire format 1](wire-format.md) to the same script-tag bundl
 | Shiny, R Markdown, Quarto (R) | `msacanvas()` (htmlwidgets) | front end run in jsdom; R code never run, R was not installed |
 | Quarto (Python, OJS), Observable | embeds below | not run |
 | Rust, Julia, any language | HTML template | contract tested in JavaScript and Python |
+| Genome view | none | JavaScript only. Use `msa-genome.global.js` in a page, see [Script tag](frameworks.md#script-tag-and-cdn) |
+
+The genome view is not a wire format 1 document and has no `to_wire`, `to_html`, `MSAWidget` or `msacanvas()` path. Wire format 1 carries one alignment only. `sync:bindings` copies no genome file.
 
 Neither package is published to PyPI or CRAN. Install both from a checkout, after the JavaScript build has been copied in:
 

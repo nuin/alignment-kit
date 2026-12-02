@@ -1,6 +1,6 @@
 # Architecture
 
-One class, `AlignmentViewer` in `src/viewer.ts`, owns all viewer state. Pure modules hold the data model, parsing and analysis. A canvas renderer draws only the visible cells, and module workers run the slow analysis. This page maps the source tree for a contributor.
+One class, `AlignmentViewer` in `src/viewer.ts`, owns all viewer state. Pure modules hold the data model, parsing and analysis. A canvas renderer draws only the visible cells, and module workers run the slow analysis. This page maps the source tree for a contributor. The genome view is a second viewer (`GenomeViewer` in `src/genome/viewer.ts`) that shares only `canvas.ts`, `selects.ts`, the `download` function of `controls.ts`, `lifecycle.ts` and the `WorkerSource` type with `AlignmentViewer`.
 
 ## Layers
 
@@ -14,7 +14,19 @@ One class, `AlignmentViewer` in `src/viewer.ts`, owns all viewer state. Pure mod
 | DOM and drawing | `controls.ts`, `renderer.ts`, `inspector.ts`, `selects.ts`, `tooltip.ts`, `visibility.ts`, `style.css` | Shell markup, canvas drawing, inspector tabs, themed menus, hover cards, visibility switches |
 | Workers | `worker-client.ts`, `worker.js` | Job dispatch and the worker entry |
 | Framework wrappers | `integration.ts`, `react.tsx`, `svelte.ts`, `svelte/AlignmentViewer.svelte` | One lifecycle controller and three thin shells |
+| Genome view | `genome.ts`, `genome-integration.ts`, `genome-react.tsx`, `genome-svelte.ts`, `genome-vue.ts`, `genome-element.ts`, `genome-worker.js`, `genome-global.ts`, `genome/*.ts`, `svelte/GenomeViewer.svelte` | Cohort exon matrix, separate entry `@nuin/msa-canvas/genome`. Details in [genome.md](genome.md) |
 | Configuration and colors | `config.ts`, `colors.ts`, `palettes.json` | JSON configuration parser, color scheme registry, Nightingale palette data |
+
+Inside `src/genome/`:
+
+| File | Role |
+|---|---|
+| `viewer.ts` | `GenomeViewer`: state, events |
+| `load.ts`, `source.ts`, `bgzf.ts`, `tabix.ts` | Inputs, byte ranges, BGZF and index reading |
+| `cohort.ts` | Columns and statistics |
+| `renderer.ts` | Six canvases (head corner, gene strip, sample strip, matrix, cohort strip, foot corner) |
+| `worker-client.ts`, `../genome-worker.js` | Load and variants jobs; one worker for the viewer's life |
+| `../genome-integration.ts` | `mountGenome` |
 
 The first four layers never touch the DOM. They run in Node, Deno and workers. `src/index.ts` exports them next to the viewer.
 
@@ -77,19 +89,23 @@ The viewer keeps five fixed tasks: `parser`, `analysis`, `comparison`, `ranking`
 
 `worker: false` runs the same functions on the main thread inside a `setTimeout`. The Vitest tests use this mode. A worker search is terminated 2,500 ms after it starts. The main-thread path has only the 2,000 ms budget inside `findHits`, checked between rows and every 256 matches. One slow regular expression call cannot be stopped there.
 
+The genome view uses `GenomeWorker` (`src/genome/worker-client.ts`), one worker per viewer for its whole life. It has two job kinds: `load` (`loadCohort` parses coverage, targets, genes and PED, and opens the VCF) and `variants` (`queryVariants` returns genotypes for one contig range, limit 5,000). The worker keeps the open VCF and its tabix index between `variants` calls. `cancel()` rejects the pending job with `AbortError` and drops its late reply by job id. It does not terminate the worker; `destroy()` does. Messages are `{ id, kind, ... }` and `{ id, result }` or `{ id, error }`, and typed arrays in the result are transferred. `worker: false` runs the same functions on the main thread. The worker script `src/genome-worker.js` has no DOM access. `spawnGenomeWorker` tries, in order: the `workerUrl` factory, the `workerUrl` module URL, the inlined blob worker (`__MSA_GENOME_WORKER__`) and the sibling `genome-worker.js`.
+
 ## Framework wrappers
 
-`mountViewer` in `integration.ts` is the only lifecycle code. It creates the viewer, forwards eight events to callback props, and returns `{ viewer, update, destroy }`. `update` calls `setOptions` when the `options` object changed identity, and `setAlignment` or `clear` when `alignment` changed identity.
+`mountViewer` in `integration.ts` is the lifecycle code of the alignment viewer. It creates the viewer, forwards eight events to callback props, and returns `{ viewer, update, destroy }`. `update` calls `setOptions` when the `options` object changed identity, and `setAlignment` or `clear` when `alignment` changed identity.
 
 - `react.tsx` calls `mountViewer` in an effect and `update` after each render with changed props.
 - `svelte.ts` wraps `mountViewer` as an action.
 - `svelte/AlignmentViewer.svelte` applies that action to a `<div>`. The package ships this file as source.
 
-No module may access `document` or `window` while it loads. The React and Svelte entries are imported during server rendering, and `tests/integrations.test.ts` and `npm run check:package` check that import.
+`mountGenome` in `genome-integration.ts` does the same for the genome view. It forwards five viewer events (`load`, `cellclick`, `selectionchange`, `warning`, `error`), calls `onReady` at mount and returns `{ viewer, update, destroy }`. `update` reloads only when `sources` is a different object. It calls `setOptions` only when `options` differ by value (`sameOptions` from `lifecycle.ts`). Shells: `genome-react.tsx`, `genome-svelte.ts` (action `genomeViewer`), `svelte/GenomeViewer.svelte`, `genome-vue.ts` and `genome-element.ts` (`<msa-genome>`).
+
+No module may access `document` or `window` while it loads. The React and Svelte entries are imported during server rendering, and `tests/integrations.test.ts` and `npm run check:package` check that import. `tests/genome-ssr.test.ts` checks the genome entries.
 
 ## Build and package entries
 
-`scripts/build.mjs` bundles five entries with esbuild as ES modules with code splitting: `index.ts`, `react.tsx`, `svelte.ts`, `pavi.ts` and `worker.js`. `tsc` then writes the declarations. The script copies `src/svelte/` and `src/fonts/` into `dist/` and joins `fonts.css` and `style.css` into `dist/style.css`.
+`scripts/build.mjs` bundles 13 entries with esbuild as ES modules with code splitting: `index.ts`, `react.tsx`, `svelte.ts`, `pavi.ts`, `element.ts`, `vue.ts`, `worker.js`, `genome.ts`, `genome-react.tsx`, `genome-svelte.ts`, `genome-vue.ts`, `genome-element.ts` and `genome-worker.js`. Two single-file IIFE builds follow: `msa-canvas.worker.js` plus `msa-canvas.global.js`, and `msa-genome.global.js` (global `MsaGenome`, entry `src/genome-global.ts`, worker text from the `genome-worker.js` IIFE inlined through the `__MSA_GENOME_WORKER__` define). `tsc` then writes the declarations. The script copies `src/svelte/` and `src/fonts/` into `dist/` and joins `fonts.css` and `style.css` into `dist/style.css`.
 
 | Import path | File |
 |---|---|
@@ -98,11 +114,19 @@ No module may access `document` or `window` while it loads. The React and Svelte
 | `@nuin/msa-canvas/svelte` | `dist/svelte.js` |
 | `@nuin/msa-canvas/svelte/AlignmentViewer.svelte` | `dist/svelte/AlignmentViewer.svelte` |
 | `@nuin/msa-canvas/pavi` | `dist/pavi.js` |
+| `@nuin/msa-canvas/genome` | `dist/genome.js` |
+| `@nuin/msa-canvas/genome/react` | `dist/genome-react.js` |
+| `@nuin/msa-canvas/genome/svelte` | `dist/genome-svelte.js` |
+| `@nuin/msa-canvas/genome/vue` | `dist/genome-vue.js` |
+| `@nuin/msa-canvas/genome/element` | `dist/genome-element.js` |
+| `@nuin/msa-canvas/svelte/GenomeViewer.svelte` | `dist/svelte/GenomeViewer.svelte` |
+| `@nuin/msa-canvas/genome-worker.js` | `dist/genome-worker.js` |
+| `@nuin/msa-canvas/msa-genome.global.js` | `dist/msa-genome.global.js` |
 | `@nuin/msa-canvas/style.css` | `dist/style.css` |
 | `@nuin/msa-canvas/config.schema.json` | `config/viewer-config.schema.json` |
 | `@nuin/msa-canvas/config.example.json` | `config/viewer-config.example.json` |
 
-JSR publishes `src/index.ts` and its imports as TypeScript source, from `deno.json`. The React, Svelte and PAVI entries are npm only.
+JSR publishes `src/index.ts` and its imports as TypeScript source, from `deno.json`. `deno.json` includes `src/genome-worker.js` and `src/genome/*.ts` in the package but exports only `./src/index.ts`, so the genome entries, React, Svelte, Vue, element and PAVI are npm only.
 
 ## Styling
 

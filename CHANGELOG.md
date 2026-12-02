@@ -33,13 +33,15 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - `msa-canvas synteny prep` writes a `.syn` file from a PAF, and `@nuin/msa-canvas/synteny/msa` opens a record as a two-row alignment from FASTA and `.fai` files.
 - React, Svelte, Vue and custom element wrappers (`./synteny/react`, `./synteny/svelte`, `./synteny/vue`, `./synteny/element`) and the `msa-synteny.global.js` bundle.
 - A synthetic demo at `/examples/synteny/`, `npm run benchmark:synteny` and its measurements in `docs/performance.md`, which lists the 16 ms frame target as missed.
-- `@nuin/msa-canvas/genome`: a virtualized samples by exons matrix of mosdepth depth and joint-VCF genotypes, with gene, sample and cohort strips, depth and genotype modes, sorting, filtering, pinning, TSV and PNG export. Reads mosdepth regions and thresholds files, a wide TSV, GTF or GFF3, PED, and a VCF by tabix or CSI byte range. It parses in a persistent worker and has no runtime dependency. See [Genome view](docs/reference/genome.md).
-- React, Svelte, Vue and custom element wrappers (`./genome/react`, `./genome/svelte`, `./genome/vue`, `./genome/element`) and the `msa-genome.global.js` bundle.
-- A synthetic cohort demo at `/examples/genome/`, `npm run benchmark:genome` and its measurements in `docs/performance.md`.
+- `@nuin/msa-canvas/genome`: a virtualized samples by exons matrix of mosdepth depth and joint-VCF genotypes. Gene, sample and cohort strips, depth and genotype modes, sorting, filtering, pinning, TSV and PNG export. Reads mosdepth regions and thresholds files, a wide TSV, GTF or GFF3, PED, and a VCF.gz by tabix or CSI byte range, in a persistent worker, with no runtime dependency. Wrappers: `./genome/react`, `./genome/svelte`, `./svelte/GenomeViewer.svelte`, `./genome/vue`, `./genome/element` (`<msa-genome>`). Script-tag bundle `msa-genome.global.js` (global `MsaGenome`, worker inlined) and `genome-worker.js`. Demo at `/examples/genome/`, `npm run benchmark:genome`, measurements in `docs/performance.md`. See [Genome view](docs/reference/genome.md).
 - `buildTree()` and a **Tree** toolbar button build a neighbor-joining guide tree from p-distances over every row, in the worker, up to 1,000 rows. The tree goes through `setTree`, so rows sort by it.
 - `neighborJoiningTree`, `neighborJoining`, `pDistances`, `MAX_NJ_ROWS` and the `NjTree` type.
 - The **Tree** button is an on/off toggle next to **Text**. The first press builds the tree; later presses hide and show the tree column. The pinned reference draws its leaf in the reference row. **Tree view** sits next to it as an on/off button for the full-size tree, which covers the whole viewer.
 - A full-size tree view: a **Tree view** button, `openTreeView(column?)` and `closeTreeView()`. It shows every leaf with the residue at a chosen alignment column, and a branch click selects the clade.
+
+### Security
+
+- The genome view sends `fetchInit` only to the page origin and to origins in `allowOrigins`, with `redirect: 'error'`, so credentials do not follow a redirect to another host. A string starting with `//` is rejected. The genome view makes no network request except for URLs the caller passes.
 
 ## 0.6.0 (2026-11-24)
 

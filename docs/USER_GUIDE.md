@@ -2,7 +2,7 @@
 
 MSA Canvas displays **already aligned** protein, DNA and RNA sequences. Use it to explore a family, compare residues, inspect supplied annotations and export a region. It runs in your browser; the library does not upload your alignment. Loading a remote URL requests that file from its server.
 
-This guide describes the standalone Explorer. Applications embedding the library can hide controls or supply their own data and annotations. For installation and JavaScript, React and Svelte examples, see the [developer README](../README.md) and the [developer reference](reference/api.md).
+This guide describes the standalone Explorer. Applications embedding the library can hide controls or supply their own data and annotations. For installation and JavaScript, React, Svelte, Vue and custom element examples, see the [developer README](../README.md) and the [developer reference](reference/api.md).
 
 ## Start with a real alignment
 
@@ -406,9 +406,37 @@ Hiding the pinned reference returns that sequence to the scrolling matrix, subje
 
 *The same real alignment in a minimal embedding: sequence labels, ruler, consensus and reference remain visible.*
 
-Embedded applications configure these switches through `visibility` in the JavaScript, React or Svelte options. They may provide their own settings panel; the standalone Explorer's customization panel is not automatically added to an embedded viewer. The [interface configuration reference](reference/configuration.md) lists every flag, update behavior and code examples. Developers can also supply a JSON configuration file; the [configuration reference](reference/configuration.md) includes a checked parser, an example and a JSON Schema for editor assistance.
+Embedded applications configure these switches through `visibility` in the JavaScript, React, Svelte, Vue or custom element options. They may provide their own settings panel; the standalone Explorer's customization panel is not automatically added to an embedded viewer. The [interface configuration reference](reference/configuration.md) lists every flag, update behavior and code examples. Developers can also supply a JSON configuration file; the [configuration reference](reference/configuration.md) includes a checked parser, an example and a JSON Schema for editor assistance.
 
 Visibility affects presentation only. Keyboard shortcuts, file dropping and API methods remain available. SVG/PNG exports use their own figure layout; they are not screenshots of the configured interface. Exported view-state JSON retains visibility settings.
+
+## Explore a cohort in the genome view
+
+The genome view shows one row per sample and one column per exon. Open the demo at `/examples/genome/` (synthetic: 300 samples, 1,200 exons, 40 genes). It reads depth and genotype calls as given and makes no pathogenicity, pass/fail or reportable call. Thresholds only choose colors.
+
+**Inputs from mosdepth.** Run mosdepth with `--by <targets.bed>` (add `--thresholds 10,20,30` for base fractions). Give the viewer `<sample>.regions.bed.gz` per sample, plus `<sample>.thresholds.bed.gz` if you want fractions in the detail panel, or one wide TSV (`chrom start end name`, then one mean-depth column per sample). Optional inputs: `targets` BED, `genes` GTF or GFF3 (MANE_Select transcript, else most coding bases, else longest), `variants` as a joint multi-sample VCF.gz with `.tbi` or `.csi`, and `pedigree` PED (family, sample, father, mother, sex, affected). Sample names come from the file prefix, the TSV header or `CoverageEntry.name`, and must match exactly across inputs.
+
+**Loading.** The page has no file picker or drop zone. Your page calls `viewer.load({ coverage, targets, genes, variants, pedigree })` with a `File`, `Blob`, `{url}`, `{text}` or a URL string. Plain, gzip and BGZF files read. Warnings (dropped samples, unmatched names, missing contigs) arrive through the `warning` event. Limits: 50,000,000 cells and 5,000 variant records per query.
+
+**Gene box.** Type symbols into **Gene** (comma or space separated, case-insensitive, with suggestions from the loaded genes), then press Enter or leave the field. An empty box shows all targets. Unknown symbols give a warning.
+
+**Modes.** **Depth** colors cells by mean depth. **Variants** colors them by genotype (no call, hom-ref, het, hom-alt, filtered) and needs a gene in the box. The button stays disabled until then.
+
+**Thresholds and color.** **Thresholds** takes positive numbers (default `10, 20`). **Color** is By threshold or Continuous. **Proportional** makes column width follow interval length.
+
+**Sort and filter.** **Sort** orders samples by name, mean depth, fraction covered, family or affected. **Filter samples** matches a name substring. A sample at depth 0 stays and sorts last by mean depth. Pinning and selecting samples are API calls (`pinSample`, `selectSamples`) with no toolbar control.
+
+**Strips.** Left: sample name, a mean-depth bar, the fraction at or above the top threshold (blue above 95%, amber above 85%, red below) and a tick for affected samples. Top: gene name, strand and exons. Bottom: the fraction of samples at or above each threshold per column.
+
+**Detail panel.** Click a cell, or press Enter on the active cell, to fill the right panel (below the matrix under 760 px). It shows Sample, Family and Sex / affected (from the PED), Gene and strand, Exon, Name, Interval (1-based), Mean depth, the bases at each threshold, and in variant mode Variant, GT, DP / GQ and AD. Escape or **Close** closes it.
+
+**Keys.** Arrow keys move the active cell, Enter opens details and Escape closes them. A live region reads sample, gene, exon and value.
+
+**Exports.** **TSV** writes `genome-matrix.tsv` and **PNG** writes `genome-matrix.png`, both of the visible matrix after sort, filter and gene selection. The PNG covers the current scroll position.
+
+**What it does not do.** No BAM, CRAM or per-base depth. No variant, CNV or panel-of-normals calling. No annotation lookups or uploads; only URLs you pass are fetched. No pathogenicity, ACMG or reportable labels. BCF and per-sample VCFs are not read. Overlapping genes share one gene-strip lane. Variant mode draws one tick per column.
+
+Inputs, options and events are in the [genome view reference](reference/genome.md).
 
 ## Keyboard reference
 
@@ -436,6 +464,9 @@ Focus the matrix by clicking it or navigating to it with Tab.
 | Enter or Space / open menu | Commit the highlighted choice. |
 | Escape / open menu | Cancel without changing the value. |
 | Tab / open menu | Close and move focus onward. |
+| Arrow keys / genome matrix | Move the active cell. |
+| Enter / genome matrix | Open the detail panel for the active cell. |
+| Escape / genome matrix | Close the detail panel. |
 
 Controls have accessible names and focus indicators, and selections have textual/live announcements. The grid exposes the active cell's row, alignment column, residue or gap, and sequence position. The inspector is keyboard-focusable. **Text** offers readable alignment blocks and hides the covered canvas controls from accessibility navigation. Automated checks cover both themes, menus and keyboard use in Chromium and WebKit; see [native screen-reader audit status](performance.md) for the remaining manual coverage.
 
@@ -456,6 +487,9 @@ Controls have accessible names and focus indicators, and selections have textual
 | Empty embedded viewer | Import the stylesheet, give the host usable space and wait until it is visible. |
 | Worker fails in an embedding app | Check module-worker assets, bundler handling and the site's Content Security Policy. See [workers and bundlers](reference/frameworks.md#workers-and-bundlers). |
 | Export unavailable or too large | Wait for statistics and reduce selected rows/columns; SVG avoids raster size limits but retains the cell limit. |
+| Variants button disabled | Enter a gene symbol first; variant mode needs a gene selection. |
+| Samples missing from the genome matrix | A sample whose intervals differ from the shared set, or whose name does not match the VCF or PED, is dropped or unmatched with a warning. Read the `warning` event text. |
+| Authenticated genome URL fails | `fetchInit` goes only to the page origin and `allowOrigins`, and the request uses `redirect: 'error'`, so the URL must not redirect. |
 | Browser slows on a large file | Reduce the input size and compare selected rows instead of all pairs. Rendering is virtualized but full input and exact statistics still use memory. |
 
 ## Compare two assemblies
@@ -473,7 +507,7 @@ Identity is the number in the file or computed from its CIGAR, as given. The atl
 
 ## Embedding and support
 
-The library has a framework-independent JavaScript API, a React component, and a Svelte 5 component/action. The [README](../README.md) and the [developer reference](reference/api.md) include working examples, event semantics, custom palettes, annotation schema, coordinate helpers, worker/CSP guidance and SSR behavior. The [quick start](reference/quick-start.md) has a complete page for Vite, plain HTML, Next.js, SvelteKit and Deno. The [release notes](RELEASE.md) describe package preparation and publication status.
+The library has a framework-independent JavaScript API, React and Vue components, a Svelte 5 component/action, a `<msa-canvas>` custom element and a script-tag bundle. The genome view (`@nuin/msa-canvas/genome`) has the same set of wrappers. The [README](../README.md) and the [developer reference](reference/api.md) include working examples, event semantics, custom palettes, annotation schema, coordinate helpers, worker/CSP guidance and SSR behavior. The [quick start](reference/quick-start.md) has a complete page for Vite, plain HTML, Next.js, SvelteKit, the genome view and Deno. The [release notes](RELEASE.md) describe package preparation and publication status.
 
 For a reproducible issue, record the package version, browser/OS, alphabet, dimensions, palette, statistics scope, exact interaction and error text. Use a small non-sensitive alignment that demonstrates the issue. Do not include private biological data merely to report a UI problem.
 

@@ -2,6 +2,8 @@
 
 `createViewer(element, options?)` returns an `AlignmentViewer`. This page lists its methods, events and options, then the mouse and keyboard controls. Functions that work without a viewer are in [Standalone functions and types](functions.md).
 
+The cohort exon matrix has its own viewer, `createGenomeViewer` from `@nuin/msa-canvas/genome`. Its methods (`load`, `showGenes`, `setMode`, `setThresholds`, `sortSamples`, `filterSamples`, `pinSample`, `selectSamples`, `getState`, `setState`, `getCohort`, `setOptions`, `exportTsv`, `exportPng`, `on`, `destroy`), options, six events (`load`, `cellclick`, `selectionchange`, `warning`, `state`, `error`) and keyboard are in [Genome view](genome.md).
+
 ```ts
 import { createViewer } from '@nuin/msa-canvas';
 import '@nuin/msa-canvas/style.css';

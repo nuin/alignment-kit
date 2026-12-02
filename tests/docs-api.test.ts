@@ -92,6 +92,30 @@ describe('reference pages cover the public API',()=>{
   });
 });
 
+describe('genome reference page',()=>{
+  const genome=page('genome'),viewer='src/genome/viewer.ts';
+  const section=(heading:string)=>{const at=genome.indexOf(`### ${heading}\n`),next=genome.indexOf('\n#',at+1);return genome.slice(at,next<0?undefined:next);};
+  it('names every export of the genome entries',()=>{
+    const names=['src/genome.ts','src/genome-react.tsx','src/genome-svelte.ts','src/genome-vue.ts','src/genome-element.ts'].flatMap(f=>{const e=exportNames(f);return [...e.values,...e.types];});
+    expect(names).toContain('createGenomeViewer');
+    expect(missing(names,genome)).toEqual([]);
+  });
+  it('has one options table row per GenomeViewerOptions key',()=>{
+    const keys=[...section('Options').matchAll(/^\| (`[^|]+`) \|/gm)].flatMap(m=>[...m[1].matchAll(/`([A-Za-z]+)`/g)].map(x=>x[1]));
+    expect(keys.sort()).toEqual(members(viewer,'GenomeViewerOptions').sort());
+  });
+  it('names every genome event and lists every public GenomeViewer method',()=>{
+    expect(missing(members(viewer,'GenomeEvents'),genome)).toEqual([]);
+    expect(publicMethods(viewer,'GenomeViewer').filter(m=>!new RegExp('`'+m+'\\(').test(genome))).toEqual([]);
+  });
+  it('states the constructor defaults',()=>{
+    const code=read(viewer);
+    expect(code).toContain('cellWidth:12,rowHeight:16');expect(code).toContain('options.thresholds??[10,20]');
+    expect(section('Options')).toContain('`[10, 20]`');
+    expect(section('Options')).toMatch(/\| `12`, `16` \|/);
+  });
+});
+
 describe('documented defaults match the code',()=>{
   const schema=JSON.parse(read('config/viewer-config.schema.json')).properties as Record<string,{default?:unknown;description?:string;properties?:Record<string,{default?:unknown;description?:string}>}>;
   // The constructor literal in src/viewer.ts is the source of the defaults.

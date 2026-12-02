@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23752287.svg)](https://doi.org/10.5281/zenodo.23752287)
 
-An embeddable multiple sequence alignment viewer for JavaScript, React and Svelte. It combines a virtualized residue matrix with a pinned reference, annotation tracks and exact column statistics. Nightingale residue palettes are included with attribution. A separate [synteny atlas](docs/reference/synteny.md) entry draws minimap2 PAF between two assemblies and opens any record as a two-row alignment.
+An embeddable multiple sequence alignment viewer for JavaScript, React, Svelte, Vue and a custom element. It combines a virtualized residue matrix with a pinned reference, annotation tracks and exact column statistics. Nightingale residue palettes are included with attribution. A second entry, `@nuin/msa-canvas/genome`, draws a samples by exons matrix of mosdepth depth and VCF genotypes for exome and panel cohorts. See [Genome view](docs/reference/genome.md). A separate [synteny atlas](docs/reference/synteny.md) entry draws minimap2 PAF between two assemblies and opens any record as a two-row alignment.
 
 ```sh
 npm install @nuin/msa-canvas
@@ -28,6 +28,10 @@ Actual browser captures from the bundled real alignments. Click an image to insp
 
 ![Minimal alignment viewer with only sequence labels and selected tracks](https://bioinformat.org/images/msa-canvas/minimal-embed.png)
 
+**Genome view:** synthetic cohort, 300 samples, 1,200 exons in 40 genes, with sample, gene and cohort strips and the detail panel. The data is synthetic.
+
+![Genome matrix of mosdepth depth by sample and exon](docs/screenshots/genome-matrix.png)
+
 **Synteny atlas:** synthetic data, two assemblies with a 400 kb inversion, a tandem duplication and a gap.
 
 ![Synteny ribbons with a minimap, identity strip and dot plot](docs/screenshots/synteny.png)
@@ -39,7 +43,7 @@ npm install
 npm run dev
 ```
 
-Open **http://127.0.0.1:4173**. The default dataset is the real Pfam CBS seed (838 sequences × 160 columns). The dataset buttons also provide clearly labeled synthetic stress fixtures and a synthetic annotated example. React and Svelte examples are linked in the header.
+Open **http://127.0.0.1:4173**. The default dataset is the real Pfam CBS seed (838 sequences × 160 columns). The dataset buttons also provide clearly labeled synthetic stress fixtures and a synthetic annotated example. React and Svelte examples are linked in the header. The cohort exon matrix demo is at **http://127.0.0.1:4173/examples/genome/**. It uses a synthetic cohort (300 samples, 1,200 exons, 40 genes) and a bgzip VCF with a tabix index.
 
 The **Real alignments** buttons load complete downloaded alignments locally, with no external API request during exploration:
 
@@ -52,7 +56,7 @@ The **Real alignments** buttons load complete downloaded alignments locally, wit
 
 These snapshots preserve all downloaded rows and columns, including gaps and Stockholm metadata. They are domain/family alignments, not necessarily full-length proteins. The tRNA secondary-structure metadata is retained but not rendered as a structure. Source URLs, retrieval dates, dimensions and SHA-256 hashes of decompressed Stockholm bytes are in `demo/public/alignments.json`. The demo provides source and alignment-download links. The full globin file is bundled as approximately 2.9 MB gzip. Run `npm run check:datasets` to verify all snapshots against their hashes, dimensions and the library parser.
 
-If local servers are unavailable, `npm run preview:files` generates self-contained HTML files in `.preview/`. Open `.preview/index.html`, `.preview/react.html` or `.preview/svelte.html` in a browser. These include the alignment, styles, fonts and a blob worker, and require no network. The normal package uses an external module worker.
+If local servers are unavailable, `npm run preview:files` generates self-contained HTML files in `.preview/`. Open `.preview/index.html`, `.preview/react.html` or `.preview/svelte.html` in a browser. These include the alignment, styles, fonts and a blob worker, and require no network. The normal package uses an external module worker. The genome demo has no offline preview file; use `npm run dev` or `dist/msa-genome.global.js`.
 
 ## Package locally
 
@@ -65,7 +69,7 @@ npm install /path/to/nuin-msa-canvas-<version>.tgz
 
 `npm pack` prints the tarball name. `<version>` is the `version` field of `package.json`.
 
-The core has no framework runtime dependency. React and Svelte are optional peers, imported only through their respective entry points. Build output includes module code, type declarations, a worker, CSS, fonts and the Svelte component source.
+The core has no framework runtime dependency. React, Svelte and Vue are optional peers, imported only through their own entry points. Build output includes module code, type declarations, two workers (`worker.js`, `genome-worker.js`), CSS, fonts, the Svelte component sources and the script-tag bundles `msa-canvas.global.js` and `msa-genome.global.js`.
 
 ## JavaScript
 
@@ -96,6 +100,18 @@ viewer.destroy();
 
 The [quick start](docs/reference/quick-start.md) has complete pages for Vite, plain HTML with a module script, Next.js, SvelteKit and Deno.
 
+## Genome view
+
+```ts
+import { createGenomeViewer } from '@nuin/msa-canvas/genome';
+import '@nuin/msa-canvas/style.css';
+const viewer = createGenomeViewer(document.getElementById('matrix')!, { thresholds: [10, 20] });
+await viewer.load({ coverage: files, genes: gtf, variants: { vcf, index } });
+await viewer.showGenes(['BRCA1']);
+```
+
+Entries: `./genome`, `./genome/react`, `./genome/svelte`, `./genome/vue`, `./genome/element` (`<msa-genome>`), `./svelte/GenomeViewer.svelte`, and the script-tag bundle `msa-genome.global.js` (global `MsaGenome`). Inputs, options and events are in [Genome view](docs/reference/genome.md).
+
 ## Developer reference
 
 | Page | Contents |
@@ -109,7 +125,7 @@ The [quick start](docs/reference/quick-start.md) has complete pages for Vite, pl
 | [API, events and controls](docs/reference/api.md) | Every viewer method, event and option with type, range and default; mouse and keyboard controls, alphabet guard, tooltips |
 | [Standalone functions and types](docs/reference/functions.md) | Every export of the package by module: model, parsing, statistics, export, masks, annotations, variants, search, links, the `./pavi` entry and all types |
 | [Annotations](docs/reference/annotations.md) | Annotation model, GFF3/BED/GenBank/EMBL/UniProt import, annotation export |
-| [Coordinates and statistics](docs/reference/statistics.md) | Coordinate rules, row offsets, statistic definitions, column summary, consensus |
+| [Coordinates and statistics](docs/reference/statistics.md) | Coordinate rules, row offsets, statistic definitions, column summary, consensus, genome view depth statistics |
 | [Columns, rows and tracks](docs/reference/display.md) | Hidden columns, reverse complement, column marks, match dots, row hiding, groups, trees, tracks |
 | [Motif search](docs/reference/search.md) | IUPAC, PROSITE and regex search, strands, limits and timeouts |
 | [Export and shareable links](docs/reference/export.md) | FASTA, CLUSTAL, Stockholm, PHYLIP, NEXUS, SVG, PNG, copy and paste, view links |
@@ -127,7 +143,7 @@ The [quick start](docs/reference/quick-start.md) has complete pages for Vite, pl
 deno add jsr:@nuin/msa-canvas
 ```
 
-JSR publishes the core API without CSS, React, Svelte or PAVI entries. See [React, Svelte, workers and Deno](docs/reference/frameworks.md#deno-and-jsr).
+JSR publishes the core API without CSS, the React, Svelte, Vue, element and PAVI entries, or the genome view. See [React, Svelte, workers and Deno](docs/reference/frameworks.md#deno-and-jsr).
 
 ## Development and validation
 
@@ -135,12 +151,13 @@ JSR publishes the core API without CSS, React, Svelte or PAVI entries. See [Reac
 npm test                # scientific, parser, lifecycle, SSR and worker protocol tests
 npm run check           # TypeScript + Svelte diagnostics
 npm run build           # distributable library
-npm run build:demo      # standalone + React + Svelte demo builds
+npm run build:demo      # standalone + React + Svelte + genome demo builds
 npm run check:package   # extract package archive, build consumers using local peers; SSR checks
 npm run test:browser    # Chromium and WebKit interaction tests
 npm run check:quality   # unused-code analysis and Aislop quality gate
 npm run benchmark      # Node model/statistics/index baseline (not browser FPS)
 npm run benchmark:browser # repeated browser startup, scrolling, memory and disposal measurements
+npm run benchmark:genome # genome view load and scroll measurements (Chromium)
 npm run preview:files  # self-contained local HTML demos
 npm run build:guide    # browsable user guide and palette previews
 npm run docs:api       # TypeDoc API pages in demo/public/guide/api/

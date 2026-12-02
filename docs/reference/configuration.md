@@ -64,7 +64,7 @@ The same options work in both integrations; replace the options object when chan
 
 ## Configure from a JSON file
 
-A developer can keep viewer settings in JSON, validate them with `parseViewerConfig`, and use the same configuration in JavaScript, React or Svelte. The package includes an [example configuration](../../config/viewer-config.example.json) and a [JSON Schema](../../config/viewer-config.schema.json) for editor validation and autocomplete. Copy both files together or adjust the example's `$schema` path to your copy of the schema.
+A developer can keep viewer settings in JSON, validate them with `parseViewerConfig`, and use the same configuration in JavaScript, React, Svelte, Vue or the custom element. The genome view does not read it. The package includes an [example configuration](../../config/viewer-config.example.json) and a [JSON Schema](../../config/viewer-config.schema.json) for editor validation and autocomplete. Copy both files together or adjust the example's `$schema` path to your copy of the schema.
 
 ```json
 {
@@ -101,6 +101,8 @@ The parser checks known keys, types, ranges and visibility names, and reports in
 A JSON configuration controls presentation, not access rights. Hidden controls do not disable keyboard shortcuts, file dropping or the API. An exported view-state JSON is a separate format containing navigation and analysis state; restore it with `setState`, not `parseViewerConfig`.
 
 ## Option defaults
+
+The genome view has its own options (`worker`, `workerUrl`, `thresholds`, `mode`, `color`, `proportional`, `cellWidth`, `rowHeight`, `theme`, `fetchInit`, `allowOrigins`, `label`). They are passed in code to `createGenomeViewer` or `setOptions`, are not read by `parseViewerConfig` and have no JSON Schema. Defaults are in [Genome view](genome.md#options).
 
 Every key of a JSON configuration is optional. The table states the value the viewer uses when a key is absent. `parseViewerConfig` rejects a value outside the range, and the [JSON Schema](../../config/viewer-config.schema.json) carries the same defaults and ranges for editor hints. `tests/docs-api.test.ts` compares this table and the schema with the `AlignmentViewer` constructor.
 
@@ -167,6 +169,8 @@ viewer.setOptions({ theme: 'dark' });
 ```
 
 Residue fills on the canvas come from the color scheme and are the same in every theme.
+
+The genome view takes `theme` `'light'`, `'dark'` or `'auto'` (default `'auto'`, which follows `prefers-color-scheme`). Its toolbar, panel, legend and canvas chrome read the `--ak-*` properties of its `.ak-viewer` root. Depth and genotype class colors are fixed palettes (see Layout in [Genome view](genome.md#layout)), and no custom property overrides them.
 
 ### CSS properties
 

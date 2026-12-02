@@ -75,8 +75,15 @@ All three statistics use the interval mean depth from mosdepth `regions.bed`. Th
 - Sample mean depth: the mean of the sample's interval mean depths over all columns. Each interval counts once, whatever its length. A cohort with no columns gives 0.
 - Sample fraction covered: the number of columns whose depth is at least the top threshold, divided by the number of columns. A sample with depth 0 everywhere gives mean 0 and fraction 0.
 - Cohort fraction per column: for each threshold T, the number of samples whose depth at that column is at least T, divided by the number of samples. A cohort with no samples gives 0.
-- Depth class: the number of thresholds at or below the depth. 0 is below the first threshold. The count of thresholds is at or above the last.
+- Depth class: the number of thresholds at or below the depth. 0 is below the first threshold. A depth at or above the last threshold has a class equal to the number of thresholds.
 - Exon numbers follow transcript order. On a minus-strand gene the leftmost column carries the highest exon number. An interval overlapping several exons lists each. When several genes overlap an interval, the gene with the most overlapping bases labels it.
+- Coordinates: intervals are 0-based half-open as in BED and mosdepth. The panel, TSV labels and tooltips show start + 1 to end. GTF and GFF3 are 1-based inclusive and converted. VCF POS is 1-based. The rule at the top of this page about 1-based public positions applies to alignments, not to the genome view.
+- Column order: contigs in order of first appearance in the reference interval set (`chr1` and `1`, `chrM`, `MT` and `M` are one contig), then start, then end, then input order.
+- Reference interval set: the targets BED when given, else the interval set shared by most samples (a tie keeps the first seen). Samples with another set are dropped with a warning.
+- Scope: sample mean depth and fraction covered use all columns of the cohort, whatever gene selection or sample filter is active. The cohort fraction per column uses all samples.
+- Gene group: adjacent columns with the same gene (case-insensitive) on the same contig form one group.
+- Gene label ties: equal overlapping bases are broken by the gene name in code-point order.
+- Genotype class: see [Input formats](formats.md#genome-view-inputs).
 
 ## Synteny identity
 

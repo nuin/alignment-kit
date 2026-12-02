@@ -16,6 +16,16 @@
 | `@nuin/msa-canvas/worker.js` | Module worker (imports sibling chunks) | none |
 | `@nuin/msa-canvas/msa-canvas.worker.js` | Worker in one file, no imports | none |
 | `@nuin/msa-canvas/msa-canvas.global.js` | Script-tag bundle, global `MsaCanvas` | none |
+| `@nuin/msa-canvas/genome` | Genome view core: `createGenomeViewer`, parsers, see [Genome view](genome.md) | none |
+| `@nuin/msa-canvas/genome/react` | React component `GenomeViewer` | `react >=18` |
+| `@nuin/msa-canvas/genome/svelte` | Svelte action `genomeViewer` | `svelte ^5` |
+| `@nuin/msa-canvas/svelte/GenomeViewer.svelte` | Svelte 5 component | `svelte ^5` |
+| `@nuin/msa-canvas/genome/vue` | Vue 3 component `GenomeViewer` | `vue ^3.3` |
+| `@nuin/msa-canvas/genome/element` | `<msa-genome>` custom element | none |
+| `@nuin/msa-canvas/genome-worker.js` | Genome module worker (imports sibling chunks) | none |
+| `@nuin/msa-canvas/msa-genome.global.js` | Script-tag bundle, global `MsaGenome`, worker inlined | none |
+
+The genome view takes `sources` (`GenomeSources`) instead of `alignment`; see [Genome view](genome.md).
 
 All peers are optional. Solid and Angular have recipes below and no package entry. Every wrapper is a thin shell over one lifecycle controller, so behavior is the same in each.
 
@@ -243,14 +253,24 @@ Add `node_modules/@nuin/msa-canvas/dist/style.css` to `styles` in `angular.json`
 </script>
 ```
 
-Replace `VERSION` with 0.6.0 or later. Earlier releases do not have these files. `https://unpkg.com/@nuin/msa-canvas@VERSION` resolves to the same bundle through the `unpkg` and `jsdelivr` fields.
+Replace `VERSION` with a published version. `msa-canvas.global.js` needs 0.6.0 or later. `msa-genome.global.js` first ships in the release after 0.6.0. Load it by explicit path, `https://unpkg.com/@nuin/msa-canvas@VERSION/dist/msa-genome.global.js`. `https://unpkg.com/@nuin/msa-canvas@VERSION` alone resolves to `msa-canvas.global.js` through the `unpkg` and `jsdelivr` fields.
 
 - `dist/msa-canvas.global.js` is one minified IIFE. `MsaCanvas` holds every export of the core entry plus `fromPavi`, `mountViewer` and `MsaCanvasElement`, and the script registers `<msa-canvas>`.
 - The bundle holds the worker code as a string. With `workerUrl` unset it starts workers from one `blob:` URL, so no second file is fetched. That works from a CDN, a `file:` page and an iframe (Jupyter, Shiny, Streamlit). Under a CSP without `worker-src blob:` see the [CSP matrix](#content-security-policy).
 - `npm run check:package` loads the packed bundle from a plain HTML file with workers on and runs each blob worker in a Node thread (jsdom has no `Worker`). `tests/package.spec.ts` opens the same file from a `file:` URL in Chromium and WebKit and requires every worker URL to start with `blob:`.
 - `dist/style.inline.css` is `style.css` with both font files as `data:` URLs (about 190 kB). A single-file host can paste it into a `<style>` tag. On a CDN `dist/style.css` also works, since its fonts sit beside it.
 - A bundler can inline the worker the same way: define the global constant `__MSA_CANVAS_WORKER__` as the text of `dist/msa-canvas.worker.js`. `scripts/preview.mjs` builds the offline demo files this way.
+- `dist/msa-genome.global.js` is one minified IIFE with the global `MsaGenome`. It holds every export of the genome entry plus `mountGenome` and `MsaGenomeElement`, and registers `<msa-genome>`. It does not hold CSS: load `dist/style.inline.css` or `style.css`. With `workerUrl` unset it starts the inlined worker from one `blob:` URL (needs `worker-src blob:`). Both global bundles can be on one page.
 - The ESM files load from a CDN too (`import { createViewer } from 'https://cdn.jsdelivr.net/npm/@nuin/msa-canvas@VERSION/dist/index.js'`), but browsers refuse a worker script from another origin. Pass a same-origin `workerUrl`, a blob factory or `worker: false`.
+
+```html
+<msa-genome id="g"></msa-genome>
+<script>
+  g.options = { thresholds: [10, 20] };
+  g.sources = { coverage: [{ name: 's1', regions: { url: 'regions.bed.gz' } }] };
+  g.addEventListener('genome-load', e => console.log(e.detail.samples));
+</script>
+```
 
 ## Props, callbacks and events
 
@@ -269,6 +289,21 @@ Every integration takes `alignment` and `options`. The callbacks of `Integration
 | `warnings` | `onWarnings` | `warnings` | `msa-warnings` | `ParseWarning[]`, empty when the alignment had none |
 
 `onReady` receives the imperative viewer right after mounting. It is not the viewer's `ready` event: subscribe to that on the viewer when you need loaded data and statistics. Replace alignment and options objects; do not mutate them in place. Clearing `alignment` to `undefined` clears the viewer. Callbacks are updated without recreating the engine. Worker configuration (`worker`, `workerUrl`) is fixed at mount; visual options are reactive.
+
+### Genome view wrappers
+
+The genome wrappers take `sources` (`GenomeSources`) and `options` (`GenomeViewerOptions`). Their six callbacks differ from the table above. Vue uses camelCase event names here, where the alignment component uses kebab-case.
+
+| Viewer event | React and Svelte prop | Vue event | Element event | Payload |
+| --- | --- | --- | --- | --- |
+| (mount) | `onReady` | `ready` | `genome-ready` | the `GenomeViewer` |
+| `load` | `onLoad` | `load` | `genome-load` | `Cohort` |
+| `cellclick` | `onCellClick` | `cellClick` | `genome-cellclick` | `GenomeCell` |
+| `selectionchange` | `onSelectionChange` | `selectionChange` | `genome-selection` | `string[]` |
+| `warning` | `onWarning` | `warning` | `genome-warning` | `string[]` |
+| `error` | `onError` | `error` | `genome-error` | `Error` |
+
+Element events bubble and are composed. `update` reloads only when `sources` is a new object, so replace it to reload. `options` applies through `setOptions` only when it differs by value. `worker` and `workerUrl` apply only at construction. The Vue component exposes `viewer` through the template ref. The React and Svelte wrappers accept `className` or `class`, `style` and `id`. For `<msa-genome>`, set `sources` and `options` as properties and read `.viewer` once the element is connected.
 
 ## Reactive state
 
@@ -300,6 +335,8 @@ The wrappers compare the next `options` with the last one they applied, by value
 
 Parsing, column statistics, reference identity, bounded pairwise comparison and motif search run in workers. Cancellation terminates obsolete work on replacement or disposal. Each job starts a new worker and terminates it when the job ends.
 
+The genome view keeps one worker per viewer for its whole life (load and variants jobs, see [Architecture](architecture.md#workers)). `workerUrl` takes the same three forms. Unset, the global bundle uses its inlined worker and other builds use `new Worker(new URL('./genome-worker.js', import.meta.url), { type: 'module' })`. For genome, Vite uses `import GenomeWorker from '@nuin/msa-canvas/genome-worker.js?worker'` with `workerUrl: () => new GenomeWorker()`. Webpack 5 and Rspack use a factory with `new URL('@nuin/msa-canvas/genome-worker.js', import.meta.url)`. With esbuild or no bundler, copy `dist` and point at `dist/genome-worker.js` with its sibling chunks. There is no single-file classic genome worker, so a no-bundler page uses `msa-genome.global.js`. `npm run check:package` asserts that Vite emits `genome-worker-*.js` for the packed genome entries. The Webpack and Rspack factories are not built here. A worker that cannot start fails with "The genome worker could not start. Check the worker URL and your Content Security Policy, or use worker: false."
+
 `workerUrl` accepts three forms:
 
 - a string or `URL` of a module worker (`new Worker(url, { type: 'module' })`);
@@ -326,14 +363,15 @@ Importing any entry is SSR-safe. Creating a viewer requires a browser, Canvas 2D
 | --- | --- |
 | Library script from your origin | `script-src 'self'` |
 | Library script from a CDN | `script-src https://cdn.jsdelivr.net` (or the CDN in use) |
-| Module worker `dist/worker.js` or `dist/msa-canvas.worker.js` from your origin | `worker-src 'self'` (browsers fall back to `script-src`) |
-| Inlined worker of the global bundle, or any blob factory | `worker-src blob:` |
+| Module worker `dist/worker.js`, `dist/genome-worker.js` or `dist/msa-canvas.worker.js` from your origin | `worker-src 'self'` (browsers fall back to `script-src`) |
+| Inlined worker of `msa-canvas.global.js` or `msa-genome.global.js`, or any blob factory | `worker-src blob:` |
 | Worker under a policy with no `blob:` and a CDN-hosted script | Same-origin copy of `dist/msa-canvas.worker.js` in `workerUrl`, or `worker: false` |
 | `style.css` | `style-src 'self'`, `font-src 'self'` |
 | `style.inline.css` | `style-src` for where it is served, `font-src data:` |
 | Viewer layout | Nothing extra. The viewer sets styles through the CSSOM and writes no `style` attributes or inline `<style>`. |
 | `loadUrl(url)` | `connect-src` for the alignment's origin |
-| PNG export | `img-src blob:` (the SVG is drawn through a blob URL) |
+| Genome `load({url})` and string URLs | `connect-src` for every origin that serves coverage, genes, VCF or index files. A VCF.gz with an index is read by Range requests, so the server must answer Range with 206 and Content-Range. |
+| PNG export | `img-src blob:` (the SVG is drawn through a blob URL). The genome PNG export uses a canvas `toBlob` and needs no `img-src`. |
 | File downloads | Blob URLs on a temporary `<a download>` link |
 
 A worker script must be same-origin with the page whatever the CSP says, which is why the CDN bundle uses a blob. When a worker cannot start, the job fails with "The analysis worker could not start. Check the worker URL and your Content Security Policy, or explicitly use worker: false for small alignments." The viewer does not fall back to the main thread by itself.
@@ -343,7 +381,7 @@ A worker script must be same-origin with the page whatever the CSP says, which i
 - The package is ESM only. Each entry has a `types` and a `default` condition, and `main` and `types` cover resolvers that ignore `exports`.
 - `require('@nuin/msa-canvas')` works where Node can require ES modules: Node 22.12 and later without a flag. There is no CommonJS build.
 - Declaration files use explicit `.js` specifiers. `npm run check:package` type-checks one consumer under `moduleResolution` `node16` and `bundler` with `skipLibCheck` off. TypeScript's legacy `node10` resolution finds the root entry only.
-- `npm run build` prints raw and gzip sizes per entry, each with the chunks it imports statically. `npm run check:size` fails when an entry exceeds its gzip limit in `scripts/size-budget.json`. The core entry is about 100 kB gzip, the global bundle about 85 kB.
+- `npm run build` prints raw and gzip sizes per entry, each with the chunks it imports statically. `npm run check:size` fails when an entry exceeds its gzip limit in `scripts/size-budget.json`. The core entry is about 100 kB gzip, the global bundle about 85 kB. The budgets are gzip bytes. `scripts/size-budget.json` also caps `genome.js` (54,272), the four genome wrappers (55,296 each), `genome-worker.js` (12,288) and `msa-genome.global.js` (28,672).
 
 ## Deno and JSR
 
@@ -359,4 +397,4 @@ const alignment = parseAlignment(await Deno.readTextFile('family.sto'));
 console.log(consensusSequence(calculateStats(alignment), alignment.alphabet));
 ```
 
-Parsing, statistics, consensus and FASTA export run in Deno without a DOM. The viewer runs in a browser bundle. JSR has no CSS, React, Svelte, Vue, custom element or PAVI entries. Use the npm package for those, through `npm:` specifiers in Deno (`import { AlignmentViewer } from 'npm:@nuin/msa-canvas/react'`). Node projects can install the JSR build with `npx jsr add @nuin/msa-canvas`.
+Parsing, statistics, consensus and FASTA export run in Deno without a DOM. The viewer runs in a browser bundle. JSR has no CSS, React, Svelte, Vue, custom element, PAVI or genome entries. Use `npm:@nuin/msa-canvas/genome` for the genome parsers and viewer in Deno. Use the npm package for the other entries, through `npm:` specifiers in Deno (`import { AlignmentViewer } from 'npm:@nuin/msa-canvas/react'`). Node projects can install the JSR build with `npx jsr add @nuin/msa-canvas`.

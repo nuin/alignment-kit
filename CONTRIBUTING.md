@@ -14,7 +14,7 @@ npm run dev                                # demo at http://127.0.0.1:4173
 npx playwright install chromium webkit     # only for browser tests
 ```
 
-`npm run dev` first builds the guide pages, then starts Vite on port 4173 with `strictPort`. The React, Svelte and synteny examples are at `/examples/react/`, `/examples/svelte/` and `/examples/synteny/`. `scripts/synteny-fixtures.sh` rebuilds `demo/public/synteny/` from `demo/synteny-fixtures.ts` after a build, and a test fails when the committed files differ.
+`npm run dev` first builds the guide pages, then starts Vite on port 4173 with `strictPort`. The React, Svelte, genome and synteny examples are at `/examples/react/`, `/examples/svelte/`, `/examples/genome/` and `/examples/synteny/`. Set `AK_PORT` to use another port. `scripts/synteny-fixtures.sh` rebuilds `demo/public/synteny/` from `demo/synteny-fixtures.ts` after a build, and a test fails when the committed files differ.
 
 ## Branches and pull requests
 
@@ -52,7 +52,7 @@ Name a test file after the behavior it covers, for example `tests/masking.test.t
 
 `tests/docs-api.test.ts` fails when the reference pages fall behind the code. It checks these rules:
 
-- Every export of `src/index.ts`, `src/pavi.ts`, `src/react.tsx` and `src/svelte.ts` is named in a reference page.
+- Every export of `src/index.ts`, `src/pavi.ts`, `src/react.tsx` and `src/svelte.ts` is named in a reference page. The same holds for `src/genome.ts`, `src/genome-react.tsx`, `src/genome-svelte.ts`, `src/genome-vue.ts` and `src/genome-element.ts`, which are named in `docs/reference/genome.md`.
 - Every `ViewerOptions` key has one row in the options table of [api.md](docs/reference/api.md).
 - Every public `AlignmentViewer` method has a row in the method table of api.md.
 - Every default in `config/viewer-config.schema.json` equals the default in the `AlignmentViewer` constructor.
