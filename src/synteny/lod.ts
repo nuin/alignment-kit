@@ -1,0 +1,57 @@
+import type { Records, ContigTable, PairSummary } from './model';
+import type { SideIndex } from './index';
+export interface LodLevel { bin: number; n: number; tc: Uint32Array; ts: Float64Array; te: Float64Array; qc: Uint32Array; qs: Float64Array; qe: Float64Array; strand: Int8Array; id: Float32Array; bases: Float64Array; count: Uint32Array; cls: Uint8Array }
+const T = [Math.fround(0.999), Math.fround(0.99), Math.fround(0.95)];
+export const idClass = (id: number) => id >= T[0] ? 0 : id >= T[1] ? 1 : id >= T[2] ? 2 : 3;
+type E = { b: number; tc: number; ts: number; te: number; qc: number; qs: number; qe: number; strand: number; cls: number; w: number; idw: number; count: number };
+function level(r: Records, bin: number, cap: number): LodLevel | null {
+  const mp = new Map<string, E>();
+  for (let i = 0; i < r.n; i++) {
+    const ts = r.ts[i], te = r.te[i], qs = r.qs[i], qe = r.qe[i], span = te - ts, ql = qe - qs, st = r.strand[i], cls = idClass(r.id[i]);
+    for (let b = Math.floor(ts / bin), z = Math.floor((te - 1) / bin); b <= z; b++) {
+      const ps = Math.max(ts, b * bin), pe = Math.min(te, (b + 1) * bin), a = (ps - ts) / span, c = (pe - ts) / span;
+      const lo = st > 0 ? qs + a * ql : qe - c * ql, hi = st > 0 ? qs + c * ql : qe - a * ql, k = `${r.tc[i]}:${b}:${r.qc[i]}:${st}:${cls}`;
+      let e = mp.get(k);
+      if (!e) { if (mp.size >= cap) return null; mp.set(k, e = { b, tc: r.tc[i], ts: ps, te: pe, qc: r.qc[i], qs: lo, qe: hi, strand: st, cls, w: 0, idw: 0, count: 0 }); }
+      else { e.ts = Math.min(e.ts, ps); e.te = Math.max(e.te, pe); e.qs = Math.min(e.qs, lo); e.qe = Math.max(e.qe, hi); }
+      e.w += pe - ps; e.idw += (pe - ps) * r.id[i]; e.count++;
+    }
+  }
+  const es = [...mp.values()].sort((x, y) => x.tc - y.tc || x.b - y.b || x.qc - y.qc || x.strand - y.strand || x.cls - y.cls), n = es.length;
+  const L: LodLevel = { bin, n, tc: new Uint32Array(n), ts: new Float64Array(n), te: new Float64Array(n), qc: new Uint32Array(n), qs: new Float64Array(n), qe: new Float64Array(n), strand: new Int8Array(n), id: new Float32Array(n), bases: new Float64Array(n), count: new Uint32Array(n), cls: new Uint8Array(n) };
+  es.forEach((e, i) => { L.tc[i] = e.tc; L.ts[i] = e.ts; L.te[i] = e.te; L.qc[i] = e.qc; L.qs[i] = e.qs; L.qe[i] = e.qe; L.strand[i] = e.strand; L.id[i] = e.idw / e.w; L.bases[i] = e.w; L.count[i] = e.count; L.cls[i] = e.cls; });
+  return L;
+}
+export function buildLod(r: Records, target: ContigTable): LodLevel[] {
+  if (!r.n) return [];
+  let mx = 1; for (const l of target.len) mx = Math.max(mx, l);
+  let bin = 1; while (mx / bin > 4096) bin *= 10;
+  const out: LodLevel[] = [], cap = Math.ceil(r.n / 2) - 1;
+  for (; bin >= 1; bin /= 10) { const L = cap > 0 ? level(r, bin, cap) : null; if (!L) break; out.push(L); }
+  return out;
+}
+export function lodRange(l: LodLevel, contig: number, start: number, end: number): [number, number] {
+  const f = (p: number) => { let lo = 0, hi = l.n; while (lo < hi) { const m = (lo + hi) >> 1; if (l.tc[m] < contig || (l.tc[m] === contig && l.ts[m] < p)) lo = m + 1; else hi = m; } return lo; };
+  return [f(Math.floor(Math.max(0, start) / l.bin) * l.bin), f(end)];
+}
+export function pickLevel(m: { lod: LodLevel[]; rec: Records; tIndex: SideIndex }, contig: number, start: number, end: number, max = 20000): LodLevel | null {
+  if (!m.lod.length || visible(m.rec, m.tIndex, contig, start, end, max) <= max) return null;
+  let pick = m.lod[0];
+  for (const l of m.lod) { const [a, b] = lodRange(l, contig, start, end); if (b - a <= max) pick = l; else break; }
+  return pick;
+}
+function visible(r: Records, ix: SideIndex, contig: number, start: number, end: number, cap: number): number {
+  let lo = ix.contigStart[contig], hi = ix.contigStart[contig + 1], n = 0; const e = hi;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (ix.prefixMaxEnd[m] > start) hi = m; else lo = m + 1; }
+  for (let i = lo; i < e; i++) { const k = ix.order[i]; if (r.ts[k] >= end) break; if (r.te[k] > start && ++n > cap) break; }
+  return n;
+}
+export function buildSummary(r: Records): PairSummary {
+  const cells = new Map<string, { bases: number; id: number; fwd: number }>();
+  for (let i = 0; i < r.n; i++) {
+    const k = `${r.tc[i]}:${r.qc[i]}`, w = r.te[i] - r.ts[i]; let c = cells.get(k);
+    if (!c) cells.set(k, c = { bases: 0, id: 0, fwd: 0 });
+    c.id = (c.id * c.bases + r.id[i] * w) / (c.bases + w); c.bases += w; if (r.strand[i] > 0) c.fwd += w;
+  }
+  return { cells };
+}
