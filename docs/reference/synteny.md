@@ -38,6 +38,8 @@ PAF lines with fewer than 12 columns, `*` names (unmapped), or bad numbers are s
 
 ### Identity
 
+Formulas and denominators: [statistics.md](statistics.md#synteny-identity).
+
 Identity comes from the first source in this list that a record carries:
 
 1. `cg` with `=` and `X`: exact.

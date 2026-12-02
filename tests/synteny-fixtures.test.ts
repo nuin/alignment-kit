@@ -1,4 +1,5 @@
 import {it,expect} from 'vitest';
+import {fileURLToPath} from 'node:url';
 import {syntheticPair,EVENTS} from '../demo/synteny-fixtures';
 import {PafLineParser} from '../src/synteny/paf';
 import {parseFai,readSlice} from '../src/synteny/fai';
@@ -48,4 +49,10 @@ it('has BED9 tracks that parse',()=>{
 it('matches the committed demo files',async()=>{
   const {readFile}=await import('node:fs/promises'),rd=(f:string)=>readFile(new URL(`../demo/public/synteny/${f}`,import.meta.url),'utf8');
   expect(await rd('pair.paf')).toBe(p1.paf);expect(await rd('target.fai')).toBe(p1.targetFai);expect(await rd('query.fai')).toBe(p1.queryFai);expect(await rd('target.bed')).toBe(p1.targetBed);expect(await rd('query.bed')).toBe(p1.queryBed);
+});
+it('matches the committed pair.syn byte for byte',async()=>{
+  const {readFile,mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path'),{prep}=await import('../src/synteny/prep');
+  const d=fileURLToPath(new URL('../demo/public/synteny/',import.meta.url)),tmp=await mkdtemp(join(tmpdir(),'synfix-'));
+  try{await prep([join(d,'pair.paf'),'-o',join(tmp,'pair.syn'),'--target-fai',join(d,'target.fai'),'--query-fai',join(d,'query.fai'),'--keep-cigar','--name-target','Synthetic target','--name-query','Synthetic query']);
+    expect(Buffer.compare(await readFile(join(tmp,'pair.syn')),await readFile(join(d,'pair.syn')))).toBe(0);}finally{await rm(tmp,{recursive:true,force:true});}
 });

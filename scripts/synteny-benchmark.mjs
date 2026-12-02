@@ -4,12 +4,12 @@ import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { build as ebuild } from 'esbuild';
 import { writeFile, mkdir, stat, copyFile } from 'node:fs/promises';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import os from 'node:os';
 // Synteny benchmark: 500,000 synthetic records on one 500 Mb contig pair. Node parse time, .syn build and size, then headless Chromium: PAF load, .syn first view, update time at 20,000 visible ribbons, sampled JS heap.
-const N=500000,SPAN=1000,CONTIG=N*SPAN,VIEW=20000*SPAN,repetitions=3,outDir='.preview/synteny-benchmark',output='docs/synteny-benchmark-results.json',tmp=mkdtempSync(join(tmpdir(),'synbench-'));
+const PORT=+(process.env.AK_PORT||4184),N=500000,SPAN=1000,CONTIG=N*SPAN,VIEW=20000*SPAN,repetitions=3,outDir='.preview/synteny-benchmark',output='docs/synteny-benchmark-results.json',tmp=mkdtempSync(join(tmpdir(),'synbench-'));
 const rng=s=>()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^(s>>>15),1|s);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};
 const med=a=>[...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
 // records of 900 bp every 1,000 bp, 30% on the reverse strand, identity 90 to 100%
@@ -40,7 +40,7 @@ const server={httpServer:createServer(async(req,res)=>{
   const type=types[file.slice(file.lastIndexOf('.'))]??'application/octet-stream',m=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range??'');
   if(m){const a=+m[1],e=Math.min(size-1,m[2]?+m[2]:size-1);res.writeHead(206,{'content-type':type,'content-range':`bytes ${a}-${e}/${size}`,'content-length':e-a+1,'accept-ranges':'bytes'});createReadStream(file,{start:a,end:e}).pipe(res);}
   else{res.writeHead(200,{'content-type':type,'content-length':size,'accept-ranges':'bytes'});createReadStream(file).pipe(res);}
-}).listen(4184,'127.0.0.1')};
+}).listen(PORT,'127.0.0.1')};
 await new Promise(r=>server.httpServer.once('listening',r));
 const report={date:new Date().toISOString(),environment:{platform:os.platform(),release:os.release(),arch:os.arch(),cpu:os.cpus()[0].model,logicalCpus:os.cpus().length,ramGiB:os.totalmem()/2**30,node:process.version},method:{records:N,contig:`${CONTIG/1e6} Mb`,visibleRibbons:VIEW/SPAN,viewport:{width:1440,height:900},repetitions,panMs:8000,parse:'openSynteny on the PAF text in Node, main thread, no worker; three runs. parse100 is the same on about 100 MiB of PAF with 60-operation CIGAR strings; the worker adds thread start and structured clone of the result.',load:'viewer.load of the file by URL in the module worker plus two animation frames.',redraw:'4 s of setOptions({opacity}) alternating each frame, which redraws every visible ribbon; draw time is the duration of the viewer animation-frame callback, the frame interval is the gap between callbacks.',update:'goto() on a 20 Mb window plus the next animation frame, windows stepped by 7 Mb; not a compositor presentation measurement.',heap:'performance.memory.usedJSHeapSize after load and after panning, Chromium with precise memory info; sampled, not a peak tracker.'},node,results:[]};
 const browser=await chromium.launch({args:['--enable-precise-memory-info']});
@@ -49,12 +49,13 @@ try {
   for(const [kind,file] of [['paf','bench.paf'],['syn','bench.syn']]) {
     const page=await browser.newPage({viewport:report.method.viewport}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
-    await page.goto('http://127.0.0.1:4184/scripts/synteny-benchmark.html');
+    await page.goto(`http://127.0.0.1:${PORT}/scripts/synteny-benchmark.html`);
     await page.waitForFunction(()=>!!window.synBench);
     const runs=[];
     for(let run=0;run<=repetitions;run++) {
       await page.evaluate(()=>window.synBench.dispose());
       const loadMs=await page.evaluate(u=>window.synBench.load(u),`/${file}`),heapLoad=await page.evaluate(()=>window.synBench.heapMiB());
+      const shown=await page.evaluate(r=>window.synBench.show(r),`T:1-${VIEW}`);if(shown!==VIEW/SPAN)throw new Error(`${kind}: redraw view shows ${shown} ribbons, expected ${VIEW/SPAN}`);
       const red=await page.evaluate(ms=>window.synBench.redraw(ms),4000),pan=await page.evaluate(a=>window.synBench.pan(...a),[report.method.panMs,VIEW,7e6,'T',CONTIG]),heapPan=await page.evaluate(()=>window.synBench.heapMiB());
       if(errors.length)throw new Error(errors.join('\n'));
       const warn=await page.evaluate(()=>document.querySelector('.ak-synteny-warn')?.textContent??'');if(/skipped|not loaded/.test(warn))throw new Error(`${kind}: ${warn}`);
@@ -64,4 +65,4 @@ try {
     report.results.push({format:kind,runs});await page.close();
   }
   await writeFile(output,JSON.stringify(report,null,2)+'\n');console.log(`Parse 100 MiB (${node.parse100.records} records) ${node.parse100.ms.map(x=>x.toFixed(0))} ms; parse ${node.parseMs.map(x=>x.toFixed(0))} ms; prep ${node.prepMs.toFixed(0)} ms; .syn ${node.synMiB.toFixed(1)} MiB from ${node.pafMiB.toFixed(1)} MiB PAF\nReport: ${output}`);
-} finally {await browser.close();await new Promise((resolve,reject)=>server.httpServer.close(e=>e?reject(e):resolve()));}
+} finally {rmSync(tmp,{recursive:true,force:true});await browser.close();await new Promise((resolve,reject)=>server.httpServer.close(e=>e?reject(e):resolve()));}

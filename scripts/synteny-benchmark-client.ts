@@ -1,7 +1,7 @@
 import { createSyntenyViewer } from '../src/synteny';
 import type { SyntenyViewer } from '../src/synteny/viewer';
 import '../src/style.css';
-declare global {interface Window {synBench:{load(url:string):Promise<number>;pan(ms:number,span:number,step:number,contig:string,len:number):Promise<{p50Ms:number;p95Ms:number;updates:number}>;redraw(ms:number):Promise<{drawP50Ms:number;drawP95Ms:number;intervalP95Ms:number;frames:number}>;heapMiB():number;dispose():void}}}
+declare global {interface Window {synBench:{load(url:string):Promise<number>;pan(ms:number,span:number,step:number,contig:string,len:number):Promise<{p50Ms:number;p95Ms:number;updates:number}>;show(region:string):Promise<number>;redraw(ms:number):Promise<{drawP50Ms:number;drawP95Ms:number;intervalP95Ms:number;frames:number}>;heapMiB():number;dispose():void}}}
 let viewer:SyntenyViewer|undefined;
 const raf0=requestAnimationFrame.bind(window),frame=()=>new Promise<number>(r=>raf0(r));
 const host=()=>document.getElementById('host')!;
@@ -16,6 +16,8 @@ window.synBench={
     while(performance.now()-t0<ms){const a=(i++*step)%Math.max(1,len-span),t=performance.now();await viewer!.goto(`${contig}:${a+1}-${a+span}`);await frame();dts.push(performance.now()-t);}
     dts.sort((a,b)=>a-b);return {p50Ms:dts[Math.floor(dts.length/2)]??0,p95Ms:dts[Math.floor(dts.length*0.95)]??0,updates:dts.length};
   },
+  /** goto() on a window, then the ribbon count the viewer reports in its readout (-1 when it shows level-of-detail bins). */
+  async show(region){await viewer!.goto(region);await frame();await frame();const m=/(\d[\d,]*) ribbons/.exec(document.querySelector('.ak-synteny-readout')?.textContent??'');return m?+m[1].replace(/,/g,''):-1;},
   /** Alternates the opacity mode every frame so each frame redraws every visible ribbon. Draw time is the duration of the viewer's own animation-frame callback. */
   async redraw(ms){
     const durs:number[]=[],dts:number[]=[],orig=window.requestAnimationFrame;
