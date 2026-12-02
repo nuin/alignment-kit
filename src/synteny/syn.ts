@@ -190,6 +190,7 @@ export class SynReader {
     }
     let s = 0; for (const e of this.of(1)) { this.starts.push(s); s += e.count; }
   }
+  hasCigar(): boolean { return this.of(5).length > 0; }
   private of(kind: number, level?: number) { return this.ents.filter(e => e.kind === kind && (level === undefined || e.level === level)); }
   private async load(es: Ent[]): Promise<Uint8Array[]> {
     const got = new Map<Ent, Uint8Array>(), need = es.filter(e => { const c = this.cache.get(e); if (c) got.set(e, c); return !c; }).sort((a, b) => a.off - b.off);

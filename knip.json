@@ -19,6 +19,8 @@
     "src/genome-worker.js",
     "src/genome/genome-worker.js",
     "src/worker.js",
+    "src/synteny-worker.js",
+    "src/synteny/synteny-worker.js",
     "src/synteny/prep.ts",
     "scripts/browser-benchmark-client.ts",
     "scripts/genome-benchmark-client.ts"
