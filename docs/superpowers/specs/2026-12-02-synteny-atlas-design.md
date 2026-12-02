@@ -166,6 +166,45 @@ The URL hash holds the full view state (contigs, positions, layout, filters, fli
 - `docs/reference/synteny.md`, README row, user guide section, CHANGELOG.
 - Unit tests for every parser, the identity formulas, `.syn` round trip, index, pyramid, layout, renderer call counts, BED density, hash, and block rebuilding. Playwright for zoom, flip, invert, dot plot brush, detail, open alignment, export and axe.
 
+## Decisions after review
+
+A builder check, a file-format review and a genomics check read this design. Each item below is the designer's call and replaces conflicting text above.
+
+### Data model
+
+- One alignment file can hold many genome pairs. Contig names in PanSN form (`sample#hap#contig`) split into genome `sample#hap` and contig `contig`. Names without `#` belong to the genomes named by `--name-target` / `--name-query` or the file name. Target is always PAF columns 6 to 9, query columns 1 to 4. Swapping roles re-sorts in memory for PAF; a `.syn` file needs a second prep run.
+- Own-coordinates layout: each query row shows the query span aligned inside the target window, padded 5%, at the target's bp per pixel when it fits, otherwise scaled to the row width. The row label shows its scale.
+- Centered layout: offset = Σ wᵢ (tmidᵢ − qmidᵢ′) / Σ wᵢ, wᵢ = target span of record i inside the window, qmidᵢ′ the query midpoint in display orientation (mirrored when the row is flipped). Recomputed on pan within ±10 Mb.
+- Annotations: `src/synteny/bed.ts` parses BED3 to BED12 and SafFire BED9 with blocks. The genome parsers are not changed.
+
+### Identity
+
+The chain is, in order: `cg` with `=`/`X` (exact); `cs` (exact); wfmash `gi` (exact, gap-compressed); `cg` with `M` plus column 10, mismatches X = ΣM − column 10, with NM − I − D as fallback (exact only for `-c` output); `de` gives 1 − de (exact, gap-compressed only); `dv` gives 1 − dv (estimate); columns 10 / 11 "block identity" (estimate, drawn with a dashed outline). Gap-compressed identity is matches (`=`) / (matches + mismatches + I events + D events), one event per I or D operation. The doc does not claim equality with rustybam or SafFire values until a test confirms it on the same record. Identity goes through `Math.fround` before any threshold in both Node and browser.
+
+### Opening a block
+
+`.fai` slicing: byte(p) = offset + ⌊p / linebases⌋ × linewidth + p mod linebases for 0-based p. Read [byte(s), byte(e − 1) + 1), strip `\n` and `\r`, check the length equals e − s. Plain `Number` arithmetic (offsets pass 2³²). FASTQ `.fai` and gzipped FASTA are rejected. For `-` records the forward query slice is reverse-complemented (soft-masked lowercase and IUPAC codes kept) and the CIGAR walks from the left; the query coordinate of a column is qend − consumed bases. Tests include a `-` record with an indel.
+
+### `.syn` format
+
+- 64-byte binary preamble: magic `MSASYN\0\0`, u16 major, u16 minor, flags, offsets and lengths of the JSON header, the binary section index and the contig tables, a 16-byte file id, CRC32. A trailer repeats the magic and the total file length. Readers fetch the first 256 KiB in one request.
+- Minor versions are additive only. Each record block's column schema (name, dtype, offset, length) is in the header; readers ignore unknown columns. Section kinds carry a required flag; unknown optional kinds are skipped, unknown required kinds rejected.
+- Section index is packed binary, about 40 bytes per entry: kind, contig range, first start, last start, max end, prefix max end, entry count, compressed and raw length, CRC32. Blocks may span contigs so small contigs pack together. A window's candidate blocks run from the first block whose prefix max end ≥ window start to the last whose first start ≤ window end. The same rule applies to every section kind.
+- Record columns: u32 contig ids, positions as u32 (float64 flag when any contig exceeds 2³² − 1), delta-encoded sorted target start, strand, identity float32, identity source, mapq, `tp`, original PAF line number (stable record id). Columns are padded to 8 bytes; readers copy when unaligned and fall back to `DataView` on big-endian hosts.
+- A query-keyed section per query contig (record ids sorted by query start, prefix max end) serves the own-coordinates axis, query search and query panning. A 2D summary section (target contig × query contig cells, plus a coarse target-bin × query-bin grid) serves the dot plot.
+- Level of detail: records are cut at bin edges. Entries store target and query min and max, aligned bases, length-weighted identity, count, strand, split by the four absolute-opacity identity classes. Levels step by a factor of 10 from the coarsest with ≤ 4,096 entries per contig; a level with entries ≥ half the record count is dropped. The reader picks the finest level with ≤ 20,000 overlapping entries.
+- `cg`/`cs` sections (with `--keep-cigar`) are cut at ≤ 1 MiB uncompressed, start with their record-id range and an offset column, and store `cg` as binary u32 (`len << 4 | op`) or `cs` as text, flagged per record.
+- Each section is one gzip member (mtime 0, OS 255, level 6) so prep output is byte-reproducible; a golden-hash test checks it. Order: index, contig tables, coarse to fine detail, records, query index, cigars. Reads with gaps ≤ 64 KiB merge into one range request. URL sources keep the first ETag or Last-Modified and send `If-Range`; a 200 in place of 206 means the file changed and the reader reopens it. Prep writes to a temp file and renames it, and stores only the input base name.
+- Prep sorts in memory and stops above 50,000,000 records with an error giving the count. An external sort is not in v1.
+- Node and browser share one streaming line parser and `DecompressionStream`. Tests check that PAF loaded in memory and the same PAF through `.syn` give identical records, bins and detail levels, in Vitest and in Chromium and WebKit.
+
+### CLI, hash and demo
+
+- `msa-canvas synteny prep ...` dispatches when the first two positionals are `synteny prep`; every other call keeps the current behavior. A file named `synteny` is read as `./synteny`. The prep code is a Node esbuild entry (`dist/synteny-prep.js`), listed in knip and the size budget, not in package exports.
+- The hash `url` parameter loads only from the page origin or an `allowOrigins` entry; otherwise the view shows "URL not in allowed origins". Default `allowOrigins` is empty.
+- The first PR ships synthetic demo data only. The T2T-HG002 v1.1 and CHM13 v2.0 chr21 subset follows in a separate PR, after the license text is read and recorded in `THIRD_PARTY_NOTICES.md` (sources marbl/CHM13 and marbl/HG002, reported CC0 1.0, with the T2T citations) and after the record count and size are measured.
+- Memory claims read "about 20 MB for record columns at 500,000 records, plus index and detail levels", with peak heap measured in `docs/performance.md`.
+
 ## Left to the builder
 
 - Exact toolbar order, sizes, label wording.
