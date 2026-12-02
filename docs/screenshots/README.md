@@ -6,4 +6,6 @@ Actual Chromium captures of Alignment Kit. Reproduce with `npm run dev`, then `n
 - `rna-colors.png`: Rfam RF00005 tRNA seed, 954 sequences, 118 columns; blue/orange nucleotide palette and frequency logo. This is RNA; the same palette supports DNA with T replacing U.
 - `minimal-embed.png`: the same tRNA dataset with controls, overview, inspector, status, selected tracks and row actions hidden through the public visibility API.
 
+- `synteny.png`: the `/examples/synteny/` demo (synthetic data, seed 1) at T1:1,500,000-4,500,000, showing the inversion, the duplication and the gap. Captured from a built demo with a Playwright script, not by `npm run screenshots`.
+
 Dataset snapshots and hashes: `demo/public/alignments.json`. Images show the actual UI; no mockups or compositing.

@@ -29,6 +29,10 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ### Added
 
+- `@nuin/msa-canvas/synteny`: a synteny atlas that draws minimap2 or wfmash PAF, or a prepared `.syn` file, as ribbons between a target contig and its query contigs, with a minimap, a %ID strip, a dot plot, BED tracks, flipping, filters, a URL hash and SVG, PNG and PAF export. Parsing and range reads run in a persistent worker. No runtime dependency. See [Synteny atlas](docs/reference/synteny.md).
+- `msa-canvas synteny prep` writes a `.syn` file from a PAF, and `@nuin/msa-canvas/synteny/msa` opens a record as a two-row alignment from FASTA and `.fai` files.
+- React, Svelte, Vue and custom element wrappers (`./synteny/react`, `./synteny/svelte`, `./synteny/vue`, `./synteny/element`) and the `msa-synteny.global.js` bundle.
+- A synthetic demo at `/examples/synteny/`, `npm run benchmark:synteny` and its measurements in `docs/performance.md`, which lists the 16 ms frame target as missed.
 - `@nuin/msa-canvas/genome`: a virtualized samples by exons matrix of mosdepth depth and joint-VCF genotypes, with gene, sample and cohort strips, depth and genotype modes, sorting, filtering, pinning, TSV and PNG export. Reads mosdepth regions and thresholds files, a wide TSV, GTF or GFF3, PED, and a VCF by tabix or CSI byte range. It parses in a persistent worker and has no runtime dependency. See [Genome view](docs/reference/genome.md).
 - React, Svelte, Vue and custom element wrappers (`./genome/react`, `./genome/svelte`, `./genome/vue`, `./genome/element`) and the `msa-genome.global.js` bundle.
 - A synthetic cohort demo at `/examples/genome/`, `npm run benchmark:genome` and its measurements in `docs/performance.md`.

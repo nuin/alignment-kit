@@ -19,8 +19,20 @@
     "src/genome-worker.js",
     "src/genome/genome-worker.js",
     "src/worker.js",
+    "src/synteny.ts",
+    "src/synteny-react.tsx",
+    "src/synteny-svelte.ts",
+    "src/svelte/SyntenyViewer.svelte",
+    "src/synteny-element.ts",
+    "src/synteny-vue.ts",
+    "src/synteny-global.ts",
+    "src/synteny-worker.js",
+    "src/synteny/synteny-worker.js",
+    "src/synteny/prep.ts",
+    "src/synteny-msa.ts",
     "scripts/browser-benchmark-client.ts",
-    "scripts/genome-benchmark-client.ts"
+    "scripts/genome-benchmark-client.ts",
+    "scripts/synteny-benchmark-client.ts"
   ],
   "ignore": [
     "python/**",

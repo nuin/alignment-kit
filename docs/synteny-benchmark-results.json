@@ -1,0 +1,134 @@
+{
+  "date": "2026-12-02T14:37:04.945Z",
+  "environment": {
+    "platform": "darwin",
+    "release": "27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M3 Max",
+    "logicalCpus": 16,
+    "ramGiB": 64,
+    "node": "v26.13.1",
+    "browser": "145.0.7632.6"
+  },
+  "method": {
+    "records": 500000,
+    "contig": "500 Mb",
+    "visibleRibbons": 20000,
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "repetitions": 3,
+    "panMs": 8000,
+    "parse": "openSynteny on the PAF text in Node, main thread, no worker; three runs. parse100 is the same on about 100 MiB of PAF with 60-operation CIGAR strings; the worker adds thread start and structured clone of the result.",
+    "load": "viewer.load of the file by URL in the module worker plus two animation frames.",
+    "redraw": "4 s of setOptions({opacity}) alternating each frame, which redraws every visible ribbon; draw time is the duration of the viewer animation-frame callback, the frame interval is the gap between callbacks.",
+    "update": "goto() on a 20 Mb window plus the next animation frame, windows stepped by 7 Mb; not a compositor presentation measurement.",
+    "heap": "performance.memory.usedJSHeapSize after load and after panning, Chromium with precise memory info; sampled, not a peak tracker."
+  },
+  "node": {
+    "heapBefore": 170097288,
+    "parseMs": [
+      1018.45975,
+      1030.31525,
+      1051.7513749999998
+    ],
+    "parse100": {
+      "records": 415878,
+      "mib": 100.00023078918457,
+      "ms": [
+        1994.8181249999998,
+        1905.8274579999998,
+        1919.6192919999994
+      ]
+    },
+    "rssMiB": 1278.3940658569336,
+    "prepMs": 1456.911791999999,
+    "pafMiB": 48.16293716430664,
+    "synMiB": 9.348448753356934
+  },
+  "results": [
+    {
+      "format": "paf",
+      "runs": [
+        {
+          "loadMs": 989.3000000715256,
+          "p50Ms": 67.60000002384186,
+          "p95Ms": 71.20000004768372,
+          "updates": 118,
+          "drawP50Ms": 6.5,
+          "drawP95Ms": 7.200000047683716,
+          "intervalP95Ms": 67.70000000000073,
+          "frames": 62,
+          "heapAfterLoadMiB": 70.26464939117432,
+          "heapAfterPanMiB": 83.96203136444092
+        },
+        {
+          "loadMs": 985.5999999046326,
+          "p50Ms": 67.79999995231628,
+          "p95Ms": 71.89999997615814,
+          "updates": 118,
+          "drawP50Ms": 6.5,
+          "drawP95Ms": 7,
+          "intervalP95Ms": 75,
+          "frames": 62,
+          "heapAfterLoadMiB": 85.66927433013916,
+          "heapAfterPanMiB": 84.01869106292725
+        },
+        {
+          "loadMs": 956.7000000476837,
+          "p50Ms": 68,
+          "p95Ms": 71.19999992847443,
+          "updates": 118,
+          "drawP50Ms": 6.399999976158142,
+          "drawP95Ms": 7,
+          "intervalP95Ms": 73.90000000000146,
+          "frames": 61,
+          "heapAfterLoadMiB": 85.72271060943604,
+          "heapAfterPanMiB": 87.2264814376831
+        }
+      ]
+    },
+    {
+      "format": "syn",
+      "runs": [
+        {
+          "loadMs": 77,
+          "p50Ms": 66.80000007152557,
+          "p95Ms": 69.60000002384186,
+          "updates": 120,
+          "drawP50Ms": 6.600000023841858,
+          "drawP95Ms": 7.200000047683716,
+          "intervalP95Ms": 74.79999999999927,
+          "frames": 62,
+          "heapAfterLoadMiB": 27.238551139831543,
+          "heapAfterPanMiB": 72.97680187225342
+        },
+        {
+          "loadMs": 74.20000004768372,
+          "p50Ms": 67.19999992847443,
+          "p95Ms": 69.5,
+          "updates": 119,
+          "drawP50Ms": 6.5,
+          "drawP95Ms": 6.899999976158142,
+          "intervalP95Ms": 67.10000000000218,
+          "frames": 62,
+          "heapAfterLoadMiB": 75.14743900299072,
+          "heapAfterPanMiB": 89.038161277771
+        },
+        {
+          "loadMs": 73.59999990463257,
+          "p50Ms": 66.89999997615814,
+          "p95Ms": 70.39999997615814,
+          "updates": 120,
+          "drawP50Ms": 6.5,
+          "drawP95Ms": 7.199999928474426,
+          "intervalP95Ms": 67.90000000000146,
+          "frames": 62,
+          "heapAfterLoadMiB": 60.58510684967041,
+          "heapAfterPanMiB": 63.538825035095215
+        }
+      ]
+    }
+  ]
+}

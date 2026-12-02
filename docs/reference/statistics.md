@@ -77,3 +77,21 @@ All three statistics use the interval mean depth from mosdepth `regions.bed`. Th
 - Cohort fraction per column: for each threshold T, the number of samples whose depth at that column is at least T, divided by the number of samples. A cohort with no samples gives 0.
 - Depth class: the number of thresholds at or below the depth. 0 is below the first threshold. The count of thresholds is at or above the last.
 - Exon numbers follow transcript order. On a minus-strand gene the leftmost column carries the highest exon number. An interval overlapping several exons lists each. When several genes overlap an interval, the gene with the most overlapping bases labels it.
+
+## Synteny identity
+
+Each PAF record stores one identity and the source it came from. The chain, in order:
+
+| Source | Input | Identity |
+|---|---|---|
+| 0 | `cg` with `=` and `X` | exact, gap-compressed |
+| 1 | `cs` | exact, gap-compressed |
+| 2 | `gi` (wfmash) | exact, gap-compressed |
+| 3 | `cg` with `M` and column 10 | X = ΣM − column 10, or NM − inserted − deleted bases when column 10 does not fit; exact only for `-c` output |
+| 4 | `de` | 1 − de, gap-compressed |
+| 5 | `dv` | 1 − dv, estimate |
+| 6 | columns 10 / 11 | block identity, estimate |
+
+Gap-compressed identity is matches / (matches + mismatches + gap events), one event per `I` or `D` operation. BLAST identity is matches / (matches + mismatches + inserted bases + deleted bases). Example `10=1X3=2I5=1D4=`: 22 matches, 1 mismatch, 1 insertion event (2 bases), 1 deletion event (1 base). Gap-compressed is 22 / 25 = 0.88, BLAST is 22 / 26 = 0.8462. Values pass through `Math.fround` before any threshold. Sources 5 and 6 are estimates. Equality with rustybam or SafFire values is not claimed.
+
+Lines with fewer than 12 columns, a `*` contig name, a bad strand or bad numbers are skipped and counted in the parser warnings.

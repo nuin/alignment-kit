@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```sh
-npm run dev               # Vite demo at http://127.0.0.1:4173 (strictPort); /examples/react/, /examples/svelte/
+npm run dev               # Vite demo at http://127.0.0.1:4173 (strictPort); /examples/react/, /examples/svelte/, /examples/synteny/
 npm test                  # Vitest, tests/**/*.test.ts (jsdom/node)
 npx vitest run tests/core.test.ts -t "name"   # single file / single test
 npm run check             # tsc --noEmit + svelte-check
@@ -21,6 +21,7 @@ npx playwright test tests/viewer.spec.ts --project=chromium   # single browser s
 npm run check:package     # npm pack, extract into a temp consumer, build React/Svelte consumers, SSR checks
 npm run check:datasets    # verify demo/public snapshots against hashes/dimensions in alignments.json
 npm run benchmark         # Node CPU baseline -> docs/benchmark-results.json (not browser FPS)
+npm run benchmark:synteny # 500,000 synthetic PAF records: parse, .syn first view, 20,000-ribbon draw -> docs/synteny-benchmark-results.json
 npm run benchmark:browser # built package, repeated Chromium startup/scroll/RSS/disposal measurements
 npm run preview:files     # self-contained offline HTML demos in .preview/ (blob workers)
 ```
@@ -36,6 +37,7 @@ npm run preview:files     # self-contained offline HTML demos in .preview/ (blob
 - Workers: `worker-client.ts` `WorkerTask` runs `parse` / `stats` / `pairwise` / `identity` / `summary` / `search` in `src/worker.js` (a module worker). Each `run` cancels the previous job by terminating the worker. Payloads send a compact alignment (codes only). `worker: false` runs the same functions on the main thread via `setTimeout`; tests use this. The viewer keeps six `WorkerTask`s and revision counters to drop stale results. Motif search (`search.ts`) has a hard timeout only on the worker path.
 - Framework wrappers share one lifecycle controller, `mountViewer` in `integration.ts`. `react.tsx`, the Svelte action `svelte.ts` and `svelte/AlignmentViewer.svelte` are thin shells over it. Imports must stay SSR-safe: no DOM access at module load.
 - Colors: `palettes.json` holds the 21 Nightingale palettes (MIT, attributed in THIRD_PARTY_NOTICES.md; blob hashes recorded there). `colors.ts` adds the built-in `soft` / `soft-nucleotide` schemes and `registerColorScheme`. Schemes can be restricted by alphabet.
+- Synteny (`src/synteny/*`, entries `synteny*.ts`): `SyntenyViewer` in `synteny/viewer.ts` draws PAF or `.syn` ribbons between target and query contigs with `renderer.ts`, `dotplot.ts` and `layout.ts`. `paf.ts` parses and derives identity, `model.ts` and `lod.ts` hold typed-array records with a level-of-detail pyramid, `syn.ts` writes and range-reads `.syn`, `prep.ts` backs `msa-canvas synteny prep` (Node only), and `msa.ts` (`./synteny/msa`) opens a record as a 2-row `Alignment` from FASTA plus `.fai`. It reuses `genome/source.ts` for byte inputs. Reference: `docs/reference/synteny.md`. Demo data comes from `demo/synteny-fixtures.ts`; `scripts/synteny-fixtures.sh` regenerates `demo/public/synteny/` and a test compares them.
 - `pavi.ts` (`./pavi` export) has `fromPavi`, which converts PAVI alignment text plus per-sequence variant info into an `Alignment` with annotations.
 - `export.ts` does FASTA/TSV/SVG/PNG export with the 200,000-cell figure cap.
 - Package entry points are listed in `package.json` `exports` and in the esbuild `entryPoints` of `scripts/build.mjs`; add a new entry in both. The build copies `src/svelte/` as source and concatenates `fonts.css` + `style.css` into `dist/style.css`.
