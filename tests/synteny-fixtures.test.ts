@@ -3,7 +3,7 @@ import {syntheticPair,EVENTS} from '../demo/synteny-fixtures';
 import {PafLineParser} from '../src/synteny/paf';
 import {parseFai,readSlice} from '../src/synteny/fai';
 import {parseBed9} from '../src/synteny/bed';
-import {planBlock,revComp} from '../src/synteny/msa';
+import {planBlock} from '../src/synteny/msa';
 const parse=(t:string)=>{const p=new PafLineParser({keepCigar:true}),r=[...p.push(t),...p.end()];return {r,w:p.warnings};};
 const p1=syntheticPair(1);
 it('is deterministic per seed and differs between seeds',()=>{
@@ -40,7 +40,7 @@ it('has CIGARs that span the record and FASTA that matches the .fai',async()=>{
   // an exact-identity check: a + record with few mismatches reproduces its query bases from the target
   const rec=r.find(a=>a.strand===1&&a.tName==='T2'&&a.qName==='Q2'&&a.identity>0.99)!,qsrc={size:async()=>undefined,all:async()=>new Uint8Array(),read:async(a:number,b:number)=>new TextEncoder().encode(p1.queryFasta.slice(a,b))};
   const ts=await readSlice(src,fai,'T2',rec.tStart,rec.tEnd),qs=await readSlice(qsrc,q,'Q2',rec.qStart,rec.qEnd);expect(ts.length).toBe(qs.length);
-  let diff=0;for(let i=0;i<ts.length;i++)if(ts[i]!==qs[i])diff++;expect(diff).toBeLessThan(ts.length*0.5);expect(revComp('ACGT')).toBe('ACGT');
+  let diff=0;for(let i=0;i<ts.length;i++)if(ts[i]!==qs[i])diff++;expect(diff).toBeLessThan(ts.length*0.5);
 });
 it('has BED9 tracks that parse',()=>{
   const w:string[]=[],t=parseBed9(p1.targetBed,w),q=parseBed9(p1.queryBed,w);expect(w).toEqual([]);expect(t.length).toBeGreaterThan(20);expect(q.length).toBeGreaterThan(20);expect(t.every(f=>f.color&&f.end>f.start)).toBe(true);

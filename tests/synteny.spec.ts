@@ -1,7 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import type { SyntenyViewer } from '../src/synteny/viewer';
-declare global { interface Window { syntenyDemo: { viewer: SyntenyViewer } } }
+import type { AlignmentViewer } from '../src/viewer';
+declare global { interface Window { syntenyDemo: { viewer: SyntenyViewer; msa: AlignmentViewer } } }
 const audit = async (page: Page) => {
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   expect(r.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.map(n => n.target) }))).toEqual([]);
@@ -27,10 +28,10 @@ test('a click shows details and Open alignment shows a 2-row alignment', async (
   await ready(page); await main(page).focus(); await page.keyboard.press('Enter');
   const d = page.getByRole('region', { name: 'Alignment details' }); await expect(d).toContainText('Identity');
   const o = d.getByRole('button', { name: 'Open alignment' }); await expect(o).toBeEnabled(); await o.click();
-  await expect(page.locator('.ak-viewer:not(.ak-synteny) .ak-row, .ak-viewer:not(.ak-synteny) [data-row]')).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => window.syntenyDemo.msa.getAlignment()?.rows.length)).toBe(2);
 });
 test('the SVG download is named for the view', async ({ page }) => {
-  await ready(page); const dl = page.waitForEvent('download'); await page.getByRole('combobox', { name: 'Export' }).click(); await page.getByRole('option', { name: 'SVG' }).click();
+  await ready(page); const dl = page.waitForEvent('download'); await page.locator('.ak-synteny').getByRole('combobox', { name: 'Export', exact: true }).click(); await page.getByRole('option', { name: 'SVG' }).click();
   expect((await dl).suggestedFilename()).toMatch(/^synteny_.+_\d+-\d+\.svg$/);
 });
 for (const scheme of ['light', 'dark'] as const) test(`axe finds nothing in ${scheme}`, async ({ page }) => {
