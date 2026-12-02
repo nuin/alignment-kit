@@ -55,7 +55,7 @@
 
 **Files:**
 - Create: `src/genome/source.ts`, `src/genome/bgzf.ts`, `src/genome/tabix.ts`
-- Create: `tests/fixtures/genome/` with `small.vcf.gz`, `.tbi`, `.csi`, `plain.bed.gz` (single-member gzip), made by `scripts/genome-fixtures.sh` (committed; uses `bgzip`, `tabix`, `bcftools`)
+- Create: `tests/fixtures/genome/` with `small.vcf.gz`, `.tbi`, `.csi`, `plain.bed.gz` (single-member gzip), and real mosdepth 0.3.15 output (`s1.regions.bed.gz`, `s1.thresholds.bed.gz`, `s2.*`) from `mosdepth --by targets.bed --thresholds 10,20` on two tiny BAMs built from SAM text with `samtools`. All made by `scripts/genome-fixtures.sh` (committed; uses `bgzip`, `tabix`, `bcftools`, `samtools`, `mosdepth`). Tasks 3 to 5 test against these mosdepth files.
 - Test: `tests/genome-bgzf.test.ts`
 
 **Interfaces:**
