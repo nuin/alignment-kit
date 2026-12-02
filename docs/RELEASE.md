@@ -7,7 +7,7 @@ The package is published to npm and JSR as `@nuin/msa-canvas`. The GitHub reposi
 - Name: `@nuin/msa-canvas`, under the npm user scope `nuin` and the JSR scope `@nuin`.
 - License: MIT, copyright Bioinformat. Third-party MIT and OFL notices remain in `THIRD_PARTY_NOTICES.md`.
 - Versions: `0.1.0` (commit `0e1b6ef`, tag `v0.1.0`), then `0.2.0`, `0.3.0`, `0.4.0` and `0.5.0`, public, on the `latest` tag. The `v0.5.1` source tag was preserved after its release job was cancelled before registry publication; `0.5.2` includes those changes and the mirror fix below.
-- JSR publishes the core TypeScript source (`deno.json`). React, Svelte, PAVI and CSS stay npm-only.
+- JSR publishes the core TypeScript source (`deno.json`). React, Svelte, PAVI and CSS stay npm-only. The genome entries and their wrappers stay npm-only: `deno.json` exports only `./src/index.ts`.
 
 ## Automated release
 
@@ -57,7 +57,7 @@ npx playwright install chromium webkit
 npm run test:browser
 ```
 
-Review menus in both themes, keyboard navigation, narrow layouts, protein/DNA/RNA switching, all palette legends, data replacement, mount/unmount, real large-alignment scrolling and figure exports. Confirm workers load from the packed package in supported browsers. See [performance and validation](performance.md).
+Review menus in both themes, keyboard navigation, narrow layouts, protein/DNA/RNA switching, all palette legends, data replacement, mount/unmount, real large-alignment scrolling and figure exports. Load the genome demo, load a bgzipped VCF with its `.tbi`, and confirm the genome worker loads from the packed package. Confirm workers load from the packed package in supported browsers. See [performance and validation](performance.md).
 
 ## Package contents
 
@@ -65,7 +65,11 @@ The package allowlist includes the distributable modules, declarations, module w
 
 Core has no runtime package dependencies. React and Svelte are optional peers. A consumer imports only the integration it uses. Source maps include implementation source; publishing the package is not a way to keep that implementation secret.
 
-The packed-consumer check extracts the actual npm archive into a separate directory and builds React and Svelte consumers against locally installed framework peers. It checks SSR imports and validates required archive contents. The browser suite opens these built consumers and checks worker execution, styles and coordinate navigation in Chromium and WebKit. These checks do not prove registry authentication, permission to publish or fresh-install behavior under every package manager.
+The packed-consumer check extracts the actual npm archive into a separate directory and builds React and Svelte consumers against locally installed framework peers. It also builds Vue and `<msa-genome>` consumers. It checks SSR imports, including the genome entries, and that Vite emits `genome-worker-*.js`. It loads `msa-genome.global.js` from a plain HTML file in JSDOM and checks that `<msa-genome>` is defined. It validates required archive contents. The browser suite opens these built consumers and checks worker execution, styles and coordinate navigation in Chromium and WebKit. These checks do not prove registry authentication, permission to publish or fresh-install behavior under every package manager.
+
+## Genome size budgets
+
+`npm run check:size` enforces gzip budgets for the genome artifacts: `dist/genome.js` (54,272 bytes), `genome-react.js`, `genome-svelte.js`, `genome-vue.js` and `genome-element.js` (55,296 each, including static chunks), `genome-worker.js` (12,288) and `msa-genome.global.js` (28,672, worker inlined, no `import.meta`). A local build on 2026-12-01 measured 50,967, 52,138, 51,937, 52,357, 52,555, 10,841 and 27,657 bytes in that order. Record the CI values for each release.
 
 ## Publishing a version
 

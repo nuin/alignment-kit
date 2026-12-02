@@ -40,7 +40,9 @@ Targets and results:
 - 200 × 200,000 loads in under 3 s: **missed**. Load took 14.2–15.0 s. The input was one 196 MiB wide TSV read from a `Blob`, not 200 mosdepth files. Load includes parsing in the worker, structured-clone transfer of 40M `Float32` cells, statistics and two animation frames. Where the time goes was not profiled.
 - A tabix query for one gene in a 1M-record VCF returns in under 200 ms: met in Node. A VCF with 1,000,000 records and 2 samples (bgzip and tabix, 2.1 MiB, local `Blob`) answered 30–200 kb ranges holding 150–1,000 records in 1.3–1.8 ms each on the main thread. A cohort of 300 samples and a URL source add transfer and parse time that this check does not cover.
 
-Memory was not sampled for the genome view. Input generation is excluded from the load timer. These are results on the recorded machine and fixtures, not guarantees for other browsers, devices or input shapes.
+The load cap is 50,000,000 cells, so the 40,000,000-cell fixture is the largest size measured.
+
+Memory was not sampled for the genome view. Gzip sizes of the genome entries are enforced by `npm run check:size` against `scripts/size-budget.json` (`genome.js` 54,272 bytes, `genome-worker.js` 12,288, `msa-genome.global.js` 28,672). After `npm run build` on 2026-12-01 they measured 50,967, 10,841 and 27,657 bytes. Input generation is excluded from the load timer. These are results on the recorded machine and fixtures, not guarantees for other browsers, devices or input shapes.
 
 ## Accessibility
 

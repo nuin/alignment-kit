@@ -1,5 +1,27 @@
 # Implementation ledger
 
+## 2026-12-01 genome view (cohort exon matrix)
+
+- Merged PRs #40 and #41. Shipped `./genome` and its four wrappers
+  (React, Svelte, Vue, `<msa-genome>`), the `msa-genome.global.js` bundle and
+  `genome-worker.js`, the demo at `/examples/genome/`,
+  `docs/reference/genome.md` and `npm run benchmark:genome`.
+- Review fix 76bb221: `fetchInit` goes only to the page origin and
+  `allowOrigins`, with `redirect: 'error'`.
+- Measured in Chromium: 2,000 x 5,000 loads in 1,674 to 2,164 ms with a p95
+  frame interval of 9.2 to 9.3 ms. 200 x 200,000 loads in 14.2 to 15.0 s and
+  misses the 3 s target. A tabix range query on a 1M-record VCF takes 1.3 to
+  1.8 ms in Node.
+- Not done: memory sampling, a load profile, a WebKit run of the benchmark.
+- Documentation pass: README, user guide, quick start, frameworks,
+  architecture, formats, statistics, export, API and function references,
+  `CLAUDE.md`, changelog and release notes now cover the genome entries.
+  `tests/docs-api.test.ts` checks the genome page against the code.
+- Unit tests on this branch: 855 tests in 86 files. The Chromium and WebKit
+  case counts were not rerun for this documentation pass.
+- `npm run check:size` reports `style.css` at 7,850 gzip bytes against a
+  budget of 7,680.
+
 ## 2026-11-22 alignment scrolling with variant cards
 
 - Reproduced a zero-height sequence grid when expanded cards, details and
