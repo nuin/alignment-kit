@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { parseBed9, visibleFeatures, mirrorFeature, matchContig, type BedFeature } from '../src/synteny/bed';
+const f = (o: Partial<BedFeature>): BedFeature => ({ contig: 'c', start: 0, end: 10, name: '', score: 0, strand: 0, ...o });
+describe('bed', () => {
+  it('parses BED3 to BED12, colors, blocks, CRLF and skips bad lines', () => {
+    const w: string[] = [];
+    const r = parseBed9('track name=x\r\nc1\t10\t20\r\nc1\t100\t200\tg\t5\t-\t100\t200\t255,0,10\t2\t30,20\t0,80\r\n\r\nc1\tx\t5\nc1\t9\t3\n', w);
+    expect(r.length).toBe(2); expect(r[0]).toMatchObject({ contig: 'c1', start: 10, end: 20, name: '', strand: 0 });
+    expect(r[1]).toMatchObject({ name: 'g', score: 5, strand: -1, color: 'rgb(255,0,10)', blocks: [[100, 130], [180, 200]] }); expect(w[0]).toMatch(/^2 BED lines/);
+  });
+  it('reads SafFire order count, starts, sizes and drops unusable blocks', () => {
+    expect(parseBed9('c\t100\t200\tn\t0\t+\t100\t200\t0,0,0\t2\t0,80\t30,20')[0].blocks).toEqual([[100, 130], [180, 200]]);
+    expect(parseBed9('c\t100\t200\tn\t0\t+\t100\t200\t.\t2\t5,5\t5,5')[0].blocks).toBeUndefined();
+    expect(parseBed9('c\t100\t200\tn\t0\t+\t100\t200\t.\t2\t30,20\t0,80')[0].color).toBeUndefined();
+    expect(parseBed9('c 1 5 n')[0].end).toBe(5);
+  });
+  it('density rule keeps long features among 150, cap counts hidden', () => {
+    const l = Array.from({ length: 150 }, (_, i) => f({ start: i * 100, end: i * 100 + (i < 10 ? 500 : 5) }));
+    const v = visibleFeatures(l, 0, 150000); expect(v.shown.length).toBe(10); expect(v.hidden).toBe(140);
+    expect(visibleFeatures(l.slice(0, 50), 0, 150000)).toEqual({ shown: l.slice(0, 50), hidden: 0 });
+    const c = Array.from({ length: 800 }, (_, i) => f({ start: i * 10, end: i * 10 + 100 + i }));
+    const w = visibleFeatures(c, 0, 100000); expect(w.shown.length).toBe(500); expect(w.hidden).toBe(300); expect(w.shown[0].start).toBeLessThan(w.shown[1].start);
+  });
+  it('mirror flips strand, coordinates and blocks', () => {
+    const m = mirrorFeature(f({ start: 100, end: 200, strand: 1, blocks: [[100, 130], [180, 200]] }), 1000);
+    expect(m).toMatchObject({ start: 800, end: 900, strand: -1, blocks: [[800, 820], [870, 900]] }); expect(mirrorFeature(f({}), 50).strand).toBe(0);
+  });
+  it('matches contig names with strand suffixes', () => {
+    expect(matchContig('chr1', ['a', 'chr1'])).toBe(1); expect(matchContig('chr1+', ['a', 'chr1'])).toBe(1); expect(matchContig('chr1', ['chr1-'])).toBe(0); expect(matchContig('zz', ['a'])).toBe(-1);
+  });
+});
