@@ -16,10 +16,11 @@ const iv=(c:string[],n:number,w:W,name?:string):Interval|null=>{
 export function parseBed(text:string,w?:W):Interval[]{
   const o:Interval[]=[];for(const{n,c}of rows(text)){const r=iv(c,n,w,c[3]);if(r)o.push(r);}return o;
 }
+const dec=(v:string)=>{try{return decodeURIComponent(v);}catch{return v;}};
 export function parseRegions(text:string,w?:W):{intervals:Interval[];depth:Float32Array}{
   const intervals:Interval[]=[],d:number[]=[];
   for(const{n,c}of rows(text)){
-    const m=Number(c[c.length-1]);
+    const m=c[c.length-1]===''?NaN:Number(c[c.length-1]);
     if(c.length<4||!Number.isFinite(m)){w?.push(`line ${n}: bad regions line`);continue;}
     const r=iv(c,n,w,c.length>4?c[3]:undefined);if(r){intervals.push(r);d.push(m);}
   }
@@ -51,7 +52,7 @@ export function parseWide(text:string,w?:W):{samples:string[];intervals:Interval
 const unq=(s:string)=>s.trim().replace(/^"|"$/g,'');
 function attrs(s:string):Map<string,string[]>{
   const m=new Map<string,string[]>(),add=(k:string,v:string)=>{const a=m.get(k);a?a.push(v):m.set(k,[v]);};
-  if(/^\s*[\w.-]+=/.test(s)){for(const p of s.split(';')){const i=p.indexOf('=');if(i>0){const k=p.slice(0,i).trim();for(const v of p.slice(i+1).split(','))add(k,decodeURIComponent(unq(v)).trim());}}}
+  if(/^\s*[\w.-]+=/.test(s)){for(const p of s.split(';')){const i=p.indexOf('=');if(i>0){const k=p.slice(0,i).trim();for(const v of p.slice(i+1).split(','))add(k,dec(unq(v)).trim());}}}
   else for(const p of s.split(';')){const t=p.trim(),i=t.search(/\s/);if(i>0)add(t.slice(0,i),unq(t.slice(i)));}
   return m;
 }

@@ -14,12 +14,12 @@ function decodeGt(s:string|undefined):number{
   if(!s)return 0;const a=s.split(/[/|]/);if(a.some(x=>x==='.'||x===''))return 0;
   if(a.every(x=>x==='0'))return 1;return a.every(x=>x===a[0])?3:2;
 }
-export function parseVcfLines(lines:string[],header:VcfHeader,samples:number[],w?:string[]):VariantBlock{
+export function parseVcfLines(lines:string[],header:VcfHeader,samples:number[],w?:string[],o=0):VariantBlock{
   const pos:number[]=[],ref:string[]=[],alt:string[]=[],id:string[]=[],ns=samples.length,recs:string[][]=[],filt:boolean[]=[];
   for(let i=0;i<lines.length;i++){
     const s=lines[i].replace(/\r$/,'');if(!s.trim()||s[0]==='#')continue;
     const c=s.split('\t'),p=Number(c[1]);
-    if(c.length<8||!Number.isInteger(p)||p<1){w?.push(`line ${i+1}: bad VCF record`);continue;}
+    if(c.length<8||!Number.isInteger(p)||p<1){w?.push(`line ${i+1+o}: bad VCF record`);continue;}
     pos.push(p);id.push(c[2]);ref.push(c[3]);alt.push(c[4]);filt.push(c[6]!=='PASS'&&c[6]!=='.');recs.push(c);
   }
   const n=pos.length,gt=new Uint8Array(n*ns),dp=new Int32Array(n*ns).fill(-1),gq=new Int32Array(n*ns).fill(-1),ad:string[]=new Array(n*ns).fill('');

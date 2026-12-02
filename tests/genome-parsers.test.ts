@@ -56,12 +56,22 @@ it('CRLF, blank and comment lines parse like LF files',()=>{
   expect(parseRegions(crlf(REG))).toEqual(parseRegions(REG));
   expect(parseThresholds(crlf(THR))).toEqual(parseThresholds(THR));
   expect(parseWide(crlf(WIDE))).toEqual(parseWide(WIDE));
-  expect(parseGenes(crlf(GTF))).toEqual(parseGenes(GTF));
+  expect(parseGenes(crlf(GTF))).toEqual(parseGenes(GTF));expect(parseGenes(crlf(GFF))).toEqual(parseGenes(GFF));
   const ped='# h\nf1 s1 0 0 1 2\n\nf1 s2 0 0 2 1\n';expect(parsePed(crlf(ped))).toEqual(parsePed(ped));
   const vcf='#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\n';
   const h=parseVcfHeader(vcf),l=['chr1\t5\t.\tA\tC\t5\tPASS\t.\tGT\t0/1'];
   expect(parseVcfLines(l.map(x=>x+'\r'),h,[0])).toEqual(parseVcfLines(l,h,[0]));expect(parseVcfHeader(crlf(vcf))).toEqual(h);
   expect(parseVcfLines(['','# c',...l,''],h,[0]).pos.length).toBe(1);
+});
+it('literal % in GFF3 values and a trailing tab do not throw',()=>{
+  const w:string[]=[];expect(()=>parseGenes('chr1\tx\tgene\t1\t9\t.\t+\t.\tID=g1;Name=G;Note=50%\n',undefined,w)).not.toThrow();
+  const w2:string[]=[];expect(parseRegions('chr1\t1\t9\tn\t\n',w2).intervals).toHaveLength(0);expect(w2[0]).toMatch(/line 1/);
+});
+it('VCF GT classes and warning line offset',()=>{
+  const h={samples:['s1'],contigs:[]},r=(g:string,f='PASS')=>`chr1\t5\t.\tA\tC\t5\t${f}\t.\tGT\t${g}`;
+  const b=parseVcfLines([r('0/1'),r('1|1'),r('./.'),r('0'),r('1/2'),r('0/0','LowQual')],h,[0]);
+  expect(Array.from(b.gt)).toEqual([2,3,0,1,2,1]);
+  const w:string[]=[];parseVcfLines(['bad'],h,[0],w,7);expect(w[0]).toMatch(/line 8/);
 });
 it('malformed lines add a warning with the line number and are skipped',()=>{
   const w:string[]=[];expect(parseBed('chr1\t5\t2\nchr1\t1\t9\n',w)).toHaveLength(1);expect(w[0]).toMatch(/line 1/);
