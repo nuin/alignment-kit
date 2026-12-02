@@ -50,6 +50,11 @@
       "svelte": "./dist/svelte/GenomeViewer.svelte",
       "default": "./dist/svelte/GenomeViewer.svelte"
     },
+    "./svelte/SyntenyViewer.svelte": {
+      "types": "./dist/svelte/SyntenyViewer.svelte.d.ts",
+      "svelte": "./dist/svelte/SyntenyViewer.svelte",
+      "default": "./dist/svelte/SyntenyViewer.svelte"
+    },
     "./vue": {
       "types": "./dist/vue.d.ts",
       "default": "./dist/vue.js"
@@ -82,11 +87,37 @@
       "types": "./dist/genome-element.d.ts",
       "default": "./dist/genome-element.js"
     },
+    "./synteny": {
+      "types": "./dist/synteny.d.ts",
+      "default": "./dist/synteny.js"
+    },
+    "./synteny/react": {
+      "types": "./dist/synteny-react.d.ts",
+      "default": "./dist/synteny-react.js"
+    },
+    "./synteny/svelte": {
+      "types": "./dist/synteny-svelte.d.ts",
+      "default": "./dist/synteny-svelte.js"
+    },
+    "./synteny/vue": {
+      "types": "./dist/synteny-vue.d.ts",
+      "default": "./dist/synteny-vue.js"
+    },
+    "./synteny/element": {
+      "types": "./dist/synteny-element.d.ts",
+      "default": "./dist/synteny-element.js"
+    },
+    "./synteny/msa": {
+      "types": "./dist/synteny-msa.d.ts",
+      "default": "./dist/synteny-msa.js"
+    },
     "./worker.js": "./dist/worker.js",
     "./msa-canvas.global.js": "./dist/msa-canvas.global.js",
     "./msa-canvas.worker.js": "./dist/msa-canvas.worker.js",
     "./genome-worker.js": "./dist/genome-worker.js",
+    "./synteny-worker.js": "./dist/synteny-worker.js",
     "./msa-genome.global.js": "./dist/msa-genome.global.js",
+    "./msa-synteny.global.js": "./dist/msa-synteny.global.js",
     "./style.css": "./dist/style.css",
     "./style.inline.css": "./dist/style.inline.css",
     "./config.schema.json": "./config/viewer-config.schema.json",
@@ -101,7 +132,10 @@
     "./dist/msa-canvas.global.js",
     "./dist/genome-element.js",
     "./dist/msa-genome.global.js",
-    "./src/genome-worker.js"
+    "./src/genome-worker.js",
+    "./dist/synteny-element.js",
+    "./dist/msa-synteny.global.js",
+    "./src/synteny-worker.js"
   ],
   "scripts": {
     "dev": "vite --host 127.0.0.1",
