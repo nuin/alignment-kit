@@ -3,13 +3,16 @@ import {GenomeWorker} from './worker-client';
 import {columnsFor,cohortStats} from './cohort';
 import {MatrixRenderer,columnX,type MatrixView} from './renderer';
 import {background} from './colors';
+import {buildToolbar} from './controls';
+import {fillDetail} from './detail';
+import {ThemedSelects} from '../selects';
 import {defaultState,defaultDescending,cleanThresholds,order,statsFor,type GenomeState,type SortKey} from './state';
 import type {GenomeSources} from './load';
 import type {VariantBlock} from './vcf';
 import type {Cohort,Column} from './types';
 import type {WorkerSource} from '../types';
 export type {GenomeState,SortKey};
-export interface GenomeViewerOptions{worker?:boolean;workerUrl?:WorkerSource;thresholds?:number[];mode?:'depth'|'variant';color?:'class'|'continuous';proportional?:boolean;cellWidth?:number;rowHeight?:number;theme?:'light'|'dark'|'auto';fetchInit?:RequestInit}
+export interface GenomeViewerOptions{worker?:boolean;workerUrl?:WorkerSource;thresholds?:number[];mode?:'depth'|'variant';color?:'class'|'continuous';proportional?:boolean;cellWidth?:number;rowHeight?:number;theme?:'light'|'dark'|'auto';fetchInit?:RequestInit;label?:string}
 export interface GenomeCell{sample:string;column:Column;depth:number;bases?:{threshold:number;fraction:number}[];variant?:{pos:number;ref:string;alt:string;id:string;gt:number;dp:number;gq:number;ad:string}}
 export interface GenomeEvents{load:Cohort;cellclick:GenomeCell;selectionchange:string[];warning:string[];state:GenomeState;error:Error}
 type Ev=keyof GenomeEvents;
@@ -34,6 +37,7 @@ export class GenomeViewer {
   private worker:GenomeWorker;private renderer=new MatrixRenderer();private st=defaultState();
   private cohort:Cohort|null=null;private stats:{mean:Float32Array;covered:Float32Array}={mean:new Float32Array(0),covered:new Float32Array(0)};private cstats:Float32Array=new Float32Array(0);
   private rows:number[]=[];private cols:number[]=[];private vars?:Vars;private frame=0;private disposed=false;private rev=0;private lrev=0;
+  private tb!:ReturnType<typeof buildToolbar>;private menus:ThemedSelects;private detail=document.createElement('div');private focus=document.createElement('div');private live=document.createElement('div');private fr=-1;private fc=-1;
   private ro?:ResizeObserver;private listeners=new Map<Ev,Set<(e:any)=>void>>();private off:(()=>void)[]=[];
   constructor(element:HTMLElement,options:GenomeViewerOptions={}){
     this.element=element;
@@ -42,20 +46,25 @@ export class GenomeViewer {
     this.worker=new GenomeWorker(options.workerUrl,options.worker!==false);
     const r=this.root,cell=(c:HTMLElement,css:string)=>{const d=document.createElement('div');d.style.cssText='overflow:hidden;position:relative;'+css;d.appendChild(c);r.appendChild(d);return d;};
     r.className='ak-viewer ak-genome';r.dataset.theme=this.opts.theme;r.setAttribute('role','region');r.setAttribute('aria-label','Cohort exon matrix');
-    r.style.cssText=`display:grid;grid-template-columns:${SW}px minmax(0,1fr);grid-template-rows:${GH}px minmax(0,1fr) ${CH}px;min-height:320px;height:100%;position:relative`;
+    r.style.cssText=`display:grid;grid-template-columns:${SW}px minmax(0,1fr);grid-template-rows:auto ${GH}px minmax(0,1fr) ${CH}px auto;min-height:320px;height:100%;position:relative`;
+    this.tb=buildToolbar(this,options.label,()=>this.menus?.sync());this.tb.el.style.gridColumn='1 / -1';r.appendChild(this.tb.el);
     r.appendChild(document.createElement('div'));
     cell(this.cv.g,'');
     cell(this.cv.s,'');
-    this.scroll.style.cssText='overflow:auto;position:relative;min-height:0';this.scroll.tabIndex=0;
+    this.scroll.style.cssText='overflow:auto;position:relative;min-height:0';this.scroll.tabIndex=0;this.scroll.setAttribute('aria-label','Matrix cells. Arrow keys move, Enter opens details, Escape closes them.');
     this.cv.m.style.cssText='position:sticky;top:0;left:0;display:block';this.cv.m.setAttribute('role','img');this.cv.m.setAttribute('aria-label','Depth matrix, samples by target intervals');
-    this.spacer.style.cssText='position:relative;width:0;height:0';this.spacer.appendChild(this.cv.m);this.scroll.appendChild(this.spacer);r.appendChild(this.scroll);
+    this.spacer.style.cssText='position:relative;width:0;height:0';this.spacer.appendChild(this.cv.m);this.focus.className='ak-genome-focus';this.focus.hidden=true;this.focus.setAttribute('aria-hidden','true');this.spacer.appendChild(this.focus);this.scroll.appendChild(this.spacer);r.appendChild(this.scroll);
     r.appendChild(document.createElement('div'));
     cell(this.cv.c,'');
     for(const k of ['g','s','c'] as const)this.cv[k].setAttribute('aria-hidden','true');
-    element.appendChild(r);
+    this.detail.className='ak-genome-detail';this.detail.setAttribute('role','region');this.detail.setAttribute('aria-label','Cell details');this.detail.hidden=true;this.detail.style.gridColumn='1 / -1';r.appendChild(this.detail);
+    this.live.className='ak-live ak-sr-only';this.live.setAttribute('aria-live','polite');r.appendChild(this.live);
+    element.appendChild(r);this.menus=new ThemedSelects(r);this.tb.sync();
+    this.off.push(this.on('state',()=>this.tb.sync()),this.on('load',()=>this.tb.sync()));
     const sc=()=>{this.st.x=this.scroll.scrollLeft;this.st.y=this.scroll.scrollTop;this.schedule();this.emit('state',this.getState());};
     this.scroll.addEventListener('scroll',sc);this.off.push(()=>this.scroll.removeEventListener('scroll',sc));
     const ck=(e:MouseEvent)=>this.click(e);this.scroll.addEventListener('click',ck);this.off.push(()=>this.scroll.removeEventListener('click',ck));
+    const kd=(e:KeyboardEvent)=>this.key(e);this.scroll.addEventListener('keydown',kd);this.off.push(()=>this.scroll.removeEventListener('keydown',kd));
     if(typeof ResizeObserver!=='undefined'){this.ro=new ResizeObserver(()=>this.schedule());this.ro.observe(this.scroll);}
   }
   on<K extends Ev>(type:K,fn:(e:GenomeEvents[K])=>void):()=>void{let s=this.listeners.get(type);if(!s){s=new Set();this.listeners.set(type,s);}s.add(fn);return ()=>{s!.delete(fn);};}
@@ -74,10 +83,10 @@ export class GenomeViewer {
     try{
       const v=this.view(),w=this.vw,h=this.vh,xs=columnX(v);
       this.spacer.style.width=xs[xs.length-1]+'px';this.spacer.style.height=Math.max(h,this.rows.length*v.rh)+'px';
-      const r=this.renderer;r.matrix(this.cv.m,v,w,h);r.genes(this.cv.g,v,w,GH);r.samples(this.cv.s,v,SW,h,this.stats);r.cohort(this.cv.c,v,w,CH,this.cstats);
+      const r=this.renderer;r.matrix(this.cv.m,v,w,h);r.genes(this.cv.g,v,w,GH);r.samples(this.cv.s,v,SW,h,this.stats);r.cohort(this.cv.c,v,w,CH,this.cstats);this.place(v,xs);
     }catch(e){this.emit('error',e as Error);}
   }
-  private reorder(){if(this.cohort)this.rows=order(this.cohort,this.st,this.stats);}
+  private reorder(){if(this.cohort){this.rows=order(this.cohort,this.st,this.stats);if(this.fr>=this.rows.length)this.fr=this.rows.length-1;if(this.fr<0)this.closeDetail();}}
   private refresh(emit=true){this.reorder();this.schedule();if(emit)this.emit('state',this.getState());}
   private restats(){if(!this.cohort)return;this.stats=statsFor(this.cohort,this.st.thresholds);this.cstats=cohortStats(this.cohort,this.st.thresholds);}
   async load(src:GenomeSources):Promise<void>{
@@ -86,7 +95,7 @@ export class GenomeViewer {
     catch(e){if(abort(e)||my!==this.lrev||this.disposed)return;this.emit('error',e as Error);throw e;}
     if(my!==this.lrev||this.disposed)return;
     this.cohort=c;this.vars=undefined;this.st={...defaultState(),thresholds:this.st.thresholds,sort:this.st.sort,descending:this.st.descending};
-    this.cols=c.columns.map((_,i)=>i);this.restats();this.reorder();this.scroll.scrollLeft=0;this.scroll.scrollTop=0;
+    this.fr=this.fc=-1;this.closeDetail();this.cols=c.columns.map((_,i)=>i);this.restats();this.reorder();this.scroll.scrollLeft=0;this.scroll.scrollTop=0;
     this.emit('load',c);if(c.warnings.length)this.emit('warning',[...c.warnings]);
     if(this.opts.mode==='variant')this.emit('warning',['Variant mode needs a gene selection.']);
     this.refresh();
@@ -115,7 +124,7 @@ export class GenomeViewer {
       if(!vars||my!==this.rev||this.disposed)return;
       this.cols=Array.from({length:vars.block.pos.length},(_,i)=>i);
     }else this.cols=cols;
-    this.vars=vars;this.st.genes=names;this.st.mode=mode;this.st.x=this.st.y=0;this.scroll.scrollLeft=0;this.scroll.scrollTop=0;this.refresh();
+    this.fr=this.fc=-1;this.closeDetail();this.vars=vars;this.st.genes=names;this.st.mode=mode;this.st.x=this.st.y=0;this.scroll.scrollLeft=0;this.scroll.scrollTop=0;this.refresh();
   }
   private async query(genes:string[],cols:number[],my:number):Promise<Vars|undefined>{
     const c=this.cohort!,parts:Vars[]=[],w:string[]=[];let total=0;
@@ -166,7 +175,29 @@ export class GenomeViewer {
   private click(e:MouseEvent){
     const c=this.cohort;if(!c)return;
     const b=this.cv.m.getBoundingClientRect(),h=this.renderer.hit(this.view(),e.clientX-b.left,e.clientY-b.top);if(!h)return;
-    const cell=this.cell(h.row,h.col);if(cell)this.emit('cellclick',cell);
+    this.fr=this.rows.indexOf(h.row);this.fc=this.cols.indexOf(h.col);this.scroll.focus({preventScroll:true});
+    const cell=this.cell(h.row,h.col);if(cell){this.emit('cellclick',cell);this.open(cell);}this.schedule();
+  }
+  private open(cell:GenomeCell){fillDetail(this.detail,cell,this.cohort?.ped.get(cell.sample),()=>this.closeDetail());this.detail.hidden=false;}
+  private closeDetail(){this.detail.hidden=true;this.detail.textContent='';}
+  private place(v:MatrixView,xs:Float64Array){
+    const f=this.focus,ok=this.fr>=0&&this.fc>=0&&this.fr<this.rows.length&&this.fc<this.cols.length;f.hidden=!ok;if(!ok)return;
+    f.style.cssText=`left:${xs[this.fc]}px;top:${this.fr*v.rh}px;width:${Math.max(1,xs[this.fc+1]-xs[this.fc])}px;height:${v.rh}px`;
+  }
+  private key(e:KeyboardEvent){
+    if(!this.cohort)return;
+    if(e.key==='Escape'){if(!this.detail.hidden){this.closeDetail();e.preventDefault();}return;}
+    const nr=this.rows.length,nc=this.cols.length,d:Record<string,[number,number]>={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};
+    if(e.key==='Enter'){if(this.fr<0||this.fc<0)return;const c=this.cell(this.rows[this.fr],this.cols[this.fc]);if(c){this.emit('cellclick',c);this.open(c);}e.preventDefault();return;}
+    const m=d[e.key];if(!m||!nr||!nc)return;e.preventDefault();
+    if(this.fr<0||this.fc<0){this.fr=Math.min(nr-1,Math.max(0,Math.floor(this.st.y/this.opts.rowHeight)));this.fc=0;const xs=columnX(this.view());while(this.fc<nc-1&&xs[this.fc+1]<=this.st.x)this.fc++;}
+    else{this.fr=Math.max(0,Math.min(nr-1,this.fr+m[0]));this.fc=Math.max(0,Math.min(nc-1,this.fc+m[1]));}
+    const v=this.view(),xs=columnX(v),x0=xs[this.fc],x1=xs[this.fc+1],y0=this.fr*v.rh,y1=y0+v.rh,sc=this.scroll;
+    if(x0<sc.scrollLeft)sc.scrollLeft=x0;else if(x1>sc.scrollLeft+this.vw)sc.scrollLeft=x1-this.vw;
+    if(y0<sc.scrollTop)sc.scrollTop=y0;else if(y1>sc.scrollTop+this.vh)sc.scrollTop=y1-this.vh;
+    const c=this.cell(this.rows[this.fr],this.cols[this.fc]);
+    if(c){this.live.textContent=`${c.sample}, ${c.column.gene?c.column.gene+(c.column.exons.length?' exon '+c.column.exons.join(','):''):`${c.column.interval.contig}:${c.column.interval.start+1}`}, ${c.variant?['no call','0/0','0/1','1/1','filtered'][c.variant.gt]??'no call':'depth '+(Number.isFinite(c.depth)?c.depth.toFixed(1):'n/a')}`;if(!this.detail.hidden)this.open(c);}
+    this.schedule();
   }
   private cell(r:number,j:number):GenomeCell|null{
     const c=this.cohort!,sample=c.samples[r],nc=c.columns.length;
@@ -206,7 +237,7 @@ export class GenomeViewer {
   destroy():void{
     if(this.disposed)return;this.disposed=true;
     if(this.frame)caf(this.frame);this.frame=0;this.ro?.disconnect();for(const f of this.off)f();this.off=[];
-    this.worker.destroy();this.listeners.clear();this.root.remove();this.cohort=null;this.vars=undefined;
+    this.worker.destroy();this.tb.destroy();this.menus.destroy();this.listeners.clear();this.root.remove();this.cohort=null;this.vars=undefined;
   }
 }
 export const createGenomeViewer=(el:HTMLElement,opts?:GenomeViewerOptions):GenomeViewer=>new GenomeViewer(el,opts);
