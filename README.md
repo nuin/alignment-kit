@@ -109,6 +109,7 @@ The [quick start](docs/reference/quick-start.md) has complete pages for Vite, pl
 | [Columns, rows and tracks](docs/reference/display.md) | Hidden columns, reverse complement, column marks, match dots, row hiding, groups, trees, tracks |
 | [Motif search](docs/reference/search.md) | IUPAC, PROSITE and regex search, strands, limits and timeouts |
 | [Export and shareable links](docs/reference/export.md) | FASTA, CLUSTAL, Stockholm, PHYLIP, NEXUS, SVG, PNG, copy and paste, view links |
+| [Genome view](docs/reference/genome.md) | `@nuin/msa-canvas/genome`: samples by exons matrix of mosdepth depth and VCF genotypes, inputs, options, events, wrappers, limits |
 | [Architecture](docs/reference/architecture.md) | Source layers, the `viewer.ts` and `src/viewer/` split, renderer, worker protocol, framework wrappers, build entries |
 | [Contributing](CONTRIBUTING.md) | Setup, branch and pull request rules, test layers, documentation checks, dataset checks |
 | [Changelog](CHANGELOG.md) | Changes per release from 0.1.0, and upgrade notes |
@@ -142,7 +143,7 @@ npm run screenshots    # capture docs images from a running local demo
 npm run release:check  # package preparation checks; does not publish
 ```
 
-Install the test browsers with `npx playwright install chromium webkit` before running browser tests. Development tooling requires Node 22.20 or later; CI uses Node 22. Browser tests cover both frameworks, workers, exports, keyboard navigation, accessibility checks and narrow layouts. The [performance report](docs/performance.md) records the benchmark method and native screen-reader audit limits. Aligning sequences, gene retrieval, clinical interpretation, editing alignments, structure viewers and model-based tree inference are outside this library's scope. The built-in neighbor-joining tree is a p-distance guide tree for exploration.
+Install the test browsers with `npx playwright install chromium webkit` before running browser tests. Development tooling requires Node 22.20 or later; CI uses Node 22. Browser tests cover both frameworks, workers, exports, keyboard navigation, accessibility checks and narrow layouts. The [performance report](docs/performance.md) records the benchmark method and native screen-reader audit limits. Aligning sequences, gene retrieval, clinical interpretation, editing alignments, structure viewers and model-based tree inference are outside this library's scope. The built-in neighbor-joining tree is a p-distance guide tree for exploration. The genome view shows coverage and genotype calls as given in the input files. It does not interpret them.
 
 ## Citation
 

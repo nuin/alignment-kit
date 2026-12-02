@@ -15,6 +15,7 @@
     "docs/performance.md",
     "docs/benchmark-results.json",
     "docs/browser-benchmark-results.json",
+    "docs/genome-benchmark-results.json",
     "docs/screenshots",
     "config",
     "LICENSE"
@@ -99,7 +100,8 @@
     "./dist/element.js",
     "./dist/msa-canvas.global.js",
     "./dist/genome-element.js",
-    "./dist/msa-genome.global.js"
+    "./dist/msa-genome.global.js",
+    "./src/genome-worker.js"
   ],
   "scripts": {
     "dev": "vite --host 127.0.0.1",
@@ -114,6 +116,7 @@
     "audit:similarity": "node scripts/similarity-audit.mjs",
     "benchmark": "node --expose-gc scripts/benchmark.mjs",
     "benchmark:browser": "npm run build && node scripts/benchmark-browser.mjs",
+    "benchmark:genome": "node scripts/genome-benchmark.mjs",
     "check:package": "node scripts/check-package.mjs",
     "check:size": "node scripts/check-size.mjs",
     "preview:files": "node scripts/preview.mjs",

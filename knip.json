@@ -17,8 +17,10 @@
     "src/genome-vue.ts",
     "src/genome-global.ts",
     "src/genome-worker.js",
+    "src/genome/genome-worker.js",
     "src/worker.js",
-    "scripts/browser-benchmark-client.ts"
+    "scripts/browser-benchmark-client.ts",
+    "scripts/genome-benchmark-client.ts"
   ],
   "ignore": [
     "python/**",
