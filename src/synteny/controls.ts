@@ -21,7 +21,7 @@ export function buildToolbar(v: SyntenyViewer, label?: string, after?: () => voi
 <label>Strand <select data-action="strand" aria-label="Strand filter">${opt('0', 'Both')}${opt('1', '+ only')}${opt('-1', '- only')}</select></label>
 <button type="button" data-action="invert" aria-pressed="false" title="Show the query genome inverted">Invert</button>
 <button type="button" data-action="zoom-out" aria-label="Zoom out">-</button><button type="button" data-action="zoom-in" aria-label="Zoom in">+</button>
-<label>Export <select data-action="export" aria-label="Export">${opt('', 'Choose...')}${opt('svg', 'SVG')}${opt('png', 'PNG')}${opt('paf', 'PAF of view')}</select></label>${label ? `<span class="ak-synteny-label" role="note">${esc(label)}</span>` : ''}`;
+<label>Export <select data-action="export" aria-label="Export">${opt('', 'Choose...')}${opt('svg', 'SVG')}${opt('png', 'PNG 1x')}${opt('png2', 'PNG 2x')}${opt('png3', 'PNG 3x')}${opt('paf', 'PAF of view')}</select></label>${label ? `<span class="ak-synteny-label" role="note">${esc(label)}</span>` : ''}`;
   el.append(tpl.content);
   const q = <T extends HTMLElement>(a: string) => el.querySelector<T>(`[data-action="${a}"]`)!, on = (e: HTMLElement, t: string, f: () => void) => e.addEventListener(t, f, sg);
   const ds = q<HTMLSelectElement>('dataset'), tg = q<HTMLSelectElement>('target-genome'), qg = q<HTMLSelectElement>('query-genome'), tc = q<HTMLInputElement>('target'), qc = q<HTMLInputElement>('query'), se = q<HTMLInputElement>('search'), lay = q<HTMLSelectElement>('layout'), op = q<HTMLSelectElement>('opacity'), mi = q<HTMLInputElement>('min-id'), ml = q<HTMLInputElement>('min-len'), st = q<HTMLSelectElement>('strand'), inv = q<HTMLButtonElement>('invert'), ex = q<HTMLSelectElement>('export'), tl = el.querySelectorAll('datalist');
@@ -39,15 +39,14 @@ export function buildToolbar(v: SyntenyViewer, label?: string, after?: () => voi
   on(ex, 'change', () => {
     const k = ex.value; ex.value = ''; after?.(); if (!k) return;
     const n = v.svgFileName().replace(/\.svg$/, ''), fail = (e: Error) => bad(ex, e.message);
-    try { if (k === 'svg') download(v.exportSvg(), n + '.svg', 'image/svg+xml'); else if (k === 'png') v.exportPng().then(b => download(b, n + '.png', 'image/png'), fail); else v.exportPaf().then(t => download(t, n + '.paf', 'text/plain'), fail); ok(ex); } catch (e) { fail(e as Error); }
+    try { if (k === 'svg') download(v.exportSvg(), n + '.svg', 'image/svg+xml'); else if (/^png[23]?$/.test(k)) v.exportPng((+k.slice(3) || 1) as 1 | 2 | 3).then(b => download(b, n + '.png', 'image/png'), fail); else v.exportPaf().then(t => download(t, n + '.paf', 'text/plain'), fail); ok(ex); } catch (e) { fail(e as Error); }
   });
   function sync() {
     const s = v.getState(), i = v.getInfo(), man = v.getManifest(), h = el.ownerDocument.activeElement, has = !!i;
     ds.closest('label')!.hidden = !man.length; fill(ds, man.map(d => d.name)); if (man.length) ds.value = s.dataset ?? '';
     const uniq = (a: string[]) => [...new Set(a)];
     fill(tg, uniq(i?.target.genome ?? []), n => n || '(target)'); fill(qg, uniq(i?.query.genome ?? []), n => n || '(query)'); tg.value = s.targetGenome; qg.value = s.queryGenome;
-    const names = (t: { genome: string[]; name: string[] } | undefined, g: string) => t ? t.name.filter((_, k) => t.genome[k] === g) : [];
-    fill(tl[0], names(i?.target, s.targetGenome), () => ''); fill(tl[1], names(i?.query, s.queryGenome), () => '');
+    fill(tl[0], v.contigNames('t'), () => ''); fill(tl[1], v.contigNames('q'), () => '');
     if (h !== tc) tc.value = s.target; if (h !== qc) qc.value = s.queries === 'all' ? '' : s.queries.join(', ');
     lay.value = s.layout; op.value = s.opacity; if (h !== mi) mi.value = String(Math.round(s.minId * 1000) / 10); if (h !== ml) ml.value = String(s.minLen); st.value = String(s.strand); inv.setAttribute('aria-pressed', String(s.inverted));
     for (const e of el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input,select,button')) e.disabled = !has && e !== ds;

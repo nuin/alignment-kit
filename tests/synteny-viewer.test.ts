@@ -80,12 +80,12 @@ describe('SyntenyViewer', () => {
   it('exportPng reports a missing canvas', async () => {
     const { v } = await mk(); spy.mockReturnValue(null); await expect(v.exportPng()).rejects.toThrow('Canvas is not available'); v.destroy();
   });
-  it('click selects a record and double click emits blockclick', async () => {
+  it('click selects a record and double click zooms', async () => {
     const { v, el } = await mk({}, { ...src, alignments: { text: row('q1', 1000, 9000, '+', 'chr1', 1000, 9000, 10) + '\n' } }); await tick(); const rb = el.querySelector('canvas[role=img]') as HTMLCanvasElement, sel: any[] = [], bc: any[] = [];
     v.on('select', e => sel.push(e)); v.on('blockclick', e => bc.push(e)); await v.setState({ start: 0, end: 10000 }); await tick();
     const s = ribbonList((v as any).view(), 800, (v as any).H)[0], x = (s.tx0 + s.tx1) / 2, y = (s.y0 + s.y1) / 2;
     rb.dispatchEvent(new MouseEvent('click', { clientX: x, clientY: y })); await tick(); expect(sel[0]).toMatchObject({ line: 1, target: 'chr1', tStart: 1000, tEnd: 9000, query: 'q1', strand: 1, estimate: false });
-    rb.dispatchEvent(new MouseEvent('dblclick', { clientX: x, clientY: y })); expect(bc).toHaveLength(1);
+    rb.dispatchEvent(new MouseEvent('dblclick', { clientX: x, clientY: y })); expect(bc).toHaveLength(0);
     rb.dispatchEvent(new MouseEvent('pointermove', { clientX: x, clientY: y })); expect(rb.title).toContain('q1:'); rb.dispatchEvent(new MouseEvent('click', { clientX: 1, clientY: 1 })); expect(sel.at(-1)).toBeNull(); v.destroy();
   });
   it('drag pans and the wheel zooms', async () => {
@@ -133,7 +133,7 @@ describe('SyntenyViewer hash', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); history.replaceState(null, '', '#t=chr2&s=100&e=900&inv=1&layout=own&mbi=300&pos=chr2%3A201-400');
     const { v } = await mk({ hash: true }); expect(v.getState()).toMatchObject({ target: 'chr2', inverted: true, layout: 'own' }); expect(v.getState()).toMatchObject({ start: 200, end: 400 });
     v.pan(0.1); v.pan(0.1); expect(location.hash).not.toContain('s=240'); vi.advanceTimersByTime(499); expect(location.hash).not.toContain('s=240'); vi.advanceTimersByTime(2);
-    expect(location.hash).toContain('t=chr2'); expect(location.hash).toContain('inv=1'); v.destroy();
+    expect(location.hash).toContain('ref=chr2'); expect(location.hash).toContain('inv=1'); v.destroy();
   });
   it('ignores a failed replaceState', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); const { v } = await mk({ hash: true }), rs = vi.spyOn(history, 'replaceState').mockImplementation(() => { throw new Error('blocked'); }); v.pan(0.1); expect(() => vi.advanceTimersByTime(600)).not.toThrow(); rs.mockRestore(); v.destroy();

@@ -1,9 +1,9 @@
 import { prepareCanvas } from '../canvas';
 import { chrome } from '../genome/colors';
-import { syntenyColors, type Palette } from './colors';
+import { syntenyColors, type Palette, type Strands } from './colors';
 import type { LodLevel } from './lod';
 import type { ContigTable, PairSummary } from './model';
-export interface DotView { target: ContigTable; query: ContigTable; order: { t: number[]; q: number[]; flip: Set<number> }; level: LodLevel | null; summary: PairSummary; brush: { tc: number; start: number; end: number; qc: number } | null; dark: boolean; palette?: Palette }
+export interface DotView { target: ContigTable; query: ContigTable; order: { t: number[]; q: number[]; flip: Set<number> }; level: LodLevel | null; summary: PairSummary; brush: { tc: number; start: number; end: number; qc: number } | null; dark: boolean; palette?: Palette; colors?: Strands }
 export interface DotHit { tc: number; t: number; qc: number; q: number }
 interface Geo { ot: number[]; oq: number[]; sx: number; sy: number }
 function geo(v: DotView, w: number, h: number): Geo {
@@ -15,7 +15,7 @@ const qpos = (v: DotView, g: Geo, c: number, p: number) => g.oq[c] + (v.order.fl
 export class DotPlotRenderer {
   private last = { w: 0, h: 0 };
   draw(canvas: HTMLCanvasElement, v: DotView, w: number, h: number): void {
-    const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), col = syntenyColors(v.dark, v.palette ?? 'default'), g = geo(v, w, h); this.last = { w, h };
+    const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), col = syntenyColors(v.dark, v.palette ?? 'default', v.colors), g = geo(v, w, h); this.last = { w, h };
     ctx.strokeStyle = t.line; ctx.lineWidth = 1; ctx.globalAlpha = 1;
     let x = 0; for (let i = 0; i <= v.order.t.length; i++) { ctx.beginPath(); ctx.moveTo(x * g.sx, 0); ctx.lineTo(x * g.sx, h); ctx.stroke(); if (i < v.order.t.length) x += v.target.len[v.order.t[i]]; }
     let y = 0; for (let i = 0; i <= v.order.q.length; i++) { ctx.beginPath(); ctx.moveTo(0, h - y * g.sy); ctx.lineTo(w, h - y * g.sy); ctx.stroke(); if (i < v.order.q.length) y += v.query.len[v.order.q[i]]; }

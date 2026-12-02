@@ -6,7 +6,7 @@ import type { PairSummary, Records } from './model';
 import type { LodLevel } from './lod';
 import { RibbonRenderer, ribbonList, visibleRibbons, queryBandsH, targetTrackH, type RibbonView } from './renderer';
 import { DotPlotRenderer, type DotView } from './dotplot';
-import { queryRows, dotOrder, queryX, targetX, type QueryRow, type RowIn } from './layout';
+import { queryRows, bandHeight, dotOrder, queryX, targetX, type QueryRow, type RowIn } from './layout';
 import { parseBed9, matchContig, type BedFeature } from './bed';
 import { ESTIMATE } from './types';
 import { defaultState, parseRegion, type SyntenyDataset, type SyntenyState, type SyntenyViewerOptions } from './state';
@@ -41,7 +41,7 @@ export class SyntenyViewer {
   private worker: SyntenyWorker; private rr = new RibbonRenderer(); private dr = new DotPlotRenderer();
   private st: SyntenyState; private info: OpenResult | null = null; private summary: PairSummary | null = null; private win: Win | null = null; private rows: QueryRow[] = []; private hiddenRows = 0; private H = MM + RIB + 40; private lw = 0;
   private bed: { t: BedFeature[][]; q: BedFeature[][] } = { t: [], q: [] }; private src: SyntenyLoad | null = null; private dot: { key: string; sum: PairSummary } | null = null;
-  private hover = -1; private selLine = -1; private frame = 0; private disposed = false; private rev = 0; private wrev = 0; private warnings: string[] = []; private pending: HashState | null = null; private hashUrl = ''; private hashTimer?: ReturnType<typeof setTimeout>;
+  private hover = -1; private hoverQ = ''; private selLine = -1; private frame = 0; private disposed = false; private rev = 0; private wrev = 0; private warnings: string[] = []; private pending: HashState | null = null; private hashUrl = ''; private hashTimer?: ReturnType<typeof setTimeout>;
   private ro?: ResizeObserver; private listeners = new Map<Ev, Set<(e: any) => void>>(); private off: (() => void)[] = [];
   constructor(element: HTMLElement, options: SyntenyViewerOptions = {}) {
     this.element = element; this.opts = { palette: 'default', idFloor: 0.9, theme: 'auto', ...options }; this.st = defaultState(options);
@@ -66,9 +66,18 @@ export class SyntenyViewer {
   }
   on<K extends Ev>(type: K, fn: (e: SyntenyEvents[K]) => void): () => void { let s = this.listeners.get(type); if (!s) { s = new Set(); this.listeners.set(type, s); } s.add(fn); return () => { s!.delete(fn); }; }
   private emit<K extends Ev>(type: K, e: SyntenyEvents[K]) { for (const f of [...(this.listeners.get(type) || [])]) try { f(e); } catch { /* a listener must not break the viewer */ } }
+  /** The host's --ak-syn-fwd and --ak-syn-rev values, if any. */
+  private strandColors(): { fwd?: string; rev?: string } { if (typeof getComputedStyle !== 'function') return {}; const c = getComputedStyle(this.root), g = (k: string) => c.getPropertyValue(k).trim() || undefined; return { fwd: g('--ak-syn-fwd'), rev: g('--ak-syn-rev') }; }
   private get dark() { const t = this.opts.theme; return t === 'dark' || (t === 'auto' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches); }
   private get vw() { return this.main.clientWidth || 800; }
   getInfo(): OpenResult | null { return this.info; }
+  /** Contig names of the chosen genome for the contig lists: target contigs in natural order, query contigs by aligned bases against the chosen target genome, descending. */
+  contigNames(side: 't' | 'q'): string[] {
+    const i = this.info; if (!i) return []; const tb = side === 't' ? i.target : i.query, g = side === 't' ? this.st.targetGenome : this.st.queryGenome, ix = tb.name.map((_, k) => k).filter(k => tb.genome[k] === g);
+    if (side === 't') return ix.map(k => tb.name[k]).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    const bases = new Map<number, number>(); for (const [k, c] of this.summary?.cells ?? []) { const [t, q] = k.split(':').map(Number); if (i.target.genome[t] === this.st.targetGenome) bases.set(q, (bases.get(q) ?? 0) + c.bases); }
+    return ix.sort((a, b) => (bases.get(b) ?? 0) - (bases.get(a) ?? 0) || a - b).map(k => tb.name[k]);
+  }
   getManifest(): SyntenyDataset[] { return this.opts.manifest ?? []; }
   private net(): Net { return { fetchInit: this.opts.fetchInit, allowOrigins: this.opts.allowOrigins, pageOrigin: typeof location !== 'undefined' ? location.origin : undefined }; }
   private warn(m: string) { if (!this.warnings.includes(m)) { this.warnings.push(m); this.warnBox.hidden = false; this.warnBox.textContent = this.warnings.join(' | '); this.emit('warning', [m]); } }
@@ -77,7 +86,7 @@ export class SyntenyViewer {
     if (h.maxBedItems) this.opts.maxBedItems = h.maxBedItems;
     if (h.layout) this.st.layout = h.layout; if (h.opacity) this.st.opacity = h.opacity;
     if (h.url) {
-      let ok = false; try { const o = new URL(h.url, location.href).origin; ok = o === location.origin || !!this.opts.allowOrigins?.includes(o); } catch { /* not a URL */ }
+      let ok = false; try { const o = new URL(h.url, location.href).origin; ok = o === location.origin || !!this.opts.allowOrigins?.some(a => { try { return new URL(a).origin === o; } catch { return a === o; } }); } catch { /* not a URL */ }
       if (ok) queueMicrotask(() => { this.hashUrl = h.url as string; this.load({ alignments: { url: h.url as string } }).catch(() => {}); });
       else queueMicrotask(() => this.warn('URL not in allowed origins'));
     } else if (h.dataset && this.opts.manifest?.some(d => d.name === h.dataset)) queueMicrotask(() => { this.loadDataset(h.dataset as string).catch(() => {}); });
@@ -213,13 +222,13 @@ export class SyntenyViewer {
     if (d) for (let n = 0; n < d.n; n++) if (d.tc[n] === tc && i.query.genome[d.qc[n]] === this.st.queryGenome) hit.set(d.qc[n], (hit.get(d.qc[n]) ?? 0) + d.te[n] - d.ts[n]);
     let c = [...hit].sort((a, b) => i.query.len[b[0]] - i.query.len[a[0]] || b[1] - a[1] || a[0] - b[0]).map(x => x[0]); this.hiddenRows = 0;
     if (this.st.queries === 'all') { if (c.length > MAX_ROWS) { this.hiddenRows = c.length - MAX_ROWS; c = c.slice(0, MAX_ROWS); } } else { const want = new Set(this.st.queries); c = c.filter(k => want.has(i.query.name[k])); }
-    const flipped = new Set(this.st.flipped), rin: RowIn[] = c.map(k => ({ contig: k, flipped: this.st.inverted !== flipped.has(i.query.name[k]), len: i.query.len[k] })), rowH = 22 + queryBandsH({ queryBed: this.bed.q }), rh = Math.min(ROWS_MAX, Math.max(rowH, rin.length * rowH));
+    const flipped = new Set(this.st.flipped), rin: RowIn[] = c.map(k => ({ contig: k, flipped: this.st.inverted !== flipped.has(i.query.name[k]), len: i.query.len[k] })), rowH = 22 + queryBandsH({ queryBed: this.bed.q }), rh = bandHeight(rin.length, rowH, ROWS_MAX);
     this.rows = queryRows({ contig: tc, start: this.st.start, end: this.st.end }, rin, w.level ? { level: w.level } : { rec: w.rec ?? undefined }, this.st.layout, this.lw, 0, rh);
     this.H = rh + RIB + targetTrackH({ targetBed: this.bed.t });
   }
   private view(): RibbonView {
     const i = this.info as OpenResult, w = this.win, s = this.st;
-    return { target: i.target, query: i.query, win: { contig: this.tIdx(), start: s.start, end: s.end }, rows: this.rows, rec: w?.rec ?? null, level: w?.level ?? null, opacity: s.opacity, palette: this.opts.palette, minId: s.minId, minLen: s.minLen, strand: s.strand, idFloor: this.opts.idFloor, hover: this.hover, selected: this.selIdx(), dark: this.dark, targetBed: this.bed.t, queryBed: this.bed.q, maxBed: this.opts.maxBedItems };
+    return { target: i.target, query: i.query, win: { contig: this.tIdx(), start: s.start, end: s.end }, rows: this.rows, rec: w?.rec ?? null, level: w?.level ?? null, opacity: s.opacity, palette: this.opts.palette, minId: s.minId, minLen: s.minLen, strand: s.strand, idFloor: this.opts.idFloor, hover: this.hover, selected: this.selIdx(), dark: this.dark, targetBed: this.bed.t, queryBed: this.bed.q, maxBed: this.opts.maxBedItems, colors: this.strandColors(), qaxis: s.layout === 'own' };
   }
   private dotSummary(): PairSummary {
     const i = this.info as OpenResult, s = this.summary as PairSummary, key = `${this.st.targetGenome}\t${this.st.queryGenome}`; if (this.dot?.key === key) return this.dot.sum;
@@ -230,7 +239,7 @@ export class SyntenyViewer {
   private dotView(): DotView {
     const i = this.info as OpenResult, sum = this.dotSummary(), o = dotOrder(sum, i.target, i.query), r0 = this.rows[0];
     o.t = o.t.filter(k => i.target.genome[k] === this.st.targetGenome); o.q = o.q.filter(k => i.query.genome[k] === this.st.queryGenome);
-    return { target: i.target, query: i.query, order: o, level: null, summary: sum, brush: r0 ? { tc: this.tIdx(), start: this.st.start, end: this.st.end, qc: r0.contig } : null, dark: this.dark, palette: this.opts.palette };
+    return { target: i.target, query: i.query, order: o, level: null, summary: sum, brush: r0 ? { tc: this.tIdx(), start: this.st.start, end: this.st.end, qc: r0.contig } : null, dark: this.dark, palette: this.opts.palette, colors: this.strandColors() };
   }
   private schedule() { if (this.disposed || this.frame) return; this.frame = raf(() => { this.frame = 0; this.draw(); }); }
   private draw() {
@@ -270,13 +279,14 @@ export class SyntenyViewer {
     on(rb, 'pointermove', (e: PointerEvent) => {
       if (!this.info) return;
       if (drag) { const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true; if (drag.moved) { const span = drag.end - drag.start, len = this.tLen(), s = clamp(drag.start - dx * span / this.vw, 0, len - span); this.setRange(s, s + span); } return; }
-      const p = this.local(e, rb), v = this.view(), h = this.rr.hit(v, p.x, p.y), ft = h < 0 ? this.rr.featureAt(v, p.x, p.y) : null; if (h !== this.hover) { this.hover = h; this.schedule(); }
+      const p = this.local(e, rb), v = this.view(), h = this.rr.hit(v, p.x, p.y), hr = this.rows.find(r => p.y >= r.y && p.y < r.y + r.h); this.hoverQ = hr && this.info ? this.info.query.name[hr.contig] : '';
+      const ft = h < 0 ? this.rr.featureAt(v, p.x, p.y) : null; if (h !== this.hover) { this.hover = h; this.schedule(); }
       const d = this.detail(h), t = d ? ribbonTip(d) : ft ? featureTip(ft.f, ft.contig) : ''; rb.title = t; this.tip.hidden = !t; this.tip.textContent = t; if (t) { this.tip.style.left = Math.min(p.x + 12, Math.max(0, this.vw - 260)) + 'px'; this.tip.style.top = p.y + 14 + 'px'; }
     });
-    const up = () => { moved = !!drag?.moved; drag = null; }; on(rb, 'pointerup', up); on(rb, 'pointercancel', up); on(rb, 'pointerleave', () => { this.tip.hidden = true; if (this.hover >= 0) { this.hover = -1; this.schedule(); } });
+    const up = () => { moved = !!drag?.moved; drag = null; }; on(rb, 'pointerup', up); on(rb, 'pointercancel', up); on(rb, 'pointerleave', () => { this.tip.hidden = true; this.hoverQ = ''; if (this.hover >= 0) { this.hover = -1; this.schedule(); } });
     on(this.readout, 'click', () => this.copyRegion()); on(this.main, 'keydown', (e: KeyboardEvent) => this.key(e));
     on(rb, 'click', (e: MouseEvent) => { if (moved) { moved = false; return; } if (!this.info) return; const p = this.local(e, rb); this.select(this.rr.hit(this.view(), p.x, p.y)); });
-    on(rb, 'dblclick', (e: MouseEvent) => { if (!this.info) return; const p = this.local(e, rb), d = this.detail(this.rr.hit(this.view(), p.x, p.y)); if (d) this.emit('blockclick', d); });
+    on(rb, 'dblclick', (e: MouseEvent) => { if (!this.info) return; const p = this.local(e, rb); this.zoom(2, clamp(p.x / this.vw, 0, 1)); });
     on(rb, 'wheel', (e: WheelEvent) => { if (!this.info) return; e.preventDefault(); const p = this.local(e, rb); this.zoom(Math.exp(-e.deltaY * 0.002), clamp(p.x / this.vw, 0, 1)); }, { passive: false });
     on(dp, 'pointerdown', (e: PointerEvent) => { if (!this.info) return; const p = this.local(e, dp); dot = this.dr.hit(this.dotView(), p.x, p.y); });
     on(dp, 'pointerup', (e: PointerEvent) => {
@@ -291,11 +301,11 @@ export class SyntenyViewer {
   private key(e: KeyboardEvent) {
     if (!this.info || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key; let used = true;
     if (k === '+' || k === '=') this.zoom(2); else if (k === '-' || k === '_') this.zoom(0.5);
-    else if (k === 'ArrowLeft') this.pan(-0.25); else if (k === 'ArrowRight') this.pan(0.25);
+    else if (k === 'ArrowLeft') this.pan(-0.1); else if (k === 'ArrowRight') this.pan(0.1);
     else if (k === 'Home') this.setRange(0, this.tLen());
     else if (k === 'Enter') { const r = this.win?.rec; let i = this.selIdx(); if (i < 0) i = this.hover; if (i < 0 && r) { const v = this.view(); i = visibleRibbons({ ...v, level: null }).ids[0] ?? -1; } this.select(i); }
     else if (k === 'Escape') this.select(-1);
-    else if (k === 'f' || k === 'F') { const d = this.detail(this.selIdx()), n = d ? d.query : this.rows[0] ? this.info.query.name[this.rows[0].contig] : ''; if (n) this.flip(n); }
+    else if (k === 'f' || k === 'F') { const d = this.detail(this.selIdx()), n = this.hoverQ || (d ? d.query : this.rows[0] ? this.info.query.name[this.rows[0].contig] : ''); if (n) this.flip(n); }
     else if (k === 'c' || k === 'C') this.copyRegion();
     else if (k === '/') this.tb.el.querySelector<HTMLInputElement>('[data-action=search]')?.focus();
     else used = false;
@@ -315,7 +325,7 @@ export class SyntenyViewer {
   exportSvg(): string {
     if (!this.info || !this.win) throw new Error('No alignment is open.');
     const w = this.vw, h = this.H, v = this.view(), c = chrome(this.dark), { bars, labels } = this.labels(w, h);
-    return svgOf(ribbonList(v, w, h), w, h, { dark: this.dark, palette: this.opts.palette, bg: c.bg, ink: c.ink, bars, labels });
+    return svgOf(ribbonList(v, w, h), w, h, { dark: this.dark, palette: this.opts.palette, colors: this.strandColors(), bg: c.bg, ink: c.ink, bars, labels });
   }
   /** File name for an SVG export of the current view. */
   svgFileName(): string { return svgName(this.st.target, this.st.start, this.st.end); }
@@ -327,7 +337,7 @@ export class SyntenyViewer {
   /** PAF lines for the records drawn in the current view, with the filters and contig rows applied. */
   async exportPaf(): Promise<string> {
     const i = this.info; if (!i || !this.win) throw new Error('No alignment is open.');
-    const w = await this.worker.window('t', this.tIdx(), this.st.start, this.st.end, Number.MAX_SAFE_INTEGER); if (!w.rec) throw new Error('Records are not available for this view.');
+    const w = await this.worker.window('t', this.tIdx(), this.st.start, this.st.end, Number.MAX_SAFE_INTEGER, false); if (!w.rec) throw new Error('Records are not available for this view.');
     const v = { ...this.view(), rec: w.rec, level: null, hover: -1, selected: -1 }, vis = visibleRibbons(v);
     return pafOf(w.rec, vis.ids, i.target, i.query);
   }

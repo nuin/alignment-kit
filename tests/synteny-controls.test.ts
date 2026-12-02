@@ -117,7 +117,7 @@ describe('keyboard', () => {
   it('zooms, pans, resets and escapes', async () => {
     const { v, el } = await mk(), span = () => v.getState().end - v.getState().start;
     key(el, '+'); expect(span()).toBe(100000); key(el, '-'); expect(span()).toBe(200000); key(el, '='); key(el, '_'); expect(span()).toBe(200000);
-    key(el, '+'); key(el, 'ArrowRight'); expect(v.getState().start).toBe(75000); key(el, 'ArrowLeft'); expect(v.getState().start).toBe(50000); key(el, 'Home'); expect(v.getState()).toMatchObject({ start: 0, end: 200000 });
+    key(el, '+'); key(el, 'ArrowRight'); expect(v.getState().start).toBe(60000); key(el, 'ArrowLeft'); expect(v.getState().start).toBe(50000); key(el, 'Home'); expect(v.getState()).toMatchObject({ start: 0, end: 200000 });
     const ev = new KeyboardEvent('keydown', { key: '+', ctrlKey: true, bubbles: true, cancelable: true }); el.querySelector('.ak-synteny-main')!.dispatchEvent(ev); expect(ev.defaultPrevented).toBe(false); key(el, 'q'); expect(span()).toBe(200000); v.destroy();
   });
   it('Enter selects the first ribbon, f flips its query, Escape clears', async () => {

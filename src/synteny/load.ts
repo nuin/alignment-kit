@@ -20,6 +20,13 @@ async function* chunks(b: Uint8Array): AsyncGenerator<Uint8Array> {
   if (isGzip(b)) { const r = new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(); for (;;) { const { done, value } = await r.read(); if (done) return; yield value as Uint8Array; } }
   else for (let i = 0; i < b.length; i += CHUNK) yield b.subarray(i, i + CHUNK);
 }
+/** The file name without .gz and .paf, as `synteny prep` names genomes of non-PanSN contigs; '' for text and buffers. */
+export function stemOf(i: GenomeInput): string {
+  const raw = i instanceof Blob ? ((i as File).name ?? '') : typeof i === 'string' ? i : typeof i === 'object' && 'url' in i ? i.url : '';
+  let p = raw; try { p = new URL(raw, 'http://x').pathname; } catch { /* a plain path */ }
+  const f = p.split('/').pop() ?? ''; let d = f; try { d = decodeURIComponent(f); } catch { /* keep the raw name */ }
+  return d.replace(/\.gz$/i, '').replace(/\.paf$/i, '');
+}
 const text = async (i: GenomeInput | undefined, n?: Net) => i === undefined ? undefined : new TextDecoder().decode(await src_(i, n).all());
 const pairsOf = (t: ContigTable, q: ContigTable, cells: Iterable<string>) => {
   const seen = new Set<string>(), out: OpenResult['pairs'] = [];
@@ -43,7 +50,7 @@ export async function openSynteny(s: SyntenySources, ses: Session, net?: Net, on
   for await (const c of chunks(all)) { live(); add(p.push(dc.decode(c, { stream: true }))); bytes += c.length; onProgress?.(bytes); }
   add(p.push(dc.decode())); add(p.end()); live();
   const [tf, qf] = [await text(s.targetFai, net), await text(s.queryFai, net)]; live();
-  const m = buildModel(recs, { targetName: s.targetName ?? '', queryName: s.queryName ?? '', targetFai: tf, queryFai: qf }), warnings = [...p.warnings];
+  const m = buildModel(recs, { targetName: s.targetName ?? stemOf(s.alignments), queryName: s.queryName ?? stemOf(s.alignments), targetFai: tf, queryFai: qf }), warnings = [...p.warnings];
   const hidden = total - recs.length;
   if (hidden > 0 || bytes > lim.bytes) warnings.push(`${hidden} of ${total} PAF records not loaded (limit ${lim.records} records or ${Math.round(lim.bytes / 2 ** 20)} MB uncompressed). Run msa-canvas synteny prep to make a .syn file.`);
   const cig = new Map<number, Cig>(); for (const r of recs) if (r.cg || r.cs) cig.set(r.line, { ...(r.cg ? { cg: r.cg } : {}), ...(r.cs ? { cs: r.cs } : {}) });

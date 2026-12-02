@@ -1,4 +1,4 @@
-import { syntenyColors, type Palette } from './colors';
+import { syntenyColors, type Palette, type Strands } from './colors';
 import type { ContigTable, Records } from './model';
 import type { RibbonShape } from './renderer';
 export interface SvgLabel { x: number; y: number; text: string }
@@ -6,8 +6,8 @@ export interface SvgBar { x0: number; x1: number; y: number }
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const n2 = (v: number) => Math.round(v * 100) / 100;
 /** SVG of the ribbons the canvas draws: one path per ribbon, then contig bars and labels. */
-export function svgOf(shapes: RibbonShape[], w: number, h: number, o: { dark: boolean; palette: Palette; bg: string; ink: string; bars: SvgBar[]; labels: SvgLabel[] }): string {
-  const c = syntenyColors(o.dark, o.palette), p: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="system-ui, sans-serif" font-size="11">`, `<rect width="${w}" height="${h}" fill="${o.bg}"/>`];
+export function svgOf(shapes: RibbonShape[], w: number, h: number, o: { dark: boolean; palette: Palette; colors?: Strands; bg: string; ink: string; bars: SvgBar[]; labels: SvgLabel[] }): string {
+  const c = syntenyColors(o.dark, o.palette, o.colors), p: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="system-ui, sans-serif" font-size="11">`, `<rect width="${w}" height="${h}" fill="${o.bg}"/>`];
   for (const s of shapes) {
     const ym = (s.y0 + s.y1) / 2, d = `M${n2(s.tx0)} ${n2(s.y1)}C${n2(s.tx0)} ${n2(ym)} ${n2(s.qa)} ${n2(ym)} ${n2(s.qa)} ${n2(s.y0)}L${n2(s.qb)} ${n2(s.y0)}C${n2(s.qb)} ${n2(ym)} ${n2(s.tx1)} ${n2(ym)} ${n2(s.tx1)} ${n2(s.y1)}Z`, col = s.fwd ? c.fwd : c.rev;
     p.push(`<path d="${d}" fill="${col}" fill-opacity="${n2(s.alpha)}"${s.est ? ` stroke="${col}" stroke-dasharray="3 2"` : ''}${s.lod ? ' data-bin="1"' : ''}/>`);

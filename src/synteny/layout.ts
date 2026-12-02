@@ -17,6 +17,8 @@ function pieces(d: { rec?: Records; level?: LodLevel }, win: QueryWin, s: number
   }
   return out;
 }
+/** Height of the query row band for `n` rows of up to `rowH` px: shrinks toward 12 px per row to fit `cap`, then grows so no row overflows. */
+export const bandHeight = (n: number, rowH: number, cap: number): number => Math.max(rowH, n * Math.max(MINH, Math.min(rowH, cap / Math.max(1, n))));
 export function queryRows(win: QueryWin, rows: RowIn[], data: { rec?: Records; level?: LodLevel }, mode: 'centered' | 'own', width: number, top: number, height: number): QueryRow[] {
   const span = Math.max(1, win.end - win.start), ts = width / span, ps = pieces(data, win, mode === 'centered' ? win.start - PAD : win.start, mode === 'centered' ? win.end + PAD : win.end);
   const h = Math.max(MINH, rows.length ? height / rows.length : height);

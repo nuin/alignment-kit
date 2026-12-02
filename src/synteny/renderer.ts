@@ -3,13 +3,17 @@ import { chrome } from '../genome/colors';
 import { lodRange, type LodLevel } from './lod';
 import { ESTIMATE } from './types';
 import { queryX, targetX, type QueryRow } from './layout';
-import { visibleFeatures, mirrorFeature, matchContig, type BedFeature } from './bed';
-import { syntenyColors, opacityFor, type Palette } from './colors';
+import { visibleFeatures, matchContig, type BedFeature } from './bed';
+import { syntenyColors, opacityFor, idClassOpacity, type Palette, type Strands } from './colors';
+import { ticks, tickLabel, tickStep } from './axis';
 import type { ContigTable, Records } from './model';
 import type { SideIndex } from './index';
-export interface RibbonView { target: ContigTable; query: ContigTable; win: { contig: number; start: number; end: number }; rows: QueryRow[]; rec: Records | null; level: LodLevel | null; opacity: 'relative' | 'absolute'; palette: Palette; minId: number; minLen: number; strand: 0 | 1 | -1; idFloor: number; hover: number; selected: number; dark: boolean; targetBed: BedFeature[][]; queryBed: BedFeature[][]; tIndex?: SideIndex; maxBed?: number }
+export interface RibbonView { target: ContigTable; query: ContigTable; win: { contig: number; start: number; end: number }; rows: QueryRow[]; rec: Records | null; level: LodLevel | null; opacity: 'relative' | 'absolute'; palette: Palette; minId: number; minLen: number; strand: 0 | 1 | -1; idFloor: number; hover: number; selected: number; dark: boolean; targetBed: BedFeature[][]; queryBed: BedFeature[][]; tIndex?: SideIndex; maxBed?: number; colors?: Strands; qaxis?: boolean }
 type Cols = Records | LodLevel;
 const BAR = 6, BAND = 20, LANE = 7, LBL = 14, MONO = 'system-ui, sans-serif';
+// query features keep their file coordinates: queryX already mirrors a flipped row, so only the strand arrow turns
+const turn = (f: BedFeature, flip: boolean): BedFeature => flip ? { ...f, strand: (f.strand ? -f.strand : 0) as 1 | -1 | 0 } : f;
+const LEG = ['>=99.9', '99-99.9', '95-99', '<95'];
 const nTop = (v: RibbonView) => v.targetBed.length * BAND + LBL;
 export const queryBandsH = (v: Pick<RibbonView, 'queryBed'>) => v.queryBed.length * LANE;
 const lb = (a: ArrayLike<number>, n: number, key: number) => { let lo = 0, hi = n; while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < key) lo = m + 1; else hi = m; } return lo; };
@@ -64,7 +68,7 @@ export class RibbonRenderer {
     return p ?? color;
   }
   ribbons(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
-    const ctx = prepareCanvas(canvas, w, h), vis = collect(v), { r, ids, lod } = vis, col = syntenyColors(v.dark, v.palette);
+    const ctx = prepareCanvas(canvas, w, h), vis = collect(v), { r, ids, lod } = vis, col = syntenyColors(v.dark, v.palette, v.colors);
     this.last = { w, h }; this.stats.drawn = ids.length; this.stats.level = lod; this.stats.hiddenRecords = vis.hidden;
     if (!ids.length) return;
     let mn = Infinity, mx = -Infinity; for (const i of ids) { mn = Math.min(mn, r.id[i]); mx = Math.max(mx, r.id[i]); }
@@ -94,16 +98,22 @@ export class RibbonRenderer {
     };
     const label = (s: string, x: number, y: number) => { const m = ctx.measureText(s).width; ctx.fillStyle = t.bg; ctx.globalAlpha = 0.85; ctx.fillRect(x - 2, y - 7, m + 4, 14); ctx.globalAlpha = 1; ctx.fillStyle = t.ink; ctx.fillText(s, x, y); };
     const feats = (fs: BedFeature[], name: string, len: number, flip: boolean, s: number, e: number, x: (p: number) => number, y: number, hh: number) => {
-      const own = fs.filter(f => matchContig(f.contig, [name]) === 0).map(f => flip ? mirrorFeature(f, len) : f), sh = visibleFeatures(own, s, e, v.maxBed); this.stats.hiddenFeatures += sh.hidden;
+      const own = fs.filter(f => matchContig(f.contig, [name]) === 0).map(f => turn(f, flip)), sh = visibleFeatures(own, s, e, v.maxBed); this.stats.hiddenFeatures += sh.hidden;
       for (const f of sh.shown) {
         const a = Math.min(x(f.start), x(f.end)), b = Math.max(x(f.start), x(f.end)), bw = Math.max(1, b - a); ctx.fillStyle = f.color ?? t.accent;
-        if (f.blocks?.length) { ctx.fillRect(a, y + hh / 2 - 0.5, bw, 1); for (const [bs, be] of f.blocks) { const p = Math.min(x(f.start + bs), x(f.start + be)), q = Math.max(x(f.start + bs), x(f.start + be)); ctx.fillRect(p, y, Math.max(1, q - p), hh); } } else ctx.fillRect(a, y, bw, hh);
+        if (f.blocks?.length) { ctx.fillRect(a, y + hh / 2 - 0.5, bw, 1); for (const [bs, be] of f.blocks) { const p = Math.min(x(bs), x(be)), q = Math.max(x(bs), x(be)); ctx.fillRect(p, y, Math.max(1, q - p), hh); } } else ctx.fillRect(a, y, bw, hh);
         if (f.strand && bw > 8) { ctx.fillStyle = t.bg; ctx.fillText(f.strand > 0 ? '›' : '‹', a + bw / 2 - 2, y + hh / 2); }
       }
     };
     for (const row of v.rows) {
       const len = v.query.len[row.contig], y = row.y + row.h - BAR, qx = (p: number) => queryX(row, p, len), a = span.get(row.contig);
       bar(Math.max(0, Math.min(qx(0), qx(len))), Math.min(w, Math.max(qx(0), qx(len))), y, a, qx);
+      if (v.qaxis && row.scale > 0) {
+        const d0 = -row.offset / row.scale, d1 = (w - row.offset) / row.scale, lo = Math.max(0, Math.min(d0, d1)), hi = Math.min(len, Math.max(d0, d1)), tk = ticks(row.flipped ? len - hi : lo, row.flipped ? len - lo : hi, 6), st = tickStep(tk);
+        ctx.strokeStyle = t.muted; ctx.fillStyle = t.muted; ctx.lineWidth = 1; ctx.font = `9px ${MONO}`;
+        for (const p of tk) { const px = qx(p); ctx.beginPath(); ctx.moveTo(px, y - 3); ctx.lineTo(px, y); ctx.stroke(); if (row.h >= 26 && px > 120) ctx.fillText(tickLabel(p, st), px + 2, y - 7); }
+        ctx.font = `11px ${MONO}`;
+      }
       const nm = v.query.name[row.contig], sc = Math.abs(row.scale - ts) > 1e-9 * ts ? ` ${Math.round(1 / row.scale * 100) / 100} bp/px` : '';
       const qh = queryBandsH(v); label(nm + (row.flipped ? ' (flipped)' : '') + sc, 4, row.y + qh + Math.max(7, (row.h - BAR - qh) / 2));
       v.queryBed.forEach((fs, k) => { const yy = row.y + k * LANE; if (yy + LANE <= y) feats(fs, nm, len, row.flipped, 0, len, qx, yy, LANE - 1); });
@@ -111,10 +121,19 @@ export class RibbonRenderer {
     const y = yT(v, h), tx = (p: number) => targetX(v.win, w, p), len = v.target.len[contig];
     bar(Math.max(0, tx(0)), Math.min(w, tx(len)), y, ta <= tb ? [ta, tb] : undefined, tx);
     label(v.target.name[contig] ?? '', 4, y + BAR + 7);
+    const tk = ticks(start, Math.min(end, len), 10), st = tickStep(tk), nw = ctx.measureText(v.target.name[contig] ?? '').width + 12;
+    ctx.strokeStyle = t.muted; ctx.fillStyle = t.muted; ctx.lineWidth = 1; ctx.font = `10px ${MONO}`;
+    for (const p of tk) { const px = tx(p); if (px < 0 || px > w) continue; ctx.beginPath(); ctx.moveTo(px, y + BAR); ctx.lineTo(px, y + BAR + 3); ctx.stroke(); if (px > nw) ctx.fillText(tickLabel(p, st), px + 2, y + BAR + 9); }
+    ctx.font = `11px ${MONO}`;
+    if (v.opacity === 'absolute') {
+      const col = syntenyColors(v.dark, v.palette, v.colors); let x = w - 4; ctx.font = `10px ${MONO}`;
+      for (let c = 3; c >= 0; c--) { x -= ctx.measureText(LEG[c]).width; ctx.globalAlpha = 1; ctx.fillStyle = t.muted; ctx.fillText(LEG[c], x, 8); x -= 12; ctx.globalAlpha = idClassOpacity(c); ctx.fillStyle = col.fwd; ctx.fillRect(x, 3, 10, 10); x -= 8; }
+      ctx.globalAlpha = 1; ctx.font = `11px ${MONO}`;
+    }
     v.targetBed.forEach((fs, k) => feats(fs, v.target.name[contig] ?? '', len, false, start, end, tx, y + BAR + LBL + k * BAND + 2, BAND - 6));
   }
   idStrip(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
-    const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), vis = collect(v), { r, ids } = vis, col = syntenyColors(v.dark, v.palette);
+    const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), vis = collect(v), { r, ids } = vis, col = syntenyColors(v.dark, v.palette, v.colors);
     ctx.font = `10px ${MONO}`; ctx.textBaseline = 'middle'; if (!ids.length) return;
     let mn = Infinity, mx = -Infinity; for (const i of ids) { mn = Math.min(mn, r.id[i]); mx = Math.max(mx, r.id[i]); }
     const lo = Math.max(Math.fround(v.idFloor), mn), hi = Math.max(mx, lo + 1e-4), pad = 4, y = (id: number) => h - pad - (Math.min(hi, Math.max(lo, id)) - lo) / (hi - lo) * (h - 2 * pad);
@@ -127,7 +146,7 @@ export class RibbonRenderer {
     ctx.fillStyle = t.muted; ctx.fillText((hi * 100).toFixed(1) + '%', 4, 8); ctx.fillText((lo * 100).toFixed(1) + '%', 4, h - 8);
   }
   minimap(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
-    const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), r = v.rec ?? v.level, { contig, start, end } = v.win, len = Math.max(1, v.target.len[contig] ?? 1), col = syntenyColors(v.dark, v.palette);
+    const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), r = v.rec ?? v.level, { contig, start, end } = v.win, len = Math.max(1, v.target.len[contig] ?? 1), col = syntenyColors(v.dark, v.palette, v.colors);
     const f = new Int32Array(w + 2), q = new Int32Array(w + 2), px = (p: number) => Math.max(0, Math.min(w, Math.floor(p / len * w)));
     if (r) { const [a0, b0] = crange(r, contig); for (let i = a0; i < b0; i++) { const d = r.strand[i] >= 0 ? f : q; d[px(r.ts[i])]++; d[Math.max(px(r.ts[i]) + 1, px(r.te[i]) + 1)]--; } }
     let a = 0, b = 0; const mid = h / 2, bh = Math.max(2, h - 8);
@@ -140,7 +159,7 @@ export class RibbonRenderer {
     const { h } = this.last; if (!h) return null; const { contig, start, end } = v.win, w = this.last.w;
     const find = (fs: BedFeature[], name: string, len: number, flip: boolean, s: number, e: number, px: (p: number) => number, y0: number, hh: number): BedFeature | null => {
       if (y < y0 || y > y0 + hh) return null;
-      const src = fs.filter(f => matchContig(f.contig, [name]) === 0), own = src.map(f => flip ? mirrorFeature(f, len) : f), sh = visibleFeatures(own, s, e, v.maxBed);
+      const src = fs.filter(f => matchContig(f.contig, [name]) === 0), own = src.map(f => turn(f, flip)), sh = visibleFeatures(own, s, e, v.maxBed);
       for (let k = sh.shown.length - 1; k >= 0; k--) { const f = sh.shown[k], a = Math.min(px(f.start), px(f.end)), b = Math.max(px(f.start), px(f.end), a + 1); if (x >= a - 0.5 && x <= b + 0.5) return src[own.indexOf(f)]; }
       return null;
     };

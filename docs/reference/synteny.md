@@ -70,7 +70,7 @@ Gap-compressed identity is matches / (matches + mismatches + I events + D events
 | `setFilters({minId, minLen, strand})` | Hide records. The count of hidden records is shown. |
 | `setOptions(partial)` | Change options. `worker` and `workerUrl` apply at construction only. |
 | `blockData(line)` | Record, CIGAR and sources for the record on PAF line `line`. Used by `openBlock`. |
-| `exportSvg()`, `svgFileName()`, `exportPng(scale)`, `exportPaf()` | SVG of the view, PNG at 1, 2 or 3 times, and the PAF lines of the records in view. SVG and PNG stop above 200,000 cells. |
+| `exportSvg()`, `svgFileName()`, `exportPng(scale)`, `exportPaf()` | SVG of the view, PNG at 1, 2 or 3 times, and the PAF lines of the records in view. PNG stops above 16,777,216 pixels and says so; SVG has no cap. |
 | `on(type, fn)` | Subscribe. Returns an unsubscribe function. |
 | `destroy()` | Remove the DOM, listeners and worker. |
 
@@ -90,11 +90,11 @@ Exported types: `SyntenyState`, `SyntenyLoad`, `SyntenyRecord`, `SyntenyEvents`,
 
 ### Keyboard
 
-On the ribbon area: `+` and `-` zoom, left and right arrows pan by a quarter window, `Home` shows the whole contig, `Enter` opens details for the selected record, else the hovered one, else the first visible one, `F` flips the selected record's query row, else the first row, `C` copies the region, `/` focuses **Go to**, `Escape` closes details.
+On the ribbon area: `+` and `-` zoom, left and right arrows pan by 10% of the window, double-click zooms 2 times at the pointer, `Home` shows the whole contig, `Enter` opens details for the selected record, else the hovered one, else the first visible one, `F` flips the hovered query row, else the selected record's row, else the first row, `C` copies the region, `/` focuses **Go to**, `Escape` closes details.
 
 ### URL hash
 
-With `hash: true`, the view state is written 500 ms after changes stop: `dataset`, `tg`, `qg`, `t`, `q`, `s`, `e`, `layout`, `op`, `id`, `ml`, `st`, `fl`, `inv` and `url`. `pos`, `mbi` (max BED items) and `save` are read. An address with `url` loads that file only from the page origin or `allowOrigins`.
+With `hash: true`, the view state is written 500 ms after changes stop: `dataset`, `tg`, `qg`, `ref`, `query`, `s`, `e`, `layout`, `op`, `id`, `ml`, `st`, `fl`, `inv` and `url`. `pos`, `max_bed_items` and `save` are read; `t`, `q` and `mbi` are read as older names. `save` and `view` are parsed and not acted on. An address with `url` loads that file only from the page origin or `allowOrigins`.
 
 ## Open alignment
 
@@ -114,7 +114,7 @@ msa-canvas synteny prep pair.paf.gz -o pair.syn --target-fai target.fa.fai --que
 
 The command reads PAF in one pass, sorts in memory and writes a `.syn` file the viewer opens by range request. Options: `-o` (required), `--target-fai`, `--query-fai`, `--keep-cigar` (keep `cg` and `cs` so blocks open), `--name-target`, `--name-query`. Output is byte-reproducible and stores only the input file's base name. It stops above 50,000,000 records, or when the V8 heap passes 80%, with a message. It needs `npm run build` output (`dist/synteny-prep.js`) in a source checkout.
 
-A `.syn` file opens its first view from a header read (256 KiB) and then range requests per window. A host that ignores `Range` and returns 200 still works: the file is read once. If the file changes between requests, the reader reopens it.
+A `.syn` file opens its first view from a header read (256 KiB) and then range requests per window. A host that ignores `Range` and returns 200 still works: the file is read once. The reader does not check for a changed file: if a `.syn` is replaced while open, a window read fails with a section CRC error and the file must be opened again.
 
 ## Limits
 
@@ -126,7 +126,7 @@ A `.syn` file opens its first view from a header read (256 KiB) and then range r
 | Query rows | 30 shown, the rest counted. |
 | BED features | All under 100 in view; otherwise features longer than span/3000, at most `maxBedItems` (500), longest first. |
 | Block open | 200,000 columns |
-| Export | 200,000 cells for SVG and PNG |
+| PNG export | 16,777,216 pixels per canvas |
 
 ## Frameworks
 
