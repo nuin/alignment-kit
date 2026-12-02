@@ -135,6 +135,23 @@ export class RibbonRenderer {
     ctx.globalAlpha = 1; const x0 = start / len * w, x1 = Math.max(x0 + 2, end / len * w);
     ctx.fillStyle = t.accent; ctx.globalAlpha = 0.18; ctx.fillRect(x0, 0, x1 - x0, h); ctx.globalAlpha = 1; ctx.strokeStyle = t.accent; ctx.lineWidth = 1.5; ctx.strokeRect(x0, 0.5, x1 - x0, h - 1);
   }
+  /** The annotation feature under a point, as read from the BED file (not mirrored), with its side and track. */
+  featureAt(v: RibbonView, x: number, y: number): { f: BedFeature; side: 't' | 'q'; track: number; contig: string } | null {
+    const { h } = this.last; if (!h) return null; const { contig, start, end } = v.win, w = this.last.w;
+    const find = (fs: BedFeature[], name: string, len: number, flip: boolean, s: number, e: number, px: (p: number) => number, y0: number, hh: number): BedFeature | null => {
+      if (y < y0 || y > y0 + hh) return null;
+      const src = fs.filter(f => matchContig(f.contig, [name]) === 0), own = src.map(f => flip ? mirrorFeature(f, len) : f), sh = visibleFeatures(own, s, e, v.maxBed);
+      for (let k = sh.shown.length - 1; k >= 0; k--) { const f = sh.shown[k], a = Math.min(px(f.start), px(f.end)), b = Math.max(px(f.start), px(f.end), a + 1); if (x >= a - 0.5 && x <= b + 0.5) return src[own.indexOf(f)]; }
+      return null;
+    };
+    for (const row of v.rows) {
+      const len = v.query.len[row.contig], by = row.y + row.h - BAR, nm = v.query.name[row.contig];
+      for (let k = 0; k < v.queryBed.length; k++) { const yy = row.y + k * LANE; if (yy + LANE > by) continue; const f = find(v.queryBed[k], nm, len, row.flipped, 0, len, p => queryX(row, p, len), yy, LANE - 1); if (f) return { f, side: 'q', track: k, contig: nm }; }
+    }
+    const nm = v.target.name[contig] ?? '', len = v.target.len[contig], y0 = yT(v, h) + BAR + LBL;
+    for (let k = 0; k < v.targetBed.length; k++) { const f = find(v.targetBed[k], nm, len, false, start, end, p => targetX(v.win, w, p), y0 + k * BAND + 2, BAND - 6); if (f) return { f, side: 't', track: k, contig: nm }; }
+    return null;
+  }
   hit(v: RibbonView, x: number, y: number): number {
     if (v.level || !v.rec || !this.last.h) return -1;
     const vis = collect(v), { w, h } = this.last;

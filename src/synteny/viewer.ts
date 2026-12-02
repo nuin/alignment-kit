@@ -9,10 +9,13 @@ import { DotPlotRenderer, type DotView } from './dotplot';
 import { queryRows, dotOrder, queryX, targetX, type QueryRow, type RowIn } from './layout';
 import { parseBed9, matchContig, type BedFeature } from './bed';
 import { ESTIMATE } from './types';
-import { defaultState, parseRegion, type SyntenyState, type SyntenyViewerOptions } from './state';
+import { defaultState, parseRegion, type SyntenyDataset, type SyntenyState, type SyntenyViewerOptions } from './state';
 import { readHash, writeHash, type HashState } from './hash';
 import { pafOf, pngOf, svgOf, svgName } from './export';
 import { chrome } from '../genome/colors';
+import { ThemedSelects } from '../selects';
+import { buildToolbar } from './controls';
+import { emptyDetail, fillDetail, ribbonTip, featureTip } from './detail';
 export type { SyntenyState, SyntenyViewerOptions };
 export type SyntenyLoad = SyntenySources & { targetBed?: GenomeInput[]; queryBed?: GenomeInput[]; targetFasta?: GenomeInput; queryFasta?: GenomeInput };
 export interface SyntenyRecord { line: number; target: string; tStart: number; tEnd: number; query: string; qStart: number; qEnd: number; strand: 1 | -1; identity: number; source: number; mapq: number; tp: number; estimate: boolean }
@@ -31,7 +34,8 @@ async function readText(i: GenomeInput, net: Net): Promise<string> {
 }
 export class SyntenyViewer {
   readonly element: HTMLElement;
-  private root = document.createElement('div'); private stage = document.createElement('div'); private readout = document.createElement('div'); private warnBox = document.createElement('div'); private live = document.createElement('div');
+  private root = document.createElement('div'); private stage = document.createElement('div'); private readout = document.createElement('div'); private warnBox = document.createElement('div'); private live = document.createElement('div'); private main = document.createElement('div'); private detailEl = document.createElement('div'); private tip = document.createElement('div');
+  private tb!: ReturnType<typeof buildToolbar>; private menus!: ThemedSelects;
   private cv = { mm: document.createElement('canvas'), rb: document.createElement('canvas'), tk: document.createElement('canvas'), st: document.createElement('canvas'), dp: document.createElement('canvas') };
   private opts: SyntenyViewerOptions & { palette: 'default' | 'colorblind'; idFloor: number; theme: 'light' | 'dark' | 'auto' };
   private worker: SyntenyWorker; private rr = new RibbonRenderer(); private dr = new DotPlotRenderer();
@@ -42,23 +46,30 @@ export class SyntenyViewer {
   constructor(element: HTMLElement, options: SyntenyViewerOptions = {}) {
     this.element = element; this.opts = { palette: 'default', idFloor: 0.9, theme: 'auto', ...options }; this.st = defaultState(options);
     this.worker = new SyntenyWorker(options.workerUrl, options.worker !== false, { fetchInit: options.fetchInit, allowOrigins: options.allowOrigins });
-    const r = this.root; r.className = 'ak-viewer ak-synteny'; r.dataset.theme = this.opts.theme; r.setAttribute('role', 'region'); r.setAttribute('aria-label', options.label ?? 'Synteny view');
+    const r = this.root; r.className = 'ak-viewer ak-synteny'; r.dataset.theme = this.opts.theme; r.dataset.palette = this.opts.palette; r.setAttribute('role', 'region'); r.setAttribute('aria-label', options.label ?? 'Synteny view');
     this.stage.className = 'ak-synteny-stage'; this.stage.style.cssText = `position:relative;transition:opacity ${typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 750}ms;opacity:0`;
     this.cv.tk.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none'; this.cv.rb.style.cssText = 'display:block;touch-action:none;cursor:grab';
     this.cv.rb.setAttribute('role', 'img'); this.cv.rb.setAttribute('aria-label', 'Synteny ribbons between the target and query contigs');
     for (const k of ['mm', 'tk', 'st', 'dp'] as const) this.cv[k].setAttribute('aria-hidden', 'true');
     this.stage.append(this.cv.rb, this.cv.tk); this.cv.mm.style.display = this.cv.st.style.display = this.cv.dp.style.display = 'block';
     this.readout.className = 'ak-synteny-readout'; this.readout.setAttribute('role', 'status'); this.warnBox.className = 'ak-synteny-warn'; this.warnBox.hidden = true; this.live.className = 'ak-live ak-sr-only'; this.live.setAttribute('aria-live', 'polite');
-    r.append(this.cv.mm, this.stage, this.cv.st, this.readout, this.warnBox, this.cv.dp, this.live); element.appendChild(r);
+    this.main.className = 'ak-synteny-main'; this.main.tabIndex = 0; this.main.setAttribute('role', 'group'); this.main.setAttribute('aria-label', 'Synteny ribbons. Plus and minus zoom, arrow keys pan, Home shows the whole contig, Enter opens details, F flips a query, C copies the region, slash searches, Escape closes details.');
+    this.tip.className = 'ak-synteny-tip'; this.tip.setAttribute('role', 'tooltip'); this.tip.hidden = true; this.detailEl.className = 'ak-synteny-detail'; this.detailEl.setAttribute('role', 'region'); this.detailEl.setAttribute('aria-label', 'Alignment details'); emptyDetail(this.detailEl);
+    this.readout.title = 'Click to copy the region'; this.readout.setAttribute('aria-live', 'polite');
+    this.tb = buildToolbar(this, options.label, () => this.menus?.sync()); this.tb.el.classList.add('ak-synteny-bar');
+    this.main.append(this.cv.mm, this.stage, this.cv.st, this.readout, this.warnBox, this.cv.dp, this.live, this.tip); r.append(this.tb.el, this.main, this.detailEl); element.appendChild(r); this.menus = new ThemedSelects(r); this.tb.sync();
+    this.on('state', () => this.tb.sync()); this.on('load', () => this.tb.sync());
     if (typeof matchMedia === 'function') { const mq = matchMedia('(prefers-color-scheme: dark)'), ch = () => this.schedule(); mq.addEventListener?.('change', ch); this.off.push(() => mq.removeEventListener?.('change', ch)); }
-    if (typeof ResizeObserver !== 'undefined') { this.ro = new ResizeObserver(() => this.schedule()); this.ro.observe(r); }
+    if (typeof ResizeObserver !== 'undefined') { this.ro = new ResizeObserver(() => this.schedule()); this.ro.observe(this.main); }
     this.pointers();
     if (options.hash && typeof location !== 'undefined') this.fromHash();
   }
   on<K extends Ev>(type: K, fn: (e: SyntenyEvents[K]) => void): () => void { let s = this.listeners.get(type); if (!s) { s = new Set(); this.listeners.set(type, s); } s.add(fn); return () => { s!.delete(fn); }; }
   private emit<K extends Ev>(type: K, e: SyntenyEvents[K]) { for (const f of [...(this.listeners.get(type) || [])]) try { f(e); } catch { /* a listener must not break the viewer */ } }
   private get dark() { const t = this.opts.theme; return t === 'dark' || (t === 'auto' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches); }
-  private get vw() { return this.element.clientWidth || 800; }
+  private get vw() { return this.main.clientWidth || 800; }
+  getInfo(): OpenResult | null { return this.info; }
+  getManifest(): SyntenyDataset[] { return this.opts.manifest ?? []; }
   private net(): Net { return { fetchInit: this.opts.fetchInit, allowOrigins: this.opts.allowOrigins, pageOrigin: typeof location !== 'undefined' ? location.origin : undefined }; }
   private warn(m: string) { if (!this.warnings.includes(m)) { this.warnings.push(m); this.warnBox.hidden = false; this.warnBox.textContent = this.warnings.join(' | '); this.emit('warning', [m]); } }
   private fromHash() {
@@ -159,6 +170,7 @@ export class SyntenyViewer {
     const { worker: _w, workerUrl: _u, ...rest } = o; Object.assign(this.opts, rest);
     if (o.layout) { this.st.layout = o.layout; this.layoutRows(); } if (o.opacity) this.st.opacity = o.opacity;
     if (o.theme) this.root.dataset.theme = o.theme;
+    if (o.palette) this.root.dataset.palette = o.palette;
     if (o.label !== undefined) this.root.setAttribute('aria-label', o.label || 'Synteny view');
     if ('fetchInit' in o || 'allowOrigins' in o) this.worker.setNet({ fetchInit: this.opts.fetchInit, allowOrigins: this.opts.allowOrigins });
     this.afterChange(this.regionKey());
@@ -240,6 +252,7 @@ export class SyntenyViewer {
   }
   private select(i: number) {
     const d = this.detail(i); this.selLine = d ? d.line : -1; this.emit('select', d); this.schedule();
+    if (d) { const s = this.src, why = !this.info?.cigar ? 'This alignment has no CIGAR strings.' : !s?.targetFasta || !s.queryFasta ? 'Load target and query FASTA files to open the alignment.' : ''; fillDetail(this.detailEl, d, why, () => this.emit('blockclick', d), () => this.select(-1)); } else emptyDetail(this.detailEl);
     if (d) this.live.textContent = `${d.query}:${fmt(d.qStart + 1)}-${fmt(d.qEnd)} aligned to ${d.target}:${fmt(d.tStart + 1)}-${fmt(d.tEnd)}, ${d.strand > 0 ? 'forward' : 'reverse'}, ${(d.identity * 100).toFixed(2)}% identity${d.estimate ? ' (estimate)' : ''}`;
   }
   private local(e: MouseEvent, el: HTMLElement) { const b = el.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; }
@@ -250,9 +263,11 @@ export class SyntenyViewer {
     on(rb, 'pointermove', (e: PointerEvent) => {
       if (!this.info) return;
       if (drag) { const dx = e.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true; if (drag.moved) { const span = drag.end - drag.start, len = this.tLen(), s = clamp(drag.start - dx * span / this.vw, 0, len - span); this.setRange(s, s + span); } return; }
-      const p = this.local(e, rb), h = this.rr.hit(this.view(), p.x, p.y); if (h !== this.hover) { this.hover = h; this.schedule(); const d = this.detail(h); rb.title = d ? `${d.query}:${fmt(d.qStart + 1)}-${fmt(d.qEnd)} ${d.strand > 0 ? '+' : '-'} ${(d.identity * 100).toFixed(2)}%${d.estimate ? ' (estimate)' : ''}` : ''; }
+      const p = this.local(e, rb), v = this.view(), h = this.rr.hit(v, p.x, p.y), ft = h < 0 ? this.rr.featureAt(v, p.x, p.y) : null; if (h !== this.hover) { this.hover = h; this.schedule(); }
+      const d = this.detail(h), t = d ? ribbonTip(d) : ft ? featureTip(ft.f, ft.contig) : ''; rb.title = t; this.tip.hidden = !t; this.tip.textContent = t; if (t) { this.tip.style.left = Math.min(p.x + 12, Math.max(0, this.vw - 260)) + 'px'; this.tip.style.top = p.y + 14 + 'px'; }
     });
-    const up = () => { moved = !!drag?.moved; drag = null; }; on(rb, 'pointerup', up); on(rb, 'pointercancel', up);
+    const up = () => { moved = !!drag?.moved; drag = null; }; on(rb, 'pointerup', up); on(rb, 'pointercancel', up); on(rb, 'pointerleave', () => { this.tip.hidden = true; if (this.hover >= 0) { this.hover = -1; this.schedule(); } });
+    on(this.readout, 'click', () => this.copyRegion()); on(this.main, 'keydown', (e: KeyboardEvent) => this.key(e));
     on(rb, 'click', (e: MouseEvent) => { if (moved) { moved = false; return; } if (!this.info) return; const p = this.local(e, rb); this.select(this.rr.hit(this.view(), p.x, p.y)); });
     on(rb, 'dblclick', (e: MouseEvent) => { if (!this.info) return; const p = this.local(e, rb), d = this.detail(this.rr.hit(this.view(), p.x, p.y)); if (d) this.emit('blockclick', d); });
     on(rb, 'wheel', (e: WheelEvent) => { if (!this.info) return; e.preventDefault(); const p = this.local(e, rb); this.zoom(Math.exp(-e.deltaY * 0.002), clamp(p.x / this.vw, 0, 1)); }, { passive: false });
@@ -264,6 +279,20 @@ export class SyntenyViewer {
       if (name !== this.st.target) { this.st.target = name; this.win = null; this.rows = []; }
       this.setRange(s, t);
     });
+  }
+  private copyRegion() { const s = this.st, t = `${s.target}:${fmt(s.start + 1).replace(/,/g, '')}-${Math.round(s.end)}`; const c = typeof navigator !== 'undefined' ? navigator.clipboard : undefined; if (c?.writeText) c.writeText(t).then(() => { this.live.textContent = `Copied ${t}`; }, () => { this.live.textContent = 'Copy failed'; }); else this.live.textContent = `Region ${t}`; }
+  private key(e: KeyboardEvent) {
+    if (!this.info || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key; let used = true;
+    if (k === '+' || k === '=') this.zoom(2); else if (k === '-' || k === '_') this.zoom(0.5);
+    else if (k === 'ArrowLeft') this.pan(-0.25); else if (k === 'ArrowRight') this.pan(0.25);
+    else if (k === 'Home') this.setRange(0, this.tLen());
+    else if (k === 'Enter') { const r = this.win?.rec; let i = this.selIdx(); if (i < 0) i = this.hover; if (i < 0 && r) { const v = this.view(); i = visibleRibbons({ ...v, level: null }).ids[0] ?? -1; } this.select(i); }
+    else if (k === 'Escape') this.select(-1);
+    else if (k === 'f' || k === 'F') { const d = this.detail(this.selIdx()), n = d ? d.query : this.rows[0] ? this.info.query.name[this.rows[0].contig] : ''; if (n) this.flip(n); }
+    else if (k === 'c' || k === 'C') this.copyRegion();
+    else if (k === '/') this.tb.el.querySelector<HTMLInputElement>('[data-action=search]')?.focus();
+    else used = false;
+    if (used) e.preventDefault();
   }
   private hashSoon() {
     if (!this.opts.hash || typeof history === 'undefined' || this.disposed) return; clearTimeout(this.hashTimer);
@@ -297,7 +326,7 @@ export class SyntenyViewer {
   }
   destroy(): void {
     if (this.disposed) return; this.disposed = true; this.rev++; this.wrev++; if (this.frame) caf(this.frame); clearTimeout(this.hashTimer); this.ro?.disconnect();
-    for (const f of this.off) f(); this.off = []; this.worker.destroy(); this.root.remove(); this.listeners.clear();
+    for (const f of this.off) f(); this.off = []; this.tb.destroy(); this.menus.destroy(); this.worker.destroy(); this.root.remove(); this.listeners.clear();
   }
 }
 export const createSyntenyViewer = (el: HTMLElement, opts?: SyntenyViewerOptions) => new SyntenyViewer(el, opts);
