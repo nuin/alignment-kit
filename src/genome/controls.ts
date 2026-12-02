@@ -27,7 +27,7 @@ export function buildToolbar(v:GenomeViewer,label?:string,after?:()=>void):{el:H
     if(!p.length||p.some(x=>!Number.isFinite(x)||x<=0)){th.setAttribute('aria-invalid','true');return;}
     th.removeAttribute('aria-invalid');v.setThresholds(p);th.value=v.getState().thresholds.join(', ');
   };
-  on(th,'change',thr);
+  on(th,'change',thr);on(th,'input',()=>th.removeAttribute('aria-invalid'));
   on(color,'change',()=>v.setOptions({color:color.value as 'class'|'continuous'}));
   on(prop,'change',()=>v.setOptions({proportional:prop.checked}));
   on(sort,'change',()=>v.sortSamples(sort.value as any));

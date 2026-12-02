@@ -14,7 +14,7 @@ test('gene jump, sort, cell click and TSV download',async({page})=>{
   await expect.poll(()=>page.evaluate(()=>window.genomeDemo.viewer.getState().genes)).toEqual([sym]);
   await page.getByRole('combobox',{name:'Sort samples'}).click();await page.getByRole('option',{name:'Mean depth'}).click();
   await expect.poll(()=>page.evaluate(()=>window.genomeDemo.viewer.getState().sort)).toBe('mean');
-  const m=page.locator('.ak-genome canvas').nth(3);await m.click({position:{x:6,y:6}});
+  const m=page.locator('.ak-genome [role=img]');await m.click({position:{x:6,y:6}});
   await expect(page.getByRole('region',{name:'Cell details'})).toContainText('Mean depth');
   const dl=page.waitForEvent('download');await page.getByRole('button',{name:'TSV'}).click();
   expect((await dl).suggestedFilename()).toBe('genome-matrix.tsv');
@@ -26,5 +26,7 @@ test('variant mode shows genotype colors and the page passes axe',async({page})=
   await expect(page.getByRole('combobox',{name:'Matrix mode'})).toBeEnabled();
   await page.getByRole('combobox',{name:'Matrix mode'}).click();await page.getByRole('option',{name:'Genotype'}).click();
   await expect.poll(()=>page.evaluate(()=>window.genomeDemo.viewer.getState().mode)).toBe('variant');
+  await page.locator('.ak-genome [role=img]').click({position:{x:6,y:6}});
+  await expect(page.getByRole('region',{name:'Cell details'})).toContainText('GT');
   await audit(page);
 });
