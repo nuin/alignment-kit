@@ -1,6 +1,6 @@
 import { ESTIMATE, type IdSource, type PafRecord } from './types';
 export { ESTIMATE };
-export type { IdSource, PafRecord };
+export type { PafRecord };
 type Id = { gap: number; blast: number };
 const f = Math.fround;
 const CG = /(\d+)([MIDNSHP=X])/g;
@@ -19,19 +19,19 @@ export function identityFromCigar(cg: string, matches?: number, nm?: number): { 
   const g = ma + mx + ie + de, b = ma + mx + ib + db;
   return g > 0 ? { gap: f(ma / g), blast: f(ma / b), exact: hasEq } : null;
 }
-export function identityFromCs(cs: string): Id {
+export function identityFromCs(cs: string): Id | null {
   let ma = 0, x = 0, ie = 0, de = 0, ib = 0, db = 0;
   for (const m of cs.matchAll(CS)) {
     if (m[1]) ma += +m[1]; else if (m[4]) ma += m[4].length; else if (m[2]) { ie++; ib += m[2].length; } else if (m[3]) { de++; db += m[3].length; } else if (m[0][0] === '*') x++;
   }
   const g = ma + x + ie + de;
-  return g > 0 ? { gap: f(ma / g), blast: f(ma / (ma + x + ib + db)) } : { gap: 0, blast: 0 };
+  return g > 0 ? { gap: f(ma / g), blast: f(ma / (ma + x + ib + db)) } : null;
 }
 export function splitPanSN(name: string): { genome: string | null; contig: string } {
   const p = name.split('#');
   return p.length === 3 ? { genome: `${p[0]}#${p[1]}`, contig: p[2] } : { genome: null, contig: name };
 }
-const TP: Record<string, number> = { P: 0, S: 1, I: 2, i: 3 };
+const TP = new Map([['P', 0], ['S', 1], ['I', 2], ['i', 3]]);
 const int = (s: string) => /^\d+$/.test(s) ? +s : NaN;
 export class PafLineParser {
   warnings: string[] = []; skipped: Record<string, number> = {};
@@ -70,14 +70,15 @@ export class PafLineParser {
       switch (g.slice(0, 2)) {
         case 'cg': cg = v; break; case 'cs': cs = v; break; case 'NM': nm = +v; break;
         case 'gi': gi = +v; break; case 'de': de = +v; break; case 'dv': dv = +v; break;
-        case 'tp': tp = TP[v] ?? 0; break;
+        case 'tp': tp = TP.get(v) ?? 0; break;
       }
     }
     let identity = NaN, blast = NaN, source: IdSource = 6;
     const set = (g: number, b: number, src: IdSource) => { identity = f(g); blast = f(b); source = src; };
+    let cr: Id | null = null;
     const k = cg ? identityFromCigar(cg, matches, nm) : null;
     if (k?.exact) set(k.gap, k.blast, 0);
-    else if (cs && /^[:*+\-=~]/.test(cs)) { const r = identityFromCs(cs); set(r.gap, r.blast, 1); }
+    else if (cs && /^[:*+\-=~]/.test(cs) && (cr = identityFromCs(cs))) set(cr.gap, cr.blast, 1);
     else if (gi !== undefined && gi >= 0 && gi <= 1) set(gi, gi, 2);
     else if (k) set(k.gap, k.blast, 3);
     else if (de !== undefined && de >= 0 && de <= 1) set(1 - de, 1 - de, 4);

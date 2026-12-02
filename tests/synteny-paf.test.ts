@@ -11,8 +11,10 @@ describe('identity', () => {
   it('cs gives the same values, source 1', () => {
     const r = one(row(['cs:Z::10*ag:3+ac:5-g:4']));
     expect(r.identity).toBe(Math.fround(22 / 25)); expect(r.blast).toBe(Math.fround(22 / 26)); expect(r.source).toBe(1);
-    expect(identityFromCs('=ACGT*ag').gap).toBeCloseTo(4 / 5);
-    expect(identityFromCs('~gt10ag')).toEqual({ gap: 0, blast: 0 });
+    expect(identityFromCs('=ACGT*ag')?.gap).toBeCloseTo(4 / 5);
+    expect(identityFromCs('~gt10ag')).toBeNull(); expect(identityFromCs('')).toBeNull();
+    expect(one(row(['cs:Z:~gt10ag', 'gi:f:0.9']))).toMatchObject({ identity: Math.fround(0.9), source: 2 });
+    expect(one(row(['cs:Z:~gt10ag']))).toMatchObject({ source: 6 });
   });
   it('cg with M uses column 10 or NM', () => {
     const r = one(row(['cg:Z:15M2I3M'], 16, 20));
@@ -20,6 +22,8 @@ describe('identity', () => {
     expect(identityFromCigar('15M2I3M', undefined, 3)).toMatchObject({ exact: false, gap: Math.fround(17 / 19) });
     expect(identityFromCigar('15M', 99)).toBeNull(); expect(identityFromCigar('15M')).toBeNull(); expect(identityFromCigar('')).toBeNull();
     expect(identityFromCigar('10=')).toMatchObject({ exact: true, gap: 1 });
+    expect(identityFromCigar('2I3D', 0)).toMatchObject({ exact: false, gap: 0 });
+    expect(one(row(['cg:Z:2I3D'], 0, 5))).toMatchObject({ identity: 0, source: 3 });
   });
   it('falls through gi, de, dv, block', () => {
     expect(one(row(['gi:f:0.95']))).toMatchObject({ identity: Math.fround(0.95), source: 2 });
@@ -32,6 +36,7 @@ describe('identity', () => {
   it('reads tp, keeps cigar on request, ignores unknown tags', () => {
     const r = one(row(['tp:A:I', 'zz:i:1', 'cg:Z:30=']));
     expect(r.tp).toBe(2); expect(r.cg).toBeUndefined();
+    for (const v of ['constructor', '__proto__', 'toString']) expect(one(row([`tp:A:${v}`])).tp).toBe(0);
     const p = new PafLineParser({ keepCigar: true }), q = p.push(row(['tp:A:?', 'cs:Z::30', 'cg:Z:30=']) + '\n')[0];
     expect(q.cg).toBe('30='); expect(q.cs).toBe(':30'); expect(q.tp).toBe(0);
   });
