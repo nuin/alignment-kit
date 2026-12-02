@@ -1,14 +1,13 @@
 import {it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {GenomeWorker,spawnGenomeWorker} from '../src/genome/worker-client';
-import {pairCoverage,loadCohort,queryVariants} from '../src/genome/load';
+import {pairCoverage,loadCohort,queryVariants,newSession} from '../src/genome/load';
 const dir='tests/fixtures/genome/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),blob=(n:string)=>new Blob([raw(n)]),file=(n:string,as=n)=>new File([raw(n)],as);
 const cov=()=>[{name:'s1',regions:blob('s1.regions.bed.gz'),thresholds:blob('s1.thresholds.bed.gz')},{name:'s2',regions:blob('s2.regions.bed.gz'),thresholds:blob('s2.thresholds.bed.gz')}];
-const bytes=(n:string)=>{const b=raw(n);return b;};
 function stubFetch(files:Record<string,string>){
   const calls:string[]=[];
   vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
-    calls.push(url);const b=bytes(files[url]),r=new Headers(init?.headers).get('Range'),m=r&&/bytes=(\d+)-(\d+)/.exec(r);
+    calls.push(url);const b=raw(files[url]),r=new Headers(init?.headers).get('Range'),m=r&&/bytes=(\d+)-(\d+)/.exec(r);
     if(!m)return new Response(b as BlobPart,{status:200});
     const s=+m[1],e=Math.min(+m[2]+1,b.length);
     return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
@@ -51,7 +50,6 @@ it('queries variants for a gene range, limits records and reports the total',asy
   expect(Array.from((await g.variants('chr2',0,1000)).block.pos)).toEqual([150,250]);g.destroy();
 });
 it('reads a plain VCF whole and answers range queries',async()=>{
-  const plain=readFileSync(dir+'multi.vcf.gz');void plain;
   const text='##fileformat=VCFv4.2\r\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\ts2\r\nchr1\t100\t.\tA\tC\t5\tPASS\t.\tGT\t0/1\t1/1\r\n1\t300\t.\tAAAA\tC\t5\tPASS\tEND=500\tGT\t0/0\t0/1\r\nchr2\t100\t.\tA\tC\t5\tPASS\t.\tGT\t0/1\t1/1\r\n';
   const g=new GenomeWorker(undefined,false),c=await g.load({coverage:cov(),variants:{vcf:text}});expect(c.samples).toHaveLength(2);
   expect(Array.from((await g.variants('chr1',0,1000)).block.pos)).toEqual([100,300]);expect(Array.from((await g.variants('chr1',450,1000)).block.pos)).toEqual([300]);
@@ -94,7 +92,7 @@ it('spawns from a factory, a URL, an inlined blob or the sibling file',()=>{
   const f=new (globalThis.Worker as any)('f');expect(spawnGenomeWorker(()=>f)).toBe(f);
   spawnGenomeWorker('/w.js');spawnGenomeWorker(new URL('https://x/w.js'));expect(made.slice(1).map(m=>m[0])).toEqual(['/w.js','https://x/w.js']);expect(made[1][1]).toEqual({type:'module'});
   spawnGenomeWorker();expect(made[3][0]).toMatch(/genome-worker\.js$/);
-  vi.stubGlobal('__MSA_GENOME_WORKER__','self.x=1');vi.stubGlobal('URL',Object.assign(function(...a:any[]){return new (URL as any)(...a);},{createObjectURL:(b:Blob)=>{created.push('blob');return 'blob:g';}}));
+  vi.stubGlobal('__MSA_GENOME_WORKER__','self.x=1');vi.stubGlobal('URL',Object.assign(function(...a:any[]){return new (URL as any)(...a);},{createObjectURL:()=>{created.push('blob');return 'blob:g';}}));
   spawnGenomeWorker();spawnGenomeWorker();expect(created).toEqual(['blob']);expect(made[4][0]).toBe('blob:g');
 });
 it('runs the worker script: loads, queries, transfers buffers and reports errors',async()=>{
@@ -108,5 +106,13 @@ it('runs the worker script: loads, queries, transfers buffers and reports errors
   await self.onmessage({data:{id:4,kind:'load',sources:{coverage:cov(),genes:null,variants:{vcf:'x',index:'nope'}}}});
   expect(sent[3][0].id).toBe(4);expect(typeof sent[3][0].error).toBe('string');
   await self.onmessage({data:{id:5,kind:'load',sources:{coverage:cov()}}});
-  await queryVariants(['s1'],'chr1',0,1,1).then(()=>{throw new Error('no');},e=>expect(e.message).toMatch(/No variants/));
+  await queryVariants(newSession(),['s1'],'chr1',0,1,1).then(()=>{throw new Error('no');},e=>expect(e.message).toMatch(/No variants/));
+});
+it('keeps the open VCF per GenomeWorker and drops a cancelled main-thread load',async()=>{
+  const vf=(s:string,p:number)=>`##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\ts2\nchr1\t${p}\t.\tA\tC\t5\tPASS\t.\tGT\t0/1\t1/1\n`;
+  const a=new GenomeWorker(undefined,false),b=new GenomeWorker(undefined,false);
+  await a.load({coverage:cov(),variants:{vcf:vf('a',100)}});await b.load({coverage:cov(),variants:{vcf:vf('b',200)}});
+  expect(Array.from((await a.variants('chr1',0,1000)).block.pos)).toEqual([100]);expect(Array.from((await b.variants('chr1',0,1000)).block.pos)).toEqual([200]);
+  const p=a.load({coverage:cov(),variants:{vcf:vf('a',100)}});a.cancel('load');await expect(p).rejects.toMatchObject({name:'AbortError'});
+  await new Promise(r=>setTimeout(r,20));await expect(a.variants('chr1',0,1000)).rejects.toThrow(/No variants/);a.destroy();b.destroy();
 });

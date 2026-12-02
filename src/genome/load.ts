@@ -9,8 +9,10 @@ import type {Cohort,SampleInput} from './types';
 export interface CoverageEntry{name?:string;regions:GenomeInput;thresholds?:GenomeInput}
 export interface GenomeSources{coverage:CoverageEntry[]|FileList|GenomeInput;targets?:GenomeInput;genes?:GenomeInput;variants?:{vcf:GenomeInput;index?:GenomeInput};pedigree?:GenomeInput}
 export interface VariantResult{block:VariantBlock;total:number;warnings:string[]}
-interface Vcf{header:VcfHeader;src?:ByteSource;index?:TabixIndex;lines?:string[]}
-let vcf:Vcf|undefined,gen=0;
+export interface Vcf{header:VcfHeader;src?:ByteSource;index?:TabixIndex;lines?:string[]}
+/** Open VCF state of one GenomeWorker (or of the worker script); `gen` numbers loads so a superseded or cancelled load installs nothing. */
+export interface Session{vcf?:Vcf;gen:number}
+export const newSession=():Session=>({gen:0});
 const isBlob=(x:unknown):x is Blob=>typeof Blob!=='undefined'&&x instanceof Blob;
 const txt=async(i:GenomeInput)=>new TextDecoder().decode(await inflate(await byteSource(i).all()));
 const list=(a:string[])=>a.length>5?a.slice(0,5).join(', ')+` and ${a.length-5} more`:a.join(', ');
@@ -43,16 +45,16 @@ async function openVcf(v:{vcf:GenomeInput;index?:GenomeInput}):Promise<Vcf>{
   const lines=new TextDecoder().decode(await inflate(await src.all())).split('\n'),h=parseVcfHeader(lines.filter(l=>l[0]==='#').join('\n'));
   return {header:h,lines:lines.filter(l=>l&&l[0]!=='#')};
 }
-export async function loadCohort(src:GenomeSources):Promise<Cohort>{
-  const my=++gen,w:string[]=[],inputs:SampleInput[]=[],c=src.coverage;
+export async function loadCohort(src:GenomeSources,ses:Session=newSession()):Promise<Cohort>{
+  const my=++ses.gen,w:string[]=[],inputs:SampleInput[]=[],c=src.coverage;ses.vcf=undefined;
   if(Array.isArray(c)&&c.length&&c.every(isBlob)||(typeof FileList!=='undefined'&&c instanceof FileList)){
     const p=pair(Array.from(c as ArrayLike<File>));w.push(...p.warnings);
-    return finish(my,src,w,await entries(p.entries,w));
+    return finish(ses,my,src,w,await entries(p.entries,w));
   }
-  if(Array.isArray(c))return finish(my,src,w,await entries(c as CoverageEntry[],w));
+  if(Array.isArray(c))return finish(ses,my,src,w,await entries(c as CoverageEntry[],w));
   const ws:string[]=[],t=parseWide(await txt(c as GenomeInput),ws),ni=t.intervals.length;header('coverage table',ws,w);
   t.samples.forEach((name,i)=>inputs.push({name,regions:{intervals:t.intervals,depth:t.depth.subarray(i*ni,(i+1)*ni)}}));
-  return finish(my,src,w,inputs);
+  return finish(ses,my,src,w,inputs);
 }
 async function entries(es:CoverageEntry[],w:string[]):Promise<SampleInput[]>{
   const out:SampleInput[]=[];
@@ -64,7 +66,7 @@ async function entries(es:CoverageEntry[],w:string[]):Promise<SampleInput[]>{
   }
   return out;
 }
-async function finish(my:number,src:GenomeSources,w:string[],inputs:SampleInput[]):Promise<Cohort>{
+async function finish(ses:Session,my:number,src:GenomeSources,w:string[],inputs:SampleInput[]):Promise<Cohort>{
   const pw:string[]=[],targets=src.targets?parseBed(await txt(src.targets),pw):undefined,genes=src.genes?parseGenes(await txt(src.genes),undefined,pw):undefined,ped=src.pedigree?parsePed(await txt(src.pedigree),pw):undefined;
   header('annotation input',pw,w);
   const cohort=buildCohort(inputs,{targets,genes,ped});cohort.warnings.push(...w);
@@ -73,13 +75,13 @@ async function finish(my:number,src:GenomeSources,w:string[],inputs:SampleInput[
     v=await openVcf(src.variants);const have=new Set(cohort.samples),extra=v.header.samples.filter(s=>!have.has(s));
     if(extra.length)cohort.warnings.push(`${extra.length} VCF sample(s) not in coverage: ${list(extra)}`);
   }
-  if(my===gen)vcf=v;
+  if(my===ses.gen)ses.vcf=v;
   return cohort;
 }
 const span=(f:string[])=>{const s=+f[1]-1,m=/(?:^|;)END=(\d+)/.exec(f[7]||'');return [s,Math.max(m?+m[1]:s+(f[3]?.length||1),s+1)];};
 /** Genotypes of the cohort samples for records overlapping the 0-based half-open range; at most `limit` records, `total` counts all of them. */
-export async function queryVariants(samples:string[],contig:string,start:number,end:number,limit:number):Promise<VariantResult>{
-  const v=vcf;if(!v)throw new Error('No variants loaded');
+export async function queryVariants(ses:Session,samples:string[],contig:string,start:number,end:number,limit:number):Promise<VariantResult>{
+  const v=ses.vcf;if(!v)throw new Error('No variants loaded');
   let lines:string[];
   if(v.index)lines=await queryLines(v.src!,v.index,contig,start,end);
   else{const want=normContig(contig);lines=v.lines!.filter(l=>{const f=l.replace(/\r$/,'').split('\t');if(normContig(f[0])!==want)return false;const [s,e]=span(f);return s<end&&e>start;});}

@@ -1,4 +1,4 @@
-import {loadCohort,queryVariants,type GenomeSources,type VariantResult} from './load';
+import {loadCohort,queryVariants,newSession,type GenomeSources,type VariantResult} from './load';
 import type {Cohort} from './types';
 import type {WorkerSource} from '../types';
 /** Worker code as text. Single-file builds set it with a build-time define; it is undeclared everywhere else. */
@@ -19,6 +19,7 @@ export class GenomeWorker {
   private pending=new Map<number,Pending>();
   private next=0;
   private samples:string[]=[];
+  private ses=newSession();
   constructor(private source?:WorkerSource, private enabled=true) {}
   private job<T>(kind:Kind,payload:Record<string,unknown>,fallback:()=>Promise<T>):Promise<T> {
     this.cancel(kind);
@@ -38,14 +39,15 @@ export class GenomeWorker {
   }
   load(src:GenomeSources):Promise<Cohort> {
     const c=src.coverage,sources={...src,coverage:typeof FileList!=='undefined'&&c instanceof FileList?Array.from(c):c} as GenomeSources;
-    return this.job<Cohort>('load',{sources},()=>loadCohort(sources)).then(r=>{this.samples=r.samples;return r;});
+    return this.job<Cohort>('load',{sources},()=>loadCohort(sources,this.ses)).then(r=>{this.samples=r.samples;return r;});
   }
   variants(contig:string,start:number,end:number,limit=5000):Promise<VariantResult> {
     const samples=this.samples;
-    return this.job<VariantResult>('variants',{samples,contig,start,end,limit},()=>queryVariants(samples,contig,start,end,limit));
+    return this.job<VariantResult>('variants',{samples,contig,start,end,limit},()=>queryVariants(this.ses,samples,contig,start,end,limit));
   }
   /** Rejects pending jobs of `kind` (all when omitted) with an AbortError; their late replies are dropped. */
   cancel(kind?:Kind) {
+    if(!kind||kind==='load')this.ses.gen++;
     for(const [id,p] of [...this.pending])if(!kind||p.kind===kind){this.pending.delete(id);p.reject(abort());}
   }
   destroy() {this.cancel();this.worker?.terminate();this.worker=undefined;}
