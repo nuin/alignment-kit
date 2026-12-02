@@ -35,3 +35,4 @@ it('marks every framework peer optional and keeps framework entries out of the J
   for(const peer of Object.keys(pkg.peerDependencies))expect(pkg.peerDependenciesMeta[peer]).toEqual({optional:true});
   expect(deno.publish.exclude).toEqual(expect.arrayContaining(['src/element.ts','src/vue.ts','src/global.ts','src/integration.ts','src/genome-integration.ts','src/genome-react.tsx','src/genome-svelte.ts','src/genome-vue.ts','src/genome-element.ts','src/genome-global.ts']));
 });
+it('publishes the genome worker to JSR',()=>{expect(deno.publish.include).toContain('src/genome-worker.js');});
