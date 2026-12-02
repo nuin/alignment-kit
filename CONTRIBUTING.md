@@ -14,7 +14,7 @@ npm run dev                                # demo at http://127.0.0.1:4173
 npx playwright install chromium webkit     # only for browser tests
 ```
 
-`npm run dev` first builds the guide pages, then starts Vite on port 4173 with `strictPort`. The React, Svelte and genome examples are at `/examples/react/`, `/examples/svelte/` and `/examples/genome/`. Set `AK_PORT` to use another port.
+`npm run dev` first builds the guide pages, then starts Vite on port 4173 with `strictPort`. The React, Svelte, genome and synteny examples are at `/examples/react/`, `/examples/svelte/`, `/examples/genome/` and `/examples/synteny/`. Set `AK_PORT` to use another port. `scripts/synteny-fixtures.sh` rebuilds `demo/public/synteny/` from `demo/synteny-fixtures.ts` after a build, and a test fails when the committed files differ.
 
 ## Branches and pull requests
 

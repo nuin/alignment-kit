@@ -8,7 +8,7 @@
   "worker.js": 16384,
   "msa-canvas.global.js": 101376,
   "msa-canvas.worker.js": 10752,
-  "style.css": 8704,
+  "style.css": 9216,
   "style.inline.css": 143360,
   "template.html": 245760,
   "genome.js": 54272,
@@ -17,5 +17,14 @@
   "genome-vue.js": 55296,
   "genome-element.js": 55296,
   "genome-worker.js": 12288,
-  "msa-genome.global.js": 28672
+  "msa-genome.global.js": 28672,
+  "synteny-prep.js": 9216,
+  "synteny.js": 70656,
+  "synteny-react.js": 71680,
+  "synteny-svelte.js": 71680,
+  "synteny-vue.js": 71680,
+  "synteny-element.js": 71680,
+  "synteny-msa.js": 7168,
+  "synteny-worker.js": 15360,
+  "msa-synteny.global.js": 41984
 }

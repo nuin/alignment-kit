@@ -15,7 +15,7 @@ const tmp=await realpath(await mkdtemp(join(tmpdir(),'alignment-kit-package-')))
 const packed=JSON.parse(execFileSync('npm',['pack','--ignore-scripts','--json','--cache',join(tmp,'cache'),'--pack-destination',tmp,'--logs-dir',join(tmp,'logs')],{encoding:'utf8'}));
 const tgz=join(tmp,packed[0].filename);
 const contents=new Set(packed[0].files.map(file=>file.path));
-for(const required of ['dist/index.js','dist/index.d.ts','dist/react.js','dist/svelte.js','dist/svelte/AlignmentViewer.svelte','dist/vue.js','dist/vue.d.ts','dist/element.js','dist/element.d.ts','dist/worker.js','dist/genome.js','dist/genome.d.ts','dist/genome-react.js','dist/genome-svelte.js','dist/genome-vue.js','dist/genome-element.js','dist/genome-worker.js','dist/msa-genome.global.js','dist/svelte/GenomeViewer.svelte','dist/svelte/GenomeViewer.svelte.d.ts','dist/msa-canvas.global.js','dist/msa-canvas.worker.js','dist/style.css','dist/style.inline.css','dist/fonts/IBMPlex-LICENSE.txt','THIRD_PARTY_NOTICES.md','docs/USER_GUIDE.md','config/viewer-config.schema.json','config/viewer-config.example.json','config/wire.schema.json','config/view-state.schema.json','dist/template.html','bin/msa-canvas.mjs'])assert.ok(contents.has(required),`Missing packed file: ${required}`);
+for(const required of ['dist/index.js','dist/index.d.ts','dist/react.js','dist/svelte.js','dist/svelte/AlignmentViewer.svelte','dist/vue.js','dist/vue.d.ts','dist/element.js','dist/element.d.ts','dist/worker.js','dist/genome.js','dist/genome.d.ts','dist/genome-react.js','dist/genome-svelte.js','dist/genome-vue.js','dist/genome-element.js','dist/genome-worker.js','dist/msa-genome.global.js','dist/svelte/GenomeViewer.svelte','dist/svelte/GenomeViewer.svelte.d.ts','dist/synteny.js','dist/synteny.d.ts','dist/synteny-react.js','dist/synteny-svelte.js','dist/synteny-vue.js','dist/synteny-element.js','dist/synteny-msa.js','dist/synteny-worker.js','dist/msa-synteny.global.js','dist/svelte/SyntenyViewer.svelte','dist/svelte/SyntenyViewer.svelte.d.ts','dist/msa-canvas.global.js','dist/msa-canvas.worker.js','dist/style.css','dist/style.inline.css','dist/fonts/IBMPlex-LICENSE.txt','THIRD_PARTY_NOTICES.md','docs/USER_GUIDE.md','config/viewer-config.schema.json','config/viewer-config.example.json','config/wire.schema.json','config/view-state.schema.json','dist/template.html','bin/msa-canvas.mjs'])assert.ok(contents.has(required),`Missing packed file: ${required}`);
 assert.ok(![...contents].some(path=>/^(?:demo|tests|scripts|node_modules|python|r)\//.test(path)),'Development files leaked into archive');
 const peers=Object.fromEntries(await Promise.all(['react','react-dom','svelte','vue'].map(async name=>[name,JSON.parse(await readFile(resolve('node_modules',name,'package.json'),'utf8')).version])));
 await writeFile(join(tmp,'package.json'),JSON.stringify({private:true,type:'module',dependencies:{'@nuin/msa-canvas':`file:${tgz}`,...peers}}));
@@ -28,6 +28,7 @@ await mkdir(join(tmp,'node_modules/@types'));await symlink(resolve('node_modules
 const dist=file=>readFile(join(packageDir,'dist',file),'utf8');
 assert.match(await dist('react.js'),/^["']use client["'];/,'dist/react.js must start with the "use client" directive');
 assert.match(await dist('genome-react.js'),/^["']use client["'];/,'dist/genome-react.js must start with the "use client" directive');
+assert.match(await dist('synteny-react.js'),/^["']use client["'];/,'dist/synteny-react.js must start with the "use client" directive');
 // Declarations must resolve for ESM consumers under node16 (explicit .js specifiers) and under bundler resolution.
 await mkdir(join(tmp,'types'));
 await writeFile(join(tmp,'types/consumer.ts'),`import { createViewer, parseAlignment, type Alignment, type ViewerOptions, type Selection } from '@nuin/msa-canvas';
@@ -43,6 +44,13 @@ import { genomeViewer } from '@nuin/msa-canvas/genome/svelte';
 import GenomeSvelte from '@nuin/msa-canvas/svelte/GenomeViewer.svelte';
 import { GenomeViewer as GenomeVue } from '@nuin/msa-canvas/genome/vue';
 import { MsaGenomeElement } from '@nuin/msa-canvas/genome/element';
+import { createSyntenyViewer, type SyntenyLoad, type SyntenyViewerOptions } from '@nuin/msa-canvas/synteny';
+import { SyntenyViewer as SyntenyReact } from '@nuin/msa-canvas/synteny/react';
+import { syntenyViewer } from '@nuin/msa-canvas/synteny/svelte';
+import SyntenySvelte from '@nuin/msa-canvas/svelte/SyntenyViewer.svelte';
+import { SyntenyViewer as SyntenyVue } from '@nuin/msa-canvas/synteny/vue';
+import { MsaSyntenyElement } from '@nuin/msa-canvas/synteny/element';
+import { openBlock } from '@nuin/msa-canvas/synteny/msa';
 const alignment:Alignment=parseAlignment('>a\\nAC'),options:ViewerOptions={worker:true,workerUrl:()=>new Worker('/worker.js',{type:'module'})};
 const props:AlignmentViewerProps={alignment,options,onSelectionChange:(selection:Selection|null)=>selection?.start};
 const element:MsaCanvasElement=document.createElement('msa-canvas');element.alignment=alignment;element.source='>a\\nAC';
@@ -52,7 +60,11 @@ const gsources:GenomeSources={coverage:[{name:'s1',regions:'chr1\\t0\\t10\\t5\\n
 const gel:MsaGenomeElement=document.createElement('msa-genome');gel.sources=gsources;gel.options=gopts;
 gel.addEventListener('genome-load',event=>{const n:number=event.detail.samples.length;return n;});
 const gviewer=createGenomeViewer(gel,gopts),gstate:number[]=gviewer.getState().thresholds;
-export { AlignmentViewer, alignmentViewer, SvelteViewer, VueViewer, props, width, rows, GenomeReact, genomeViewer, GenomeSvelte, GenomeVue, gstate };
+const ssources:SyntenyLoad={alignments:{text:'q\\t10\\t0\\t10\\t+\\tt\\t10\\t0\\t10\\t10\\t10\\t60\\n'}},sopts:SyntenyViewerOptions={worker:false,layout:'own'};
+const sel:MsaSyntenyElement=document.createElement('msa-synteny');sel.sources=ssources;sel.options=sopts;
+sel.addEventListener('synteny-load',event=>{const n:number=event.detail.records;return n;});
+const sviewer=createSyntenyViewer(sel,sopts),sstate:string=sviewer.getState().layout;
+export { AlignmentViewer, alignmentViewer, SvelteViewer, VueViewer, props, width, rows, GenomeReact, genomeViewer, GenomeSvelte, GenomeVue, gstate, SyntenyReact, syntenyViewer, SyntenySvelte, SyntenyVue, sstate, openBlock };
 `);
 for(const [name,module,moduleResolution] of [['node16','node16','node16'],['bundler','esnext','bundler']]){
   await writeFile(join(tmp,`types/tsconfig.${name}.json`),JSON.stringify({compilerOptions:{target:'es2022',module,moduleResolution,lib:['es2022','dom','dom.iterable'],strict:true,noEmit:true,skipLibCheck:false,types:[]},files:['consumer.ts']}));
@@ -66,14 +78,18 @@ await writeFile(join(tmp,'App.svelte'),`<script>import AlignmentViewer from '@nu
 await writeFile(join(tmp,'svelte.ts'),`import {mount} from 'svelte';import App from './App.svelte';import '@nuin/msa-canvas/style.css';mount(App,{target:document.getElementById('app')!});`);
 await writeFile(join(tmp,'genome.html'),'<div id="app"></div><script type="module" src="/genome.tsx"></script>');
 await writeFile(join(tmp,'genome.tsx'),`import {createRoot} from 'react-dom/client';import {GenomeViewer} from '@nuin/msa-canvas/genome/react';import '@nuin/msa-canvas/genome/element';import {mount} from 'svelte';import GenomeSvelte from '@nuin/msa-canvas/svelte/GenomeViewer.svelte';import {createApp,h} from 'vue';import {GenomeViewer as GenomeVue} from '@nuin/msa-canvas/genome/vue';import '@nuin/msa-canvas/style.css';const o={worker:false};createRoot(document.getElementById('app')!).render(<GenomeViewer options={o}/>);mount(GenomeSvelte,{target:document.body,props:{options:o}});createApp(()=>h(GenomeVue,{options:o})).mount(document.body.appendChild(document.createElement('div')));document.body.append(document.createElement('msa-genome'));`);
+await writeFile(join(tmp,'synteny.html'),'<div id="app"></div><script type="module" src="/synteny.tsx"></script>');
+await writeFile(join(tmp,'synteny.tsx'),`import {createRoot} from 'react-dom/client';import {SyntenyViewer} from '@nuin/msa-canvas/synteny/react';import '@nuin/msa-canvas/synteny/element';import {mount} from 'svelte';import SyntenySvelte from '@nuin/msa-canvas/svelte/SyntenyViewer.svelte';import {createApp,h} from 'vue';import {SyntenyViewer as SyntenyVue} from '@nuin/msa-canvas/synteny/vue';import '@nuin/msa-canvas/style.css';const o={worker:false};createRoot(document.getElementById('app')!).render(<SyntenyViewer options={o}/>);mount(SyntenySvelte,{target:document.body,props:{options:o}});createApp(()=>h(SyntenyVue,{options:o})).mount(document.body.appendChild(document.createElement('div')));document.body.append(document.createElement('msa-synteny'));`);
 await writeFile(join(tmp,'vue.html'),'<div id="app"></div><script type="module" src="/vue.ts"></script>');
 await writeFile(join(tmp,'element.html'),'<div id="app"></div><script type="module" src="/element.ts"></script>');
 await writeFile(join(tmp,'vue.ts'),`import {createApp,h,shallowRef} from 'vue';import {AlignmentViewer} from '@nuin/msa-canvas/vue';import {parseAlignment} from '@nuin/msa-canvas';import '@nuin/msa-canvas/style.css';const a=shallowRef(parseAlignment('>a\\nAC\\n>b\\nAT'));createApp(()=>h(AlignmentViewer,{alignment:a.value})).mount('#app');`);
 await writeFile(join(tmp,'element.ts'),`import '@nuin/msa-canvas/element';import {parseAlignment} from '@nuin/msa-canvas';import '@nuin/msa-canvas/style.css';const el=document.createElement('msa-canvas');el.alignment=parseAlignment('>a\\nAC\\n>b\\nAT');document.getElementById('app')!.append(el);`);
-await build({configFile:false,root:tmp,plugins:[svelte()],logLevel:'warn',esbuild:{jsx:'automatic'},build:{outDir:join(tmp,'build'),rollupOptions:{input:{react:join(tmp,'index.html'),svelte:join(tmp,'svelte.html'),vue:join(tmp,'vue.html'),element:join(tmp,'element.html'),genome:join(tmp,'genome.html')}}}});
+await build({configFile:false,root:tmp,plugins:[svelte()],logLevel:'warn',esbuild:{jsx:'automatic'},build:{outDir:join(tmp,'build'),rollupOptions:{input:{react:join(tmp,'index.html'),svelte:join(tmp,'svelte.html'),vue:join(tmp,'vue.html'),element:join(tmp,'element.html'),genome:join(tmp,'genome.html'),synteny:join(tmp,'synteny.html')}}}});
 const assets=await readdir(join(tmp,'build/assets')),built=(await Promise.all(assets.filter(file=>file.endsWith('.js')).map(file=>readFile(join(tmp,'build/assets',file),'utf8')))).join('\n');
 assert.ok(assets.some(file=>/^worker-.*\.js$/.test(file)),'Vite did not emit the module worker as an asset');
 assert.ok(assets.some(file=>/^genome-worker-.*\.js$/.test(file)),'Vite did not emit the genome module worker as an asset');
+assert.ok(assets.some(file=>/^synteny-worker-.*\.js$/.test(file)),'Vite did not emit the synteny module worker as an asset');
+assert.match(built,/customElements\.define\(["']msa-synteny["']/,'The msa-synteny registration was tree-shaken out of the consumer build');
 assert.match(built,/customElements\.define\(["']msa-genome["']/,'The msa-genome registration was tree-shaken out of the consumer build');
 assert.match(built,/customElements\.define\(["']msa-canvas["']/,'The custom element registration was tree-shaken out of the consumer build');
 const serverCode=`import {renderToString} from 'react-dom/server';import {createElement} from 'react';import {AlignmentViewer} from '@nuin/msa-canvas/react';import {parseAlignment} from '@nuin/msa-canvas';import {alignmentViewer} from '@nuin/msa-canvas/svelte';if(!renderToString(createElement(AlignmentViewer,{alignment:parseAlignment('>a\\nAC')})).includes('<div'))throw Error('SSR failed');if(typeof alignmentViewer!=='function')throw Error('Missing action');console.log('Packed React SSR and Svelte action imports pass');
@@ -85,7 +101,12 @@ const {GenomeViewer:GenomeReactViewer}=await import('@nuin/msa-canvas/genome/rea
 if(!renderToString(createElement(GenomeReactViewer,{})).includes('<div')||typeof genomeAction!=='function'||typeof genomeCore.createGenomeViewer!=='function')throw Error('Genome SSR failed');
 if(await renderVue(createSSRApp(()=>h(GenomeVueViewer,{class:'host'})))!=='<div class="host"></div>')throw Error('Genome Vue SSR failed');
 if(typeof MsaGenomeElement!=='function'||typeof customElements!=='undefined')throw Error('Genome element import is not SSR-safe');
-console.log('Packed genome entries import on the server');`;
+console.log('Packed genome entries import on the server');
+const {SyntenyViewer:SyntenyReactViewer}=await import('@nuin/msa-canvas/synteny/react'),{syntenyViewer:syntenyAction}=await import('@nuin/msa-canvas/synteny/svelte'),{SyntenyViewer:SyntenyVueViewer}=await import('@nuin/msa-canvas/synteny/vue'),{MsaSyntenyElement}=await import('@nuin/msa-canvas/synteny/element'),syntenyCore=await import('@nuin/msa-canvas/synteny'),syntenyMsa=await import('@nuin/msa-canvas/synteny/msa');
+if(!renderToString(createElement(SyntenyReactViewer,{})).includes('<div')||typeof syntenyAction!=='function'||typeof syntenyCore.createSyntenyViewer!=='function'||typeof syntenyMsa.openBlock!=='function')throw Error('Synteny SSR failed');
+if(await renderVue(createSSRApp(()=>h(SyntenyVueViewer,{class:'host'})))!=='<div class="host"></div>')throw Error('Synteny Vue SSR failed');
+if(typeof MsaSyntenyElement!=='function'||typeof customElements!=='undefined')throw Error('Synteny element import is not SSR-safe');
+console.log('Packed synteny entries import on the server');`;
 execFileSync('node',['--input-type=module','-e',serverCode],{cwd:tmp,stdio:'inherit'});
 // The "default" condition serves require(esm), which Node runs without a flag from 22.12.
 execFileSync('node',['-e',`const core=require('@nuin/msa-canvas'),pavi=require('@nuin/msa-canvas/pavi');if(core.parseAlignment('>a\\nAC').width!==2||typeof pavi.fromPavi!=='function')throw Error('require() failed');console.log('Packed package loads through require()');`],{cwd:tmp,stdio:'inherit'});
@@ -115,6 +136,16 @@ assert.equal(typeof genomePage.window.MsaGenome?.createGenomeViewer,'function','
 assert.equal(genomePage.window.customElements.get('msa-genome'),genomePage.window.MsaGenome.MsaGenomeElement,'The genome global bundle did not define <msa-genome>');
 assert.ok(genomePage.window.document.getElementById('viewer').querySelector('.ak-genome'),'<msa-genome> did not mount from the global bundle');genomePage.window.close();
 console.log('Packed genome global bundle loads from a plain HTML file and mounts <msa-genome>');
+// The synteny global bundle: same contract as the genome one.
+const synJs=await dist('msa-synteny.global.js');
+assert.ok(!synJs.includes('import.meta')&&synJs.includes('createObjectURL(new Blob(['),'The synteny global bundle must inline its worker and hold no import.meta');
+await writeFile(join(tmp,'synteny-global.html'),`<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="./node_modules/@nuin/msa-canvas/dist/style.inline.css"><script src="./node_modules/@nuin/msa-canvas/dist/msa-synteny.global.js"></script></head><body><msa-synteny id="viewer"></msa-synteny><script>const el=document.getElementById('viewer');el.options={worker:false};</script></body></html>`);
+const synPage=await JSDOM.fromFile(join(tmp,'synteny-global.html'),{url:pathToFileURL(join(tmp,'synteny-global.html')).href,runScripts:'dangerously',resources:'usable',pretendToBeVisual:true,beforeParse(window){window.ResizeObserver=class{observe(){}disconnect(){}};window.HTMLCanvasElement.prototype.getContext=()=>null;}});
+await new Promise(done=>synPage.window.addEventListener('load',done));
+assert.equal(typeof synPage.window.MsaSynteny?.createSyntenyViewer,'function','The synteny global bundle did not set window.MsaSynteny');
+assert.equal(synPage.window.customElements.get('msa-synteny'),synPage.window.MsaSynteny.MsaSyntenyElement,'The synteny global bundle did not define <msa-synteny>');
+assert.ok(synPage.window.document.getElementById('viewer').querySelector('.ak-synteny'),'<msa-synteny> did not mount from the global bundle');synPage.window.close();
+console.log('Packed synteny global bundle loads from a plain HTML file and mounts <msa-synteny>');
 // The same two tags with workers on and workerUrl unset: the bundle must start its inlined worker from a blob URL. jsdom has no Worker, so each blob runs in a node:worker_threads thread; tests/package.spec.ts opens this file in Chromium and WebKit.
 await writeFile(join(tmp,'global-worker.html'),`<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="./node_modules/@nuin/msa-canvas/dist/style.inline.css"><script src="./node_modules/@nuin/msa-canvas/dist/msa-canvas.global.js"></script></head><body><msa-canvas id="viewer"></msa-canvas><script>const el=document.getElementById('viewer');el.options={height:400};el.source='>a\\nAC\\n>b\\nAT';</script></body></html>`);
 let threads;

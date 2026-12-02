@@ -4,7 +4,7 @@ const pkg=JSON.parse(readFileSync('package.json','utf8')),buildScript=readFileSy
 const entries=Object.entries(pkg.exports as Record<string,any>).filter(([,target])=>typeof target==='object'&&/\.js$/.test(target.default));
 const built=buildScript.match(/entryPoints:\[([^\]]+)\]/)![1].split(',').map(s=>s.replace(/['\s]/g,''));
 it('gives every JavaScript entry a types condition first and a default condition, with no import-only entry',()=>{
-  expect(entries.map(([name])=>name)).toEqual(['.','./react','./svelte','./vue','./element','./pavi','./genome','./genome/react','./genome/svelte','./genome/vue','./genome/element']);
+  expect(entries.map(([name])=>name)).toEqual(['.','./react','./svelte','./vue','./element','./pavi','./genome','./genome/react','./genome/svelte','./genome/vue','./genome/element','./synteny','./synteny/react','./synteny/svelte','./synteny/vue','./synteny/element','./synteny/msa']);
   for(const [name,target] of entries){expect(Object.keys(target),name).toEqual(['types','default']);expect(target.types).toBe(target.default.replace(/\.js$/,'.d.ts'));}
   expect(JSON.stringify(pkg.exports)).not.toContain('"import"');
 });
@@ -33,6 +33,14 @@ it('keeps the element registration and the global bundle out of tree shaking',()
 it('marks every framework peer optional and keeps framework entries out of the JSR build',()=>{
   expect(Object.keys(pkg.peerDependencies).sort()).toEqual(['react','svelte','vue']);
   for(const peer of Object.keys(pkg.peerDependencies))expect(pkg.peerDependenciesMeta[peer]).toEqual({optional:true});
-  expect(deno.publish.exclude).toEqual(expect.arrayContaining(['src/element.ts','src/vue.ts','src/global.ts','src/integration.ts','src/genome-integration.ts','src/genome-react.tsx','src/genome-svelte.ts','src/genome-vue.ts','src/genome-element.ts','src/genome-global.ts']));
+  expect(deno.publish.exclude).toEqual(expect.arrayContaining(['src/element.ts','src/vue.ts','src/global.ts','src/integration.ts','src/genome-integration.ts','src/genome-react.tsx','src/genome-svelte.ts','src/genome-vue.ts','src/genome-element.ts','src/genome-global.ts','src/synteny-integration.ts','src/synteny-react.tsx','src/synteny-svelte.ts','src/synteny-vue.ts','src/synteny-element.ts','src/synteny-global.ts']));
 });
 it('publishes the genome worker to JSR',()=>{expect(deno.publish.include).toContain('src/genome-worker.js');});
+it('builds and exports the synteny worker and global bundle',()=>{
+  expect(pkg.exports['./synteny-worker.js']).toBe('./dist/synteny-worker.js');expect(pkg.exports['./msa-synteny.global.js']).toBe('./dist/msa-synteny.global.js');expect(pkg.exports['./svelte/SyntenyViewer.svelte'].svelte).toBe('./dist/svelte/SyntenyViewer.svelte');
+  expect(built).toContain('src/synteny-worker.js');expect(buildScript).toContain("entryPoints:['src/synteny-global.ts'],outfile:'dist/msa-synteny.global.js'");expect(buildScript).toContain('__MSA_SYNTENY_WORKER__');
+  for(const f of ['src/synteny-global.ts','src/synteny-worker.js','src/svelte/SyntenyViewer.svelte'])expect(knip.entry).toContain(f);
+  expect(Object.keys(budget)).toEqual(expect.arrayContaining(['synteny-worker.js','msa-synteny.global.js']));
+  expect(pkg.sideEffects).toEqual(expect.arrayContaining(['./dist/synteny-element.js','./dist/msa-synteny.global.js']));
+  expect(deno.publish.include).toContain('src/synteny-worker.js');
+});

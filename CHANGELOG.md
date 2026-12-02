@@ -29,6 +29,10 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ### Added
 
+- `@nuin/msa-canvas/synteny`: a synteny atlas that draws minimap2 or wfmash PAF, or a prepared `.syn` file, as ribbons between a target contig and its query contigs, with a minimap, a %ID strip, a dot plot, BED tracks, flipping, filters, a URL hash and SVG, PNG and PAF export. Parsing and range reads run in a persistent worker. No runtime dependency. See [Synteny atlas](docs/reference/synteny.md).
+- `msa-canvas synteny prep` writes a `.syn` file from a PAF, and `@nuin/msa-canvas/synteny/msa` opens a record as a two-row alignment from FASTA and `.fai` files.
+- React, Svelte, Vue and custom element wrappers (`./synteny/react`, `./synteny/svelte`, `./synteny/vue`, `./synteny/element`) and the `msa-synteny.global.js` bundle.
+- A synthetic demo at `/examples/synteny/`, `npm run benchmark:synteny` and its measurements in `docs/performance.md`, which lists the 16 ms frame target as missed.
 - `@nuin/msa-canvas/genome`: a virtualized samples by exons matrix of mosdepth depth and joint-VCF genotypes. Gene, sample and cohort strips, depth and genotype modes, sorting, filtering, pinning, TSV and PNG export. Reads mosdepth regions and thresholds files, a wide TSV, GTF or GFF3, PED, and a VCF.gz by tabix or CSI byte range, in a persistent worker, with no runtime dependency. Wrappers: `./genome/react`, `./genome/svelte`, `./svelte/GenomeViewer.svelte`, `./genome/vue`, `./genome/element` (`<msa-genome>`). Script-tag bundle `msa-genome.global.js` (global `MsaGenome`, worker inlined) and `genome-worker.js`. Demo at `/examples/genome/`, `npm run benchmark:genome`, measurements in `docs/performance.md`. See [Genome view](docs/reference/genome.md).
 - `buildTree()` and a **Tree** toolbar button build a neighbor-joining guide tree from p-distances over every row, in the worker, up to 1,000 rows. The tree goes through `setTree`, so rows sort by it.
 - `neighborJoiningTree`, `neighborJoining`, `pDistances`, `MAX_NJ_ROWS` and the `NjTree` type.

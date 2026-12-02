@@ -7,4 +7,6 @@ Actual Chromium captures of Alignment Kit. Reproduce with `npm run dev`, then `n
 - `minimal-embed.png`: the same tRNA dataset with controls, overview, inspector, status, selected tracks and row actions hidden through the public visibility API.
 - `genome-matrix.png`: the synthetic genome view cohort (300 samples, 1,200 exons in 40 genes) at `/examples/genome/`, light theme, with one cell open in the detail panel. The data is synthetic.
 
+- `synteny.png`: the `/examples/synteny/` demo (synthetic data, seed 1) at T1:1,500,000-4,500,000, showing the inversion, the duplication and the gap. Captured from a built demo with a Playwright script, not by `npm run screenshots`.
+
 Dataset snapshots and hashes: `demo/public/alignments.json`. Images show the actual UI; no mockups or compositing.
