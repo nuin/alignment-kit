@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildModel } from '../src/synteny/model';
 import { pickLevel } from '../src/synteny/lod';
 import { queryRows, queryX } from '../src/synteny/layout';
-import { RibbonRenderer, queryBandsH, type RibbonView } from '../src/synteny/renderer';
+import { RibbonRenderer, queryBandsH, BATCH_ABOVE, CHUNK, type RibbonView } from '../src/synteny/renderer';
 import { syntenyColors, opacityFor, idClassOpacity } from '../src/synteny/colors';
 import { chrome } from '../src/genome/colors';
 import { buildIndex } from '../src/synteny/index';
@@ -44,7 +44,7 @@ describe('renderer', () => {
     const rows = queryRows(win, [{ contig: 0, flipped: false, len: 1e6 }], { level: lv }, 'own', 1000, 0, 100);
     const v: RibbonView = { ...view([rec({})]), target: m.target, query: m.query, win, rows, rec: m.rec, level: lv }, r = new RibbonRenderer();
     const c = run(cv => r.ribbons(cv, v, 1000, 100));
-    expect(r.stats.level).toBe(true); expect(r.stats.drawn).toBeLessThanOrEqual(lv.n); expect(bez(c).length).toBe(2 * r.stats.drawn); expect(bez(c).length).toBeLessThan(2 * 20001);
+    expect(r.stats.level).toBe(true); expect(r.stats.drawn).toBeLessThanOrEqual(lv.n); expect(r.stats.fast).toBe(true); expect(c.filter(x => x.fn === 'moveTo').length).toBe(r.stats.drawn); expect(r.stats.drawn).toBeLessThan(20001);
   });
   it('hit returns the record under a point between the tracks and -1 elsewhere', () => {
     const v = view([rec({ tStart: 100, tEnd: 300, qStart: 100, qEnd: 300 }), rec({ tStart: 600, tEnd: 800, qStart: 600, qEnd: 800, line: 2 })]), r = new RibbonRenderer();
@@ -134,6 +134,62 @@ describe('renderer fixes', () => {
     const recs = [rec({}), rec({ strand: -1, tStart: 2000, tEnd: 2100, line: 2 }), rec({ identity: Math.fround(0.5), tStart: 3000, tEnd: 3010, line: 3 })], r = new RibbonRenderer(), v = view(recs, { minId: 0.8, strand: 1 });
     v.win = { contig: 0, start: 0, end: 5000 }; run(cv => r.ribbons(cv, v, 1000, 100)); expect(r.stats.drawn).toBe(1); expect(r.stats.hiddenRecords).toBe(2);
     run(cv => r.ribbons(cv, { ...v, minId: 0, strand: 0 }, 1000, 100)); expect(r.stats.hiddenRecords).toBe(0);
+  });
+});
+describe('batched drawing above the ribbon threshold', () => {
+  const wide = (recs: PafRecord[], o: Partial<RibbonView> = {}) => { const v = view(recs, o), win = { contig: 0, start: 0, end: 500000 }; return { ...v, win, rows: queryRows(win, [{ contig: 0, flipped: false, len: 1e6 }], { rec: v.rec as any }, 'own', 1000, 0, 40), ...o }; };
+  const tiles = (n: number, len: number, o: (i: number) => Partial<PafRecord> = () => ({})) => Array.from({ length: n }, (_, i) => rec({ tStart: i * 200, tEnd: i * 200 + len, qStart: i * 200, qEnd: i * 200 + len, line: i + 1, ...o(i) }));
+  const count = (c: Call[], fn: string) => c.filter(x => x.fn === fn).length;
+  it('keeps one fill per ribbon at or below the threshold', () => {
+    const v = wide(tiles(BATCH_ABOVE, 3000)), r = new RibbonRenderer(), c = run(cv => r.ribbons(cv, v, 1000, 100));
+    expect(r.stats.fast).toBe(false); expect(count(c, 'fill')).toBe(BATCH_ABOVE); expect(count(c, 'beginPath')).toBe(BATCH_ABOVE); expect(bez(c).length).toBe(2 * BATCH_ABOVE);
+  });
+  it('fills one path per style group and CHUNK ribbons above it, keeping the curves', () => {
+    const n = BATCH_ABOVE + 1, v = wide(tiles(n, 3000, i => ({ strand: i % 2 ? -1 : 1 })), { opacity: 'absolute' }), r = new RibbonRenderer(), c = run(cv => r.ribbons(cv, v, 1000, 100));
+    const fills = Math.ceil(Math.ceil(n / 2) / CHUNK) + Math.ceil(Math.floor(n / 2) / CHUNK);
+    expect(r.stats.fast).toBe(true); expect(r.stats.drawn).toBe(n); expect(r.stats.groups).toBe(2);
+    expect(count(c, 'fill')).toBe(fills); expect(count(c, 'beginPath')).toBe(fills); expect(fills).toBeLessThan(n / 10);
+    expect(bez(c)).toHaveLength(2 * n); expect(count(c, 'closePath')).toBe(n);
+  });
+  it('strokes ribbons under 1 px wide at both ends as one segment each, in one path per style', () => {
+    const v = wide(tiles(5, 40), { batchAbove: 1 }), r = new RibbonRenderer(), c = run(cv => r.ribbons(cv, v, 1000, 100));
+    expect(count(c, 'fill')).toBe(0); expect(count(c, 'stroke')).toBe(1); expect(count(c, 'beginPath')).toBe(1); expect(count(c, 'moveTo')).toBe(5); expect(count(c, 'lineTo')).toBe(5); expect(count(c, 'closePath')).toBe(0); expect(bez(c)).toHaveLength(0);
+    const seg = c.filter(x => x.fn === 'moveTo' || x.fn === 'lineTo').map(x => x.args), row = v.rows[0];
+    expect(seg[0][0]).toBeCloseTo(0.04, 6); expect(seg[1][0]).toBeCloseTo(row.offset + 20 * row.scale, 6);
+    const q = run(cv => new RibbonRenderer().ribbons(cv, wide(tiles(5, 40, () => ({ qEnd: 40 + 5000 })), { batchAbove: 1 }), 1000, 100));
+    expect(count(q, 'stroke')).toBe(0); expect(count(q, 'fill')).toBe(1); expect(bez(q)).toHaveLength(10);
+    const lines = run(cv => new RibbonRenderer().ribbons(cv, wide(tiles(5, 40, i => ({ strand: i % 2 ? -1 : 1, source: i === 4 ? 6 : 0 })), { batchAbove: 1 }), 1000, 100));
+    expect(count(lines, 'stroke')).toBe(3); expect(lines.filter(x => x.fn === 'setLineDash' && x.args[0].length).length).toBe(1);
+  });
+  it('splits groups by strand, opacity class and estimate, and merges equal styles', () => {
+    const recs = tiles(8, 3000, i => ({ strand: i % 2 ? -1 : 1, identity: Math.fround(i < 4 ? 0.9995 : 0.9), source: i % 4 > 1 ? 6 : 0 })), r = new RibbonRenderer(), c = run(cv => r.ribbons(cv, wide(recs, { batchAbove: 1, opacity: 'absolute' }), 1000, 100));
+    expect(r.stats.groups).toBe(8); expect(count(c, 'fill')).toBe(8); expect(c.filter(x => x.fn === 'setLineDash' && x.args[0].length).length).toBe(4);
+    const one = new RibbonRenderer(), same = run(cv => one.ribbons(cv, wide(recs.map(x => ({ ...x, identity: Math.fround(0.95), source: 0, strand: 1 })), { batchAbove: 1 }), 1000, 100));
+    expect(one.stats.groups).toBe(1); expect(count(same, 'fill')).toBe(1);
+  });
+  it('groups close opacities together and keeps far ones apart', () => {
+    const near = tiles(3, 3000, i => ({ identity: Math.fround(0.9 + i * 0.0001) })).concat(tiles(1, 3000, () => ({ identity: Math.fround(1) }))), r = new RibbonRenderer();
+    run(cv => r.ribbons(cv, wide(near, { batchAbove: 1 }), 1000, 100)); expect(r.stats.groups).toBe(2);
+  });
+  it('winds every ribbon one way so overlaps in a group do not cancel', () => {
+    const recs = [rec({ tStart: 100, tEnd: 600, qStart: 100, qEnd: 600 }), rec({ tStart: 200, tEnd: 700, qStart: 200, qEnd: 700, line: 2 })];
+    const ends = (v: RibbonView) => run(cv => new RibbonRenderer().ribbons(cv, v, 1000, 100)).filter(x => x.fn === 'moveTo' || x.fn === 'lineTo').map(x => x.args);
+    const twisted = [rec({ tStart: 100, tEnd: 600, qStart: 100, qEnd: 600, strand: -1 })], sign = (v: RibbonView) => { const p = ends(v), q = [p[0], p[1], p[2]]; return Math.sign((q[1][0] - q[0][0]) * (q[2][1] - q[0][1]) - (q[2][0] - q[0][0]) * (q[1][1] - q[0][1])); };
+    const a = wide(recs, { batchAbove: 1 }), c = run(cv => new RibbonRenderer().ribbons(cv, a, 1000, 100)), m = c.filter(x => x.fn === 'moveTo');
+    expect(m).toHaveLength(2); expect(sign(a)).not.toBe(0);
+    // a record whose ends cross reverses the traversal: its first move is followed by the target-side edge
+    const t = wide(twisted, { batchAbove: 1 }), tc = run(cv => new RibbonRenderer().ribbons(cv, t, 1000, 100)), first = tc.filter(x => x.fn === 'moveTo' || x.fn === 'lineTo' || x.fn === 'bezierCurveTo');
+    expect(first[0].fn).toBe('moveTo'); expect(first.filter(x => x.fn === 'bezierCurveTo')).toHaveLength(2);
+  });
+  it('draws hover and selection per ribbon on top of the batches', () => {
+    const v = wide(tiles(6, 3000), { batchAbove: 1, hover: 2, selected: 3 }), r = new RibbonRenderer(), c = run(cv => r.ribbons(cv, v, 1000, 100));
+    expect(count(c, 'fill')).toBe(1 + 2); expect(count(c, 'stroke')).toBe(2); expect(c[c.length - 1].fn).toBe('setLineDash');
+  });
+  it('hatches a batched level group', () => {
+    const recs = Array.from({ length: 30 }, (_, i) => rec({ tStart: i * 40, tEnd: i * 40 + 30, qStart: i * 40, qEnd: i * 40 + 30, line: i + 1 })), m = buildModel(recs), lv = m.lod[0];
+    const rows = queryRows({ contig: 0, start: 0, end: 1200 }, [{ contig: 0, flipped: false, len: 1e6 }], { level: lv }, 'own', 1000, 0, 100), r = new RibbonRenderer();
+    const c = run(cv => r.ribbons(cv, { ...view(recs), win: { contig: 0, start: 0, end: 1200 }, rows, level: lv, batchAbove: 1 }, 1000, 100));
+    expect(r.stats.level).toBe(true); expect(r.stats.fast).toBe(true); expect(count(c, 'fill')).toBe(2 * r.stats.groups); expect(r.stats.records).toBe(lv.count.reduce((x, y) => x + y, 0));
   });
 });
 describe('colors', () => {

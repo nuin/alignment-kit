@@ -43,11 +43,11 @@ const server={httpServer:createServer(async(req,res)=>{
   else{res.writeHead(200,{'content-type':type,'content-length':size,'accept-ranges':'bytes'});createReadStream(file).pipe(res);}
 }).listen(PORT,'127.0.0.1')};
 await new Promise(r=>server.httpServer.once('listening',r));
-const report={date:new Date().toISOString(),environment:{platform:os.platform(),release:os.release(),arch:os.arch(),cpu:os.cpus()[0].model,logicalCpus:os.cpus().length,ramGiB:os.totalmem()/2**30,node:process.version},method:{records:N,contig:`${CONTIG/1e6} Mb`,visibleRibbons:VIEW/SPAN,viewport:{width:1440,height:900},repetitions,panMs:8000,parse:'openSynteny on the PAF text in Node, main thread, no worker; three runs. parse100 is the same on about 100 MiB of PAF with 60-operation CIGAR strings; the worker adds thread start and structured clone of the result.',load:'viewer.load of the file by URL in the module worker plus two animation frames.',redraw:'4 s of setOptions({opacity}) alternating each frame, which redraws every visible ribbon; draw time is the duration of the viewer animation-frame callback, the frame interval is the gap between callbacks.',update:'goto() on a 20 Mb window plus the next animation frame, windows stepped by 7 Mb; not a compositor presentation measurement.',heap:'performance.memory.usedJSHeapSize after load and after panning, Chromium with precise memory info; sampled, not a peak tracker.'},node,results:[]};
+const report={date:new Date().toISOString(),environment:{platform:os.platform(),release:os.release(),arch:os.arch(),cpu:os.cpus()[0].model,logicalCpus:os.cpus().length,ramGiB:os.totalmem()/2**30,node:process.version},method:{records:N,contig:`${CONTIG/1e6} Mb`,visibleRibbons:VIEW/SPAN,viewport:{width:1440,height:900},repetitions,panMs:8000,parse:'openSynteny on the PAF text in Node, main thread, no worker; three runs. parse100 is the same on about 100 MiB of PAF with 60-operation CIGAR strings; the worker adds thread start and structured clone of the result.',load:'viewer.load of the file by URL in the module worker plus two animation frames.',detail:'full forces 20,000 ribbons in the 20 Mb view (detail: "full"), which the benchmark asserts from the readout; auto is the default, which draws level-of-detail bins once a window holds more than 2 entries per pixel of track width.',redraw:'4 s of setOptions({opacity}) alternating each frame, which redraws every visible ribbon; draw time is the duration of the viewer animation-frame callback, the frame interval is the gap between callbacks.',update:'goto() on a 20 Mb window plus the next animation frame, windows stepped by 7 Mb; not a compositor presentation measurement.',heap:'performance.memory.usedJSHeapSize after load and after panning, Chromium with precise memory info; sampled, not a peak tracker.'},node,results:[]};
 const browser=await chromium.launch({args:['--enable-precise-memory-info']});
 try {
   report.environment.browser=browser.version();
-  for(const [kind,file] of [['paf','bench.paf'],['syn','bench.syn']]) {
+  for(const [kind,file,detail] of [['paf','bench.paf','full'],['syn','bench.syn','full'],['paf','bench.paf','auto'],['syn','bench.syn','auto']]) {
     const page=await browser.newPage({viewport:report.method.viewport}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.goto(`http://127.0.0.1:${PORT}/scripts/synteny-benchmark.html`);
@@ -55,15 +55,15 @@ try {
     const runs=[];
     for(let run=0;run<=repetitions;run++) {
       await page.evaluate(()=>window.synBench.dispose());
-      const loadMs=await page.evaluate(u=>window.synBench.load(u),`/${file}`),heapLoad=await page.evaluate(()=>window.synBench.heapMiB());
-      const shown=await page.evaluate(r=>window.synBench.show(r),`T:1-${VIEW}`);if(shown!==VIEW/SPAN)throw new Error(`${kind}: redraw view shows ${shown} ribbons, expected ${VIEW/SPAN}`);
+      const loadMs=await page.evaluate(a=>window.synBench.load(...a),[`/${file}`,detail]),heapLoad=await page.evaluate(()=>window.synBench.heapMiB());
+      const shown=await page.evaluate(r=>window.synBench.show(r),`T:1-${VIEW}`),readout=await page.evaluate(()=>window.synBench.readout());if(detail==='full'&&shown!==VIEW/SPAN)throw new Error(`${kind}: redraw view shows ${shown} ribbons, expected ${VIEW/SPAN}`);if(detail==='auto'&&!/ records in [\d,]+ bins/.test(readout))throw new Error(`${kind}: default view reads "${readout}"`);
       const red=await page.evaluate(ms=>window.synBench.redraw(ms),4000),pan=await page.evaluate(a=>window.synBench.pan(...a),[report.method.panMs,VIEW,7e6,'T',CONTIG]),heapPan=await page.evaluate(()=>window.synBench.heapMiB());
       if(errors.length)throw new Error(errors.join('\n'));
       const warn=await page.evaluate(()=>document.querySelector('.ak-synteny-warn')?.textContent??'');if(/skipped|not loaded/.test(warn))throw new Error(`${kind}: ${warn}`);
-      console.log(`${kind}: ${run?'run '+run:'warm-up'} load ${loadMs.toFixed(0)} ms; draw p50 ${red.drawP50Ms.toFixed(1)} p95 ${red.drawP95Ms.toFixed(1)} ms, frame interval p95 ${red.intervalP95Ms.toFixed(1)} ms; update p50 ${pan.p50Ms.toFixed(1)} ms p95 ${pan.p95Ms.toFixed(1)} ms over ${pan.updates}; heap ${heapLoad.toFixed(0)}/${heapPan.toFixed(0)} MiB`);
-      if(run)runs.push({loadMs,...pan,...red,heapAfterLoadMiB:heapLoad,heapAfterPanMiB:heapPan});
+      console.log(`${kind} ${detail}: ${run?'run '+run:'warm-up'} load ${loadMs.toFixed(0)} ms; draw p50 ${red.drawP50Ms.toFixed(1)} p95 ${red.drawP95Ms.toFixed(1)} ms, frame interval p95 ${red.intervalP95Ms.toFixed(1)} ms; update p50 ${pan.p50Ms.toFixed(1)} ms p95 ${pan.p95Ms.toFixed(1)} ms over ${pan.updates}; heap ${heapLoad.toFixed(0)}/${heapPan.toFixed(0)} MiB`);
+      if(run)runs.push({loadMs,...pan,...red,readout:readout.split(' | ').slice(1).join(' | '),heapAfterLoadMiB:heapLoad,heapAfterPanMiB:heapPan});
     }
-    report.results.push({format:kind,runs});await page.close();
+    report.results.push({format:kind,detail,runs});await page.close();
   }
   await writeFile(output,JSON.stringify(report,null,2)+'\n');console.log(`Parse 100 MiB (${node.parse100.records} records) ${node.parse100.ms.map(x=>x.toFixed(0))} ms; parse ${node.parseMs.map(x=>x.toFixed(0))} ms; prep ${node.prepMs.toFixed(0)} ms; .syn ${node.synMiB.toFixed(1)} MiB from ${node.pafMiB.toFixed(1)} MiB PAF\nReport: ${output}`);
 } finally {rmSync(tmp,{recursive:true,force:true});await browser.close();await new Promise((resolve,reject)=>server.httpServer.close(e=>e?reject(e):resolve()));}

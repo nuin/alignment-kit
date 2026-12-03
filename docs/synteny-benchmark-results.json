@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-02T14:37:04.945Z",
+  "date": "2026-12-03T01:26:26.192Z",
   "environment": {
     "platform": "darwin",
     "release": "27.0.0",
@@ -22,111 +22,222 @@
     "panMs": 8000,
     "parse": "openSynteny on the PAF text in Node, main thread, no worker; three runs. parse100 is the same on about 100 MiB of PAF with 60-operation CIGAR strings; the worker adds thread start and structured clone of the result.",
     "load": "viewer.load of the file by URL in the module worker plus two animation frames.",
+    "detail": "full forces 20,000 ribbons in the 20 Mb view (detail: \"full\"), which the benchmark asserts from the readout; auto is the default, which draws level-of-detail bins once a window holds more than 2 entries per pixel of track width.",
     "redraw": "4 s of setOptions({opacity}) alternating each frame, which redraws every visible ribbon; draw time is the duration of the viewer animation-frame callback, the frame interval is the gap between callbacks.",
     "update": "goto() on a 20 Mb window plus the next animation frame, windows stepped by 7 Mb; not a compositor presentation measurement.",
     "heap": "performance.memory.usedJSHeapSize after load and after panning, Chromium with precise memory info; sampled, not a peak tracker."
   },
   "node": {
-    "heapBefore": 170097288,
+    "heapBefore": 170382128,
     "parseMs": [
-      1018.45975,
-      1030.31525,
-      1051.7513749999998
+      1033.328,
+      1014.9207500000002,
+      1046.656042
     ],
     "parse100": {
-      "records": 415878,
-      "mib": 100.00023078918457,
+      "records": 412632,
+      "mib": 100.00012302398682,
       "ms": [
-        1994.8181249999998,
-        1905.8274579999998,
-        1919.6192919999994
+        1955.7175409999995,
+        1960.2061670000003,
+        1921.8182909999996
       ]
     },
-    "rssMiB": 1278.3940658569336,
-    "prepMs": 1456.911791999999,
+    "rssMiB": 1276.737564086914,
+    "prepMs": 1472.594083,
     "pafMiB": 48.16293716430664,
     "synMiB": 9.348448753356934
   },
   "results": [
     {
       "format": "paf",
+      "detail": "full",
       "runs": [
         {
-          "loadMs": 989.3000000715256,
-          "p50Ms": 67.60000002384186,
-          "p95Ms": 71.20000004768372,
-          "updates": 118,
-          "drawP50Ms": 6.5,
-          "drawP95Ms": 7.200000047683716,
-          "intervalP95Ms": 67.70000000000073,
-          "frames": 62,
-          "heapAfterLoadMiB": 70.26464939117432,
-          "heapAfterPanMiB": 83.96203136444092
+          "loadMs": 994.7999999523163,
+          "p50Ms": 14,
+          "p95Ms": 15.799999952316284,
+          "updates": 562,
+          "drawP50Ms": 2.200000047683716,
+          "drawP95Ms": 2.399999976158142,
+          "intervalP95Ms": 8.400000000001455,
+          "intervalP50Ms": 8.300000000001091,
+          "frames": 481,
+          "readout": "20000 ribbons",
+          "heapAfterLoadMiB": 51.505879402160645,
+          "heapAfterPanMiB": 36.586185455322266
         },
         {
-          "loadMs": 985.5999999046326,
-          "p50Ms": 67.79999995231628,
-          "p95Ms": 71.89999997615814,
-          "updates": 118,
-          "drawP50Ms": 6.5,
-          "drawP95Ms": 7,
-          "intervalP95Ms": 75,
-          "frames": 62,
-          "heapAfterLoadMiB": 85.66927433013916,
-          "heapAfterPanMiB": 84.01869106292725
+          "loadMs": 997.4000000953674,
+          "p50Ms": 14.299999952316284,
+          "p95Ms": 16.299999952316284,
+          "updates": 550,
+          "drawP50Ms": 2.299999952316284,
+          "drawP95Ms": 2.4000000953674316,
+          "intervalP95Ms": 8.5,
+          "intervalP50Ms": 8.30000000000291,
+          "frames": 480,
+          "readout": "20000 ribbons",
+          "heapAfterLoadMiB": 38.66531848907471,
+          "heapAfterPanMiB": 20.14434051513672
         },
         {
-          "loadMs": 956.7000000476837,
-          "p50Ms": 68,
-          "p95Ms": 71.19999992847443,
-          "updates": 118,
-          "drawP50Ms": 6.399999976158142,
-          "drawP95Ms": 7,
-          "intervalP95Ms": 73.90000000000146,
-          "frames": 61,
-          "heapAfterLoadMiB": 85.72271060943604,
-          "heapAfterPanMiB": 87.2264814376831
+          "loadMs": 1026.6000000238419,
+          "p50Ms": 14.299999952316284,
+          "p95Ms": 16.09999990463257,
+          "updates": 553,
+          "drawP50Ms": 2.299999952316284,
+          "drawP95Ms": 2.399999976158142,
+          "intervalP95Ms": 8.60000000000582,
+          "intervalP50Ms": 8.30000000000291,
+          "frames": 480,
+          "readout": "20000 ribbons",
+          "heapAfterLoadMiB": 22.22277545928955,
+          "heapAfterPanMiB": 87.52304458618164
         }
       ]
     },
     {
       "format": "syn",
+      "detail": "full",
       "runs": [
         {
-          "loadMs": 77,
-          "p50Ms": 66.80000007152557,
-          "p95Ms": 69.60000002384186,
-          "updates": 120,
-          "drawP50Ms": 6.600000023841858,
-          "drawP95Ms": 7.200000047683716,
-          "intervalP95Ms": 74.79999999999927,
-          "frames": 62,
-          "heapAfterLoadMiB": 27.238551139831543,
-          "heapAfterPanMiB": 72.97680187225342
+          "loadMs": 31.399999976158142,
+          "p50Ms": 14.399999976158142,
+          "p95Ms": 16,
+          "updates": 550,
+          "drawP50Ms": 2.299999952316284,
+          "drawP95Ms": 2.5,
+          "intervalP95Ms": 8.400000000001455,
+          "intervalP50Ms": 8.300000000001091,
+          "frames": 481,
+          "readout": "20000 ribbons",
+          "heapAfterLoadMiB": 35.467519760131836,
+          "heapAfterPanMiB": 87.60036849975586
         },
         {
-          "loadMs": 74.20000004768372,
-          "p50Ms": 67.19999992847443,
-          "p95Ms": 69.5,
-          "updates": 119,
-          "drawP50Ms": 6.5,
-          "drawP95Ms": 6.899999976158142,
-          "intervalP95Ms": 67.10000000000218,
-          "frames": 62,
-          "heapAfterLoadMiB": 75.14743900299072,
-          "heapAfterPanMiB": 89.038161277771
+          "loadMs": 28.799999952316284,
+          "p50Ms": 14.600000023841858,
+          "p95Ms": 16.200000047683716,
+          "updates": 541,
+          "drawP50Ms": 2.299999952316284,
+          "drawP95Ms": 2.5,
+          "intervalP95Ms": 9,
+          "intervalP50Ms": 8.299999999999272,
+          "frames": 480,
+          "readout": "20000 ribbons",
+          "heapAfterLoadMiB": 88.2391529083252,
+          "heapAfterPanMiB": 93.48625183105469
         },
         {
-          "loadMs": 73.59999990463257,
-          "p50Ms": 66.89999997615814,
-          "p95Ms": 70.39999997615814,
-          "updates": 120,
-          "drawP50Ms": 6.5,
-          "drawP95Ms": 7.199999928474426,
-          "intervalP95Ms": 67.90000000000146,
-          "frames": 62,
-          "heapAfterLoadMiB": 60.58510684967041,
-          "heapAfterPanMiB": 63.538825035095215
+          "loadMs": 31.799999952316284,
+          "p50Ms": 14.399999976158142,
+          "p95Ms": 15.799999952316284,
+          "updates": 549,
+          "drawP50Ms": 2.299999952316284,
+          "drawP95Ms": 2.399999976158142,
+          "intervalP95Ms": 8.400000000001455,
+          "intervalP50Ms": 8.30000000000291,
+          "frames": 481,
+          "readout": "20000 ribbons",
+          "heapAfterLoadMiB": 2.832460403442383,
+          "heapAfterPanMiB": 34.01380157470703
+        }
+      ]
+    },
+    {
+      "format": "paf",
+      "detail": "auto",
+      "runs": [
+        {
+          "loadMs": 1024.5,
+          "p50Ms": 22.800000071525574,
+          "p95Ms": 23.899999976158142,
+          "updates": 350,
+          "drawP50Ms": 0.7999999523162842,
+          "drawP95Ms": 0.8999999761581421,
+          "intervalP95Ms": 25.200000000000728,
+          "intervalP50Ms": 16.80000000000291,
+          "frames": 198,
+          "readout": "20,000 records in 1,313 bins; zoom in for detail",
+          "heapAfterLoadMiB": 43.436768531799316,
+          "heapAfterPanMiB": 46.51082992553711
+        },
+        {
+          "loadMs": 993.1000000238419,
+          "p50Ms": 22.700000047683716,
+          "p95Ms": 23.799999952316284,
+          "updates": 352,
+          "drawP50Ms": 0.7999999523162842,
+          "drawP95Ms": 0.8999999761581421,
+          "intervalP95Ms": 25.100000000002183,
+          "intervalP50Ms": 16.799999999999272,
+          "frames": 198,
+          "readout": "20,000 records in 1,313 bins; zoom in for detail",
+          "heapAfterLoadMiB": 48.7439546585083,
+          "heapAfterPanMiB": 40.219303131103516
+        },
+        {
+          "loadMs": 996.2000000476837,
+          "p50Ms": 22.799999952316284,
+          "p95Ms": 23.800000071525574,
+          "updates": 351,
+          "drawP50Ms": 0.7000000476837158,
+          "drawP95Ms": 0.8000000715255737,
+          "intervalP95Ms": 25.099999999998545,
+          "intervalP50Ms": 17,
+          "frames": 195,
+          "readout": "20,000 records in 1,313 bins; zoom in for detail",
+          "heapAfterLoadMiB": 42.79749774932861,
+          "heapAfterPanMiB": 33.220130920410156
+        }
+      ]
+    },
+    {
+      "format": "syn",
+      "detail": "auto",
+      "runs": [
+        {
+          "loadMs": 91.80000007152557,
+          "p50Ms": 21.100000023841858,
+          "p95Ms": 22.399999976158142,
+          "updates": 376,
+          "drawP50Ms": 0.5,
+          "drawP95Ms": 0.6000000238418579,
+          "intervalP95Ms": 25.100000000000364,
+          "intervalP50Ms": 16.700000000000728,
+          "frames": 199,
+          "readout": "20,000 records in 1,313 bins; zoom in for detail",
+          "heapAfterLoadMiB": 10.047148704528809,
+          "heapAfterPanMiB": 14.604376792907715
+        },
+        {
+          "loadMs": 27.899999976158142,
+          "p50Ms": 21.100000023841858,
+          "p95Ms": 22,
+          "updates": 377,
+          "drawP50Ms": 0.5,
+          "drawP95Ms": 0.6000000238418579,
+          "intervalP95Ms": 25.099999999998545,
+          "intervalP50Ms": 16.900000000001455,
+          "frames": 199,
+          "readout": "20,000 records in 1,313 bins; zoom in for detail",
+          "heapAfterLoadMiB": 8.840375900268555,
+          "heapAfterPanMiB": 19.238523483276367
+        },
+        {
+          "loadMs": 31.200000047683716,
+          "p50Ms": 21.299999952316284,
+          "p95Ms": 22,
+          "updates": 375,
+          "drawP50Ms": 0.5,
+          "drawP95Ms": 0.5,
+          "intervalP95Ms": 25.30000000000291,
+          "intervalP50Ms": 16.700000000004366,
+          "frames": 200,
+          "readout": "20,000 records in 1,313 bins; zoom in for detail",
+          "heapAfterLoadMiB": 2.941455841064453,
+          "heapAfterPanMiB": 16.410053253173828
         }
       ]
     }

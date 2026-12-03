@@ -1,13 +1,13 @@
 import { createSyntenyViewer } from '../src/synteny';
 import type { SyntenyViewer } from '../src/synteny/viewer';
 import '../src/style.css';
-declare global {interface Window {synBench:{load(url:string):Promise<number>;pan(ms:number,span:number,step:number,contig:string,len:number):Promise<{p50Ms:number;p95Ms:number;updates:number}>;show(region:string):Promise<number>;redraw(ms:number):Promise<{drawP50Ms:number;drawP95Ms:number;intervalP95Ms:number;frames:number}>;heapMiB():number;dispose():void}}}
+declare global {interface Window {synBench:{load(url:string,detail?:'auto'|'full',batchAbove?:number):Promise<number>;readout():string;pan(ms:number,span:number,step:number,contig:string,len:number):Promise<{p50Ms:number;p95Ms:number;updates:number}>;show(region:string):Promise<number>;redraw(ms:number):Promise<{intervalP50Ms:number;drawP50Ms:number;drawP95Ms:number;intervalP95Ms:number;frames:number}>;heapMiB():number;dispose():void}}}
 let viewer:SyntenyViewer|undefined;
 const raf0=requestAnimationFrame.bind(window),frame=()=>new Promise<number>(r=>raf0(r));
 const host=()=>document.getElementById('host')!;
 window.synBench={
-  async load(url){
-    host().textContent='';viewer=createSyntenyViewer(host(),{hash:false});
+  async load(url,detail='full',batchAbove){
+    host().textContent='';viewer=createSyntenyViewer(host(),{hash:false,detail,...batchAbove===undefined?{}:{batchAbove}});
     const t=performance.now();await viewer.load({alignments:{url},targetName:'T',queryName:'Q'});await frame();await frame();return performance.now()-t;
   },
   /** One update is goto() on a new window of `span` bases plus the next animation frame. Window position steps by `step` bases. */
@@ -25,8 +25,9 @@ window.synBench={
     let last=await frame(),i=0;const t0=last;
     try{while(last-t0<ms){viewer!.setOptions({opacity:i++%2?'relative':'absolute'});const now=await frame();dts.push(now-last);last=now;}}finally{window.requestAnimationFrame=orig;}
     const q=(a:number[],p:number)=>{a.sort((x,y)=>x-y);return a[Math.floor(a.length*p)]??0;};
-    return {drawP50Ms:q(durs,0.5),drawP95Ms:q(durs,0.95),intervalP95Ms:q(dts,0.95),frames:dts.length};
+    return {drawP50Ms:q(durs,0.5),drawP95Ms:q(durs,0.95),intervalP95Ms:q(dts,0.95),intervalP50Ms:q(dts,0.5),frames:dts.length};
   },
+  readout(){return document.querySelector('.ak-synteny-readout')?.textContent??'';},
   heapMiB(){return ((performance as any).memory?.usedJSHeapSize??0)/2**20;},
   dispose(){viewer?.destroy();viewer=undefined;host().textContent='';}
 };

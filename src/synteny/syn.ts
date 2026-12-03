@@ -222,17 +222,17 @@ export class SynReader {
     return L;
   }
   /** Records or a detail level for a window on one side; `max` caps the records returned and hidden counts those left out. */
-  async window(side: 't' | 'q', contig: number, start: number, end: number, max = 20000): Promise<SynWindow> {
-    if (side === 'q') return this.qWindow(contig, start, end, max);
+  async window(side: 't' | 'q', contig: number, start: number, end: number, max = 20000, fit = max): Promise<SynWindow> {
+    const cap = Math.min(max, fit); if (side === 'q') return this.qWindow(contig, start, end, max);
     const es = this.of(1).filter(e => cand(e, contig, start, end)), hasLod = this.header.levels.length > 0, hit: { r: Records; i: number }[] = [];
-    for (let b = 0; b < es.length && !(hasLod && hit.length > max); b += 16) {
+    for (let b = 0; b < es.length && !(hasLod && hit.length > cap); b += 16) {
       const part = es.slice(b, b + 16), raws = await this.load(part);
       part.forEach((e, k) => { const r = recOf(raws[k], e.count, this.header); for (let i = 0; i < e.count; i++) if (r.tc[i] === contig && r.ts[i] < end && r.te[i] > start) hit.push({ r, i }); });
     }
-    if (hit.length <= max) return { level: null, rec: take(hit), hidden: 0 };
+    if (hit.length <= cap || !hasLod && hit.length <= max) return { level: null, rec: take(hit), hidden: 0 };
     if (!hasLod) return { level: null, rec: take(hit.slice(0, max)), hidden: hit.length - max };
     let pick = await this.lodPart(0, contig, start, end);
-    for (let l = 1; l < this.header.levels.length; l++) { const L = await this.lodPart(l, contig, start, end); if (L.n <= max) pick = L; else break; }
+    for (let l = 1; l < this.header.levels.length; l++) { const L = await this.lodPart(l, contig, start, end); if (L.n <= cap) pick = L; else break; }
     return { level: pick, rec: null, hidden: 0 };
   }
   private async qWindow(contig: number, start: number, end: number, max: number): Promise<SynWindow> {

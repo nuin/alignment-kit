@@ -66,8 +66,8 @@ export class SyntenyWorker {
     return this.job<OpenResult>('open', 'open', { sources: this.enabled ? workerSources(s) : s, net: workerNet(this.net) }, (p) => openSynteny(s, this.ses, this.net, p), onProgress, true);
   }
   /** `replace: false` runs under its own key: it neither cancels nor is cancelled by the viewer's window refresh. For a one-off read such as an export. */
-  window(side: 't' | 'q', contig: number, start: number, end: number, max = 20000, replace = true): Promise<Win> {
-    return this.job<Win>('query', replace ? `query:${side}` : `query:${side}:once`, { side, contig, start, end, max }, () => windowOf(this.ses, side, contig, start, end, max), undefined, replace);
+  window(side: 't' | 'q', contig: number, start: number, end: number, max = 20000, replace = true, fit = max): Promise<Win> {
+    return this.job<Win>('query', replace ? `query:${side}` : `query:${side}:once`, { side, contig, start, end, max, fit }, () => windowOf(this.ses, side, contig, start, end, max, fit), undefined, replace);
   }
   summary(): Promise<PairSummary> { return this.job<PairSummary>('summary', 'summary', {}, () => summaryOf(this.ses)); }
   cigar(line: number): Promise<{ cg?: string; cs?: string } | null> { return this.job('cigar', 'cigar', { line }, () => cigarOf(this.ses, line)); }

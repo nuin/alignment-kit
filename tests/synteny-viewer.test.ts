@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSyntenyViewer, type SyntenyViewer } from '../src/synteny/viewer';
-import { ribbonList } from '../src/synteny/renderer';
+import { ribbonList, RibbonRenderer } from '../src/synteny/renderer';
+import { DotPlotRenderer } from '../src/synteny/dotplot';
 const row = (q: string, qs: number, qe: number, st: string, t: string, ts: number, te: number, i: number) => [q, 200000, qs, qe, st, t, 200000, ts, te, 70, 80, 60, 'tp:A:P', `cg:Z:${te - ts}M`, `NM:i:${i}`].join('\t');
 const paf = [
   ...Array.from({ length: 8 }, (_, i) => row('q1', i * 10000, i * 10000 + 8000, '+', 'chr1', i * 10000, i * 10000 + 8000, 10)),
@@ -115,9 +116,28 @@ describe('SyntenyViewer', () => {
     const { v, el } = await mk(); await tick(); expect(el.querySelector('.ak-synteny-readout')!.textContent).toContain('10 ribbons');
     v.setFilters({ strand: 1 }); await tick(); expect(el.querySelector('.ak-synteny-readout')!.textContent).toContain('2 records hidden by filters'); v.destroy();
   });
+  it('switches to bins by ribbons per pixel, with detail full and max as bounds', async () => {
+    // jsdom has no layout, so the track is 800 px: 1,600 entries at 2 per pixel
+    const text = Array.from({ length: 3000 }, (_, i) => row('q1', i * 20, i * 20 + 15, '+', 'chr1', i * 20, i * 20 + 15, 0)).join('\n') + '\n', s = { ...src, alignments: { text } };
+    const read = async (o = {}) => { const { v, el } = await mk(o, s); await tick(); const t = el.querySelector('.ak-synteny-readout')!.textContent!; v.destroy(); return t; };
+    expect(await read()).toMatch(/3,000 records in [\d,]+ bins/);
+    expect(await read({ detail: 'full' })).toContain('3000 ribbons');
+    expect(await read({ ribbonsPerPx: 4 })).toContain('3000 ribbons');
+    expect(await read({ ribbonsPerPx: 1 })).toMatch(/3,000 records in [\d,]+ bins/);
+    const { v, el } = await mk({ detail: 'full' }, s); await tick(); v.setOptions({ detail: 'auto' }); await tick();
+    expect(el.querySelector('.ak-synteny-readout')!.textContent).toMatch(/records in [\d,]+ bins/); v.destroy();
+  });
+  it('redraws the minimap, strip and dot plot only when their inputs change', async () => {
+    const { v } = await mk(), mm = vi.spyOn(RibbonRenderer.prototype, 'minimap'), st = vi.spyOn(RibbonRenderer.prototype, 'idStrip'), rb = vi.spyOn(RibbonRenderer.prototype, 'ribbons'), dp = vi.spyOn(DotPlotRenderer.prototype, 'draw');
+    await tick(); const n = [mm, st, rb, dp].map(f => f.mock.calls.length); v.setOptions({ opacity: 'absolute' }); await tick(); v.setOptions({ opacity: 'relative' }); await tick();
+    expect(rb.mock.calls.length).toBeGreaterThan(n[2]); expect([mm, st, dp].map(f => f.mock.calls.length)).toEqual([n[0], n[1], n[3]]);
+    await v.goto('chr1:1-100000'); await tick(); expect(mm.mock.calls.length).toBeGreaterThan(n[0]); expect(st.mock.calls.length).toBeGreaterThan(n[1]); expect(dp.mock.calls.length).toBeGreaterThan(n[3]);
+    v.setOptions({ palette: 'colorblind' }); await tick(); const m2 = mm.mock.calls.length; v.setOptions({ palette: 'default' }); await tick(); expect(mm.mock.calls.length).toBeGreaterThan(m2);
+    vi.restoreAllMocks(); v.destroy();
+  });
   it('shows level-of-detail bins and a query contig cap', async () => {
     const big = Array.from({ length: 21000 }, (_, i) => row('q1', i * 5, i * 5 + 4, '+', 'chr1', i * 5, i * 5 + 4, 0)).join('\n') + '\n';
-    const { v, el } = await mk({}, { ...src, alignments: { text: big } }); await tick(); expect(el.querySelector('.ak-synteny-readout')!.textContent).toContain('records in bins'); v.destroy();
+    const { v, el } = await mk({}, { ...src, alignments: { text: big } }); await tick(); expect(el.querySelector('.ak-synteny-readout')!.textContent).toMatch(/21,000 records in [\d,]+ bins; zoom in/); v.destroy();
     const many = Array.from({ length: 33 }, (_, i) => row('q' + i, 0, 100, '+', 'chr1', i * 100, i * 100 + 100, 0)).join('\n') + '\n';
     const w = await mk({}, { ...src, alignments: { text: many } }); await tick(); expect(w.el.querySelector('.ak-synteny-readout')!.textContent).toContain('3 query contigs not shown'); w.v.destroy();
   });
