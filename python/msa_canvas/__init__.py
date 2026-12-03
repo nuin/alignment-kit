@@ -3,7 +3,7 @@
 from .html import PLACEHOLDER, escape_json, fill_template, to_html
 from .wire import WIRE_FORMAT, WIRE_VERSION, read_alignment, to_wire
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __all__ = [
     "PLACEHOLDER",
     "WIRE_FORMAT",

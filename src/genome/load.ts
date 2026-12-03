@@ -6,7 +6,9 @@ import {parseVcfHeader,parseVcfLines,type VcfHeader,type VariantBlock} from './v
 import {buildCohort} from './cohort';
 import {normContig} from './contigs';
 import type {Cohort,SampleInput} from './types';
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export interface CoverageEntry{name?:string;regions:GenomeInput;thresholds?:GenomeInput}
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export interface GenomeSources{coverage:CoverageEntry[]|FileList|GenomeInput;targets?:GenomeInput;genes?:GenomeInput;variants?:{vcf:GenomeInput;index?:GenomeInput};pedigree?:GenomeInput;fetchInit?:RequestInit;/** Origins besides the page's that also receive `fetchInit`. */allowOrigins?:string[];/** Set by the viewer for the worker. */pageOrigin?:string}
 export interface VariantResult{block:VariantBlock;total:number;warnings:string[]}
 interface Vcf{header:VcfHeader;src?:ByteSource;index?:TabixIndex;lines?:string[]}

@@ -1,0 +1,105 @@
+{
+  "name": "@nuin/synteny-canvas",
+  "version": "0.7.0",
+  "type": "module",
+  "description": "A canvas-rendered synteny atlas with ribbons, dot plot and BED tracks over PAF or .syn files, for JavaScript, React, Svelte, Vue and Web Components",
+  "files": [
+    "dist",
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "synteny-canvas": "bin/synteny-canvas.mjs"
+  },
+  "unpkg": "./dist/synteny-canvas.global.js",
+  "jsdelivr": "./dist/synteny-canvas.global.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
+    "./svelte": {
+      "types": "./dist/svelte.d.ts",
+      "default": "./dist/svelte.js"
+    },
+    "./vue": {
+      "types": "./dist/vue.d.ts",
+      "default": "./dist/vue.js"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "default": "./dist/element.js"
+    },
+    "./msa": {
+      "types": "./dist/msa.d.ts",
+      "default": "./dist/msa.js"
+    },
+    "./synteny-worker.js": "./dist/synteny-worker.js",
+    "./synteny-canvas.global.js": "./dist/synteny-canvas.global.js",
+    "./style.css": "./dist/style.css"
+  },
+  "sideEffects": [
+    "**/*.css",
+    "./dist/element.js",
+    "./dist/synteny-worker.js",
+    "./dist/synteny-canvas.global.js"
+  ],
+  "peerDependencies": {
+    "react": ">=18",
+    "svelte": "^5.0.0",
+    "vue": "^3.3.0",
+    "@nuin/msa-canvas": ">=0.7.0 <1"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    },
+    "@nuin/msa-canvas": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nuin/alignment-kit.git",
+    "directory": "packages/synteny-canvas"
+  },
+  "homepage": "https://bioinformat.org/synteny-canvas",
+  "bugs": {
+    "url": "https://github.com/nuin/alignment-kit/issues"
+  },
+  "keywords": [
+    "synteny",
+    "paf",
+    "minimap2",
+    "wfmash",
+    "pangenome",
+    "genome-alignment",
+    "canvas",
+    "react",
+    "svelte",
+    "vue",
+    "web-components",
+    "custom-element",
+    "bioinformatics"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

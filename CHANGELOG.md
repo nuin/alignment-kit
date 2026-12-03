@@ -25,10 +25,21 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 `removeRows()` gives the alignment a new ID, so a state saved before the removal no longer applies.
 
-## Unreleased
+## 0.7.0 (2026-12-02)
+
+### Changes that can affect existing code
+
+- Three packages now release together at one version: `@nuin/msa-canvas`, `@nuin/genome-canvas` and `@nuin/synteny-canvas`. The last two are npm only, have no runtime dependencies and do not depend on `@nuin/msa-canvas`.
+- `@nuin/msa-canvas/genome`, `/genome/react`, `/genome/svelte`, `/genome/vue`, `/genome/element`, `/svelte/GenomeViewer.svelte`, `/genome-worker.js` and `msa-genome.global.js` are deprecated. Replacements: `@nuin/genome-canvas`, `/react`, `/svelte`, `/vue`, `/element`, `/svelte/GenomeViewer.svelte`, `/genome-worker.js` and `genome-canvas.global.js`.
+- `@nuin/msa-canvas/synteny`, `/synteny/react`, `/synteny/svelte`, `/synteny/vue`, `/synteny/element`, `/synteny/msa`, `/svelte/SyntenyViewer.svelte`, `/synteny-worker.js` and `msa-synteny.global.js` are deprecated. Replacements: `@nuin/synteny-canvas`, `/react`, `/svelte`, `/vue`, `/element`, `/msa`, `/synteny-worker.js` and `synteny-canvas.global.js`. The Svelte component has no counterpart; use the `syntenyViewer` action.
+- The deprecated paths work unchanged in 0.7.0 and are removed in 0.8.0. Their exports carry `@deprecated` JSDoc that names the new package. The global names (`MsaGenome`, `MsaSynteny`) and the element names (`<msa-genome>`, `<msa-synteny>`) do not change.
+- `msa-canvas synteny prep` prints a deprecation line on stderr and otherwise works as before. `npx synteny-canvas prep` writes the same `.syn` bytes.
+- `openBlock` takes any object with a `setAlignment(alignment)` method as its third argument (the `BlockTarget` type) in place of an `AlignmentViewer`. An `AlignmentViewer` still fits.
 
 ### Added
 
+- `@nuin/genome-canvas` and `@nuin/synteny-canvas`, with the entries `.`, `./react`, `./svelte`, `./vue`, `./element`, a worker, a script-tag bundle and `./style.css` each. `@nuin/genome-canvas` also has `./svelte/GenomeViewer.svelte`; `@nuin/synteny-canvas` has `./msa` and the `synteny-canvas prep` command, and lists `@nuin/msa-canvas` as an optional peer. Each `style.css` holds the shared tokens and that view's rules only.
+- `npm run build:packages`, gzip budgets per package in `packages/*/size-budget.json`, and `scripts/check-packages.mjs`, which installs each packed tarball alone into a consumer.
 - `@nuin/msa-canvas/synteny`: a synteny atlas that draws minimap2 or wfmash PAF, or a prepared `.syn` file, as ribbons between a target contig and its query contigs, with a minimap, a %ID strip, a dot plot, BED tracks, flipping, filters, a URL hash and SVG, PNG and PAF export. Parsing and range reads run in a persistent worker. No runtime dependency. See [Synteny atlas](docs/reference/synteny.md).
 - `msa-canvas synteny prep` writes a `.syn` file from a PAF, and `@nuin/msa-canvas/synteny/msa` opens a record as a two-row alignment from FASTA and `.fai` files.
 - React, Svelte, Vue and custom element wrappers (`./synteny/react`, `./synteny/svelte`, `./synteny/vue`, `./synteny/element`) and the `msa-synteny.global.js` bundle.

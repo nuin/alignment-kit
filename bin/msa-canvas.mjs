@@ -22,8 +22,10 @@ and writes a self-contained HTML viewer. Without -o the result goes to standard 
   -h, --help           show this text
   -v, --version        show the package version
 
-msa-canvas synteny prep <in.paf[.gz]> -o <out.syn> writes a .syn file (see synteny prep --help).
+msa-canvas synteny prep <in.paf[.gz]> -o <out.syn> writes a .syn file (see synteny prep --help). Deprecated: use npx synteny-canvas prep.
 `;
+/** One line on stderr for `msa-canvas synteny prep`; the command keeps working and writes the same bytes as `synteny-canvas prep`. */
+export const prepNotice='msa-canvas: "synteny prep" is deprecated and is removed in 0.8.0. Use `npx synteny-canvas prep` from @nuin/synteny-canvas.';
 const options={output:{type:'string',short:'o'},config:{type:'string'},state:{type:'string'},theme:{type:'string'},height:{type:'string'},name:{type:'string'},json:{type:'boolean'},help:{type:'boolean',short:'h'},version:{type:'boolean',short:'v'}};
 const json=async(path,what)=>{try{return JSON.parse(await readFile(path,'utf8'));}catch(error){throw new Error(`Cannot read ${what} ${path}: ${error.message}`);}};
 
@@ -63,5 +65,7 @@ export async function run(argv) {
 // npm links the command, so compare real paths.
 if(process.argv[1]&&import.meta.url===pathToFileURL(realpathSync(process.argv[1])).href){
   process.stdout.on('error',error=>{if(error.code!=='EPIPE')throw error;});
-  run(process.argv.slice(2)).then(out=>process.stdout.write(out),error=>{console.error(`msa-canvas: ${error.message}`);process.exitCode=1;});
+  const argv=process.argv.slice(2);
+  if(prepAt(argv))console.error(prepNotice);
+  run(argv).then(out=>process.stdout.write(out),error=>{console.error(`msa-canvas: ${error.message}`);process.exitCode=1;});
 }

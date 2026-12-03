@@ -1,5 +1,6 @@
 import { createSyntenyViewer, type SyntenyViewer, type SyntenyViewerOptions, type SyntenyLoad, type SyntenyRecord, type SyntenyEvents } from './synteny/viewer';
 import { sameOptions } from './lifecycle';
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export interface SyntenyProps {
   sources?:SyntenyLoad;
   options?:SyntenyViewerOptions;
@@ -10,7 +11,10 @@ export interface SyntenyProps {
   onWarning?:(warnings:string[])=>void;
   onError?:(error:Error)=>void;
 }
-/** The lifecycle controller shared by the synteny wrappers. `update` reloads only when `sources` is a different object and applies options only when they differ in value. */
+/**
+ * The lifecycle controller shared by the synteny wrappers. `update` reloads only when `sources` is a different object and applies options only when they differ in value.
+ * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.
+ */
 export function mountSynteny(element:HTMLElement,initial:SyntenyProps={}) {
   let props=initial,sources=initial.sources,options=initial.options;
   const viewer=createSyntenyViewer(element,initial.options);

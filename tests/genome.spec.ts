@@ -12,6 +12,7 @@ test('gene jump, sort, cell click and TSV download',async({page})=>{
   const gene=page.getByLabel('Gene symbols'),sym=await page.evaluate(()=>window.genomeDemo.viewer.getCohort()!.columns.find(c=>c.gene)!.gene!);
   await gene.fill(sym.toLowerCase());await gene.press('Enter');
   await expect.poll(()=>page.evaluate(()=>window.genomeDemo.viewer.getState().genes)).toEqual([sym]);
+  await gene.blur(); // WebKit keeps the datalist suggestion popup open after Enter, and that popup takes the next click
   await page.getByRole('combobox',{name:'Sort samples'}).click();await page.getByRole('option',{name:'Mean depth'}).click();
   await expect.poll(()=>page.evaluate(()=>window.genomeDemo.viewer.getState().sort)).toBe('mean');
   const m=page.locator('.ak-genome [role=img]');await m.click({position:{x:6,y:6}});

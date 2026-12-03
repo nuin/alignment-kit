@@ -1,7 +1,10 @@
 import { defineComponent, h, onBeforeUnmount, onMounted, shallowRef, toRaw, watch, type PropType } from 'vue';
 import { mountSynteny, type SyntenyProps } from './synteny-integration';
 import type { SyntenyViewer as Viewer, SyntenyViewerOptions, SyntenyLoad, SyntenyRecord, SyntenyEvents } from './synteny/viewer';
-/** Vue 3 host. `sources` and `options` are read raw (toRaw), so replace them to update; `class`, `style` and `id` fall through to the div. The template ref exposes `viewer`. */
+/**
+ * Vue 3 host. `sources` and `options` are read raw (toRaw), so replace them to update; `class`, `style` and `id` fall through to the div. The template ref exposes `viewer`.
+ * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.
+ */
 export const SyntenyViewer=defineComponent({
   name:'SyntenyViewer',
   props:{sources:Object as PropType<SyntenyLoad>,options:Object as PropType<SyntenyViewerOptions>},

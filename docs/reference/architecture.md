@@ -126,6 +126,8 @@ No module may access `document` or `window` while it loads. The React and Svelte
 | `@nuin/msa-canvas/config.schema.json` | `config/viewer-config.schema.json` |
 | `@nuin/msa-canvas/config.example.json` | `config/viewer-config.example.json` |
 
+`scripts/build-packages.mjs` builds `@nuin/genome-canvas` into `packages/genome-canvas/dist/` and `@nuin/synteny-canvas` into `packages/synteny-canvas/dist/` from the same source files, with the same esbuild options and no source maps. Entries are renamed: `genome.ts` becomes `index.js`, `genome-react.tsx` becomes `react.js`, and so on; `genome-worker.js` and `synteny-worker.js` keep their names, so `new URL('./genome-worker.js', import.meta.url)` resolves inside the package's own `dist/`. The build emits declarations with `tsc` from `packages/*/tsconfig.build.json`, adds a one-line `index.d.ts`, `react.d.ts` and so on that re-export the emitted file, removes the `@deprecated` notices that point at the package itself, and writes `style.css` as the font faces, the shared tokens and base controls, the themed select, and that view's own rules (`viewCss`). Shared modules (`canvas.ts`, `lifecycle.ts`, `selects.ts`, `genome/source.ts`, `model.ts`) are bundled into each package, so neither has a runtime dependency. `synteny-canvas` also builds `dist/synteny-prep.js` for its `bin/synteny-canvas.mjs`.
+
 JSR publishes `src/index.ts` and its imports as TypeScript source, from `deno.json`. `deno.json` includes `src/genome-worker.js` and `src/genome/*.ts` in the package but exports only `./src/index.ts`, so the genome entries, React, Svelte, Vue, element and PAVI are npm only.
 
 ## Styling

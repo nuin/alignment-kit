@@ -1,0 +1,98 @@
+{
+  "name": "@nuin/genome-canvas",
+  "version": "0.7.0",
+  "type": "module",
+  "description": "A canvas-rendered, virtualized cohort exon coverage matrix with variants, for JavaScript, React, Svelte, Vue and Web Components",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "unpkg": "./dist/genome-canvas.global.js",
+  "jsdelivr": "./dist/genome-canvas.global.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
+    "./svelte": {
+      "types": "./dist/svelte.d.ts",
+      "default": "./dist/svelte.js"
+    },
+    "./svelte/GenomeViewer.svelte": {
+      "types": "./dist/svelte/GenomeViewer.svelte.d.ts",
+      "svelte": "./dist/svelte/GenomeViewer.svelte",
+      "default": "./dist/svelte/GenomeViewer.svelte"
+    },
+    "./vue": {
+      "types": "./dist/vue.d.ts",
+      "default": "./dist/vue.js"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "default": "./dist/element.js"
+    },
+    "./genome-worker.js": "./dist/genome-worker.js",
+    "./genome-canvas.global.js": "./dist/genome-canvas.global.js",
+    "./style.css": "./dist/style.css"
+  },
+  "sideEffects": [
+    "**/*.css",
+    "./dist/element.js",
+    "./dist/genome-worker.js",
+    "./dist/genome-canvas.global.js"
+  ],
+  "peerDependencies": {
+    "react": ">=18",
+    "svelte": "^5.0.0",
+    "vue": "^3.3.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nuin/alignment-kit.git",
+    "directory": "packages/genome-canvas"
+  },
+  "homepage": "https://bioinformat.org/genome-canvas",
+  "bugs": {
+    "url": "https://github.com/nuin/alignment-kit/issues"
+  },
+  "keywords": [
+    "genome",
+    "coverage",
+    "mosdepth",
+    "vcf",
+    "exome",
+    "genotype",
+    "canvas",
+    "react",
+    "svelte",
+    "vue",
+    "web-components",
+    "custom-element",
+    "bioinformatics"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}

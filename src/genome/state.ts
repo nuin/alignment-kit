@@ -1,6 +1,8 @@
 import {sampleStats} from './cohort';
 import type {Cohort} from './types';
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export type SortKey='name'|'mean'|'covered'|'family'|'affected';
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export interface GenomeState{genes:string[]|null;mode:'depth'|'variant';thresholds:number[];sort:SortKey;descending:boolean;filter:string;pinned:string|null;selected:string[];x:number;y:number}
 export const defaultState=():GenomeState=>({genes:null,mode:'depth',thresholds:[10,20],sort:'name',descending:false,filter:'',pinned:null,selected:[],x:0,y:0});
 /** Descending is the default for keys where the largest value is the interesting end. */

@@ -1,10 +1,16 @@
 # Synteny atlas
 
-`@nuin/msa-canvas/synteny` draws the alignments between two assemblies as ribbons between a target contig and the query contigs that align to it. It reads minimap2 or wfmash PAF, or a `.syn` file made by `msa-canvas synteny prep`. The view shows records as given in the input. It does not run an aligner, call variants or interpret rearrangements.
+```sh
+npm install @nuin/synteny-canvas
+```
+
+The atlas ships as its own package, `@nuin/synteny-canvas`, with no dependency on the alignment viewer. `@nuin/msa-canvas` is an optional peer, needed only to show an opened block. The old path `@nuin/msa-canvas/synteny` (with `/synteny/react`, `/synteny/svelte`, `/synteny/vue`, `/synteny/element`, `/synteny/msa`, `/svelte/SyntenyViewer.svelte`, `/synteny-worker.js` and `msa-synteny.global.js`) still works in 0.7.0 and is removed in 0.8.0. To migrate, change the import specifier: `@nuin/msa-canvas/synteny/react` becomes `@nuin/synteny-canvas/react`, and `@nuin/msa-canvas/synteny/msa` becomes `@nuin/synteny-canvas/msa`. The global `MsaSynteny` and the element `<msa-synteny>` keep their names, and the bundle file is now `synteny-canvas.global.js`. `msa-canvas synteny prep` still works in 0.7.0, prints a deprecation line on stderr and writes the same bytes as `synteny-canvas prep`.
+
+`@nuin/synteny-canvas` draws the alignments between two assemblies as ribbons between a target contig and the query contigs that align to it. It reads minimap2 or wfmash PAF, or a `.syn` file made by `synteny-canvas prep`. The view shows records as given in the input. It does not run an aligner, call variants or interpret rearrangements.
 
 ```ts
-import { createSyntenyViewer } from '@nuin/msa-canvas/synteny';
-import '@nuin/msa-canvas/style.css';
+import { createSyntenyViewer } from '@nuin/synteny-canvas';
+import '@nuin/synteny-canvas/style.css';
 const viewer = createSyntenyViewer(document.getElementById('atlas')!, { hash: true });
 await viewer.load({ alignments: { url: '/pair.paf' }, targetFai: { url: '/target.fai' }, queryFai: { url: '/query.fai' }, targetName: 'GRCh38', queryName: 'CHM13' });
 await viewer.goto('chr1:1,000,000-2,000,000');
@@ -100,7 +106,7 @@ With `hash: true`, the view state is written 500 ms after changes stop: `dataset
 
 ## Open alignment
 
-`@nuin/msa-canvas/synteny/msa` has `openBlock(viewer, line, alignmentViewer)`. It reads both slices from the FASTA files by byte range, reverse-complements the query for `-` records, places gaps from the CIGAR, and calls `setAlignment` on the alignment viewer you pass. Wire it to the `blockclick` event:
+`@nuin/synteny-canvas/msa` has `openBlock(viewer, line, alignmentViewer)`. It reads both slices from the FASTA files by byte range, reverse-complements the query for `-` records, places gaps from the CIGAR, and calls `setAlignment` on the alignment viewer you pass. Wire it to the `blockclick` event:
 
 ```ts
 viewer.on('blockclick', r => openBlock(viewer, r.line, msaViewer));
@@ -111,7 +117,7 @@ A record longer than 200,000 columns opens the 200,000 columns around the middle
 ## Prepare a large file
 
 ```sh
-msa-canvas synteny prep pair.paf.gz -o pair.syn --target-fai target.fa.fai --query-fai query.fa.fai --keep-cigar
+npx synteny-canvas prep pair.paf.gz -o pair.syn --target-fai target.fa.fai --query-fai query.fa.fai --keep-cigar
 ```
 
 The command reads PAF in one pass, sorts in memory and writes a `.syn` file the viewer opens by range request. Options: `-o` (required), `--target-fai`, `--query-fai`, `--keep-cigar` (keep `cg` and `cs` so blocks open), `--name-target`, `--name-query`. Output is byte-reproducible and stores only the input file's base name. It stops above 50,000,000 records, or when the V8 heap passes 80%, with a message. It needs `npm run build` output (`dist/synteny-prep.js`) in a source checkout.
@@ -134,11 +140,11 @@ A `.syn` file opens its first view from a header read (256 KiB) and then range r
 
 | Entry | Content |
 |---|---|
-| `@nuin/msa-canvas/synteny/react` | `<SyntenyViewer sources options onReady onLoad onSelect onRegionChange onWarning onError className style id />` |
-| `@nuin/msa-canvas/synteny/svelte` | `syntenyViewer` action and `SyntenyViewer.svelte` |
-| `@nuin/msa-canvas/synteny/vue` | Vue 3 component |
-| `@nuin/msa-canvas/synteny/element` | `<msa-synteny>`; set `sources` and `options` as properties. Events `synteny-ready`, `synteny-load`, `synteny-select`, `synteny-region`, `synteny-warning`, `synteny-error`. |
-| `msa-synteny.global.js` | Script-tag bundle, global `MsaSynteny`, worker inlined |
+| `@nuin/synteny-canvas/react` | `<SyntenyViewer sources options onReady onLoad onSelect onRegionChange onWarning onError className style id />` |
+| `@nuin/synteny-canvas/svelte` | `syntenyViewer` action. The old `@nuin/msa-canvas/svelte/SyntenyViewer.svelte` component has no counterpart in the new package; use the action. |
+| `@nuin/synteny-canvas/vue` | Vue 3 component |
+| `@nuin/synteny-canvas/element` | `<msa-synteny>`; set `sources` and `options` as properties. Events `synteny-ready`, `synteny-load`, `synteny-select`, `synteny-region`, `synteny-warning`, `synteny-error`. |
+| `@nuin/synteny-canvas/synteny-canvas.global.js` | Script-tag bundle, global `MsaSynteny`, worker inlined |
 
 The wrappers reload when `sources` is a different object and call `setOptions` when the options differ in value. `./synteny-worker.js` is the module worker; pass `workerUrl` when a bundler does not resolve it. Every entry is safe to import during server-side rendering.
 

@@ -1,13 +1,20 @@
 import { mountSynteny, type SyntenyProps } from './synteny-integration';
 import { ElementBase } from './lifecycle';
 import type { SyntenyViewer, SyntenyViewerOptions, SyntenyLoad, SyntenyRecord, SyntenyEvents } from './synteny/viewer';
-/** Event name to `detail` type. Every SyntenyProps callback has one bubbling CustomEvent. */
+/**
+ * Event name to `detail` type. Every SyntenyProps callback has one bubbling CustomEvent.
+ * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.
+ */
 export interface MsaSyntenyEventMap {
   'synteny-ready':SyntenyViewer; 'synteny-load':SyntenyEvents['load']; 'synteny-select':SyntenyRecord|null; 'synteny-region':SyntenyEvents['regionchange']; 'synteny-warning':string[]; 'synteny-error':Error;
 }
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export type MsaSyntenyEvents={[K in keyof MsaSyntenyEventMap]:CustomEvent<MsaSyntenyEventMap[K]>};
 const keys=['sources','options'] as const;
-/** `<msa-synteny>`: a light-DOM host over mountSynteny. Set `sources` and `options` as properties; the page stylesheet styles the viewer. */
+/**
+ * `<msa-synteny>`: a light-DOM host over mountSynteny. Set `sources` and `options` as properties; the page stylesheet styles the viewer.
+ * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.
+ */
 export class MsaSyntenyElement extends ElementBase {
   private controller?:ReturnType<typeof mountSynteny>;
   private live?:SyntenyViewer;

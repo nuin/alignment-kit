@@ -21,7 +21,9 @@ export function buildToolbar(v:GenomeViewer,label?:string,after?:()=>void):{el:H
   const gene=q<HTMLInputElement>('gene'),md=q<HTMLButtonElement>('mode-depth'),mv=q<HTMLButtonElement>('mode-variant'),th=q<HTMLInputElement>('thresholds'),color=q<HTMLSelectElement>('color'),prop=q<HTMLInputElement>('proportional'),sort=q<HTMLSelectElement>('sort'),filt=q<HTMLInputElement>('filter'),list=el.querySelector('datalist')!;
   const on=(e:HTMLElement,t:string,f:()=>void)=>e.addEventListener(t,f,sg);
   const genes=()=>{const g=gene.value.split(/[\s,;]+/).filter(Boolean);v.showGenes(g.length?g:null).then(sync,()=>sync());};
-  on(gene,'change',genes);on(gene,'blur',()=>sync());
+  // WebKit fires no change event on Enter in an input with a datalist, so Enter applies the genes too; a repeated value is skipped.
+  let applied:string|null=null;const apply=()=>{if(gene.value!==applied){applied=gene.value;genes();}};
+  on(gene,'change',apply);gene.addEventListener('keydown',e=>{if(e.key==='Enter')apply();},sg);on(gene,'input',()=>{applied=null;});on(gene,'blur',()=>sync());
   on(md,'click',()=>{v.setMode('depth').then(sync,()=>sync());});on(mv,'click',()=>{v.setMode('variant').then(sync,()=>sync());});
   const thr=()=>{
     const p=th.value.split(/[\s,;]+/).filter(Boolean).map(Number);
@@ -37,7 +39,7 @@ export function buildToolbar(v:GenomeViewer,label?:string,after?:()=>void):{el:H
   on(q('export-png'),'click',()=>{v.exportPng().then(b=>download(b,'genome-matrix.png','image/png'),()=>{});});
   function sync(){
     const s=v.getState(),c=v.getCohort(),h=el.ownerDocument.activeElement;
-    if(h!==gene)gene.value=s.genes?s.genes.join(', '):'';
+    if(h!==gene)applied=gene.value=s.genes?s.genes.join(', '):'';
     if(h!==th&&!th.hasAttribute('aria-invalid'))th.value=s.thresholds.join(', ');
     md.setAttribute('aria-pressed',String(s.mode==='depth'));mv.setAttribute('aria-pressed',String(s.mode==='variant'));sort.value=s.sort;if(h!==filt)filt.value=s.filter;
     const nog=!s.genes&&s.mode==='depth';mv.disabled=nog;if(nog)mv.title=NEED;else mv.removeAttribute('title');

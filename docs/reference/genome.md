@@ -1,10 +1,16 @@
 # Genome view: cohort exon matrix
 
-`@nuin/msa-canvas/genome` draws one row per sample and one column per target interval. Cells hold mosdepth mean depth or VCF genotypes. The view shows the numbers and calls found in the input files. It makes no pathogenicity, ACMG, pass/fail or "reportable" statement, and thresholds only choose colors. Nothing leaves the browser except requests to URLs the caller passes. The demo at `/examples/genome/` uses synthetic data. Load `@nuin/msa-canvas/style.css` and give the host element a height, for example `720px`. A zero-height host renders nothing.
+```sh
+npm install @nuin/genome-canvas
+```
+
+The view ships as its own package, `@nuin/genome-canvas`, with no dependency on the alignment viewer. The old path `@nuin/msa-canvas/genome` (with `/genome/react`, `/genome/svelte`, `/genome/vue`, `/genome/element`, `/svelte/GenomeViewer.svelte`, `/genome-worker.js` and `msa-genome.global.js`) still works in 0.7.0 and is removed in 0.8.0. To migrate, change the import specifier: `@nuin/msa-canvas/genome/react` becomes `@nuin/genome-canvas/react`, and the same for the other wrappers. Nothing else changes: the global names `MsaGenome` and the element `<msa-genome>` keep their names, and the bundle file is now `genome-canvas.global.js`.
+
+`@nuin/genome-canvas` draws one row per sample and one column per target interval. Cells hold mosdepth mean depth or VCF genotypes. The view shows the numbers and calls found in the input files. It makes no pathogenicity, ACMG, pass/fail or "reportable" statement, and thresholds only choose colors. Nothing leaves the browser except requests to URLs the caller passes. The demo at `/examples/genome/` uses synthetic data. Load `@nuin/genome-canvas/style.css` and give the host element a height, for example `720px`. A zero-height host renders nothing.
 
 ```ts
-import { createGenomeViewer } from '@nuin/msa-canvas/genome';
-import '@nuin/msa-canvas/style.css';
+import { createGenomeViewer } from '@nuin/genome-canvas';
+import '@nuin/genome-canvas/style.css';
 const viewer = createGenomeViewer(document.getElementById('matrix')!, { thresholds: [10, 20] });
 await viewer.load({ coverage: files, genes: gtf, variants: { vcf, index }, pedigree: ped });
 await viewer.showGenes(['BRCA1']);
@@ -119,17 +125,17 @@ Tab focuses the matrix. Arrow keys move the active cell. Enter needs an active c
 
 | Export | Entry | Description |
 |---|---|---|
-| `GenomeViewer`, `createGenomeViewer` | `@nuin/msa-canvas/genome` | The viewer class and its factory. |
-| `GenomeViewerOptions`, `GenomeCell`, `GenomeEvents`, `GenomeState`, `SortKey` | `@nuin/msa-canvas/genome` | Types of the viewer API. |
-| `GenomeSources`, `CoverageEntry` | `@nuin/msa-canvas/genome` | Types of `load` input. |
-| `Cohort`, `Column`, `Interval`, `Transcript`, `PedRow` | `@nuin/msa-canvas/genome` | Types of the parsed cohort. `Cohort` has `samples`, `columns`, `depth` (`Float32Array`, samples by columns), `thresholds: number[]`, `bases?: Uint32Array` (samples x columns x thresholds), `ped: Map<string, PedRow>`, `warnings` and `genes?: Map`. `Column` has `interval`, `gene?`, `exons`, `strand?` and `group`. |
-| `parseBed`, `parseRegions`, `parseThresholds`, `parseWide`, `parseGenes`, `parsePed` | `@nuin/msa-canvas/genome` | The text parsers. `parseBed(text, w?): Interval[]`. `parseRegions(text, w?): {intervals, depth: Float32Array}`. `parseThresholds(text, w?): {thresholds, bases: Uint32Array, intervals}`. `parseWide(text, w?): {samples, intervals, depth}` (depth is samples by intervals). `parseGenes(text, format?: 'gtf' \| 'gff3', w?): Map<string, Transcript>`, keyed by upper-case symbol, with the warnings array third. `parsePed(text, w?): PedRow[]`. `w` is an optional warnings array. |
-| `GenomeViewer` (component), `GenomeViewerProps`, `GenomeProps` | `@nuin/msa-canvas/genome/react` | React component. Props are `sources`, `options`, `onReady`, `onLoad`, `onCellClick`, `onSelectionChange`, `onWarning`, `onError`, `className`, `style` and `id`, with no state callback. A reload happens whenever the `sources` object identity changes, so an inline object literal reloads on every render. Keep `sources` stable (`useMemo`, state or a module constant). Options are compared by value. |
-| `genomeViewer`, `GenomeProps` | `@nuin/msa-canvas/genome/svelte` | Svelte action, and `@nuin/msa-canvas/svelte/GenomeViewer.svelte` as a component. |
-| `GenomeViewer` (component), `GenomeProps` | `@nuin/msa-canvas/genome/vue` | Vue 3 component with `ready`, `load`, `cellClick`, `selectionChange`, `warning` and `error` events. It exposes `viewer`. |
-| `MsaGenomeElement`, `MsaGenomeEventMap`, `MsaGenomeEvents`, `GenomeProps`, `<msa-genome>` | `@nuin/msa-canvas/genome/element` | Custom element with a `viewer` getter. Set `sources` and `options` as properties. Events `genome-ready`, `genome-load`, `genome-cellclick`, `genome-selection`, `genome-warning`, `genome-error` bubble and are composed. |
-| `MsaGenome` global | `@nuin/msa-canvas/msa-genome.global.js` | One script with the worker inlined, for pages with no bundler. It exports the genome API plus `mountGenome` and `MsaGenomeElement`, and needs `style.css` loaded separately. |
-| `genome-worker.js` | `@nuin/msa-canvas/genome-worker.js` | The module worker, for hosts that serve it themselves. |
+| `GenomeViewer`, `createGenomeViewer` | `@nuin/genome-canvas` | The viewer class and its factory. |
+| `GenomeViewerOptions`, `GenomeCell`, `GenomeEvents`, `GenomeState`, `SortKey` | `@nuin/genome-canvas` | Types of the viewer API. |
+| `GenomeSources`, `CoverageEntry` | `@nuin/genome-canvas` | Types of `load` input. |
+| `Cohort`, `Column`, `Interval`, `Transcript`, `PedRow` | `@nuin/genome-canvas` | Types of the parsed cohort. `Cohort` has `samples`, `columns`, `depth` (`Float32Array`, samples by columns), `thresholds: number[]`, `bases?: Uint32Array` (samples x columns x thresholds), `ped: Map<string, PedRow>`, `warnings` and `genes?: Map`. `Column` has `interval`, `gene?`, `exons`, `strand?` and `group`. |
+| `parseBed`, `parseRegions`, `parseThresholds`, `parseWide`, `parseGenes`, `parsePed` | `@nuin/genome-canvas` | The text parsers. `parseBed(text, w?): Interval[]`. `parseRegions(text, w?): {intervals, depth: Float32Array}`. `parseThresholds(text, w?): {thresholds, bases: Uint32Array, intervals}`. `parseWide(text, w?): {samples, intervals, depth}` (depth is samples by intervals). `parseGenes(text, format?: 'gtf' \| 'gff3', w?): Map<string, Transcript>`, keyed by upper-case symbol, with the warnings array third. `parsePed(text, w?): PedRow[]`. `w` is an optional warnings array. |
+| `GenomeViewer` (component), `GenomeViewerProps`, `GenomeProps` | `@nuin/genome-canvas/react` | React component. Props are `sources`, `options`, `onReady`, `onLoad`, `onCellClick`, `onSelectionChange`, `onWarning`, `onError`, `className`, `style` and `id`, with no state callback. A reload happens whenever the `sources` object identity changes, so an inline object literal reloads on every render. Keep `sources` stable (`useMemo`, state or a module constant). Options are compared by value. |
+| `genomeViewer`, `GenomeProps` | `@nuin/genome-canvas/svelte` | Svelte action, and `@nuin/genome-canvas/svelte/GenomeViewer.svelte` as a component. |
+| `GenomeViewer` (component), `GenomeProps` | `@nuin/genome-canvas/vue` | Vue 3 component with `ready`, `load`, `cellClick`, `selectionChange`, `warning` and `error` events. It exposes `viewer`. |
+| `MsaGenomeElement`, `MsaGenomeEventMap`, `MsaGenomeEvents`, `GenomeProps`, `<msa-genome>` | `@nuin/genome-canvas/element` | Custom element with a `viewer` getter. Set `sources` and `options` as properties. Events `genome-ready`, `genome-load`, `genome-cellclick`, `genome-selection`, `genome-warning`, `genome-error` bubble and are composed. |
+| `MsaGenome` global | `@nuin/genome-canvas/genome-canvas.global.js` | One script with the worker inlined, for pages with no bundler. It exports the genome API plus `mountGenome` and `MsaGenomeElement`, and needs `style.css` loaded separately. |
+| `genome-worker.js` | `@nuin/genome-canvas/genome-worker.js` | The module worker, for hosts that serve it themselves. |
 
 Statistics definitions (sample mean depth, fraction covered, cohort fraction per column) are in [Coordinates and statistics](statistics.md#genome-view).
 

@@ -1,3 +1,4 @@
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export interface BedFeature { contig: string; start: number; end: number; name: string; score: number; strand: 1 | -1 | 0; color?: string; blocks?: [number, number][] }
 const nums = (s: string | undefined) => (s ?? '').split(',').filter(x => x !== '').map(Number);
 function blocksOf(c: string[], start: number, end: number): [number, number][] | undefined {
@@ -7,6 +8,7 @@ function blocksOf(c: string[], start: number, end: number): [number, number][] |
   if (!ok(sz, st)) { const a = nums(c[11]), b = nums(c[10]); if (ok(a, b)) { sz = a; st = b; } else return undefined; }
   return st.map((v, i) => [start + v, start + v + sz[i]]);
 }
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export function parseBed9(text: string, warnings: string[] = []): BedFeature[] {
   const out: BedFeature[] = []; let bad = 0;
   for (const raw of text.split('\n')) {

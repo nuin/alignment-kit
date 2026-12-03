@@ -5,6 +5,10 @@ import {PafLineParser} from '../src/synteny/paf';
 import {parseFai,readSlice} from '../src/synteny/fai';
 import {parseBed9} from '../src/synteny/bed';
 import {planBlock} from '../src/synteny/msa';
+import {createHash} from 'node:crypto';
+import {gunzipSync} from 'node:zlib';
+/** SHA-256 of a .syn header (without CRCs), inflated contigs, index fields and inflated sections. */
+const inflated=(b:Uint8Array)=>{const v=new DataView(b.buffer,b.byteOffset),ho=v.getUint32(16,true),hl=v.getUint32(20,true),io=v.getUint32(24,true),il=v.getUint32(28,true),co=v.getUint32(32,true),cl=v.getUint32(36,true),h=createHash('sha256'),hd=JSON.parse(new TextDecoder().decode(b.subarray(ho,ho+hl)));delete hd.indexCrc;delete hd.contigsCrc;h.update(JSON.stringify(hd));h.update(gunzipSync(b.subarray(co,co+cl)));let off=co+cl;for(let i=io;i<io+il;i+=60){const c=v.getUint32(i+48,true);h.update(b.subarray(i,i+48));h.update(b.subarray(i+52,i+56));h.update(gunzipSync(b.subarray(off,off+c)));off+=c;}return h.digest('hex');};
 const parse=(t:string)=>{const p=new PafLineParser({keepCigar:true}),r=[...p.push(t),...p.end()];return {r,w:p.warnings};};
 const p1=syntheticPair(1);
 it('is deterministic per seed and differs between seeds',()=>{
@@ -54,5 +58,7 @@ it('matches the committed pair.syn byte for byte',async()=>{
   const {readFile,mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path'),{prep}=await import('../src/synteny/prep');
   const d=fileURLToPath(new URL('../demo/public/synteny/',import.meta.url)),tmp=await mkdtemp(join(tmpdir(),'synfix-'));
   try{await prep([join(d,'pair.paf'),'-o',join(tmp,'pair.syn'),'--target-fai',join(d,'target.fai'),'--query-fai',join(d,'query.fai'),'--keep-cigar','--name-target','Synthetic target','--name-query','Synthetic query']);
-    expect(Buffer.compare(await readFile(join(tmp,'pair.syn')),await readFile(join(d,'pair.syn')))).toBe(0);}finally{await rm(tmp,{recursive:true,force:true});}
+    const a=await readFile(join(tmp,'pair.syn')),b=await readFile(join(d,'pair.syn'));
+    // pair.syn is written by Node 22, the CI version. Other Node majors ship a different zlib, so there the inflated sections and the index fields must match.
+    if(process.versions.node.split('.')[0]==='22')expect(Buffer.compare(a,b)).toBe(0);else expect(inflated(a)).toBe(inflated(b));}finally{await rm(tmp,{recursive:true,force:true});}
 });

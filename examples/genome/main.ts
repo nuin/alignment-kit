@@ -1,7 +1,7 @@
-import { createGenomeViewer } from '../../src/genome';
-import type { GenomeViewer } from '../../src/genome';
+import { createGenomeViewer } from '@nuin/genome-canvas';
+import type { GenomeViewer } from '@nuin/genome-canvas';
 import { syntheticCohort } from '../../demo/genome-fixtures';
-import '../../src/style.css';import '../../src/fonts.css';import '../style.css';
+import '@nuin/genome-canvas/style.css';import '../../src/fonts.css';import '../style.css';
 declare global {interface Window {genomeDemo:{viewer:GenomeViewer}}}
 const root=document.getElementById('root')!;
 root.innerHTML='<main><a href="/">Alignment Kit</a><h1>Cohort exon matrix</h1><p><strong>Synthetic data.</strong> 300 samples, 1,200 exons in 40 genes. About 8% of exons are hard (0.35 times the depth), samples S061 to S120 run at 0.6 times the depth, one exon is below 5x in every sample and S050 is a failed run. Nothing here comes from a person or a sequencing run. The view shows depth and genotype calls as given, without interpretation.</p><div id="matrix" style="height:860px"></div><output id="warnings" aria-live="polite"></output></main>';
