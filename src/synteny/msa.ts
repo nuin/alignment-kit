@@ -1,11 +1,12 @@
 import { createAlignment } from '../model';
 import type { Alignment } from '../types';
-import type { AlignmentViewer } from '../viewer';
 import type { SyntenyViewer } from './viewer';
 import { byteSource } from '../genome/source';
 import { parseFai, readSlice, type FaiEntry } from './fai';
 export interface BlockRec { tName: string; tStart: number; tEnd: number; qName: string; qStart: number; qEnd: number; strand: 1 | -1 }
 export interface BlockCig { cg?: string; cs?: string }
+/** What openBlock needs from the alignment viewer: any object with setAlignment, such as an AlignmentViewer from @nuin/msa-canvas. */
+export interface BlockTarget { setAlignment(alignment: Alignment): Promise<void> }
 export interface BlockOpts { max?: number; center?: number }
 type Op = [kind: 'M' | 'I' | 'D', n: number];
 export const MAX_COLS = 200000;
@@ -67,7 +68,7 @@ export function blockToAlignment(rec: BlockRec, tSeq: string, qSeq: string, cig:
 const dec = (b: Uint8Array) => new TextDecoder().decode(b);
 function contigOf(fai: Map<string, FaiEntry>, n: string) { if (fai.has(n)) return n; const m = [...fai.keys()].filter(k => k.endsWith('#' + n)); return m.length === 1 ? m[0] : n; }
 /** Reads both slices for record `line` of the viewer and sets the 2-row alignment on `target`. */
-export async function openBlock(viewer: SyntenyViewer, record: number, target: AlignmentViewer): Promise<void> {
+export async function openBlock(viewer: SyntenyViewer, record: number, target: BlockTarget): Promise<void> {
   const d = await viewer.blockData(record); if (!d.cig) throw new Error('This alignment has no CIGAR strings.');
   if (!d.targetFasta || !d.queryFasta || !d.targetFai || !d.queryFai) throw new Error('Load target and query FASTA files and their .fai indexes to open the alignment.');
   const r = d.rec, rec: BlockRec = { tName: r.target, tStart: r.tStart, tEnd: r.tEnd, qName: r.query, qStart: r.qStart, qEnd: r.qEnd, strand: r.strand }, st = viewer.getState();

@@ -1,0 +1,12 @@
+{
+  "index.js": 45056,
+  "react.js": 46080,
+  "svelte.js": 45056,
+  "vue.js": 46080,
+  "element.js": 46080,
+  "msa.js": 6144,
+  "synteny-worker.js": 14336,
+  "synteny-canvas.global.js": 44032,
+  "synteny-prep.js": 10240,
+  "style.css": 3072
+}

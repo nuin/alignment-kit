@@ -1,0 +1,20 @@
+{
+ "extends": "../../tsconfig.json",
+ "compilerOptions": {
+  "noEmit": false,
+  "declaration": true,
+  "emitDeclarationOnly": true,
+  "outDir": "dist",
+  "rootDir": "../../src",
+  "types": [],
+  "allowJs": false
+ },
+ "include": [],
+ "files": [
+  "../../src/genome.ts",
+  "../../src/genome-react.tsx",
+  "../../src/genome-svelte.ts",
+  "../../src/genome-vue.ts",
+  "../../src/genome-element.ts"
+ ]
+}

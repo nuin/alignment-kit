@@ -1,0 +1,10 @@
+{
+  "index.js": 29696,
+  "react.js": 30720,
+  "svelte.js": 30720,
+  "vue.js": 30720,
+  "element.js": 31744,
+  "genome-worker.js": 12288,
+  "genome-canvas.global.js": 30720,
+  "style.css": 4096
+}

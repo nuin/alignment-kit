@@ -1,0 +1,21 @@
+{
+ "extends": "../../tsconfig.json",
+ "compilerOptions": {
+  "noEmit": false,
+  "declaration": true,
+  "emitDeclarationOnly": true,
+  "outDir": "dist",
+  "rootDir": "../../src",
+  "types": [],
+  "allowJs": false
+ },
+ "include": [],
+ "files": [
+  "../../src/synteny.ts",
+  "../../src/synteny-react.tsx",
+  "../../src/synteny-svelte.ts",
+  "../../src/synteny-vue.ts",
+  "../../src/synteny-element.ts",
+  "../../src/synteny-msa.ts"
+ ]
+}
