@@ -2,11 +2,23 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23752287.svg)](https://doi.org/10.5281/zenodo.23752287)
 
-An embeddable multiple sequence alignment viewer for JavaScript, React, Svelte, Vue and a custom element. It combines a virtualized residue matrix with a pinned reference, annotation tracks and exact column statistics. Nightingale residue palettes are included with attribution. A second entry, `@nuin/msa-canvas/genome`, draws a samples by exons matrix of mosdepth depth and VCF genotypes for exome and panel cohorts. See [Genome view](docs/reference/genome.md). A separate [synteny atlas](docs/reference/synteny.md) entry draws minimap2 PAF between two assemblies and opens any record as a two-row alignment.
+An embeddable multiple sequence alignment viewer for JavaScript, React, Svelte, Vue and a custom element. It combines a virtualized residue matrix with a pinned reference, annotation tracks and exact column statistics. Nightingale residue palettes are included with attribution. Two further views ship as their own packages: `@nuin/genome-canvas` draws a samples by exons matrix of mosdepth depth and VCF genotypes for exome and panel cohorts ([Genome view](docs/reference/genome.md)), and `@nuin/synteny-canvas` draws minimap2 PAF between two assemblies and opens any record as a two-row alignment ([Synteny atlas](docs/reference/synteny.md)).
 
 ```sh
-npm install @nuin/msa-canvas
+npm install @nuin/msa-canvas      # alignment viewer
+npm install @nuin/genome-canvas   # cohort exon matrix
+npm install @nuin/synteny-canvas  # synteny atlas
 ```
+
+The three packages are released together at the same version (0.7.0), have no runtime dependencies and share one repository. Install only the one you need.
+
+| You want | Package | Entry |
+|---|---|---|
+| Browse or annotate a multiple sequence alignment | `@nuin/msa-canvas` | `createViewer`, `/react`, `/svelte`, `/vue`, `/element` |
+| Compare coverage and genotypes of a cohort over exons | `@nuin/genome-canvas` | `createGenomeViewer`, `/react`, `/svelte`, `/vue`, `/element` |
+| See where two assemblies align, and open a block as an alignment | `@nuin/synteny-canvas` | `createSyntenyViewer`, `/react`, `/svelte`, `/vue`, `/element`, `/msa`, `synteny-canvas prep` |
+
+Deprecation: `@nuin/msa-canvas/genome*` and `@nuin/msa-canvas/synteny*` still work in 0.7.0, are marked `@deprecated`, and are removed in 0.8.0. Switch the import specifier to the new package (`@nuin/msa-canvas/genome/react` becomes `@nuin/genome-canvas/react`). `msa-canvas synteny prep` still works and prints a deprecation line; use `npx synteny-canvas prep`.
 
 Chromium and WebKit interaction and automated accessibility checks run in CI. See [validation and performance](docs/performance.md) for measured results and manual audit limits. Project page: <https://bioinformat.org/msa-canvas>.
 
@@ -103,14 +115,25 @@ The [quick start](docs/reference/quick-start.md) has complete pages for Vite, pl
 ## Genome view
 
 ```ts
-import { createGenomeViewer } from '@nuin/msa-canvas/genome';
-import '@nuin/msa-canvas/style.css';
+import { createGenomeViewer } from '@nuin/genome-canvas';
+import '@nuin/genome-canvas/style.css';
 const viewer = createGenomeViewer(document.getElementById('matrix')!, { thresholds: [10, 20] });
 await viewer.load({ coverage: files, genes: gtf, variants: { vcf, index } });
 await viewer.showGenes(['BRCA1']);
 ```
 
-Entries: `./genome`, `./genome/react`, `./genome/svelte`, `./genome/vue`, `./genome/element` (`<msa-genome>`), `./svelte/GenomeViewer.svelte`, and the script-tag bundle `msa-genome.global.js` (global `MsaGenome`). Inputs, options and events are in [Genome view](docs/reference/genome.md).
+Entries of `@nuin/genome-canvas`: `.`, `./react`, `./svelte`, `./vue`, `./element` (`<msa-genome>`), `./svelte/GenomeViewer.svelte`, and the script-tag bundle `genome-canvas.global.js` (global `MsaGenome`). Inputs, options and events are in [Genome view](docs/reference/genome.md).
+
+## Synteny atlas
+
+```ts
+import { createSyntenyViewer } from '@nuin/synteny-canvas';
+import '@nuin/synteny-canvas/style.css';
+const viewer = createSyntenyViewer(document.getElementById('atlas')!, { hash: true });
+await viewer.load({ alignments: { url: '/pair.paf' }, targetFai: { url: '/target.fai' }, queryFai: { url: '/query.fai' } });
+```
+
+Entries of `@nuin/synteny-canvas`: `.`, `./react`, `./svelte`, `./vue`, `./element` (`<msa-synteny>`), `./msa` (open a block as an alignment in an `@nuin/msa-canvas` viewer), and the script-tag bundle `synteny-canvas.global.js` (global `MsaSynteny`). `npx synteny-canvas prep pair.paf -o pair.syn` writes a `.syn` file. See [Synteny atlas](docs/reference/synteny.md).
 
 ## Developer reference
 
@@ -129,8 +152,8 @@ Entries: `./genome`, `./genome/react`, `./genome/svelte`, `./genome/vue`, `./gen
 | [Columns, rows and tracks](docs/reference/display.md) | Hidden columns, reverse complement, column marks, match dots, row hiding, groups, trees, tracks |
 | [Motif search](docs/reference/search.md) | IUPAC, PROSITE and regex search, strands, limits and timeouts |
 | [Export and shareable links](docs/reference/export.md) | FASTA, CLUSTAL, Stockholm, PHYLIP, NEXUS, SVG, PNG, copy and paste, view links |
-| [Genome view](docs/reference/genome.md) | `@nuin/msa-canvas/genome`: samples by exons matrix of mosdepth depth and VCF genotypes, inputs, options, events, wrappers, limits |
-| [Synteny atlas](docs/reference/synteny.md) | `@nuin/msa-canvas/synteny`: PAF or `.syn` ribbons between two assemblies, `msa-canvas synteny prep`, opening a block, options, events, wrappers, limits |
+| [Genome view](docs/reference/genome.md) | `@nuin/genome-canvas`: samples by exons matrix of mosdepth depth and VCF genotypes, inputs, options, events, wrappers, limits |
+| [Synteny atlas](docs/reference/synteny.md) | `@nuin/synteny-canvas`: PAF or `.syn` ribbons between two assemblies, `synteny-canvas prep`, opening a block, options, events, wrappers, limits |
 | [Architecture](docs/reference/architecture.md) | Source layers, the `viewer.ts` and `src/viewer/` split, renderer, worker protocol, framework wrappers, build entries |
 | [Contributing](CONTRIBUTING.md) | Setup, branch and pull request rules, test layers, documentation checks, dataset checks |
 | [Changelog](CHANGELOG.md) | Changes per release from 0.1.0, and upgrade notes |
@@ -143,7 +166,7 @@ Entries: `./genome`, `./genome/react`, `./genome/svelte`, `./genome/vue`, `./gen
 deno add jsr:@nuin/msa-canvas
 ```
 
-JSR publishes the core API without CSS, the React, Svelte, Vue, element and PAVI entries, or the genome view. See [React, Svelte, workers and Deno](docs/reference/frameworks.md#deno-and-jsr).
+JSR publishes the core API of `@nuin/msa-canvas` without CSS, the React, Svelte, Vue, element and PAVI entries, or the genome view. `@nuin/genome-canvas` and `@nuin/synteny-canvas` are npm only. See [React, Svelte, workers and Deno](docs/reference/frameworks.md#deno-and-jsr).
 
 ## Development and validation
 

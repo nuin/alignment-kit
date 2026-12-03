@@ -26,6 +26,29 @@ await viewer.showGenes(['BRCA1']);
 | `@nuin/genome-canvas/genome-canvas.global.js` | One script tag, global `MsaGenome` |
 | `@nuin/genome-canvas/style.css` | Styles and theme tokens |
 
-React, Svelte and Vue are optional peer dependencies. The worker `genome-worker.js` is resolved next to the package's own `dist/` files by `new URL(..., import.meta.url)`; Vite and webpack 5 handle it with no configuration.
+React, Svelte and Vue are optional peer dependencies. The worker `genome-worker.js` is resolved next to the package's own `dist/` files by `new URL(..., import.meta.url)`; Vite bundles it with no configuration.
+
+
+## Framework wrappers
+
+```tsx
+import { GenomeViewer } from '@nuin/genome-canvas/react';
+import '@nuin/genome-canvas/style.css';
+export const Matrix = ({ sources }) => <div style={{ height: 720 }}><GenomeViewer sources={sources} options={{ thresholds: [10, 20] }} onCellClick={cell => console.log(cell.sample)} /></div>;
+```
+
+```svelte
+<script>
+  import GenomeViewer from '@nuin/genome-canvas/svelte/GenomeViewer.svelte';
+  import '@nuin/genome-canvas/style.css';
+  let { sources } = $props();
+</script>
+<div style="height:720px"><GenomeViewer {sources} options={{ thresholds: [10, 20] }} /></div>
+```
+
+```ts
+import { GenomeViewer } from '@nuin/genome-canvas/vue';   // Vue 3 component with the same props
+import '@nuin/genome-canvas/element';                     // defines <msa-genome>; set .sources and .options
+```
 
 Reference: [genome.md](https://github.com/nuin/alignment-kit/blob/master/docs/reference/genome.md). The same view is also published as `@nuin/msa-canvas/genome` for 0.7.0; that path is deprecated and removed in 0.8.0.

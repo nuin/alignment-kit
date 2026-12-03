@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-`@nuin/msa-canvas`: a framework-free, canvas-rendered, virtualized multiple sequence alignment viewer with React and Svelte 5 wrappers. Published to npm and JSR (core TypeScript source via `deno.json`). Node >= 22. Releases run from `.github/workflows/release.yml` on a `v*` tag; see `docs/RELEASE.md`.
+`@nuin/msa-canvas`: a framework-free, canvas-rendered, virtualized multiple sequence alignment viewer with React and Svelte 5 wrappers. Published to npm and JSR (core TypeScript source via `deno.json`). Two more npm-only packages, `@nuin/genome-canvas` and `@nuin/synteny-canvas`, live in `packages/` and are built from the same `src/` by `scripts/build-packages.mjs`; all three share one version and one `v*` tag. Node >= 22. Releases run from `.github/workflows/release.yml`; see `docs/RELEASE.md`.
 
 ## Commands
 
@@ -14,18 +14,19 @@ npm test                  # Vitest, tests/**/*.test.ts (jsdom/node)
 npx vitest run tests/core.test.ts -t "name"   # single file / single test
 npm run check             # tsc --noEmit + svelte-check
 npm run check:quality     # Knip public-entry analysis + Aislop CI gate
-npm run build             # scripts/build.mjs: esbuild bundle + tsc declarations into dist/
+npm run build             # scripts/build.mjs (esbuild bundle + tsc declarations into dist/), then build:packages
+npm run build:packages    # scripts/build-packages.mjs: packages/genome-canvas/dist and packages/synteny-canvas/dist
 npm run build:demo        # Vite build of the 4 demo pages into demo-dist/
 npm run test:browser      # builds library, then Playwright chromium + webkit; starts `npm run dev`
 npx playwright test tests/viewer.spec.ts --project=chromium   # single browser spec
-npm run check:package     # npm pack, extract into a temp consumer, build React/Svelte consumers, SSR checks
+npm run check:package     # npm pack, extract into a temp consumer, build React/Svelte consumers, SSR checks; check-packages.mjs does the same for each packages/* tarball with no msa-canvas installed
 npm run check:datasets    # verify demo/public snapshots against hashes/dimensions in alignments.json
 npm run benchmark         # Node CPU baseline -> docs/benchmark-results.json (not browser FPS)
 npm run benchmark:synteny # 500,000 synthetic PAF records: parse, .syn first view, 20,000-ribbon draw -> docs/synteny-benchmark-results.json
 npm run benchmark:browser # built package, repeated Chromium startup/scroll/RSS/disposal measurements
 npm run preview:files     # self-contained offline HTML demos in .preview/ (blob workers)
 npm run benchmark:genome  # Chromium load/scroll for the genome view -> docs/genome-benchmark-results.json
-npm run check:size        # gzip size of each dist entry vs scripts/size-budget.json
+npm run check:size        # gzip size of each dist entry vs scripts/size-budget.json and packages/*/size-budget.json
 ```
 
 `*.test.ts` runs under Vitest, `*.spec.ts` under Playwright; the split is by filename suffix. Set `AK_STATIC_PREVIEW` to stop Playwright starting its own dev server. `AK_PORT` moves the dev server and Playwright off 4173, for example when another checkout's server holds that port. Direct `npx playwright test` invocations bypass the build hook; run `npm run build` first when including the packed-consumer spec.
@@ -43,7 +44,7 @@ npm run check:size        # gzip size of each dist entry vs scripts/size-budget.
 - Synteny (`src/synteny/*`, entries `synteny*.ts`): `SyntenyViewer` in `synteny/viewer.ts` draws PAF or `.syn` ribbons between target and query contigs with `renderer.ts`, `dotplot.ts` and `layout.ts`. `paf.ts` parses and derives identity, `model.ts` and `lod.ts` hold typed-array records with a level-of-detail pyramid, `syn.ts` writes and range-reads `.syn`, `prep.ts` backs `msa-canvas synteny prep` (Node only), and `msa.ts` (`./synteny/msa`) opens a record as a 2-row `Alignment` from FASTA plus `.fai`. It reuses `genome/source.ts` for byte inputs. Reference: `docs/reference/synteny.md`. Demo data comes from `demo/synteny-fixtures.ts`; `scripts/synteny-fixtures.sh` regenerates `demo/public/synteny/` and a test compares them.
 - `pavi.ts` (`./pavi` export) has `fromPavi`, which converts PAVI alignment text plus per-sequence variant info into an `Alignment` with annotations.
 - `export.ts` does FASTA/TSV/SVG/PNG export with the 200,000-cell figure cap.
-- Package entry points are listed in `package.json` `exports` and in the esbuild `entryPoints` of `scripts/build.mjs`; add a new entry in both. The build copies `src/svelte/` as source and concatenates `fonts.css` + `style.css` into `dist/style.css`. The genome entries (`./genome`, `./genome/react|svelte|vue|element`, `./svelte/GenomeViewer.svelte`, `./genome-worker.js`, `./msa-genome.global.js`) also need rows in `scripts/size-budget.json`, `knip.json` `entry` and `package.json` `sideEffects`, and the wrapper files belong in `deno.json` `publish.exclude`. `tests/package-entries.test.ts` asserts the entries, the esbuild list, the Knip entries, the size budget and the JSR exclusions.
+- Package entry points are listed in `package.json` `exports` and in the esbuild `entryPoints` of `scripts/build.mjs`; add a new entry in both. Genome and synteny entries also appear in `packages/*/package.json` `exports` and in `scripts/build-packages.mjs` (`packages`). The msa-canvas `./genome*` and `./synteny*` entries are deprecated (`@deprecated` JSDoc on the source declarations, which `build-packages.mjs` strips from the new packages' declarations) and are removed in 0.8.0. Each new package bundles the shared modules (`canvas.ts`, `lifecycle.ts`, `selects.ts`, `genome/source.ts`), gets its own `style.css` cut from `src/style.css` by `viewCss`, and ships no source maps. The msa-canvas build copies `src/svelte/` as source and concatenates `fonts.css` + `style.css` into `dist/style.css`. The genome entries (`./genome`, `./genome/react|svelte|vue|element`, `./svelte/GenomeViewer.svelte`, `./genome-worker.js`, `./msa-genome.global.js`) also need rows in `scripts/size-budget.json`, `knip.json` `entry` and `package.json` `sideEffects`, and the wrapper files belong in `deno.json` `publish.exclude`. `tests/package-entries.test.ts` asserts the entries, the esbuild list, the Knip entries, the size budget and the JSR exclusions.
 - Theming uses `--ak-*` CSS custom properties on `.ak-viewer`.
 
 ## Demo data

@@ -29,6 +29,39 @@ await viewer.goto('chr1:1,000,000-2,000,000');
 
 React, Svelte, Vue and `@nuin/msa-canvas` (only to view an opened block) are optional peer dependencies.
 
+## Framework wrappers
+
+```tsx
+import { SyntenyViewer } from '@nuin/synteny-canvas/react';
+import '@nuin/synteny-canvas/style.css';
+export const Atlas = ({ sources }) => <SyntenyViewer sources={sources} options={{ hash: true }} onSelect={record => console.log(record?.line)} />;
+```
+
+```svelte
+<script>
+  import { syntenyViewer } from '@nuin/synteny-canvas/svelte';
+  import '@nuin/synteny-canvas/style.css';
+  let { sources } = $props();
+</script>
+<div use:syntenyViewer={{ sources, options: { hash: true } }}></div>
+```
+
+```ts
+import { SyntenyViewer } from '@nuin/synteny-canvas/vue';   // Vue 3 component with the same props
+import '@nuin/synteny-canvas/element';                       // defines <msa-synteny>; set .sources and .options
+```
+
+## Open a block as an alignment
+
+```ts
+import { createViewer } from '@nuin/msa-canvas';
+import { openBlock } from '@nuin/synteny-canvas/msa';
+const msa = createViewer(document.getElementById('msa')!);
+viewer.on('blockclick', record => openBlock(viewer, record.line, msa));
+```
+
+`openBlock` accepts any object with a `setAlignment(alignment)` method, so `@nuin/msa-canvas` is needed only when you want its viewer.
+
 ## Prepare large PAF files
 
 ```sh
