@@ -68,6 +68,6 @@ viewer.on('blockclick', record => openBlock(viewer, record.line, msa));
 npx synteny-canvas prep pair.paf.gz -o pair.syn --keep-cigar
 ```
 
-The output is byte-identical to `msa-canvas synteny prep`. A `.syn` file is read by range request, so a browser opens it without loading every record.
+The output is byte-identical to `msa-canvas synteny prep` run under the same Node major version. Across Node majors the gzip bytes can differ, while the decompressed contents match. A `.syn` file is read by range request, so a browser opens it without loading every record.
 
 Reference: [synteny.md](https://github.com/nuin/alignment-kit/blob/master/docs/reference/synteny.md). The same view is also published as `@nuin/msa-canvas/synteny` for 0.7.0; that path is deprecated and removed in 0.8.0.

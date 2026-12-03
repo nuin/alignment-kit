@@ -52,6 +52,7 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ### Changed
 
+- `.syn` output is byte-identical only under the same Node major version. Node 26 ships a different zlib than Node 22 and 24, so the gzip bytes differ while the decompressed sections and index match. The demo `pair.syn` is now written with Node 22, the CI version. On other Node versions its test compares the decompressed contents.
 - The synteny atlas draws level-of-detail bins once a window holds more than 2 entries per pixel of track width (`ribbonsPerPx`) instead of 20,000 entries, batches ribbons by style above 2,000 (`batchAbove`), and repaints the minimap, strip and dot plot only when their inputs change. `detail: 'full'` keeps the 20,000 cap. The bin readout now counts the records in the drawn bins, not in the whole file. At 20,000 ribbons in the 500,000-record benchmark the headed frame interval p95 went from 58 ms to 9 ms.
 
 ### Security
