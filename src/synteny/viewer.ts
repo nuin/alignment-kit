@@ -17,8 +17,11 @@ import { ThemedSelects } from '../selects';
 import { buildToolbar } from './controls';
 import { emptyDetail, fillDetail, ribbonTip, featureTip } from './detail';
 export type { SyntenyState, SyntenyViewerOptions };
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export type SyntenyLoad = SyntenySources & { targetBed?: GenomeInput[]; queryBed?: GenomeInput[]; targetFasta?: GenomeInput; queryFasta?: GenomeInput };
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export interface SyntenyRecord { line: number; target: string; tStart: number; tEnd: number; query: string; qStart: number; qEnd: number; strand: 1 | -1; identity: number; source: number; mapq: number; tp: number; estimate: boolean }
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export interface SyntenyEvents { load: OpenResult; regionchange: { target: string; start: number; end: number }; select: SyntenyRecord | null; blockclick: SyntenyRecord; warning: string[]; state: SyntenyState; error: Error }
 type Ev = keyof SyntenyEvents;
 const MM = 28, STRIP = 56, RIB = 160, ROWS_MAX = 160, MAX_ROWS = 30, DOT = 260, WIN_MAX = 20000;
@@ -32,6 +35,7 @@ async function readText(i: GenomeInput, net: Net): Promise<string> {
   if (isGzip(b)) b = new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   return new TextDecoder().decode(b);
 }
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export class SyntenyViewer {
   readonly element: HTMLElement;
   private root = document.createElement('div'); private stage = document.createElement('div'); private readout = document.createElement('div'); private warnBox = document.createElement('div'); private live = document.createElement('div'); private main = document.createElement('div'); private detailEl = document.createElement('div'); private tip = document.createElement('div');
@@ -354,4 +358,5 @@ export class SyntenyViewer {
     for (const f of this.off) f(); this.off = []; this.tb.destroy(); this.menus.destroy(); this.worker.destroy(); this.root.remove(); this.listeners.clear();
   }
 }
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export const createSyntenyViewer = (el: HTMLElement, opts?: SyntenyViewerOptions) => new SyntenyViewer(el, opts);

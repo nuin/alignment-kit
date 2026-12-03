@@ -3,13 +3,20 @@ import { ElementBase } from './lifecycle';
 import type { GenomeViewer, GenomeViewerOptions, GenomeCell } from './genome/viewer';
 import type { GenomeSources } from './genome/load';
 import type { Cohort } from './genome/types';
-/** Event name to `detail` type. Every GenomeProps callback has one bubbling CustomEvent. */
+/**
+ * Event name to `detail` type. Every GenomeProps callback has one bubbling CustomEvent.
+ * @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0.
+ */
 export interface MsaGenomeEventMap {
   'genome-ready':GenomeViewer; 'genome-load':Cohort; 'genome-cellclick':GenomeCell; 'genome-selection':string[]; 'genome-warning':string[]; 'genome-error':Error;
 }
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export type MsaGenomeEvents={[K in keyof MsaGenomeEventMap]:CustomEvent<MsaGenomeEventMap[K]>};
 const keys=['sources','options'] as const;
-/** `<msa-genome>`: a light-DOM host over mountGenome. Set `sources` and `options` as properties; the page stylesheet styles the viewer. */
+/**
+ * `<msa-genome>`: a light-DOM host over mountGenome. Set `sources` and `options` as properties; the page stylesheet styles the viewer.
+ * @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0.
+ */
 export class MsaGenomeElement extends ElementBase {
   private controller?:ReturnType<typeof mountGenome>;
   private live?:GenomeViewer;

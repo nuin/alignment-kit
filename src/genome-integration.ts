@@ -2,6 +2,7 @@ import { createGenomeViewer, type GenomeViewer, type GenomeViewerOptions, type G
 import type { GenomeSources } from './genome/load';
 import type { Cohort } from './genome/types';
 import { sameOptions } from './lifecycle';
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export interface GenomeProps {
   sources?:GenomeSources;
   options?:GenomeViewerOptions;
@@ -12,7 +13,10 @@ export interface GenomeProps {
   onWarning?:(warnings:string[])=>void;
   onError?:(error:Error)=>void;
 }
-/** The lifecycle controller shared by the genome wrappers. `update` reloads only when `sources` is a different object and applies options only when they differ in value. */
+/**
+ * The lifecycle controller shared by the genome wrappers. `update` reloads only when `sources` is a different object and applies options only when they differ in value.
+ * @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0.
+ */
 export function mountGenome(element:HTMLElement,initial:GenomeProps={}) {
   let props=initial,sources=initial.sources,options=initial.options;
   const viewer=createGenomeViewer(element,initial.options);

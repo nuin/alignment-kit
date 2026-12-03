@@ -1,6 +1,10 @@
 import type { ByteSource } from '../genome/source';
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export interface FaiEntry { len: number; offset: number; lineBases: number; lineWidth: number }
-/** Parses a samtools faidx index; the 6-column FASTQ form is rejected. */
+/**
+ * Parses a samtools faidx index; the 6-column FASTQ form is rejected.
+ * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.
+ */
 export function parseFai(text: string): Map<string, FaiEntry> {
   const m = new Map<string, FaiEntry>();
   for (const l of text.split(/\r?\n/)) {
@@ -12,7 +16,10 @@ export function parseFai(text: string): Map<string, FaiEntry> {
   }
   return m;
 }
-/** Bases [start, end) of `contig` (0-based) read by byte range, line breaks removed. */
+/**
+ * Bases [start, end) of `contig` (0-based) read by byte range, line breaks removed.
+ * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.
+ */
 export async function readSlice(src: ByteSource, fai: Map<string, FaiEntry>, contig: string, start: number, end: number): Promise<string> {
   const f = fai.get(contig); if (!f) throw new Error(`Contig "${contig}" is not in the .fai.`);
   if (!(start >= 0 && start <= end && end <= f.len)) throw new Error(`Slice ${start}-${end} is outside ${contig} (length ${f.len}).`);

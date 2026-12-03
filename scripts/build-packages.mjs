@@ -28,6 +28,8 @@ export function viewCss(style,view) {
   const own=lines.filter(l=>l.startsWith(`.ak-${view}`)||l.startsWith(`@media(max-width:760px){.ak-${view}`)).join('\n');
   return [slice('/* Tokens.','/* Main toolbar.'),slice('/* Native selects','/* Tools bar'),'.ak-viewer input::placeholder{color:var(--ak-muted);opacity:1}\n.ak-viewer :is(h1,h2,h3,h4,h5,h6){color:var(--ak-ink)}',own].join('\n');
 }
+/** The shared source tags its public exports `@deprecated Use @nuin/<name>` for the msa-canvas entries; in the new packages that notice would point at itself, so it is removed from their declarations. */
+export const stripDeprecation=text=>text.replace(/^[ \t]*\/\*\* @deprecated Use `@nuin\/[a-z-]+`;[^\n]*\*\/\n/gm,'').replace(/^[ \t]*\* @deprecated Use `@nuin\/[a-z-]+`;[^\n]*\n/gm,'');
 export async function buildPackage(name) {
   const p=packages[name],root=`packages/${name}`,out=`${root}/dist`;
   await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});
@@ -50,7 +52,7 @@ export async function buildPackage(name) {
   }
   for(const file of await readdir(out,{recursive:true})){
     if(!file.endsWith('.d.ts'))continue;
-    const rel=file.replaceAll('\\','/'),text=await readFile(`${out}/${rel}`,'utf8'),next=addJsExtensions(text,rel,path=>existsSync(`${out}/${path}`));
+    const rel=file.replaceAll('\\','/'),text=await readFile(`${out}/${rel}`,'utf8'),next=addJsExtensions(stripDeprecation(text),rel,path=>existsSync(`${out}/${path}`));
     if(next!==text)await writeFile(`${out}/${rel}`,next);
   }
   await cp('src/fonts',`${out}/fonts`,{recursive:true});

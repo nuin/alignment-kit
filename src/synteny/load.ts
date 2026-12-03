@@ -5,7 +5,9 @@ import type { LodLevel } from './lod';
 import { PafLineParser } from './paf';
 import type { PafRecord } from './types';
 import { SynReader } from './syn';
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export interface SyntenySources { alignments: GenomeInput; targetFai?: GenomeInput; queryFai?: GenomeInput; targetName?: string; queryName?: string }
+/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export interface OpenResult { target: ContigTable; query: ContigTable; pairs: { tGenome: string; qGenome: string }[]; records: number; format: 'paf' | 'syn'; cigar: boolean; warnings: string[] }
 export interface Limits { records: number; bytes: number }
 export interface Win { level: LodLevel | null; rec: Records | null; hidden: number }

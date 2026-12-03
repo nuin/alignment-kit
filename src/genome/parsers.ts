@@ -1,5 +1,8 @@
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export interface Interval{contig:string;start:number;end:number;name?:string}
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export interface Transcript{gene:string;id:string;contig:string;strand:'+'|'-';exons:[number,number][];mane:boolean;coding:number}
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export interface PedRow{family:string;sample:string;sex:0|1|2;affected:0|1|2}
 type W=string[]|undefined;
 const SKIP=/^(#|track\b|browser\b)/;
@@ -13,10 +16,12 @@ const iv=(c:string[],n:number,w:W,name?:string):Interval|null=>{
   if(c.length<3||!c[1]||!c[2]||!Number.isInteger(s)||!Number.isInteger(e)||s<0||e<s){w?.push(`line ${n}: bad interval`);return null;}
   const r:Interval={contig:c[0],start:s,end:e};if(name)r.name=name;return r;
 };
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export function parseBed(text:string,w?:W):Interval[]{
   const o:Interval[]=[];for(const{n,c}of rows(text)){const r=iv(c,n,w,c[3]);if(r)o.push(r);}return o;
 }
 const dec=(v:string)=>{try{return decodeURIComponent(v);}catch{return v;}};
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export function parseRegions(text:string,w?:W):{intervals:Interval[];depth:Float32Array}{
   const intervals:Interval[]=[],d:number[]=[];
   for(const{n,c}of rows(text)){
@@ -26,6 +31,7 @@ export function parseRegions(text:string,w?:W):{intervals:Interval[];depth:Float
   }
   return {intervals,depth:Float32Array.from(d)};
 }
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export function parseThresholds(text:string,w?:W):{thresholds:number[];bases:Uint32Array;intervals:Interval[]}{
   const rs=rows(text,s=>/^#?chrom\t/i.test(s));let th:number[]|undefined;const b:number[]=[],ivs:Interval[]=[];
   for(const{n,c}of rs){
@@ -37,6 +43,7 @@ export function parseThresholds(text:string,w?:W):{thresholds:number[];bases:Uin
   }
   return {thresholds:th||[],bases:Uint32Array.from(b),intervals:ivs};
 }
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export function parseWide(text:string,w?:W):{samples:string[];intervals:Interval[];depth:Float32Array}{
   const rs=rows(text,s=>/^#?chrom\t/i.test(s)),h=rs.shift();
   if(!h||h.c.length<5){w?.push('wide table: header needs chrom, start, end, name and at least one sample');return {samples:[],intervals:[],depth:new Float32Array(0)};}
@@ -58,6 +65,7 @@ function attrs(s:string):Map<string,string[]>{
   return m;
 }
 interface Tx{id:string;gene:string;ref:string;contig:string;strand:'+'|'-';exons:[number,number][];coding:number;mane:boolean}
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export function parseGenes(text:string,format?:'gtf'|'gff3',w?:W):Map<string,Transcript>{
   const tx=new Map<string,Tx>(),genes=new Map<string,string>(),gff=format?format==='gff3':/^##gff-version\s+3/m.test(text)||/^[^#\n][^\t\n]*(\t[^\t\n]*){7}\t\s*[\w.-]+=/m.test(text);
   const get=(id:string,c:string,st:string,g:string,ref:string)=>{let t=tx.get(id);if(!t){t={id,gene:g,ref,contig:c,strand:st==='-'?'-':'+',exons:[],coding:0,mane:false};tx.set(id,t);}return t;};
@@ -89,6 +97,7 @@ export function parseGenes(text:string,format?:'gtf'|'gff3',w?:W):Map<string,Tra
   for(const[k,{len,...v}]of best)o.set(k,v);
   return o;
 }
+/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */
 export function parsePed(text:string,w?:W):PedRow[]{
   const o:PedRow[]=[],ls=text.split('\n');
   for(let i=0;i<ls.length;i++){
