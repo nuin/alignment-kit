@@ -49,3 +49,9 @@ it('shows a label only when the caller passes one',async()=>{
   let el=await make();expect(el.textContent).not.toMatch(/Synthetic data/);v!.destroy();
   el=await make({label:'Synthetic data'});expect(el.querySelector('.ak-genome-label')!.textContent).toBe('Synthetic data');
 });
+it('applies genes on Enter when no change event fires, as in WebKit with a datalist',async()=>{
+  const el=await make(),g=q<HTMLInputElement>(el,'gene'),spy=vi.spyOn(v!,'showGenes');
+  g.value='brca1';g.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));await vi.waitFor(()=>expect(v!.getState().genes).toEqual(['BRCA1']));
+  fire(g,'change');expect(spy).toHaveBeenCalledTimes(1);
+  fire(g,'input');g.dispatchEvent(new KeyboardEvent('keydown',{key:'a'}));expect(spy).toHaveBeenCalledTimes(1);
+});
