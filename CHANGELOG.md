@@ -39,6 +39,10 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - The **Tree** button is an on/off toggle next to **Text**. The first press builds the tree; later presses hide and show the tree column. The pinned reference draws its leaf in the reference row. **Tree view** sits next to it as an on/off button for the full-size tree, which covers the whole viewer.
 - A full-size tree view: a **Tree view** button, `openTreeView(column?)` and `closeTreeView()`. It shows every leaf with the residue at a chosen alignment column, and a branch click selects the clade.
 
+### Changed
+
+- The synteny atlas draws level-of-detail bins once a window holds more than 2 entries per pixel of track width (`ribbonsPerPx`) instead of 20,000 entries, batches ribbons by style above 2,000 (`batchAbove`), and repaints the minimap, strip and dot plot only when their inputs change. `detail: 'full'` keeps the 20,000 cap. The bin readout now counts the records in the drawn bins, not in the whole file. At 20,000 ribbons in the 500,000-record benchmark the headed frame interval p95 went from 58 ms to 9 ms.
+
 ### Security
 
 - The genome view sends `fetchInit` only to the page origin and to origins in `allowOrigins`, with `redirect: 'error'`, so credentials do not follow a redirect to another host. A string starting with `//` is rejected. The genome view makes no network request except for URLs the caller passes.

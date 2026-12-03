@@ -76,7 +76,7 @@ Gap-compressed identity is matches / (matches + mismatches + I events + D events
 
 Events: `load` (`OpenResult`), `regionchange` (`{target, start, end}`), `select` (`SyntenyRecord` or null), `blockclick` (`SyntenyRecord`, from **Open alignment**), `warning` (`string[]`), `state` (`SyntenyState`), `error` (`Error`).
 
-Options (`SyntenyViewerOptions`): `worker` (default true), `workerUrl`, `fetchInit`, `allowOrigins`, `theme` (`light`, `dark`, `auto`), `layout` (`centered` or `own`), `opacity` (`relative` or `absolute`), `palette` (`default` or `colorblind`), `idFloor` (default 0.9), `maxBedItems` (default 500), `hash` (read and write the URL hash), `manifest`, `label`.
+Options (`SyntenyViewerOptions`): `worker` (default true), `workerUrl`, `fetchInit`, `allowOrigins`, `theme` (`light`, `dark`, `auto`), `layout` (`centered` or `own`), `opacity` (`relative` or `absolute`), `palette` (`default` or `colorblind`), `idFloor` (default 0.9), `maxBedItems` (default 500), `detail` (`auto`, the default, or `full`), `ribbonsPerPx` (default 2), `batchAbove` (default 2000), `hash` (read and write the URL hash), `manifest`, `label`.
 
 Exported types: `SyntenyState`, `SyntenyLoad`, `SyntenyRecord`, `SyntenyEvents`, `SyntenyDataset`, `SyntenySources`, `OpenResult`, `BedFeature`. `parseBed9(text, warnings?)` parses BED text.
 
@@ -86,6 +86,8 @@ Exported types: `SyntenyState`, `SyntenyLoad`, `SyntenyRecord`, `SyntenyEvents`,
 - Relative opacity maps the lowest and highest %ID in view onto 0.5 to 0.7. Absolute opacity uses four bins: at least 99.9, 99 to 99.9, 95 to 99, below 95. The %ID strip under the ribbons plots each record.
 - Centered layout puts each query row at the length-weighted mean offset of its records. Own layout shows each query at the target's bp per pixel when it fits.
 - A minimap above the tracks shows the whole target contig. The dot plot below the strip shows every contig pair and a brush for the current window. Dragging the brush moves the window.
+- Ribbons are drawn one by one up to `batchAbove` (2,000). Above that, ribbons of one strand, opacity step (16 steps) and estimate flag are filled in paths of 16, and a ribbon under 1 px wide at both ends is a 0.5 px line segment stroked with the rest of its style. Overlaps inside one path do not darken, so a view with more than 2,000 ribbons is a little lighter where ribbons stack. A hovered or selected ribbon is drawn alone on top.
+- The minimap, the %ID strip and the dot plot repaint only when their own inputs change, not on every frame.
 - Every hidden record, query row or feature count is shown under the strip.
 
 ### Keyboard
@@ -122,7 +124,7 @@ A `.syn` file opens its first view from a header read (256 KiB) and then range r
 |---|---|
 | Records held for a PAF | 500,000, or 200 MB uncompressed. Records past the limit are not loaded, and a warning gives the count and points to `prep`. |
 | `.syn` records | not limited by the viewer; prep stops above 50,000,000 |
-| Ribbons drawn per frame | 20,000. Above that the viewer draws level-of-detail bins and says so. |
+| Ribbons drawn per frame | `ribbonsPerPx` (default 2) entries per pixel of track width, at most 20,000. A 1,440 px track draws up to 2,880 ribbons, then level-of-detail bins, and the readout says `N records in M bins; zoom in for detail`. N counts a record once per bin it overlaps. `detail: 'full'` keeps the 20,000 cap, and the viewer then draws ribbons until a window holds more than 20,000. |
 | Query rows | 30 shown, the rest counted. |
 | BED features | All under 100 in view; otherwise features longer than span/3000, at most `maxBedItems` (500), longest first. |
 | Block open | 200,000 columns |

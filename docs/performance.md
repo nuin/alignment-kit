@@ -55,20 +55,36 @@ Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwi
 | `msa-canvas synteny prep` of the 48.2 MiB PAF | 1457 ms |
 | First view of the PAF in Chromium (`load`, module worker, two animation frames) | 957–989 ms |
 | First view of the `.syn` file in Chromium, same method, local server | 74–77 ms |
-| Draw time of the viewer's animation-frame callback at 20,000 ribbons (the benchmark asserts the readout shows 20,000) | p50 6.4–6.6 ms, p95 6.9–7.2 ms (both formats) |
-| Interval between animation frames while redrawing every frame at 20,000 ribbons | p95 67.7–75.0 ms (PAF), 67.1–74.8 ms (`.syn`) |
-| `goto()` on a 20 Mb window (20,000 ribbons) plus the next frame | p50 67.6–68.0 ms, p95 71.2–71.9 ms (PAF); p50 66.8–67.2 ms, p95 69.5–70.4 ms (`.syn`) |
+| Draw time of the viewer's animation-frame callback with `detail: 'full'` at 20,000 ribbons (the benchmark asserts the readout shows 20,000) | p50 2.2–2.3 ms, p95 2.4–2.5 ms (both formats) |
+| Interval between animation frames while redrawing every frame, `detail: 'full'`, 20,000 ribbons | p95 8.4–8.6 ms (PAF), 8.4–9.0 ms (`.syn`) |
+| `goto()` on a 20 Mb window (20,000 ribbons, `detail: 'full'`) plus the next frame | p50 14.0–14.3 ms, p95 15.8–16.3 ms (PAF); p50 14.4–14.6 ms, p95 15.8–16.2 ms (`.syn`) |
+| Same three measurements with the default `detail: 'auto'` (the 20 Mb view draws 1,313 bins) | draw p50 0.7–0.8 ms (PAF), 0.5 ms (`.syn`); frame interval p95 25.1–25.3 ms; `goto()` p50 21.1–22.8 ms |
 | Main-thread JS heap sampled after load / after 8 s of panning (sampled, not a peak) | PAF 70–86 / 84–87 MiB; `.syn` 27–75 / 64–89 MiB |
 
 Targets and results:
 
-- 16 ms per frame at 20,000 visible ribbons: **missed on the frame interval**. The animation-frame callback took 6.4–6.6 ms at p50 with 20,000 ribbons drawn, but the p95 gap between frames was 67–75 ms in headless Chromium. Canvas raster and presentation time is not in the callback time, and the headless cadence differs from a display's. The measurement does not separate raster cost from throttling, so it does not show the cause of the interval. An earlier run of this benchmark redrew the 4,096-entry level-of-detail view, not 20,000 ribbons, and reported 2 ms; the benchmark now goes to a 20 Mb window and fails unless the readout reports 20,000 ribbons.
+- 16 ms per frame at 20,000 visible ribbons: **met in the headed run, not in the headless run's default mode**. A headed Chromium trace of the earlier code showed 20,000 ribbons costing 20,000 GPU fills per frame (the GPU process main thread was busy 3,040 of 3,060 ms, and the renderer waited on it in `WaitForToken`), so the animation-frame callback (7 ms) did not show the cost. Three changes in `src/synteny/` and one in the viewer cut it:
+  - Above 2,000 ribbons (`batchAbove`) ribbons are grouped by strand, opacity step and estimate flag. A ribbon under 1 px wide at both ends is a 0.5 px line segment, and all segments of a group go into one stroked path. Wider ribbons are filled 16 to a path. Larger paths were slower: 20,000 ribbons in one fill took 216 to 397 ms.
+  - The view switches to level-of-detail bins above 2 entries per pixel of track width (`ribbonsPerPx`, at most 20,000) in place of 20,000 entries. `detail: 'full'` restores the 20,000 cap.
+  - The minimap, strip and dot plot repaint only when their inputs change.
+
+  The headed measurement is a separate line, taken on the same machine with `headless: false` on a 120 Hz display (8.3 ms is one display frame), 20 Mb window, 500,000-record PAF, three runs after a warm-up, not committed as a script. Frame interval p95 / draw p50 / `goto()` p50:
+
+  | Configuration | Frame interval p95 | Draw p50 | `goto()` + frame p50 |
+  |---|---|---|---|
+  | Before | 58.4 ms | 7.3 ms | 22.4–24.2 ms |
+  | Minimap/strip/dot-plot cache only (`detail: 'full'`, `batchAbove` off) | 25.2–25.6 ms | 4.9–5.0 ms | 17.0–21.5 ms |
+  | Line segments and batching, `detail: 'full'` (kept) | 9.0–9.4 ms | 2.3–2.8 ms | 8.3 ms |
+  | Bins only (`detail: 'auto'`, `batchAbove` off) | 8.5–8.9 ms | 0.9 ms | 8.3 ms |
+  | Default (`detail: 'auto'`, batching, cache; kept) | 8.8–9.1 ms | 0.9 ms | 8.3 ms |
+
+  The headless run in the table above gives a frame interval p95 of 25 ms in the default mode with a 0.5 to 0.8 ms callback, and 8.4–9.0 ms with `detail: 'full'`. The cause of the headless 25 ms was not found; `batchAbove` and the bin count did not change it. A second headed set with 100 kb records (7 px wide, heavily overlapping ribbons) gave frame interval p95 9.2 ms at 16 ribbons per path, 26.6 ms at 256 and 34 ms before. Straight-sided quads (tried alone and with batching) did not change draw time, so they were not kept.
 - 100 MB PAF parsed in under 5 s: met on the main thread in Node, 1.9–2.0 s for 100 MiB. The worker path was not timed for this size, and the 500,000-record limit stops a PAF of short lines before 100 MB.
 - A `.syn` file opens its first view in under 2 s from a local file: met, 74–77 ms from a local HTTP server. A remote host adds its own latency, one range request for the header and one per window.
 - About 20 MB for record columns at 500,000 records: **not measured**. The model lives in the worker, and `performance.memory` reports the main thread only. The main-thread heap figure above excludes it. The Node process held 1350 MiB resident after the 500,000-record parses, which includes the 48 MiB PAF text and its line strings, so it is not a record-column size.
 - WebKit: `tests/synteny.spec.ts` passed 7 of 7 on Chromium. On WebKit it was not run: `npx playwright install webkit` downloaded the 72.6 MiB archive but left the browser directory without `pw_run.sh`, so all 7 tests failed at launch. Run it once the install works. Record memory, 200 stacked query rows, a 1,000 × 1,000 contig dot plot and the 100 MiB parse on the worker path were not measured. The viewer shows 30 query rows.
 
-The update row measures `goto()` and a frame, which includes the worker window request. A first run of this benchmark served the PAF through `vite preview`, which gzipped the response; after a Range request Chromium read a truncated body of the PAF and the viewer reported thousands of skipped lines. The benchmark checks the viewer's warning box after each run and fails on skipped or unloaded records. These are results on the recorded machine and fixture, not guarantees for other browsers, devices or input shapes.
+The update rows measure `goto()` and a frame, which includes the worker window request. A first run of this benchmark served the PAF through `vite preview`, which gzipped the response; after a Range request Chromium read a truncated body of the PAF and the viewer reported thousands of skipped lines. The benchmark checks the viewer's warning box after each run and fails on skipped or unloaded records. These are results on the recorded machine and fixture, not guarantees for other browsers, devices or input shapes.
 
 ## Accessibility
 
