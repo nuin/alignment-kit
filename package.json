@@ -154,7 +154,7 @@
     "benchmark:browser": "npm run build && node scripts/benchmark-browser.mjs",
     "benchmark:genome": "node scripts/genome-benchmark.mjs",
     "benchmark:synteny": "node scripts/synteny-benchmark.mjs",
-    "check:package": "node scripts/check-package.mjs",
+    "check:package": "node scripts/check-package.mjs && node scripts/check-packages.mjs",
     "check:size": "node scripts/check-size.mjs",
     "preview:files": "node scripts/preview.mjs",
     "check:datasets": "node scripts/check-datasets.mjs",
