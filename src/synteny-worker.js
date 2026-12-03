@@ -11,7 +11,7 @@ self.onmessage = async ({data}) => {
   try {
     let result;
     if(kind==='open') result=await openSynteny(data.sources,ses,data.net,(bytes)=>self.postMessage({id,progress:bytes}));
-    else if(kind==='query') result=await windowOf(ses,data.side,data.contig,data.start,data.end,data.max);
+    else if(kind==='query') result=await windowOf(ses,data.side,data.contig,data.start,data.end,data.max,data.fit);
     else if(kind==='summary') result=await summaryOf(ses);
     else if(kind==='cigar') result=await cigarOf(ses,data.line);
     else throw new Error('Unknown worker request.');

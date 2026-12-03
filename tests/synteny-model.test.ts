@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildModel, rangeQuery, hitTest, pickLevel } from '../src/synteny/model';
-import { idClass, lodRange } from '../src/synteny/lod';
+import { idClass, lodRange, fitFor, PER_PX } from '../src/synteny/lod';
 import type { PafRecord } from '../src/synteny/types';
 const rec = (o: Partial<PafRecord>): PafRecord => ({ qName: 'q1', qLen: 1e6, qStart: 0, qEnd: 1000, strand: 1, tName: 't1', tLen: 1e6, tStart: 0, tEnd: 1000, matches: 900, blockLen: 1000, mapq: 60, tp: 0, identity: Math.fround(0.9), blast: Math.fround(0.9), source: 0, line: 1, ...o });
 const many = (n: number, step = 100): PafRecord[] => Array.from({ length: n }, (_, i) => rec({ tStart: i * step, tEnd: i * step + 80, qStart: i * step, qEnd: i * step + 80, line: i + 1, qName: i % 2 ? 'q2' : 'q1', strand: i % 3 ? 1 : -1, identity: Math.fround([0.9995, 0.995, 0.97, 0.5][i % 4]) }));
@@ -61,6 +61,17 @@ describe('model', () => {
     expect(pickLevel({ ...m, lod: [] }, 0, 0, 1e6, 10)).toBeNull();
     expect(pickLevel(m, 0, 0, 1e6, 1)).toBe(m.lod[0]);
     expect(pickLevel(m, 0, 0, 40000, 1000)).toBe(m.lod[1]);
+  });
+  it('fitFor allows about 2 entries per pixel and never more than max', () => {
+    expect(PER_PX).toBe(2); expect(fitFor(1440)).toBe(2880); expect(fitFor(1440, 1000)).toBe(1000); expect(fitFor(1440, 20000, 4)).toBe(5760); expect(fitFor(0)).toBe(1); expect(fitFor(100000)).toBe(20000);
+  });
+  it('pickLevel switches to a level once a window holds more than fit entries, and max stays an upper bound', () => {
+    const m = buildModel(dense(4000)), w = 40000;
+    expect(pickLevel(m, 0, 0, w, 20000, 4000)).toBeNull(); expect(pickLevel(m, 0, 0, w, 20000, 3999)).not.toBeNull();
+    expect(pickLevel(m, 0, 0, w, 20000, 2 * 400)).not.toBeNull(); expect(pickLevel(m, 0, 0, w, 100, 20000)).not.toBeNull();
+    expect(pickLevel(m, 0, 0, w, 20000, 20000)).toBeNull(); expect(pickLevel(m, 0, 0, w)).toBeNull();
+    const a = pickLevel(m, 0, 0, w, 20000, 1000)!, b = pickLevel(m, 0, 0, w, 20000, 100)!, [a0, a1] = lodRange(a, 0, 0, w), [b0, b1] = lodRange(b, 0, 0, w);
+    expect(a1 - a0).toBeLessThanOrEqual(1000); expect(b1 - b0).toBeLessThanOrEqual(100); expect(a.bin).toBeLessThanOrEqual(b.bin);
   });
   it('classifies identity at float32 thresholds and locates level ranges', () => {
     expect([0.9995, Math.fround(0.999), 0.995, 0.99, 0.96, 0.95, 0.9, 0].map(Math.fround).map(idClass)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);

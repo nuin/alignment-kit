@@ -3,7 +3,7 @@ import { isGzip } from '../genome/bgzf';
 import { SyntenyWorker } from './worker-client';
 import type { OpenResult, SyntenySources, Win } from './load';
 import type { PairSummary, Records } from './model';
-import type { LodLevel } from './lod';
+import { fitFor, PER_PX, type LodLevel } from './lod';
 import { RibbonRenderer, ribbonList, visibleRibbons, queryBandsH, targetTrackH, type RibbonView } from './renderer';
 import { DotPlotRenderer, type DotView } from './dotplot';
 import { queryRows, bandHeight, dotOrder, queryX, targetX, type QueryRow, type RowIn } from './layout';
@@ -39,7 +39,7 @@ export class SyntenyViewer {
   private cv = { mm: document.createElement('canvas'), rb: document.createElement('canvas'), tk: document.createElement('canvas'), st: document.createElement('canvas'), dp: document.createElement('canvas') };
   private opts: SyntenyViewerOptions & { palette: 'default' | 'colorblind'; idFloor: number; theme: 'light' | 'dark' | 'auto' };
   private worker: SyntenyWorker; private rr = new RibbonRenderer(); private dr = new DotPlotRenderer();
-  private st: SyntenyState; private info: OpenResult | null = null; private summary: PairSummary | null = null; private win: Win | null = null; private rows: QueryRow[] = []; private hiddenRows = 0; private H = MM + RIB + 40; private lw = 0;
+  private st: SyntenyState; private info: OpenResult | null = null; private summary: PairSummary | null = null; private win: Win | null = null; private rows: QueryRow[] = []; private hiddenRows = 0; private H = MM + RIB + 40; private lw = 0; private lf = 0; private memo: Record<string, unknown[]> = {};
   private bed: { t: BedFeature[][]; q: BedFeature[][] } = { t: [], q: [] }; private src: SyntenyLoad | null = null; private dot: { key: string; sum: PairSummary } | null = null;
   private hover = -1; private hoverQ = ''; private selLine = -1; private frame = 0; private disposed = false; private rev = 0; private wrev = 0; private warnings: string[] = []; private pending: HashState | null = null; private hashUrl = ''; private hashTimer?: ReturnType<typeof setTimeout>;
   private ro?: ResizeObserver; private listeners = new Map<Ev, Set<(e: any) => void>>(); private off: (() => void)[] = [];
@@ -178,11 +178,11 @@ export class SyntenyViewer {
   setOptions(o: Partial<SyntenyViewerOptions>): void {
     const { worker: _w, workerUrl: _u, ...rest } = o; Object.assign(this.opts, rest);
     if (o.layout) { this.st.layout = o.layout; this.layoutRows(); } if (o.opacity) this.st.opacity = o.opacity;
-    if (o.theme) this.root.dataset.theme = o.theme;
+    if (o.theme) this.root.dataset.theme = o.theme; const redo = o.detail !== undefined || o.ribbonsPerPx !== undefined;
     if (o.palette) this.root.dataset.palette = o.palette;
     if (o.label !== undefined) this.root.setAttribute('aria-label', o.label || 'Synteny view');
     if ('fetchInit' in o || 'allowOrigins' in o) this.worker.setNet({ fetchInit: this.opts.fetchInit, allowOrigins: this.opts.allowOrigins });
-    this.afterChange(this.regionKey());
+    this.afterChange(this.regionKey()); if (redo) void this.refresh().catch(() => {});
   }
   /** `chr:start-end` (1-based, commas allowed), a contig name, or a BED feature name, on either side; a name on both sides is read as the target unless prefixed `query:` (or `target:`). A query region moves the target to the aligned region. */
   async goto(region: string): Promise<void> {
@@ -210,10 +210,12 @@ export class SyntenyViewer {
     if (!this.info || this.disposed) return; const rev = ++this.wrev, tc = this.tIdx();
     if (tc < 0) { this.win = null; this.rows = []; this.schedule(); return; }
     try {
-      const w = await this.worker.window('t', tc, this.st.start, this.st.end, WIN_MAX); if (rev !== this.wrev || this.disposed) return;
+      const fit = this.fit(), w = await this.worker.window('t', tc, this.st.start, this.st.end, WIN_MAX, true, fit); this.lf = fit; if (rev !== this.wrev || this.disposed) return;
       this.win = w; this.layoutRows(); this.schedule();
     } catch (e) { if (!abort(e)) { this.emit('error', e as Error); throw e; } }
   }
+  /** Entries drawn before the view switches to a detail level: `ribbonsPerPx` per pixel of track width, at most 20,000; `detail: 'full'` keeps 20,000. */
+  private fit(): number { const o = this.opts; return o.detail === 'full' ? WIN_MAX : fitFor(this.vw, WIN_MAX, (o.ribbonsPerPx ?? 0) > 0 ? o.ribbonsPerPx! : PER_PX); }
   private selIdx(): number { const r = this.win?.rec; if (!r || this.selLine < 0) return -1; for (let i = 0; i < r.n; i++) if (r.line[i] === this.selLine) return i; return -1; }
   private layoutRows() {
     const i = this.info, w = this.win, tc = this.tIdx(); this.lw = this.vw;
@@ -228,7 +230,7 @@ export class SyntenyViewer {
   }
   private view(): RibbonView {
     const i = this.info as OpenResult, w = this.win, s = this.st;
-    return { target: i.target, query: i.query, win: { contig: this.tIdx(), start: s.start, end: s.end }, rows: this.rows, rec: w?.rec ?? null, level: w?.level ?? null, opacity: s.opacity, palette: this.opts.palette, minId: s.minId, minLen: s.minLen, strand: s.strand, idFloor: this.opts.idFloor, hover: this.hover, selected: this.selIdx(), dark: this.dark, targetBed: this.bed.t, queryBed: this.bed.q, maxBed: this.opts.maxBedItems, colors: this.strandColors(), qaxis: s.layout === 'own' };
+    return { target: i.target, query: i.query, win: { contig: this.tIdx(), start: s.start, end: s.end }, rows: this.rows, rec: w?.rec ?? null, level: w?.level ?? null, opacity: s.opacity, palette: this.opts.palette, minId: s.minId, minLen: s.minLen, strand: s.strand, idFloor: this.opts.idFloor, hover: this.hover, selected: this.selIdx(), dark: this.dark, targetBed: this.bed.t, queryBed: this.bed.q, maxBed: this.opts.maxBedItems, colors: this.strandColors(), qaxis: s.layout === 'own', batchAbove: this.opts.batchAbove };
   }
   private dotSummary(): PairSummary {
     const i = this.info as OpenResult, s = this.summary as PairSummary, key = `${this.st.targetGenome}\t${this.st.queryGenome}`; if (this.dot?.key === key) return this.dot.sum;
@@ -241,14 +243,20 @@ export class SyntenyViewer {
     o.t = o.t.filter(k => i.target.genome[k] === this.st.targetGenome); o.q = o.q.filter(k => i.query.genome[k] === this.st.queryGenome);
     return { target: i.target, query: i.query, order: o, level: null, summary: sum, brush: r0 ? { tc: this.tIdx(), start: this.st.start, end: this.st.end, qc: r0.contig } : null, dark: this.dark, palette: this.opts.palette, colors: this.strandColors() };
   }
+  /** True when the inputs of a canvas differ from its last drawing; the minimap, strip and dot plot skip redraws that would repaint the same pixels. */
+  private fresh(k: string, ...v: unknown[]): boolean { const o = this.memo[k]; if (o && v.every((x, i) => x === o[i])) return false; this.memo[k] = v; return true; }
   private schedule() { if (this.disposed || this.frame) return; this.frame = raf(() => { this.frame = 0; this.draw(); }); }
   private draw() {
-    if (this.disposed || !this.info) return; if (this.vw !== this.lw) this.layoutRows();
+    if (this.disposed || !this.info) return; if (this.vw !== this.lw) { this.layoutRows(); if (this.info && this.fit() !== this.lf) void this.refresh().catch(() => {}); }
     const w = this.vw, v = this.view(), dw = Math.min(w, 360);
-    this.rr.minimap(this.cv.mm, v, w, MM); this.rr.ribbons(this.cv.rb, v, w, this.H); this.rr.tracks(this.cv.tk, v, w, this.H); this.rr.idStrip(this.cv.st, v, w, STRIP); this.dr.draw(this.cv.dp, this.dotView(), dw, DOT);
+    const s = this.st, pal = this.opts.palette + JSON.stringify(v.colors ?? null) + this.dark, r0 = this.rows[0];
+    if (this.fresh('mm', w, this.info, s.target, this.win, s.start, s.end, pal)) this.rr.minimap(this.cv.mm, v, w, MM);
+    this.rr.ribbons(this.cv.rb, v, w, this.H); this.rr.tracks(this.cv.tk, v, w, this.H);
+    if (this.fresh('st', w, this.info, s.target, this.win, this.rows, s.start, s.end, s.minId, s.minLen, s.strand, this.opts.idFloor, pal)) this.rr.idStrip(this.cv.st, v, w, STRIP);
+    if (this.fresh('dp', dw, this.info, this.dotSummary(), this.tIdx(), s.start, s.end, r0?.contig, pal)) this.dr.draw(this.cv.dp, this.dotView(), dw, DOT);
     this.stage.style.height = this.H + 'px';
-    const s = this.st, p = [`${s.target}:${fmt(s.start + 1)}-${fmt(s.end)} (${fmt(s.end - s.start)} bp)`], l = this.win?.level;
-    p.push(l ? `${fmt(l.count.reduce((a, b) => a + b, 0))} records in bins; zoom in for detail` : `${this.rr.stats.drawn} ribbons`);
+    const p = [`${s.target}:${fmt(s.start + 1)}-${fmt(s.end)} (${fmt(s.end - s.start)} bp)`], l = this.win?.level;
+    p.push(l ? `${fmt(this.rr.stats.records)} records in ${fmt(this.rr.stats.drawn)} bins; zoom in for detail` : `${this.rr.stats.drawn} ribbons`);
     if (this.rr.stats.hiddenRecords) p.push(`${fmt(this.rr.stats.hiddenRecords)} records hidden by filters`);
     if (this.win?.hidden) p.push(`${fmt(this.win.hidden)} records not loaded in this window; zoom in`);
     if (this.rr.stats.hiddenFeatures) p.push(`${fmt(this.rr.stats.hiddenFeatures)} annotation features hidden; zoom in`);

@@ -8,9 +8,12 @@ import { syntenyColors, opacityFor, idClassOpacity, type Palette, type Strands }
 import { ticks, tickLabel, tickStep } from './axis';
 import type { ContigTable, Records } from './model';
 import type { SideIndex } from './index';
-export interface RibbonView { target: ContigTable; query: ContigTable; win: { contig: number; start: number; end: number }; rows: QueryRow[]; rec: Records | null; level: LodLevel | null; opacity: 'relative' | 'absolute'; palette: Palette; minId: number; minLen: number; strand: 0 | 1 | -1; idFloor: number; hover: number; selected: number; dark: boolean; targetBed: BedFeature[][]; queryBed: BedFeature[][]; tIndex?: SideIndex; maxBed?: number; colors?: Strands; qaxis?: boolean }
+export interface RibbonView { target: ContigTable; query: ContigTable; win: { contig: number; start: number; end: number }; rows: QueryRow[]; rec: Records | null; level: LodLevel | null; opacity: 'relative' | 'absolute'; palette: Palette; minId: number; minLen: number; strand: 0 | 1 | -1; idFloor: number; hover: number; selected: number; dark: boolean; targetBed: BedFeature[][]; queryBed: BedFeature[][]; tIndex?: SideIndex; maxBed?: number; colors?: Strands; qaxis?: boolean; batchAbove?: number }
 type Cols = Records | LodLevel;
-const BAR = 6, BAND = 20, LANE = 7, LBL = 14, MONO = 'system-ui, sans-serif';
+/** Above this many ribbons the renderer fills ribbons of one style together, in paths of at most CHUNK. */
+export const BATCH_ABOVE = 2000;
+export const CHUNK = 16;
+const ALPHAS = 16, BAR = 6, BAND = 20, LANE = 7, LBL = 14, MONO = 'system-ui, sans-serif';
 // query features keep their file coordinates: queryX already mirrors a flipped row, so only the strand arrow turns
 const turn = (f: BedFeature, flip: boolean): BedFeature => flip ? { ...f, strand: (f.strand ? -f.strand : 0) as 1 | -1 | 0 } : f;
 const LEG = ['>=99.9', '99-99.9', '95-99', '<95'];
@@ -54,7 +57,7 @@ export function ribbonList(v: RibbonView, w: number, h: number): RibbonShape[] {
   return ids.map(i => { const g = geo(v, vis, i, w, h); return { i, ...g, tx1: Math.max(g.tx1, g.tx0 + 1), fwd: r.strand[i] >= 0, alpha: opacityFor(r.id[i], v.opacity, mn, mx), lod, est: !lod && ESTIMATE.has((r as Records).src[i]) }; });
 }
 export class RibbonRenderer {
-  stats = { drawn: 0, level: false, hiddenFeatures: 0, hiddenRecords: 0 };
+  stats = { drawn: 0, level: false, hiddenFeatures: 0, hiddenRecords: 0, fast: false, groups: 0, records: 0 };
   private last = { w: 0, h: 0 };
   private pat = new Map<string, CanvasPattern | null>();
   private hatch(ctx: CanvasRenderingContext2D, color: string): CanvasPattern | string {
@@ -69,7 +72,8 @@ export class RibbonRenderer {
   }
   ribbons(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
     const ctx = prepareCanvas(canvas, w, h), vis = collect(v), { r, ids, lod } = vis, col = syntenyColors(v.dark, v.palette, v.colors);
-    this.last = { w, h }; this.stats.drawn = ids.length; this.stats.level = lod; this.stats.hiddenRecords = vis.hidden;
+    this.last = { w, h }; this.stats.drawn = ids.length; this.stats.level = lod; this.stats.hiddenRecords = vis.hidden; this.stats.records = lod ? ids.reduce((s, i) => s + (r as LodLevel).count[i], 0) : ids.length;
+    const batch = ids.length > (v.batchAbove ?? BATCH_ABOVE); this.stats.fast = batch; this.stats.groups = 0;
     if (!ids.length) return;
     let mn = Infinity, mx = -Infinity; for (const i of ids) { mn = Math.min(mn, r.id[i]); mx = Math.max(mx, r.id[i]); }
     const one = (i: number, a: number, hot: boolean) => {
@@ -82,7 +86,34 @@ export class RibbonRenderer {
       if (est || hot) { ctx.globalAlpha = 1; ctx.strokeStyle = hot ? chrome(v.dark).ink : color; ctx.lineWidth = hot ? 1.5 : 1; ctx.setLineDash(est && !hot ? [3, 2] : []); ctx.stroke(); ctx.setLineDash([]); }
     };
     const skip = new Set([v.hover, v.selected]);
-    for (const i of ids) { if (!lod && skip.has(i)) continue; one(i, opacityFor(r.id[i], v.opacity, mn, mx), false); }
+    if (batch) {
+      // per (strand, quantized alpha, estimate): ribbons under 1 px wide at both ends are one stroked path of line segments, the rest are filled CHUNK at a time (one path of 20,000 overlapping ribbons took 216 to 400 ms to fill)
+      const grp = new Map<number, number[]>(), q = (a: number) => Math.round(a * ALPHAS);
+      for (const i of ids) {
+        if (!lod && skip.has(i)) continue; const g = geo(v, vis, i, w, h), x1 = Math.max(g.tx1, g.tx0 + 1);
+        if (Math.max(g.tx0, x1, g.qa, g.qb) < 0 || Math.min(g.tx0, x1, g.qa, g.qb) > w) continue;
+        const est = !lod && ESTIMATE.has((r as Records).src[i]), line = g.tx1 - g.tx0 < 1 && Math.abs(g.qb - g.qa) < 1, k = (((q(opacityFor(r.id[i], v.opacity, mn, mx)) * 2 + (r.strand[i] >= 0 ? 1 : 0)) * 2) + (est ? 1 : 0)) * 2 + (line ? 1 : 0);
+        let l = grp.get(k); if (!l) grp.set(k, l = []); l.push(i);
+      }
+      this.stats.groups = grp.size;
+      const ord = (k: number) => (k >> 3) * 2 + ((k >> 2 & 1) ^ (k >> 3 & 1)); // low to high opacity, the strand on top alternating by step so neither covers the other
+      for (const [k, l] of [...grp].sort((x, y) => ord(x[0]) - ord(y[0]) || x[0] - y[0])) {
+        const line = !!(k & 1), est = !!(k >> 1 & 1), fwd = !!(k >> 2 & 1), a = (k >> 3) / ALPHAS, color = fwd ? col.fwd : col.rev; let m = 0;
+        const flush = () => { ctx.globalAlpha = a; ctx.fillStyle = color; ctx.fill(); if (lod) { ctx.fillStyle = this.hatch(ctx, color); ctx.globalAlpha = Math.min(1, a + 0.2); ctx.fill(); } if (est) { ctx.globalAlpha = 1; ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([3, 2]); ctx.stroke(); ctx.setLineDash([]); } m = 0; };
+        if (line) { // ribbons under 1 px wide at both ends: one segment each, stroked together
+          ctx.beginPath(); for (const i of l) { const g = geo(v, vis, i, w, h); ctx.moveTo((g.tx0 + g.tx1) / 2, g.y1); ctx.lineTo((g.qa + g.qb) / 2, g.y0); }
+          ctx.globalAlpha = lod ? Math.min(1, a + 0.2) : a; ctx.strokeStyle = color; ctx.lineWidth = 0.5; ctx.setLineDash(est ? [3, 2] : []); ctx.stroke(); ctx.setLineDash([]); continue;
+        }
+        for (const i of l) {
+          const g = geo(v, vis, i, w, h), x1 = Math.max(g.tx1, g.tx0 + 1), ym = (g.y0 + g.y1) / 2; if (!m) ctx.beginPath();
+          // one winding for every ribbon, so overlaps in a path add instead of cancelling
+          ctx.moveTo(g.tx0, g.y1);
+          if ((g.qb - g.qa) + (x1 - g.tx0) >= 0) { ctx.bezierCurveTo(g.tx0, ym, g.qa, ym, g.qa, g.y0); ctx.lineTo(g.qb, g.y0); ctx.bezierCurveTo(g.qb, ym, x1, ym, x1, g.y1); } else { ctx.lineTo(x1, g.y1); ctx.bezierCurveTo(x1, ym, g.qb, ym, g.qb, g.y0); ctx.lineTo(g.qa, g.y0); ctx.bezierCurveTo(g.qa, ym, g.tx0, ym, g.tx0, g.y1); }
+          ctx.closePath(); if (++m >= CHUNK) flush();
+        }
+        if (m) flush();
+      }
+    } else for (const i of ids) { if (!lod && skip.has(i)) continue; one(i, opacityFor(r.id[i], v.opacity, mn, mx), false); }
     if (!lod) for (const i of new Set([v.selected, v.hover])) if (i >= 0 && ids.includes(i)) one(i, 1, true);
     ctx.globalAlpha = 1;
   }

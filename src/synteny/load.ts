@@ -67,10 +67,10 @@ function pick(r: Records, ids: ArrayLike<number>): Records {
 }
 const none = (): never => { throw new Error('No alignment is open.'); };
 /** Records or a detail level for a window on one side; `max` caps the records returned and `hidden` counts those left out. */
-export async function windowOf(ses: Session, side: 't' | 'q', contig: number, start: number, end: number, max = 20000): Promise<Win> {
-  if (ses.reader) return ses.reader.window(side, contig, start, end, max);
+export async function windowOf(ses: Session, side: 't' | 'q', contig: number, start: number, end: number, max = 20000, fit = max): Promise<Win> {
+  if (ses.reader) return ses.reader.window(side, contig, start, end, max, fit);
   const m = ses.model ?? none();
-  const lv = side === 't' ? pickLevel(m, contig, start, end, max) : null;
+  const lv = side === 't' ? pickLevel(m, contig, start, end, max, fit) : null;
   if (lv) return { level: copy(lv), rec: null, hidden: 0 };
   const ids = rangeQuery(m, side, contig, start, end), keep = ids.subarray(0, max);
   return { level: null, rec: pick(m.rec, keep), hidden: ids.length - keep.length };

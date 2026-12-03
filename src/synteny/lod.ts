@@ -39,10 +39,15 @@ export function lodRange(l: LodLevel, contig: number, start: number, end: number
   const a = f(Math.floor(Math.max(0, start) / l.bin)), z = f(Math.floor((end - 1) / l.bin) + 1);
   return [a, Math.max(a, z)];
 }
-export function pickLevel(m: { lod: LodLevel[]; rec: Records; tIndex: SideIndex }, contig: number, start: number, end: number, max = 20000): LodLevel | null {
-  if (!m.lod.length || visible(m.rec, m.tIndex, contig, start, end, max) <= max) return null;
+/** Entries per pixel of track width above which the view draws a detail level, and the cap it implies for a width. */
+export const PER_PX = 2;
+export const fitFor = (px: number, max = 20000, per = PER_PX) => Math.max(1, Math.min(max, Math.round(px * per)));
+/** `fit` is the entry count above which a level is drawn; `max` bounds it. Without levels the records are all kept. */
+export function pickLevel(m: { lod: LodLevel[]; rec: Records; tIndex: SideIndex }, contig: number, start: number, end: number, max = 20000, fit = max): LodLevel | null {
+  const cap = Math.min(max, fit);
+  if (!m.lod.length || visible(m.rec, m.tIndex, contig, start, end, cap) <= cap) return null;
   let pick = m.lod[0];
-  for (const l of m.lod) { const [a, b] = lodRange(l, contig, start, end); if (b - a <= max) pick = l; else break; }
+  for (const l of m.lod) { const [a, b] = lodRange(l, contig, start, end); if (b - a <= cap) pick = l; else break; }
   return pick;
 }
 function visible(r: Records, ix: SideIndex, contig: number, start: number, end: number, cap: number): number {
