@@ -1,6 +1,6 @@
 {
   "name": "@nuin/msa-canvas",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "description": "An annotation-aware, virtualized multiple sequence alignment viewer, with a cohort exon coverage matrix, for JavaScript, React, Svelte, Vue and Web Components",
   "files": [

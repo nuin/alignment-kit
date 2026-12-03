@@ -25,6 +25,8 @@ jobs:
       - run: npm run release:check
       - run: npm run check:quality
       - run: npm pack --dry-run
+      - name: npm pack --dry-run for each new package
+        run: for dir in packages/*; do (cd "$dir" && npm pack --dry-run); done
       - run: deno publish --dry-run
       - name: Use Ubuntu HTTPS archives for browser dependencies
         run: |

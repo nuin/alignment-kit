@@ -11,12 +11,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
-      - name: Tag matches package.json, package-lock.json and deno.json
+      - name: Tag matches the version of all three packages, package-lock.json and deno.json
         run: |
           tag=${GITHUB_REF_NAME#v}
-          test "$tag" = "$(node -p "require('./package.json').version")"
-          test "$tag" = "$(node -p "require('./package-lock.json').version")"
-          test "$tag" = "$(node -p "require('./deno.json').version")"
+          for file in package.json package-lock.json deno.json packages/genome-canvas/package.json packages/synteny-canvas/package.json; do
+            test "$tag" = "$(node -p "require('./$file').version")" || { echo "$file is not at $tag"; exit 1; }
+          done
       - run: npm ci
       - run: npm run release:check
       - run: npm run check:quality
@@ -40,7 +40,15 @@ jobs:
       - run: npm ci
       - name: npm 11.5.1, the first version with trusted publishing
         run: npm install -g npm@11.5.1
-      - run: npm publish --access public --provenance
+      - run: npm run build
+      - name: Publish the new packages first, then msa-canvas; a version that is already on the registry is skipped so a failed run can be repeated
+        run: |
+          for dir in packages/genome-canvas packages/synteny-canvas .; do
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            if npm view "$name@$version" version >/dev/null 2>&1; then echo "$name@$version is already published"; continue; fi
+            (cd "$dir" && npm publish --access public --provenance)
+          done
       - run: deno publish
       - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
         env: { GH_TOKEN: '${{ github.token }}' }
