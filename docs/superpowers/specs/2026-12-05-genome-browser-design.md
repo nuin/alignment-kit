@@ -54,7 +54,7 @@ Release 1:
 
 - Zero runtime dependencies in the published package. WASM codecs are out, because a WASM blob is a bundled dependency in practice (my call).
 - Node >= 22 for the CLI (release 2) and for SSR-safe imports. npm only; JSR keeps publishing only the msa-canvas core.
-- Browser floor: Chrome 103, Firefox 113, Safari 16.4, set by `DecompressionStream('deflate-raw')` (my call).
+- Browser floor: Chrome 103, Firefox 114, Safari 16.4, set by `DecompressionStream('deflate-raw')` and module workers (Firefox 114, to verify at build) (my call).
 - Same version and `v*` tag as the other three packages. The first publish is the lockstep release after release 1 merges, likely 0.8.0, which also removes the deprecated msa-canvas genome and synteny entries (my call).
 - Coverage floors: statements 90, branches 85, functions 90, lines 95.
 - Source style matches `src/`: dense, short names, few comments.
@@ -117,6 +117,9 @@ const browser = await createBrowser(el, {
 ```
 
 - A track is a URL string, or an object with `url` or `file`, and optional `index`, `type`, `name`, `id` and display options.
+- A track string is always a URL, resolved against the page URL. `genome/source.ts` treats a bare relative string as inline text, so the browser resolves strings before building a source. Inline text needs `{ text }`.
+- Track `id` default: the caller's `id`, else an 8-hex FNV hash of the URL without its query string, or of a local file's name and size. Hash IDs survive reorder and reload, and keep file names out of the URL hash. The docs recommend explicit IDs (my call).
+- `createBrowser` returns a promise that resolves after the contig list loads. `genome-integration.ts` creates its viewer synchronously, so the browser wrappers call `onReady` after the promise resolves.
 - Inference by suffix, case-insensitive, after removing a query string:
 
 | Suffix | Type | Index tried, in order |
@@ -137,9 +140,10 @@ const browser = await createBrowser(el, {
 
 ### Assembly and reference names
 
-- `assembly.sequence` gives contig names and lengths (from `.fai` or the 2bit index). A `chromSizes` URL is accepted when there is no sequence.
+- `assembly.sequence` gives contig names and lengths (from `.fai` or the 2bit index). A `chromSizes` URL is accepted when there is no sequence. Without sequence, alignment tracks draw reads without mismatch or allele colors; there is no MD-tag fallback in release 1 (my call).
+- `assembly` is optional. Without it, the contig list comes from the first track that carries lengths: BAM `@SQ`, VCF `##contig` with `length`, the bbi chromosome tree or a `.fai`. A FASTA or 2bit file dropped while no sequence is set becomes the assembly sequence. A lone BAM URL is a valid config. The assembly cannot change after that; a new assembly needs a new browser (my call).
 - `aliases` is a URL or an object. The file format is tab-separated, first column canonical, the rest aliases (the JBrowse RefNameAliasAdapter layout).
-- Each track maps its file's contig names (from the index, header or first records) to canonical names: exact match, then aliases, then the existing `chr` prefix rule (`normContig`).
+- Each track maps its file's contig names (from the index, header or first records) to canonical names: exact match, then aliases, then the existing `chr` prefix rule (`normContig`). The browser passes the file's own contig name to every query. `tabix.ts` lines 12, 15 and 77 apply `normContig` before any exact match, so its lookup tries the exact name first in release 1.
 - A track with no matching contig at the locus shows the `contig` error naming the file's first 5 contig names.
 
 ### Tracks
@@ -154,7 +158,7 @@ Feature (GFF3, GTF, BED3 to BED12, BigBed):
 - GFF3 assembles features by `ID` and `Parent`, with any depth and multiple parents. Features with the same `ID` on several lines (split CDS) join into one feature.
 - GTF groups by `transcript_id`, then by `gene_id`. GTF has no Parent links, so genes are built from the transcript groups.
 - Window rule: a tabix query returns only lines overlapping the window. A gene or transcript overlapping the window has its own line returned, so its extent and intron line are drawn from that line. Exons outside the window are not visible and are not fetched. Feature detail runs a second query over the feature's full extent and shows every child.
-- BED12 blocks and `thickStart`/`thickEnd` draw exons and CDS. BigBed extra autoSql fields show in the detail panel.
+- BED12 blocks and `thickStart`/`thickEnd` draw exons and CDS. `synteny/bed.ts` `parseBed9` has no thick fields, so release 1 adds them. BigBed extra autoSql fields show in the detail panel.
 - Display modes: expanded (packed rows, labels when room), collapsed (one row), density (histogram per pixel bin). Density applies when the window holds more than 5,000 features or rows exceed the track height (my call).
 - Row assignment is cached per feature ID, so features do not change rows while panning.
 - Each tabix feature track has a visibility window (default 5 Mb, my call). Wider views show "Zoom in or load anyway". "Load anyway" fetches up to the per-query byte cap.
@@ -162,7 +166,7 @@ Feature (GFF3, GTF, BED3 to BED12, BigBed):
 Variant (VCF):
 
 - Parses CHROM, POS, ID, REF, ALT, QUAL, FILTER and INFO. Sample columns are kept as text for the detail panel only. Sample rows wait for stage 6.
-- Span: POS to POS + len(REF) minus 1; for symbolic ALT (`<DEL>`, `<DUP>`, `<INV>`, `<INS>`, `<CNV>`) INFO `END`, then `SVLEN`. BND records draw as a point; the mate locus shows in the detail panel as a link that moves the view.
+- Span: POS to POS + len(REF) minus 1; for symbolic ALT (`<DEL>`, `<DUP>`, `<INV>`, `<INS>`, `<CNV>`) INFO `END`, then `SVLEN`. `tabix.ts` line 66 ends records by `END` only, so its overlap filter gets the same `SVLEN` rule. BND records draw as a point; the mate locus shows in the detail panel as a link that moves the view.
 - Colors by variant class only: SNV, MNV, insertion, deletion, symbolic SV, BND.
 - Density fallback above 5,000 records in the window. Visibility window default 1 Mb (my call).
 - Detail panel lists every INFO key with its `##INFO` description.
@@ -177,8 +181,9 @@ Alignment (BAM):
 
 - Records decode in the worker into typed arrays: start, end, flag, MAPQ, strand, CIGAR ops, mismatch positions against the reference window, read name offset, mate locus.
 - Default filter drops unmapped (0x4), QC-fail (0x200) and duplicate (0x400) reads. Secondary and supplementary reads stay. Options hide secondary, hide supplementary and set a minimum MAPQ.
-- Coverage histogram over all reads that pass the filter. A position whose non-reference allele fraction is at least 0.2 colors its bar by base (threshold sets color only).
+- Coverage histogram over all reads that pass the track filter. It counts aligned bases (CIGAR M, = and X). Deletions, insertions and soft clips are not counted. Both mates count where they overlap. This matches `samtools depth -a -g SECONDARY` under the default filter (my call). A position whose non-reference allele fraction is at least 0.2 colors its bar by base (threshold sets color only).
 - Pileup: reads packed into rows. Downsampling keeps at most 100 reads starting in each 100 bp bucket, chosen by a hash of the read name so the choice is stable while panning (my call). Coverage counts reads before downsampling.
+- Rows that exceed the track height shrink from 10 px to 4 px, then to 1 px. Rows still beyond the height are cut, and the track shows "+N rows hidden". Tracks do not scroll inside, because the vertical wheel belongs to the page. Resizing the track shows more rows. Export draws the rows on screen (my call).
 - Drawing: mismatches by base color when at least 1 px per base; insertions as a mark; deletions as a line with the length when it fits; soft clips hidden by default.
 - Sort at the center line by base, strand or MAPQ. Color by strand (default) or MAPQ.
 - Visibility window default 30 kb (my call). Wider views show "Zoom in to see reads".
@@ -186,13 +191,14 @@ Alignment (BAM):
 
 ### Data access
 
-- `CachedSource` wraps `ByteSource`. Reads are split into 64 KiB pages. Missing runs of adjacent pages go out as one Range request. A page already in flight is awaited, not refetched. Pages live in an LRU cache of 64 MiB per browser (sizes are my call).
-- Decoded BGZF blocks live in a second LRU of 32 MiB keyed by compressed offset.
+- `CachedSource` is a new byte source for the browser. Reads take an `AbortSignal` and are split into 64 KiB pages. Missing runs of adjacent pages go out as one Range request. A page already in flight is awaited, not refetched. Pages live in an LRU cache of 64 MiB per browser (sizes are my call).
+- A 200 answer to a Range request reads `Content-Length` first. Above the plain-file cap, the body is cancelled and the track shows `no-range`. `source.ts` lines 27 and 28 buffer the whole body on a 200, which the browser does not reuse. The `ByteSource` used by genome-canvas and synteny-canvas does not change.
+- Decoded BGZF blocks live in a second LRU of 32 MiB keyed by compressed offset. `bgzf.ts` has no cache hook, so the browser adds a block reader that inflates per block through that cache.
 - BAI is a new reader. `tabix.ts` CSI parsing accepts an empty aux field so BAM `.csi` works. Virtual offsets stay doubles, which holds to 128 GiB compressed.
 - `.gzi` maps uncompressed FASTA offsets to BGZF blocks.
 - bbi reader: header, zoom headers, chromosome B+ tree, R-tree search, bedGraph, variable-step and fixed-step sections, zoom records, BigBed records. Byte order comes from the magic number.
 - 2bit: version 0 and version 1 (64-bit offsets), N blocks, mask blocks.
-- Fetch policy, set by the browser: `redirect: 'error'` on every fetch. `fetchInit` (credentials, headers) goes only to the page origin and `allowOrigins`, as in `genome/source.ts`. genome-canvas and synteny-canvas keep their current redirect behavior in release 1 (my call).
+- Fetch policy, set by the browser: no redirect is followed. Every fetch uses `redirect: 'manual'`, and an `opaqueredirect` response becomes the `redirect` error. A rejected fetch (TypeError) becomes the `cors` error, since CORS and network failures look the same to the page (my call). `fetchInit` (credentials, headers) goes only to the page origin and `allowOrigins`, as in `genome/source.ts`. genome-canvas and synteny-canvas keep their current redirect behavior in release 1 (my call).
 
 ### Worker and jobs
 
@@ -246,9 +252,9 @@ Each track shows its own error in place, with the fix. `on('error')` reports the
 
 | Code | Cause | Fix text names |
 |---|---|---|
-| `cors` | cross-origin fetch blocked | the headers: `Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: Range`, `Access-Control-Expose-Headers: Content-Range, Content-Length` |
+| `cors` | fetch rejected: CORS or network failure | the headers: `Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: Range`, `Access-Control-Expose-Headers: Content-Range, Content-Length` |
 | `no-range` | 200 to a Range request on a file above the plain-file cap | enable byte ranges on the host |
-| `redirect` | the server redirected | use the final URL |
+| `redirect` | the server answered with a redirect | use the final URL |
 | `no-index` | no index at the inferred URLs | the URLs tried and the command (`samtools index`, `tabix -p vcf`, `tabix -p gff`, `tabix -p bed`) |
 | `too-large` | plain file above the cap | `bgzip` and `tabix` commands |
 | `contig` | no contig matches | the file's first 5 contig names and the `aliases` option |
@@ -279,7 +285,7 @@ Every reader has bounds checked before allocation (values are my call):
 
 ### Acceptance gates
 
-Measured by a new `npm run benchmark:genome-browser` on the development Mac, Chromium headed. Headless numbers are recorded but not gated, because headless frame timing ran at 25 ms in the synteny work for reasons not found. All thresholds are my call.
+Measured by a new `npm run benchmark:genome-browser` in Chromium headed, on the Mac that runs the build (`docs/performance.md` records an M1 Ultra and an M3 Max). The result records the machine model and display refresh rate. Headless numbers are recorded but not gated, because headless frame timing ran at 25 ms in the synteny work for reasons not found. All gates block the release 1 merge. The size gate also runs in CI through `check:size`. All thresholds are my call.
 
 - Size: `genome-browser.global.js` at most 200 KB gzip with all release 1 formats and the worker inlined (igv.js: 434 KB). Each entry gets a row in `packages/genome-browser/size-budget.json` from its first measurement.
 - BAM at depth: 100x paired 150 bp reads over a 30 kb window (about 20,000 reads). Worker decode and layout at most 1 s after fetch. Pan frames p95 at most 16 ms.
