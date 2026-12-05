@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genome browser design</title>
+<style>
+/* VOICE work: a design document for one reviewer, calm and exact
+   IDEA the browser itself: each section shows the screen it describes
+   PICTURE release 1 at a gene locus, drawn at real pixel size
+   COLOUR the package tokens: white ground, ink #243447, accent #2463a6, feature #a63d59
+   TYPE system sans as in the package, monospace for loci and code
+   LAYOUT title and ask across the top, browser full width beneath; ruled sections below */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#172333);--panel:light-dark(#f6f8fb,#1d2b3c);--ink:light-dark(#243447,#e3ecf5);--muted:light-dark(#586b80,#a5b7c8);--line:light-dark(#d7e0e7,#354356);--line2:light-dark(#bfd0e0,#4d6078);--accent:light-dark(#2463a6,#82b5ef);--soft:light-dark(#2463a614,#82b5ef1f);--danger:light-dark(#9b2843,#ff9aae);--dangerbg:light-dark(#fff0f1,#3a2131);--warn:light-dark(#b96f00,#f0b45a);--feat:light-dark(#a63d59,#e58aa3);--fwd:light-dark(#bcd3ec,#36577a);--rev:light-dark(#ecc7cf,#6e4250);--cov:light-dark(#a9b8c8,#5b6d82);--sig:light-dark(#1f9d74,#4fd1a5);--A:light-dark(#2e9e4f,#5fd47f);--C:light-dark(#2463a6,#82b5ef);--G:light-dark(#c98a00,#f0b45a);--T:light-dark(#c0392b,#ff8a7a);--ins:light-dark(#7b3fb5,#c49af0);--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,4vw)}
+header{padding-top:clamp(24px,4vw,48px)}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-size:clamp(22px,2.4vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 14px;text-wrap:balance}
+h3{font-size:17px;line-height:1.3;margin:28px 0 8px}
+p,li{max-width:74ch}
+ul,ol{padding-left:1.2em}
+li{margin:3px 0}
+a{color:var(--accent)}
+.ask{font-size:18px;margin:0 0 6px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:10px 24px;margin:18px 0;padding:14px 0;border-block:1px solid var(--line)}
+.facts b{display:block;font-size:clamp(22px,2.6vw,28px);line-height:1.1;white-space:nowrap}
+.facts span{color:var(--muted);font-size:14px}
+nav.scroll{display:flex;gap:2px 20px;overflow-x:auto;padding:4px max(16px,4vw);border-bottom:1px solid var(--line);background:var(--bg);font-size:15px;white-space:nowrap}
+nav.scroll a{flex:none;text-decoration:none;padding:10px 0}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+section{padding:clamp(26px,3.6vw,46px) 0;border-bottom:1px solid var(--line)}
+.muted{color:var(--muted)}
+.note{font-size:14px;color:var(--muted);margin:8px 0 0}
+code{font-family:var(--mono);font-size:.88em;overflow-wrap:anywhere}
+pre{font:13.5px/1.55 var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:12px 14px;overflow-x:auto;margin:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);font-size:14px}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:22px;align-items:start}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:18px}
+.gb{border:1px solid var(--line2);border-radius:8px;overflow:hidden;background:var(--bg);box-shadow:0 1px 3px #17273714}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px;background:var(--panel);border-bottom:1px solid var(--line)}
+.loc{font:14px var(--mono);padding:7px 10px;border:1px solid var(--line2);border-radius:5px;background:var(--bg);width:min(100%,300px);white-space:nowrap;overflow:hidden}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:34px;padding:0 10px;border:1px solid var(--line2);border-radius:5px;background:var(--bg);font-size:14px}
+.hint{margin-left:auto;color:var(--muted);font-size:14px}
+.fig{position:relative}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px -apple-system,system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+svg .m{fill:var(--muted)}
+svg .b{font-weight:600}
+svg .nh{stroke:none}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--muted);margin-top:8px}
+.strip{display:grid;grid-template-columns:132px minmax(0,1fr);border-bottom:1px solid var(--line)}
+.strip:last-child{border-bottom:0}
+.lab{background:var(--panel);padding:10px;border-right:1px solid var(--line);font-size:14px}
+.lab b{display:block}
+.lab span{color:var(--muted)}
+.msg{padding:10px 12px;font-size:14px}
+.msg b{display:block}
+.err{background:var(--dangerbg)}
+.err b{color:var(--danger)}
+.info{color:var(--muted)}
+.info b{color:var(--ink)}
+.cmd{font:13px var(--mono);display:block;margin-top:4px;overflow-wrap:anywhere}
+.pill{display:inline-flex;align-items:center;height:30px;padding:0 10px;margin-top:6px;border:1px solid var(--line2);border-radius:5px;background:var(--bg);color:var(--ink);font-size:14px}
+@media(max-width:600px){.strip{grid-template-columns:86px minmax(0,1fr)}}
+.panel-h{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:var(--panel);border-bottom:1px solid var(--line);font-weight:600}
+.tr{display:grid;grid-template-columns:22px minmax(0,1fr) auto 14px;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);font-size:15px}
+.box{width:18px;height:18px;border:1.5px solid var(--line2);border-radius:4px;background:var(--bg)}
+.box.on{background:var(--accent);border-color:var(--accent);box-shadow:inset 0 0 0 3px var(--bg)}
+.tr small{color:var(--muted);font-size:13px;white-space:nowrap}
+.add{display:flex;gap:8px;padding:12px;flex-wrap:wrap}
+.add .loc{flex:1 1 200px;width:auto;color:var(--muted)}
+.drop{margin:0 12px 12px;padding:16px;border:1.5px dashed var(--line2);border-radius:6px;text-align:center;color:var(--muted);font-size:14px}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0;padding:12px;font-size:14px}
+dt{color:var(--muted)}
+dd{margin:0;overflow-wrap:anywhere}
+.road{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:0;margin:0}
+.road li{list-style:none;position:relative;padding:32px 14px 0 0;font-size:15px;max-width:none}
+.road li::before{content:"";position:absolute;left:0;right:0;top:9px;height:4px;background:var(--line2)}
+.road li::after{content:"";position:absolute;left:0;top:1px;width:20px;height:20px;border-radius:50%;background:var(--bg);border:4px solid var(--line2)}
+.road li.on::before{background:var(--accent)}
+.road li.on::after{border-color:var(--accent);background:var(--accent)}
+.road b{display:block;font-size:16px;margin-bottom:4px}
+.road span{display:block;color:var(--muted);font-size:14px}
+@media(max-width:820px){.road{grid-template-columns:minmax(0,1fr)}.road li{padding:0 0 20px 34px}.road li::before{left:8px;right:auto;top:0;bottom:0;width:4px;height:auto}.road li::after{top:0}}
+.bars{display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:6px 12px;align-items:center;font-size:15px;max-width:760px}
+.bars i{display:block;height:14px;background:var(--accent);border-radius:2px}
+.bars .q{text-align:right;font-variant-numeric:tabular-nums}
+.copyrow{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+.copy{font:14px inherit;color:var(--ink);min-height:44px;padding:0 16px;border:1px solid var(--line2);border-radius:5px;background:var(--panel);cursor:pointer}
+.copy:hover{background:var(--soft)}
+.copy:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.calls li{margin:7px 0}
+@media(max-width:600px){table{font-size:14px}th,td{padding:6px 8px 6px 0}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--muted)}.stack td:empty{display:none}.hint{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="wrap">
+<h1>Genome browser: release 1 design</h1>
+<p class="ask">Approve this design to start the release 1 plan. It adds <code>@nuin/genome-browser</code>, a fourth package that reads 10 daily file formats from static hosting and sets up with one call. The <a href="#calls">19 calls</a> made without your input are listed first.</p>
+<p class="note">Source: <code>docs/superpowers/specs/2026-12-05-genome-browser-design.md</code>, branch <code>docs/genome-browser-design</code>. Mockups use the synthetic demo assembly; names, reads and values are made up.</p>
+<div class="facts">
+<div><b>10</b><span>formats in release 1</span></div>
+<div><b>1 call</b><span>to set up, no CLI, no server</span></div>
+<div><b>200 KB</b><span>gzip ceiling; igv.js is 434 KB</span></div>
+<div><b>0</b><span>runtime dependencies; JBrowse embed has 29</span></div>
+<div><b>6</b><span>releases on the roadmap</span></div>
+</div>
+<div class="gb" role="img" aria-label="Mockup of the genome browser at synth1:1,204,000-1,228,000 with sequence, genes, a BAM track with coverage and reads, a BigWig track and a VCF track">
+<div class="bar" aria-hidden="true"><span class="loc">synth1:1,204,000-1,228,000</span><span class="btn">&minus;</span><span class="btn">+</span><span class="btn">Tracks</span><span class="btn">Export</span><span class="hint">24 kb shown</span></div>
+<div class="fig" data-k="main" style="height:452px"><svg aria-hidden="true"></svg></div>
+</div>
+<p class="note">Genes draw from their own GFF3 lines; SYN5 continues past the right edge, so its intron line runs to the edge and its later exons are not fetched. Reads are colored by strand; colored ticks are mismatches; the purple marks are an insertion; the het deletion halves the coverage over 1.8 kb.</p>
+</header>
+
+<nav class="scroll wrap" aria-label="Sections"><a href="#calls">Calls</a><a href="#why">Why</a><a href="#mockups">Mockups</a><a href="#setup">Setup</a><a href="#roadmap">Roadmap</a><a href="#tracks">Tracks</a><a href="#data">Data</a><a href="#sharing">Sharing</a><a href="#errors">Errors</a><a href="#gates">Gates</a><a href="#packages">Packages</a><a href="#scope">Scope</a></nav>
+
+<main class="wrap">
+<section id="calls">
+<h2>Your decisions are fixed; 19 calls are open for correction</h2>
+<p>You decided: build our own browser that competes with JBrowse 2, as a separately installable package, with smaller code, more modern infrastructure and simpler setup. Scope is "all": the staged roadmap toward parity, with the daily-format set as release 1. Fable 5.2 may run complex build steps.</p>
+<ol class="calls">
+<li>Names: package <code>@nuin/genome-browser</code>, element <code>&lt;msa-browser&gt;</code>, global <code>MsaBrowser</code>.</li>
+<li>First publish at the lockstep release after release 1 merges, likely 0.8.0, which also removes the deprecated msa-canvas genome and synteny entries.</li>
+<li>The gene-name index and the prep command move to release 2, because the 12 to 18 week estimate did not cover them. BigBed stays in release 1, since it shares the bbi reader with BigWig.</li>
+<li>CRAM is release 3. A check of real files' block methods decides 3.0 only or 3.0 plus the 3.1 codecs.</li>
+<li>Zero dependencies rules out WASM codecs.</li>
+<li>Browser floor: Chrome 103, Firefox 114, Safari 16.4.</li>
+<li>The format readers are exported as <code>./formats</code> for direct use in browsers and Node.</li>
+<li>Unindexed files load whole up to 64 MiB decompressed.</li>
+<li>The assembly is optional. A config with one BAM URL starts a browser, with contigs from the BAM header.</li>
+<li>A track without an <code>id</code> gets an 8-hex FNV hash of its URL, or of a local file's name and size.</li>
+<li>The URL hash holds the locus, track IDs and display options, and never URLs or file names.</li>
+<li>No redirect is followed: <code>redirect: 'manual'</code> on every fetch. genome-canvas and synteny-canvas keep their current behavior.</li>
+<li>Coverage counts aligned bases and matches <code>samtools depth -a -g SECONDARY</code>.</li>
+<li>Downsampling keeps 100 reads per 100 bp bucket. Pileup rows shrink from 10 to 4 to 1 px, then cut, with no scrolling inside a track.</li>
+<li>Visibility windows: features 5 Mb, variants 1 Mb, reads 30 kb. Density mode above 5,000 features.</li>
+<li>Plain vertical wheel scrolls the page. Ctrl or Cmd plus wheel, pinch and double-click zoom.</li>
+<li>Without assembly sequence, reads draw without mismatch colors; no MD-tag fallback.</li>
+<li>Five performance and size gates, with thresholds below, block the release 1 merge.</li>
+<li>Roadmap order: daily formats, setup and search, CRAM, comparative, structural variants, cohort.</li>
+</ol>
+</section>
+
+<section id="why">
+<h2>JBrowse 2 users report setup and configuration as the main cost</h2>
+<div class="two">
+<div>
+<p class="muted" style="margin-top:0">GitHub issue keyword hits in GMOD/jbrowse-components (2,233 issues)</p>
+<div class="bars" id="issues"></div>
+<p class="note">Keyword hits overlap, and the broad terms (config, session) overcount. Bundle size ranks last at 12.</p>
+</div>
+<div>
+<ul>
+<li><code>@jbrowse/react-linear-genome-view</code> 3.1.0 is 22,875,472 bytes unpacked, with 29 runtime dependencies (mobx, MUI, emotion, rxjs and 16 <code>@jbrowse/*</code> packages).</li>
+<li>A minimal self-hosted JBrowse 2 takes 6 commands, Node 18 and samtools. Opening <code>index.html</code> from disk does not work.</li>
+<li>igv.js is the small alternative: one file, 434 KB gzip, no dependencies. Its most discussed open issue is CSP breakage (#1613, 27 comments).</li>
+<li>Release 1 targets igv.js's one-file setup at under half its size, with typed readers and one drawing path for screen and SVG.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section id="mockups">
+<h2>Each zoom level draws only what it can read quickly</h2>
+<h3>At 80 bp, bases show as letters and reads show their differences</h3>
+<figure>
+<div class="gb" role="img" aria-label="Mockup at base level: forward and reverse sequence letters, per-base coverage with a split bar at the center SNV, and reads with mismatch letters, an insertion and a 2 bp deletion">
+<div class="bar" aria-hidden="true"><span class="loc">synth1:1,212,401-1,212,480</span><span class="btn">&minus;</span><span class="btn">+</span><span class="btn">Tracks</span><span class="btn">Export</span><span class="hint">sorted by base at center</span></div>
+<div class="fig" data-k="base" style="height:316px"><svg aria-hidden="true"></svg></div>
+</div>
+<figcaption>Letters appear at 7 px per base or more; below that, bases draw as colored blocks. The dashed column is the sort position. Half the reads carry G at the center A, so the coverage bar there splits by allele (the 0.2 threshold sets color only).</figcaption>
+</figure>
+
+<h3>At 5 Mb, features switch to density and reads wait for a closer view</h3>
+<figure>
+<div class="gb" role="img" aria-label="Mockup of a whole 5 Mb contig: gene density histogram, a zoom-in message on the BAM track, BigWig signal from a zoom level, and a load-anyway prompt on the VCF track">
+<div class="bar" aria-hidden="true"><span class="loc">synth1</span><span class="btn">&minus;</span><span class="btn">+</span><span class="btn">Tracks</span><span class="btn">Export</span><span class="hint">whole contig</span></div>
+<div class="fig" data-k="wide" style="height:256px"><svg aria-hidden="true"></svg></div>
+</div>
+<figcaption>The blue mark on the ruler is the 24 kb view above. BigWig reads the coarsest zoom level whose bin fits one pixel. The VCF track is past its 1 Mb window, so it asks before loading.</figcaption>
+</figure>
+
+<h3>Tracks are added from one list, and a click opens the full record</h3>
+<div class="two">
+<div class="gb" role="img" aria-label="Mockup of the track selector with six tracks, an add-by-URL field and a drop area for local files">
+<div class="panel-h"><span>Tracks</span><span class="muted" style="font-weight:400;font-size:14px">5 of 6 shown</span></div>
+<div class="tr"><span class="box on"></span><span>Sequence</span><small>2bit, assembly</small><span class="muted">&#8942;</span></div>
+<div class="tr"><span class="box on"></span><span>Genes</span><small>GFF3, tabix</small><span class="muted">&#8942;</span></div>
+<div class="tr"><span class="box on"></span><span>Sample A</span><small>BAM, BAI</small><span class="muted">&#8942;</span></div>
+<div class="tr"><span class="box"></span><span>Sample B</span><small>BAM, CSI</small><span class="muted">&#8942;</span></div>
+<div class="tr"><span class="box on"></span><span>ATAC</span><small>BigWig</small><span class="muted">&#8942;</span></div>
+<div class="tr"><span class="box on"></span><span>Variants</span><small>VCF, tabix</small><span class="muted">&#8942;</span></div>
+<div class="add"><span class="loc">https://data.example.org/sampleC.bam</span><span class="btn">Add</span></div>
+<div class="drop">Drop data files with their index files, for example <code>sampleC.bam</code> and <code>sampleC.bam.bai</code>. Types and indexes are matched by file name.</div>
+</div>
+<div style="display:grid;gap:18px">
+<div class="gb" role="img" aria-label="Mockup of the feature detail panel for transcript SYN4-201">
+<div class="panel-h"><span>SYN4-201</span><span class="muted" style="font-weight:400;font-size:14px">mRNA, minus strand</span></div>
+<dl>
+<dt>Location</dt><dd><code>synth1:1,206,500-1,221,000</code></dd>
+<dt>Length</dt><dd>14,501 bp</dd>
+<dt>Exons</dt><dd>7, CDS 1,160 bp</dd>
+<dt>ID</dt><dd>transcript:SYN4-201</dd>
+<dt>Parent</dt><dd>gene:SYN4</dd>
+<dt>biotype</dt><dd>protein_coding</dd>
+<dt>Children</dt><dd>fetched by a second query over the full extent</dd>
+</dl>
+</div>
+<div class="gb" role="img" aria-label="Mockup of the read detail panel with the flag decoded to words">
+<div class="panel-h"><span>Read SYN:1:1101:15342:2214</span><span class="muted" style="font-weight:400;font-size:14px">Sample A</span></div>
+<dl>
+<dt>Flag</dt><dd>99: paired, proper pair, mate on reverse strand, first in pair</dd>
+<dt>Position</dt><dd><code>synth1:1,212,384-1,212,533</code>, MAPQ 60</dd>
+<dt>CIGAR</dt><dd><code>150M</code></dd>
+<dt>Mate</dt><dd><code>synth1:1,212,690</code></dd>
+<dt>Tags</dt><dd><code>NM:i:1 AS:i:145 RG:Z:sampleA</code></dd>
+</dl>
+</div>
+</div>
+</div>
+<p class="note">All file text in these panels is set with <code>textContent</code>. VCF details list every INFO key with its <code>##INFO</code> description and add no interpretation.</p>
+
+<h3>Every failure shows its cause and its fix inside the track</h3>
+<div class="gb" role="img" aria-label="Mockup of six track states: blocked request, missing index, file too large, zoom in to see reads, load anyway, and contig not found">
+<div class="strip"><div class="lab"><b>Sample B</b><span>BAM</span></div><div class="msg err"><b>Blocked request (cors)</b>The server at https://data.example.org refused a cross-origin request, or the network failed. The server must send:<span class="cmd">Access-Control-Allow-Origin, Access-Control-Allow-Headers: Range, Access-Control-Expose-Headers: Content-Range, Content-Length</span></div></div>
+<div class="strip"><div class="lab"><b>Sample C</b><span>BAM</span></div><div class="msg err"><b>No index (no-index)</b>Tried sampleC.bam.bai, sampleC.bai and sampleC.bam.csi. Create one with:<span class="cmd">samtools index sampleC.bam</span></div></div>
+<div class="strip"><div class="lab"><b>Annotation</b><span>GFF3</span></div><div class="msg err"><b>File too large (too-large)</b>annotation.gff3 is 212 MiB; unindexed files load up to 64 MiB. Compress and index it:<span class="cmd">sort -k1,1 -k4,4n annotation.gff3 | bgzip &gt; annotation.gff3.gz &amp;&amp; tabix -p gff annotation.gff3.gz</span></div></div>
+<div class="strip"><div class="lab"><b>Sample A</b><span>BAM</span></div><div class="msg info"><b>Zoom in to see reads</b>This view is 80 kb; reads show at 30 kb or less.</div></div>
+<div class="strip"><div class="lab"><b>Variants</b><span>VCF</span></div><div class="msg info"><b>Wider than the 1 Mb window</b>This view is 2.4 Mb.<br><span class="pill">Load anyway</span></div></div>
+<div class="strip"><div class="lab"><b>Calls</b><span>VCF</span></div><div class="msg err"><b>No matching contig (contig)</b>calls.vcf.gz has no contig named synth1. Its first contigs: 1, 2, 3, X, Y. Map names with the <code>aliases</code> option.</div></div>
+</div>
+<p class="note">Comment lines must stay at the top of a sorted GFF3; the fix text for a file with header lines gives the longer command. Each error also reaches <code>browser.on('error')</code> as a <code>BrowserTrackError</code> with <code>code</code>, <code>trackId</code>, <code>message</code> and <code>fix</code>.</p>
+
+<h3>Deep pileups shrink their rows before cutting them</h3>
+<div class="three">
+<figure><div class="gb" role="img" aria-label="Pileup at 8x with 10 px rows"><div class="fig" data-k="rows" data-d="8" style="height:240px"><svg aria-hidden="true"></svg></div></div><figcaption></figcaption></figure>
+<figure><div class="gb" role="img" aria-label="Pileup at 20x with 4 px rows"><div class="fig" data-k="rows" data-d="20" style="height:240px"><svg aria-hidden="true"></svg></div></div><figcaption></figcaption></figure>
+<figure><div class="gb" role="img" aria-label="Pileup at 1,000x downsampled, with 1 px rows and hidden rows"><div class="fig" data-k="rows" data-d="1000" style="height:240px"><svg aria-hidden="true"></svg></div></div><figcaption></figcaption></figure>
+</div>
+<p class="note">Each panel is 2 kb of one track at the same height. Tracks do not scroll inside, because the vertical wheel belongs to the page; dragging the track edge shows more rows. Coverage always counts every read that passes the filter, before downsampling.</p>
+</section>
+
+<section id="setup">
+<h2>Setup is one call against static files, with no CLI and no server</h2>
+<div class="two">
+<div>
+<div class="copyrow"><b>JBrowse 2: 6 commands, plus Node 18 and samtools</b></div>
+<pre>npm i -g @jbrowse/cli
+jbrowse create jbrowse2
+jbrowse add-assembly genome.fa --load copy
+jbrowse add-track sample.bam --load copy
+jbrowse text-index
+npx serve -S .</pre>
+</div>
+<div>
+<div class="copyrow"><b>genome-browser: one script file</b><button class="copy" type="button" data-for="c1">Copy</button></div>
+<pre id="c1">&lt;script src="genome-browser.global.js"&gt;&lt;/script&gt;
+&lt;div id="gb"&gt;&lt;/div&gt;
+&lt;script&gt;
+  MsaBrowser.createBrowser(document.getElementById('gb'), {
+    tracks: ['sample.bam', 'genes.gff3.gz', 'calls.vcf.gz'],
+  })
+&lt;/script&gt;</pre>
+</div>
+</div>
+<p class="note">Data and index files sit on any static host with byte ranges and CORS. Without an assembly, contigs come from the BAM header. Release 2 adds a prep command for sorting, compressing and indexing; samtools, bgzip and tabix stay usable.</p>
+
+<h3>A fuller config names the assembly and display options</h3>
+<div class="copyrow"><span class="muted">ESM, after <code>npm i @nuin/genome-browser</code></span><button class="copy" type="button" data-for="c2">Copy</button></div>
+<pre id="c2">import { createBrowser } from '@nuin/genome-browser'
+
+const browser = await createBrowser(el, {
+  assembly: { name: 'hg38', sequence: 'https://data.example.org/hg38.2bit', aliases: 'https://data.example.org/hg38.aliases.txt' },
+  tracks: [
+    'https://data.example.org/genes.gff3.gz',
+    { url: 'https://data.example.org/sampleA.bam', name: 'Sample A' },
+    { url: 'https://data.example.org/atac.bw', type: 'signal', color: '#2a7' },
+  ],
+  locus: 'chr17:43,044,295-43,125,483',
+})</pre>
+<ul>
+<li>A track is a URL string, or an object with <code>url</code> or <code>file</code>, plus optional <code>index</code>, <code>type</code>, <code>name</code>, <code>id</code> and display options. A string is always a URL resolved against the page; inline text needs <code>{ text }</code>.</li>
+<li><code>createBrowser</code> resolves after the contig list loads; the wrappers call <code>onReady</code> then.</li>
+<li>Runtime API: <code>addTrack</code>, <code>removeTrack</code>, <code>setLocus</code>, <code>getLocus</code>, <code>getState</code>, <code>setState</code>, <code>exportSvg</code>, <code>exportPng</code>, and <code>on()</code> for <code>locus</code>, <code>select</code>, <code>error</code> and <code>state</code>.</li>
+</ul>
+
+<h3>File names decide the track type and the index URLs tried</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Suffix</th><th>Type</th><th>Index tried, in order</th></tr></thead>
+<tbody>
+<tr><td><code>.bam</code></td><td>alignment</td><td><code>.bam.bai</code>, <code>.bai</code> replacing <code>.bam</code>, <code>.bam.csi</code></td></tr>
+<tr><td><code>.vcf.gz</code>, <code>.vcf.bgz</code></td><td>variant</td><td><code>.tbi</code>, then <code>.csi</code> appended</td></tr>
+<tr><td><code>.gff3.gz</code>, <code>.gff.gz</code>, <code>.gtf.gz</code>, <code>.bed.gz</code>, <code>.bedgraph.gz</code></td><td>feature or signal</td><td><code>.tbi</code>, then <code>.csi</code> appended</td></tr>
+<tr><td><code>.vcf</code>, <code>.gff3</code>, <code>.gff</code>, <code>.gtf</code>, <code>.bed</code>, <code>.bedgraph</code></td><td>as above</td><td>none; loaded whole up to 64 MiB</td></tr>
+<tr><td><code>.bb</code>, <code>.bigbed</code></td><td>feature</td><td>built in</td></tr>
+<tr><td><code>.bw</code>, <code>.bigwig</code></td><td>signal</td><td>built in</td></tr>
+<tr><td><code>.fa</code>, <code>.fasta</code>, <code>.fna</code></td><td>sequence</td><td><code>.fai</code></td></tr>
+<tr><td><code>.fa.gz</code>, <code>.fasta.gz</code>, <code>.fna.gz</code></td><td>sequence</td><td><code>.fai</code> and <code>.gzi</code></td></tr>
+<tr><td><code>.2bit</code></td><td>sequence</td><td>built in</td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Matching ignores case and the query string. A <code>.gz</code> file without an index loads whole if it fits the cap. Explicit <code>type</code> and <code>index</code> fields override the inference.</p>
+
+<h3>Seven entries cover every way to embed it</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Entry</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td><code>@nuin/genome-browser</code></td><td><code>GenomeBrowser</code>, <code>createBrowser</code>, types</td></tr>
+<tr><td><code>/react</code>, <code>/svelte</code>, <code>/svelte/GenomeBrowser.svelte</code>, <code>/vue</code></td><td>framework wrappers over one shared mount controller, SSR-safe imports</td></tr>
+<tr><td><code>/element</code></td><td><code>&lt;msa-browser&gt;</code> custom element</td></tr>
+<tr><td><code>/genome-browser.global.js</code></td><td>one file, global <code>MsaBrowser</code>, worker inlined</td></tr>
+<tr><td><code>/browser-worker.js</code></td><td>module worker for the ESM build</td></tr>
+<tr><td><code>/formats</code></td><td><code>BamFile</code>, <code>BigWig</code>, <code>BigBed</code>, <code>TwoBit</code>, <code>IndexedFasta</code>, <code>TabixFile</code>, <code>VcfReader</code>, <code>GffReader</code>; take a URL, File, Blob or ArrayBuffer; Node through <code>fs.openAsBlob</code></td></tr>
+<tr><td><code>/style.css</code></td><td>tokens plus browser rules</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="roadmap">
+<h2>Six releases move toward JBrowse 2 parity; only release 1 is designed here</h2>
+<ol class="road">
+<li class="on"><b>1. Linear browser</b><span>FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph, BAM. Session, export, all wrappers.</span></li>
+<li><b>2. Setup and search</b><span><code>prep</code> and <code>check</code> commands, gene-name index, cytobands, highlights, multi-region, translation, JBrowse config import.</span></li>
+<li><b>3. CRAM</b><span>3.0 reader; 3.1 codecs if the entry check finds them. Reference only from the caller's assembly.</span></li>
+<li><b>4. Comparative</b><span>Linear synteny view and dot plot from PAF and <code>.syn</code>; delta, chain and MashMap parsers; new renderers.</span></li>
+<li><b>5. Structural variants</b><span>BEDPE, SV table, circular view, breakpoint split view, split-read and mate arcs.</span></li>
+<li><b>6. Cohort and density</b><span>genome-canvas matrix as a track, VCF sample rows, multi-BigWig, Hi-C as a candidate.</span></li>
+</ol>
+<p class="note">Each release gets its own spec and plan. CRAM sizes, estimates only: 3.0 about 1,700 lines; 3.1 codecs about 1,300 to 1,800 more. bzip2 and lzma blocks are hand-written or rejected with a named error, decided at the entry check.</p>
+</section>
+
+<section id="tracks">
+<h2>Five track types cover the daily JBrowse 2 formats</h2>
+<div class="two">
+<div>
+<h3 style="margin-top:0">Sequence</h3>
+<ul>
+<li>Letters at 7 px per base or more, colored blocks down to 0.5 px, hidden above that.</li>
+<li>Forward and reverse complement rows; 2bit soft-mask shows as lowercase.</li>
+<li>Indexed FASTA, bgzip FASTA with <code>.gzi</code>, and 2bit version 0 and 1.</li>
+</ul>
+<h3>Feature: GFF3, GTF, BED3 to BED12, BigBed</h3>
+<ul>
+<li>GFF3 assembles by <code>ID</code> and <code>Parent</code>, any depth, multiple parents; lines sharing an <code>ID</code> join.</li>
+<li>GTF groups by <code>transcript_id</code>, then <code>gene_id</code>.</li>
+<li>Tabix returns only lines overlapping the window, so a parent's extent comes from its own line; detail runs a second query over the full extent.</li>
+<li>BED12 blocks and <code>thickStart</code>/<code>thickEnd</code> draw exons and CDS; <code>parseBed9</code> gains the thick fields.</li>
+<li>Modes: expanded, collapsed, density. Rows are cached per feature ID, so panning never reshuffles them.</li>
+</ul>
+<h3>Signal: BigWig, bedGraph</h3>
+<ul>
+<li>Mean (default), max or min per pixel; bars, line or points; negative values below a zero line.</li>
+<li>Autoscale to the visible maximum, or fixed <code>min</code> and <code>max</code>.</li>
+</ul>
+</div>
+<div>
+<h3 style="margin-top:0">Variant: VCF</h3>
+<ul>
+<li>CHROM, POS, ID, REF, ALT, QUAL, FILTER and INFO; sample columns kept as text for detail only.</li>
+<li>Symbolic ALT spans use INFO <code>END</code>, then <code>SVLEN</code>; <code>tabix.ts</code> gains the same <code>SVLEN</code> rule.</li>
+<li>BND draws as a point; its mate locus is a link that moves the view.</li>
+<li>Colors by class only: SNV, MNV, insertion, deletion, symbolic SV, BND. No pathogenicity, no pass/fail.</li>
+</ul>
+<h3>Alignment: BAM with BAI or CSI</h3>
+<ul>
+<li>Decoded in the worker to typed arrays: start, end, flag, MAPQ, strand, CIGAR ops, mismatch positions, name offset, mate.</li>
+<li>Default filter drops unmapped (0x4), QC-fail (0x200) and duplicates (0x400); secondary and supplementary stay.</li>
+<li>Coverage counts CIGAR M, = and X bases; deletions, insertions and soft clips do not count; overlapping mates both count.</li>
+<li>Sort at center by base, strand or MAPQ; color by strand or MAPQ; soft clips hidden by default.</li>
+<li>Detail: name, flag in words, position, MAPQ, CIGAR, mate, tags as given.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section id="data">
+<h2>Files are read by byte range, cached once and parsed off the main thread</h2>
+<div class="two">
+<ul>
+<li><code>CachedSource</code> splits reads into 64 KiB pages, sends adjacent missing pages as one Range request, shares in-flight pages, and keeps a 64 MiB LRU per browser.</li>
+<li>A 200 answer to a Range request reads <code>Content-Length</code> first; above 64 MiB the body is cancelled and the track shows <code>no-range</code>.</li>
+<li>Decoded BGZF blocks live in a second 32 MiB LRU keyed by compressed offset.</li>
+<li>New readers: BAI, <code>.gzi</code>, bbi (BigWig and BigBed), 2bit. <code>tabix.ts</code> CSI accepts an empty aux field for BAM <code>.csi</code>.</li>
+<li>Reused: <code>source.ts</code> URL rules, <code>bgzf.ts</code>, <code>tabix.ts</code>, <code>fai.ts</code>, <code>bed.ts</code>, <code>axis.ts</code>, <code>canvas.ts</code>, <code>lifecycle.ts</code>, <code>selects.ts</code>.</li>
+</ul>
+<ul>
+<li>One persistent module worker per browser holds files, caches and indexes; <code>worker: false</code> runs the same code on the main thread.</li>
+<li>A new job for a track aborts that track's previous job; jobs for different tracks run concurrently.</li>
+<li>Results return as transferable typed arrays. The fetched window is the view plus one width on each side, so short pans draw from memory.</li>
+<li>Contig names map exact, then aliases (JBrowse RefNameAliasAdapter layout), then the <code>chr</code> prefix rule; queries use the file's own name.</li>
+<li>Each track draws through a <code>Painter</code> (rect, line, path, text, clip). The canvas painter draws the screen; the SVG painter writes export from the same code.</li>
+</ul>
+</div>
+</section>
+
+<section id="sharing">
+<h2>Shared links carry the view and never the file addresses</h2>
+<div class="two">
+<ul>
+<li><code>getState()</code> returns <code>{ v: 1, locus, tracks: [{ id, visible, height, mode, ...options }] }</code>.</li>
+<li>With <code>hash: true</code>, the hash holds locus, visible track IDs and display options. Signed URLs and sample names stay out of every shared link.</li>
+<li><code>exportSession()</code> includes URLs for a user who saves it on purpose; <code>File</code> tracks appear as <code>{ local: name }</code> and must be reopened.</li>
+<li>Requests go only to URLs the caller passes and the index URLs derived from them. No telemetry, no CDN fetch, no default genome, no MD5 reference lookup.</li>
+<li><code>fetchInit</code> credentials go only to the page origin and <code>allowOrigins</code>.</li>
+</ul>
+<ul>
+<li>CSP: the ESM build loads its worker from the package URL (<code>worker-src 'self'</code>); the global file needs <code>worker-src blob:</code>; <code>worker: false</code> runs under any CSP. No <code>eval</code>, no <code>new Function</code>.</li>
+<li>Clean room: readers come from the hts-specs (SAMv1, CSIv1, tabix, CRAMv3, CRAMcodecs), the UCSC 2bit FAQ, Kent et al. 2010 with its supplementary tables, and the bgzip manual.</li>
+<li>Implementers do not open igv.js, JBrowse 2, <code>@gmod/*</code> or htslib source. The similarity audit adds those as corpora and records the result before release.</li>
+</ul>
+</div>
+</section>
+
+<section id="errors">
+<h2>Errors name their fix, and every reader is bounded against crafted files</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Code</th><th>Cause</th><th>Fix text names</th></tr></thead>
+<tbody>
+<tr><td><code>cors</code></td><td>fetch rejected: CORS or network failure</td><td><code>Access-Control-Allow-Origin</code>, <code>Access-Control-Allow-Headers: Range</code>, <code>Access-Control-Expose-Headers: Content-Range, Content-Length</code></td></tr>
+<tr><td><code>no-range</code></td><td>200 to a Range request on a file above the cap</td><td>enable byte ranges on the host</td></tr>
+<tr><td><code>redirect</code></td><td>the server answered with a redirect</td><td>use the final URL</td></tr>
+<tr><td><code>no-index</code></td><td>no index at the inferred URLs</td><td>the URLs tried and the <code>samtools index</code> or <code>tabix -p</code> command</td></tr>
+<tr><td><code>too-large</code></td><td>unindexed file above 64 MiB</td><td><code>bgzip</code> and <code>tabix</code> commands</td></tr>
+<tr><td><code>contig</code></td><td>no contig matches</td><td>the file's first 5 contig names and the <code>aliases</code> option</td></tr>
+<tr><td><code>format</code></td><td>parse failure</td><td>byte offset or line number</td></tr>
+</tbody>
+</table>
+</div>
+<h3>Limits checked before any allocation</h3>
+<ul>
+<li>Index counts cannot exceed what the file size allows. Tree walks stop at depth 64 and 1,000,000 visited nodes, and detect cycles.</li>
+<li>BAM records up to 16 MiB; CIGAR ops up to 1,000,000 per read.</li>
+<li>Up to 256 MiB decompressed and 1,000,000 records per query, then the track says it truncated.</li>
+<li>Text lines up to 16 MiB; GFF Parent cycles detected and broken; 2bit counts checked against the file size.</li>
+<li>A fuzz test mutates each fixture: every read finishes in a time budget and fails only with <code>BrowserTrackError</code>.</li>
+</ul>
+</section>
+
+<section id="gates">
+<h2>Five gates block the release 1 merge</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Gate</th><th>Load</th><th>Threshold</th></tr></thead>
+<tbody>
+<tr><td>Size</td><td><code>genome-browser.global.js</code> with all release 1 formats and the worker inlined</td><td>200 KB gzip or less; igv.js is 434 KB</td></tr>
+<tr><td>BAM at depth</td><td>100x paired 150 bp reads over 30 kb, about 20,000 reads</td><td>decode and layout 1 s or less; pan frames p95 16 ms or less</td></tr>
+<tr><td>Amplicon</td><td>10,000x over 2 kb</td><td>coverage equals <code>samtools depth -a</code> at every position; pan p95 16 ms or less</td></tr>
+<tr><td>Many tracks</td><td>20 mixed tracks at one locus</td><td>pan frames p95 16 ms or less</td></tr>
+<tr><td>Wide zoom</td><td>250 Mb contig with a BigWig</td><td>first draw 200 ms or less after the zoom-level fetch</td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Measured by <code>npm run benchmark:genome-browser</code> in headed Chromium on the Mac that runs the build (M1 Ultra or M3 Max), with model and refresh rate recorded. Headless numbers are recorded and not gated. The size gate also runs in CI through <code>check:size</code>.</p>
+<h3>Tests, demo and docs</h3>
+<ul>
+<li>Conformance against independent tools on fixtures: <code>samtools view</code> and <code>depth</code>, <code>bcftools query</code>, <code>tabix</code>, <code>bigWigToBedGraph</code>, <code>bigBedToBed</code>, <code>twoBitToFa</code>.</li>
+<li>Vitest per reader and per layout; Playwright on Chromium and WebKit for locus entry, pan, zoom, menus, selector, detail, hash session, SVG and PNG export, and axe.</li>
+<li><code>check-packages.mjs</code> installs the package alone in a temp consumer, builds React, Svelte and Vue consumers, runs SSR checks and loads the global file.</li>
+<li>Demo at <code>/examples/browser/</code> with a synthetic 2-contig assembly under 10 MB, rebuilt by <code>scripts/browser-fixtures.sh</code>.</li>
+<li>Docs: <code>docs/reference/genome-browser.md</code>, a README row, the package README, CHANGELOG, CLAUDE.md and a <code>docs/performance.md</code> section.</li>
+<li>Coverage floors stay at statements 90, branches 85, functions 90, lines 95.</li>
+</ul>
+</section>
+
+<section id="packages">
+<h2>Each package answers a different question about a genome</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Package</th><th>Pick it for</th></tr></thead>
+<tbody>
+<tr><td><code>@nuin/msa-canvas</code></td><td>a multiple sequence alignment</td></tr>
+<tr><td><code>@nuin/genome-canvas</code></td><td>a cohort matrix of many samples' coverage and genotypes across genes or a panel</td></tr>
+<tr><td><code>@nuin/synteny-canvas</code></td><td>genome-to-genome alignment ribbons from PAF or <code>.syn</code></td></tr>
+<tr><td><code>@nuin/genome-browser</code></td><td>one coordinate axis with stacked tracks of reads, signals, features and variants from indexed files</td></tr>
+</tbody>
+</table>
+</div>
+<p class="note">Releases 4 and 6 add synteny and cohort tracks to the browser; the other packages stay as standalone views. Shared code is bundled into each package, so installing two duplicates it.</p>
+</section>
+
+<section id="scope">
+<h2>Scope, constraints and what remains open</h2>
+<div class="two">
+<div>
+<h3 style="margin-top:0">Non-goals</h3>
+<ul>
+<li>A runtime plugin system, an admin server, a desktop app.</li>
+<li>Graph genome, GWAS, LD, MAF, BLAT, in-silico PCR, R script export, htsget, SPARQL, NCList, JBrowse 1 data.</li>
+<li>Running aligners, callers or indexers in the browser; a hosted default genome.</li>
+<li>WebGL in release 1, unless a canvas gate fails.</li>
+</ul>
+<h3>Anti-goals</h3>
+<ul>
+<li>Clinical interpretation: no pathogenicity, ACMG, pass/fail or reportable status. Thresholds only choose colors.</li>
+<li>Any request the caller did not ask for.</li>
+<li>A config language that needs its own documentation site.</li>
+<li>Code copied from igv.js, JBrowse 2, <code>@gmod/*</code> or htslib.</li>
+</ul>
+<h3>Constraints</h3>
+<ul>
+<li>Zero runtime dependencies; Node 22 or newer; npm only.</li>
+<li>One version and <code>v*</code> tag with the other three packages.</li>
+<li>Source style matches <code>src/</code>. Inputs may be patient data.</li>
+</ul>
+</div>
+<div>
+<h3 style="margin-top:0">How to build it: option 1 chosen</h3>
+<ol>
+<li>New <code>src/browser/</code> and <code>src/formats/</code> trees, built into <code>packages/genome-browser/</code>, reusing the existing readers and worker pattern.</li>
+<li>Wrap igv.js: 434 KB gzip before our code, and not our own browser.</li>
+<li>Use <code>@gmod/bam</code>, <code>bbi</code> and <code>cram</code>: 2 to 4 runtime dependencies each.</li>
+</ol>
+<h3>Estimates, unmeasured</h3>
+<ul>
+<li>BAM and BAI about 1,000 lines, bbi 800, 2bit 200, <code>.gzi</code> 80, GFF and GTF assembler 400, VCF records 250, caches and jobs 400, view and tracks 3,000, wrappers 400.</li>
+<li>One developer: 12 to 18 weeks for release 1. Agent build time is unknown.</li>
+</ul>
+<h3>Left to the builder</h3>
+<ul>
+<li>File splits, the <code>Painter</code> method list, row heights, fonts, colors beyond the tokens.</li>
+<li>Cache sizes, thresholds and windows within the stated defaults; fixture contents and seeds.</li>
+<li>A worker pool, only if a frame gate fails.</li>
+</ul>
+<h3>Needs you</h3>
+<ul>
+<li>UCSC tools for fixtures: <code>bedGraphToBigWig</code>, <code>bedToBigBed</code>, <code>faToTwoBit</code>, <code>bigWigToBedGraph</code>, <code>bigBedToBed</code>, <code>twoBitToFa</code>. None is installed; they come from UCSC's macOS arm64 binaries or bioconda.</li>
+<li>The first publish: one manual <code>npm publish</code>, then trusted publishing in npm settings.</li>
+</ul>
+</div>
+</div>
+</section>
+</main>
+
+<script>
+{
+const R=seed=>{let s=seed%2147483646+1;return()=>(s=s*16807%2147483647)/2147483647};
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const f0=n=>Math.round(n).toLocaleString('en-US');
+const tx=(x,y,t,c)=>`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}"${c?' '+c:''}>${esc(t)}</text>`;
+const ln=(x1,y1,x2,y2,st,ex)=>`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${st||'var(--line)'}"${ex?' '+ex:''}/>`;
+const rc=(x,y,w,h,f,ex)=>`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(w,0).toFixed(1)}" height="${h.toFixed(1)}" fill="${f}"${ex?' '+ex:''}/>`;
+const BC={A:'var(--A)',C:'var(--C)',G:'var(--G)',T:'var(--T)'};
+const CMP={A:'T',C:'G',G:'C',T:'A'};
+const frame=(H,L)=>rc(0,0,L,H,'var(--panel)')+ln(L+.5,0,L+.5,H);
+const lab=(y,name,sub,L,nar)=>tx(10,y+19,name,'class="b nh"')+(sub?tx(10,y+37,sub,'class="m nh"'):'')+(nar?'':tx(L-16,y+19,'⋮','class="m nh"'));
+const sep=(y,W)=>ln(0,y+.5,W,y+.5);
+const lbl=(p,st)=>st>=1e6?`${p/1e6} Mb`:st>=1e5?`${(p/1e6).toFixed(1)} Mb`:st>=1e4?`${(p/1e6).toFixed(2)} Mb`:st>=1e3?`${(p/1e6).toFixed(3)} Mb`:f0(p);
+const ruler=(x,a,b,X0,X1,nar)=>{const sp=b-a,tg=nar?3:7;let st=1;for(const m of [1,2,5,10,20,50,100,200,500,1e3,2e3,5e3,1e4,2e4,5e4,1e5,2e5,5e5,1e6,2e6,5e6]){st=m;if(sp/m<=tg)break}
+ let o='';for(let p=Math.ceil(a/st)*st;p<=b;p+=st){const X=x(p);o+=ln(X,22,X,32,'var(--line2)');if(X>X0+30&&X<X1-30)o+=tx(X,16,lbl(p,st),'text-anchor="middle" class="m"')}
+ return o+ln(X0,32.5,X1,32.5,'var(--line2)')};
+const D={};
+const S=1204000,E=1228000;
+const GN=[
+ {id:'SYN4-201',strand:-1,start:1206500,end:1221000,row:0,ex:[[1206500,1207300,1],[1207300,1207420],[1208900,1209050],[1210400,1210610],[1212800,1212930],[1214500,1214700],[1219600,1219800],[1220700,1220850],[1220850,1221000,1]]},
+ {id:'SYN4-202',strand:-1,start:1206900,end:1221000,row:1,ex:[[1206900,1207300,1],[1207300,1207420],[1210400,1210610],[1212800,1212930],[1219600,1219800],[1220700,1220850],[1220850,1221000,1]]},
+ {id:'SYN5-201',strand:1,start:1224600,end:1252000,row:0,ex:[[1224600,1224780,1],[1224780,1224900],[1226300,1226480]]}];
+const VR=[{p:1208340,k:'snv',alt:'G',af:.5},{p:1210905,k:'snv',alt:'T',af:.5},{p:1211600,k:'ins'},{p:1213777,k:'snv',alt:'C',af:1},{p:1216200,e:1218000,k:'del'},{p:1219050,k:'snv',alt:'A',af:.5},{p:1225300,k:'snv',alt:'G',af:.5}];
+D.main=(W,H)=>{
+ const nar=W<560,L=nar?82:132,X0=L+6,X1=W-8,x=p=>X0+(p-S)/(E-S)*(X1-X0),cx=p=>Math.min(Math.max(x(p),X0),X1),step=(E-S)/(X1-X0),r=R(11);
+ let o=frame(H,L)+tx(10,19,'24 kb','class="m nh"')+ruler(x,S,E,X0,X1,nar),y=34;
+ o+=sep(y,W)+tx(10,y+18,'Sequence','class="b nh"')+tx(X0+4,y+18,'Zoom in to see bases','class="m"');y+=28;
+ o+=sep(y,W)+lab(y,'Genes',nar?'':'GFF3, tabix',L,nar);
+ for(const g of GN){const yc=y+16+g.row*36,a=cx(g.start),b=cx(g.end),dx=g.strand<0?3:-3;o+=ln(a,yc,b,yc,'var(--feat)','stroke-width="1.3"');
+  for(let X=a+14;X<b-6;X+=44)o+=`<path d="M${(X+dx).toFixed(1)} ${yc-3.5}L${X.toFixed(1)} ${yc}L${(X+dx).toFixed(1)} ${yc+3.5}" fill="none" stroke="var(--feat)" stroke-width="1.3"/>`;
+  for(const [s0,e0,u] of g.ex){if(e0<S||s0>E)continue;const h=u?7:13;o+=rc(cx(s0),yc-h/2,cx(e0)-cx(s0),h,'var(--feat)')}
+  o+=tx(Math.max(a,X0+2),yc+21,g.id,'class="m"')}
+ y+=88;o+=sep(y,W)+lab(y,'Sample A',nar?'BAM':'BAM, 100x',L,nar);
+ const cy=y+44,CH=36,dep=p=>(100+14*Math.sin(p/1300)+9*Math.sin(p/310))*(p>=1216200&&p<1218000?.52:1);let cp='';
+ for(let X=X0;X<X1;X++){const d=dep(S+(X-X0)*step)+r()*8-4;cp+=`M${X+.5} ${cy}v${(-(d/140*CH)).toFixed(1)}`}
+ o+=`<path d="${cp}" stroke="var(--cov)" stroke-width="1"/>`;
+ for(const v of VR)if(v.k==='snv'&&v.p>S&&v.p<E){const X=x(v.p),h=dep(v.p)/140*CH;o+=rc(X-1.2,cy-h,2.4,h*(1-v.af),'var(--cov)')+rc(X-1.2,cy-h*v.af,2.4,h*v.af,BC[v.alt])}
+ o+=tx(X0+4,y+13,'0 to 140','class="m"');
+ const py=y+50,ph=146,rh=4,gp=1,nr=Math.floor((ph-20)/(rh+gp));let fw='',rv='',mm='';
+ for(let i=0;i<nr;i++){let p=S-150+r()*190;const ry=py+i*(rh+gp);
+  while(p<E){const e=p+150,inDel=e>1216200&&p<1218000;
+   if(!(inDel&&r()<.5)){const a=cx(p),b=cx(e),sg=`M${a.toFixed(1)} ${ry}h${(b-a).toFixed(1)}v${rh}h${(a-b).toFixed(1)}z`;if(r()<.5)fw+=sg;else rv+=sg;
+    for(const v of VR){if(v.k==='snv'&&v.p>=p&&v.p<e&&r()<v.af)mm+=rc(x(v.p)-1,ry,2,rh,BC[v.alt]);if(v.k==='ins'&&v.p>=p&&v.p<e&&r()<.5)mm+=rc(x(v.p)-.7,ry-.5,1.4,rh+1,'var(--ins)')}
+    if(r()<.06){const q=p+r()*150;if(q>S&&q<E)mm+=rc(x(q)-.5,ry,1.2,rh,BC['ACGT'[Math.floor(r()*4)]])}}
+   p=e+Math.max(r()*70,step*1.5)}}
+ const mid=x((S+E)/2);
+ o+=`<path d="${fw}" fill="var(--fwd)"/><path d="${rv}" fill="var(--rev)"/>`+mm+ln(mid,py,mid,py+nr*(rh+gp),'var(--line2)','stroke-dasharray="3 3"');
+ const hid=130-nr;o+=tx(X0+4,py+ph-6,nar?`+${hid} rows hidden`:`+${hid} rows hidden. Drag the track edge to show more.`,'class="m"');
+ y+=196;o+=sep(y,W)+lab(y,'ATAC',nar?'BigWig':'BigWig, mean',L,nar);
+ const by=y+54,sh=42,sig=p=>.07+.05*Math.abs(Math.sin(p/97))+Math.exp(-(((p-1221000)/380)**2))+.8*Math.exp(-(((p-1224600)/300)**2))+.32*Math.exp(-(((p-1212800)/260)**2));let sp='';
+ for(let X=X0;X<X1;X+=2){const v=Math.min(1.25,sig(S+(X-X0)*step)*(.85+r()*.3));sp+=`M${X+.5} ${by}v${(-(v/1.25*sh)).toFixed(1)}`}
+ o+=`<path d="${sp}" stroke="var(--sig)" stroke-width="1.6"/>`+tx(X0+4,y+13,'0 to 1.25','class="m"');
+ y+=60;o+=sep(y,W)+lab(y,'Variants',nar?'VCF':'VCF, tabix',L,nar);
+ const vy=y+28;
+ for(const v of VR){if(v.k==='snv')o+=rc(x(v.p)-1.5,vy-8,3,16,'var(--accent)');
+  else if(v.k==='ins'){const X=x(v.p);o+=`<path d="M${(X-5).toFixed(1)} ${vy-8}h10l-5 7z" fill="var(--ins)"/>`+rc(X-.75,vy-2,1.5,10,'var(--ins)')}
+  else{const a=x(v.p),b=x(v.e);o+=rc(a,vy-6,b-a,12,'var(--warn)','rx="2"')+tx((a+b)/2,vy-11,'<DEL> 1.8 kb','text-anchor="middle" class="m"')}}
+ return o};
+D.base=(W,H)=>{
+ const B0=1212401,N=80,nar=W<560,L=nar?82:132,X0=L+6,X1=W-8,pb=(X1-X0)/N,x=i=>X0+i*pb,xp=p=>x(p-B0),r=R(5),lt=pb>=7;
+ const seq=Array.from({length:N},()=>'ACGT'[Math.floor(r()*4)]);seq[40]='A';
+ let o=frame(H,L)+tx(10,19,'80 bp','class="m nh"')+ruler(xp,B0,B0+N,X0,X1,nar),y=34;
+ const row=(arr,yy)=>arr.map((b,i)=>lt?tx(x(i)+pb/2,yy+16,b,`text-anchor="middle" class="nh" style="fill:${BC[b]};font:600 13px var(--mono)"`):rc(x(i),yy+6,Math.max(pb-.6,.6),12,BC[b])).join('');
+ o+=sep(y,W)+tx(10,y+17,'Sequence','class="b nh"')+row(seq,y);y+=24;
+ o+=tx(10,y+17,'Reverse','class="m nh"')+row(seq.map(b=>CMP[b]),y);y+=26;
+ const rd=[];for(let i=0;i<12;i++){let s0=-150+Math.floor(r()*190);while(s0<N){rd.push({row:i,s:s0,e:s0+150,f:r()<.5,alt:r()<.5,del:r()<.3,ins:r()<.25,err:r()<.2?Math.floor(r()*N):-1});s0+=153+Math.floor(r()*30)}}
+ const cov=Array(N).fill(0),alt=Array(N).fill(0);
+ for(const q of rd)for(let i=Math.max(q.s,0);i<Math.min(q.e,N);i++){if(q.del&&(i===57||i===58))continue;cov[i]++;if(i===40&&q.alt)alt[i]++}
+ const mc=Math.max(...cov,1);
+ o+=sep(y,W)+tx(10,y+19,'Sample A','class="b nh"')+tx(10,y+37,'BAM','class="m nh"');
+ const cb=y+38;cov.forEach((c,i)=>{const h=c/mc*30;if(alt[i]){o+=rc(x(i)+.3,cb-h,pb-.6,h*(1-alt[i]/c),'var(--cov)')+rc(x(i)+.3,cb-h*alt[i]/c,pb-.6,h*alt[i]/c,BC.G)}else o+=rc(x(i)+.3,cb-h,pb-.6,h,'var(--cov)')});
+ const y0=y+44;let mm='';
+ for(const q of rd){const ry=y0+q.row*15,a=Math.max(q.s,0),b=Math.min(q.e,N);if(b<=a)continue;const xa=x(a),xb=x(b);
+  let d=`M${xa.toFixed(1)} ${ry}H${xb.toFixed(1)}`;d+=q.f&&q.e<=N?'l5 6l-5 6':'v12';d+=`H${xa.toFixed(1)}`;d+=!q.f&&q.s>=0?'l-5 -6z':'z';
+  o+=`<path d="${d}" fill="${q.f?'var(--fwd)':'var(--rev)'}"/>`;
+  const cov2=i=>i>=a&&i<b;
+  if(q.alt&&cov2(40))mm+=lt?tx(x(40)+pb/2,ry+11,'G',`text-anchor="middle" class="nh" style="fill:${BC.G};font:700 12px var(--mono)"`):rc(x(40),ry,pb,12,BC.G);
+  if(q.err>=0&&q.err!==40&&cov2(q.err)){const b2='ACGT'.replace(seq[q.err],'')[q.row%3];mm+=lt?tx(x(q.err)+pb/2,ry+11,b2,`text-anchor="middle" class="nh" style="fill:${BC[b2]};font:700 12px var(--mono)"`):rc(x(q.err),ry,pb,12,BC[b2])}
+  if(q.del&&cov2(57)&&cov2(58)){mm+=rc(x(57),ry-1,2*pb,14,'var(--bg)')+ln(x(57),ry+6,x(59),ry+6,'var(--ink)');if(lt)mm+=tx(x(58),ry+5,'2','text-anchor="middle" class="nh" style="font-size:12px"')}
+  if(q.ins&&cov2(21)&&cov2(22))mm+=rc(x(22)-1,ry-1,2,14,'var(--ins)')+rc(x(22)-3,ry-1,6,2,'var(--ins)')+rc(x(22)-3,ry+11,6,2,'var(--ins)')}
+ o+=mm+rc(x(40),34,pb,H-34,'none','stroke="var(--line2)" stroke-dasharray="3 3"');
+ return o};
+D.wide=(W,H)=>{
+ const C=5e6,nar=W<560,L=nar?82:132,X0=L+6,X1=W-8,x=p=>X0+p/C*(X1-X0),r=R(3);
+ let o=frame(H,L)+tx(10,19,'5 Mb','class="m nh"')+ruler(x,0,C,X0,X1,nar),y=34;
+ o+=rc(x(1204000),24,Math.max(x(1228000)-x(1204000),3),8,'var(--accent)');
+ o+=sep(y,W)+tx(10,y+18,'Sequence','class="b nh"')+tx(X0+4,y+18,'Zoom in to see bases','class="m"');y+=28;
+ o+=sep(y,W)+lab(y,'Genes',nar?'':'density',L,nar);
+ const cs=Array.from({length:16},()=>[r()*C,.3+r(),4e4+r()*2e5]);let gp='';
+ for(let X=X0;X<X1;X+=3){const p=(X-X0)/(X1-X0)*C;let v=.06+r()*.08;for(const [c,a,w] of cs)v+=a*Math.exp(-(((p-c)/w)**2));gp+=`M${X+1} ${y+52}v${(-Math.min(1,v/1.4)*34).toFixed(1)}`}
+ o+=`<path d="${gp}" stroke="var(--feat)" stroke-width="2.2"/>`+tx(X0+4,y+13,nar?'6,412 features':'6,412 features: density mode','class="m"');y+=56;
+ o+=sep(y,W)+lab(y,'Sample A','',L,nar)+tx(X0+4,y+21,nar?'Zoom in to see reads':'Zoom in to see reads. This view is 5 Mb; reads show at 30 kb or less.','class="m"');y+=34;
+ o+=sep(y,W)+lab(y,'ATAC',nar?'':'BigWig, zoom level',L,nar);let sp='';
+ for(let X=X0;X<X1;X+=2){const v=.06+r()*.07+(r()<.09?r()*.85:0);sp+=`M${X+.5} ${y+56}v${(-(v*44)).toFixed(1)}`}
+ o+=`<path d="${sp}" stroke="var(--sig)" stroke-width="1.6"/>`;y+=62;
+ o+=sep(y,W)+lab(y,'Variants','',L,nar)+tx(X0+4,y+21,nar?'Past the 1 Mb window':'Past the 1 Mb window; this view is 5 Mb.','class="m"');
+ const bx=nar?X0+4:X0+290,bw=104;if(bx+bw<X1)o+=rc(bx,nar?y+28:y+7,bw,26,'var(--bg)','rx="5" stroke="var(--line2)"')+tx(bx+bw/2,nar?y+46:y+25,'Load anyway','text-anchor="middle" class="nh"');
+ return o};
+D.rows=(W,H,fig)=>{
+ const dep=+fig.dataset.d,r=R(dep+9),X0=8,X1=W-8,len=2000,x=p=>X0+p/len*(X1-X0),step=len/(X1-X0);
+ const n=Math.round(dep*(len+150)/150),rd=[];for(let i=0;i<n;i++)rd.push(-150+r()*(len+150));rd.sort((a,b)=>a-b);
+ const bk={};for(const p of rd){const k=Math.floor(p/100);(bk[k]=bk[k]||[]).push([r(),p])}const kept=Object.values(bk).flatMap(a=>a.sort((u,v)=>u[0]-v[0]).slice(0,100).map(z=>z[1])).sort((a,b)=>a-b);
+ const ends=[],ro=[];for(const p of kept){let i=ends.findIndex(e=>e+step*1.5<p);if(i<0){i=ends.length;ends.push(0)}ends[i]=p+150;ro.push(i)}
+ const need=ends.length,top=32,area=H-top-24,rh=need*11<=area?10:need*5<=area?4:1,g=rh===1?0:1,show=Math.min(need,Math.floor(area/(rh+g))),hid=need-show;
+ let cp='';for(let X=X0;X<X1;X++)cp+=`M${X+.5} ${top-6}v${(-(18*(.86+r()*.14))).toFixed(1)}`;
+ let fw='',rv='';kept.forEach((p,j)=>{const i=ro[j];if(i>=show)return;const ry=top+i*(rh+g),a=Math.max(x(p),X0),b=Math.min(x(p+150),X1);if(b<=a)return;const sg=`M${a.toFixed(1)} ${ry}h${(b-a).toFixed(1)}v${rh}h${(a-b).toFixed(1)}z`;if(r()<.5)fw+=sg;else rv+=sg});
+ const cap=fig.closest('figure').querySelector('figcaption');
+ if(cap)cap.textContent=`${f0(dep)}x${dep>150?', downsampled to 100 reads per 100 bp':''}: ${need} rows at ${rh} px${hid?`; ${hid} rows cut`:''}.`;
+ return `<path d="${cp}" stroke="var(--cov)"/><path d="${fw}" fill="var(--fwd)"/><path d="${rv}" fill="var(--rev)"/>`+tx(X0,H-8,hid?`+${hid} rows hidden`:`${need} rows, ${rh} px each`,'class="m"')};
+const figs=[...document.querySelectorAll('.fig[data-k]')];
+const draw=f=>{const s=f.querySelector('svg'),W=f.clientWidth,H=f.clientHeight;if(W>0)s.innerHTML=D[f.dataset.k](W,H,f)};
+const obs=new ResizeObserver(es=>{for(const e of es)draw(e.target)});
+for(const f of figs)obs.observe(f);
+const IS=[['config',630],['session and share',187],['bundlers',67],['setup',64],['CRAM',62],['mobx-state-tree',60],['performance',45],['index and tabix',35],['CORS',18],['bundle size',12]];
+document.getElementById('issues').innerHTML=IS.map(([k,v])=>`<span>${esc(k)}</span><i style="width:${(v/630*100).toFixed(1)}%"></i><span class="q">${v}</span>`).join('');
+for(const b of document.querySelectorAll('.copy'))b.addEventListener('click',()=>{const t=document.getElementById(b.dataset.for).textContent;navigator.clipboard.writeText(t).then(()=>{b.textContent='Copied'},()=>{b.textContent='Copy failed'})});
+}
+</script>
+</body>
+</html>
