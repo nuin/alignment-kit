@@ -276,9 +276,13 @@ describe('keyboard and detail panel',()=>{
     key(document.activeElement!,'Escape');expect($('.ak-detail')).toBeNull();expect(document.activeElement).toBe(t);key(t,'Escape');key(t,']');expect(sr.textContent).toContain('item 1 of 4');
   });
   it('the locus box and setLocus take the name or ID of a feature a shown track holds',async()=>{
-    const m=await mk(syn),{b,$,track}=m;await ready4(m);const input=$<HTMLInputElement>('input[aria-label="Locus or feature name"]')!;
+    // A GFF line with neither ID nor Name gives a feature whose name is empty.
+    files['anon.gff3']=te.encode('##gff-version 3\nsynth1\tsynth\tregion\t1210001\t1210100\t.\t+\t.\tNote=x\n');
+    const m=await mk({...syn,tracks:[...syn.tracks,{url:H+'anon.gff3',name:'Anon'}]}),{b,$,track}=m;await ready4(m);await until(()=>/1 in view/.test(m.sub('Anon')));const input=$<HTMLInputElement>('input[aria-label="Locus or feature name"]')!;
     input.focus();input.value='syn4-201';key(input,'Enter');expect(b.getLocus()).toEqual({contig:'synth1',start:1206501,end:1221000});expect(input.hasAttribute('aria-invalid')).toBe(false);
     input.focus();input.value='SYN9-201';key(input,'Enter');expect(input.getAttribute('aria-invalid')).toBe('true');expect(input.getAttribute('aria-describedby')).toBeTruthy();expect(m.root.textContent).toContain('No contig or feature named SYN9-201');expect(b.getLocus().start).toBe(1206501);
+    // Empty text names nothing, though a feature without a Name has an empty name.
+    input.focus();input.value='  ';key(input,'Enter');expect(input.getAttribute('aria-invalid')).toBe('true');expect(b.getLocus().start).toBe(1206501);expect(()=>b.setLocus('  ')).toThrow(/No contig or feature named/);
     b.setLocus('SYN5-201');expect(b.getLocus()).toEqual({contig:'synth1',start:1224601,end:1252000});
     // A hidden track lends no names.
     b.setState({...b.getState(),tracks:b.getState().tracks.map(t=>t.id===track('Genes').dataset.id?{...t,visible:false}:t)});expect(()=>b.setLocus('SYN4-201')).toThrow(/No contig or feature named SYN4-201/);

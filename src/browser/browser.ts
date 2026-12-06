@@ -82,7 +82,7 @@ export class GenomeBrowser{
   private contigCell:()=>void;
   /** The first feature named `q`, by name or ID in any case, in the data of a shown feature track: its extent, 1-based, on the assembly's contig. */
   private named(q:string):Locus|undefined{
-    const k=q.toLowerCase();
+    const k=q.toLowerCase();if(!k)return undefined;
     for(const tv of this.tracks){
       const d=tv.data;if(!tv.shown||!tv.held||d?.type!=='feature')continue;
       for(const f of d.features)if(f.name?.toLowerCase()===k||'id' in f&&f.id.toLowerCase()===k)return {contig:this.asm.canonical(f.contig)??tv.held.contig,start:f.start+1,end:Math.max(f.end,f.start+1)};
