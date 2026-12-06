@@ -55,7 +55,7 @@ export interface FetchPolicy{fetchInit?:RequestInit;allowOrigins?:string[];pageO
 export interface OpenOptions{policy?:FetchPolicy;pages?:PageCache;blocks?:BlockCache}
 export interface Reader{readonly key:string;size(signal?:AbortSignal):Promise<number>;read(start:number,end:number,signal?:AbortSignal):Promise<Uint8Array>}
 export function open(input:Input,o?:OpenOptions):Reader;
-// src/formats/types.ts (Task 3)
+// src/formats/types.ts (Task 2)
 export interface Contig{name:string;length:number}
 export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 ```
@@ -64,8 +64,10 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 
 ## Order and models
 
-- Task 1 and Task 2 first. Tasks 3, 4, 5 and 6 then run in parallel worktrees. Task 8 runs beside them.
-- Task 7 after 3 to 6. Task 9 after 5 and 6. Task 10 after 7, 8 and 9. Task 11 after 9. Task 12 after 10 and 11. Tasks 13, 14 and 15 after 12. Task 16 after 13 to 15. Task 17 after 16. Task 18 last.
+- Task 1, then Task 2. Tasks 3, 4 and 8 then run in parallel worktrees.
+- Tasks 5 and 6 run in parallel after 3 and 4 (both use `BgzfReader`; Task 6 uses `parseBedFields` and `SignalBins`).
+- Task 7 after 5 and 6. Task 9 after 7. Tasks 10 and 11 run in parallel after 9, which defines `TrackData`.
+- Task 12 after 10 and 11. Then 13, 14, 15, 16, 17 and 18 in order: 13 and 14 both edit `src/browser/browser.ts`, and 15 measures the size budget on the finished code.
 - Fable 5.2 implements Tasks 5, 9, 10 and 12 (decoding, coverage parity, job cancellation, interaction). The rest use the default implementer model.
 
 ---
@@ -82,15 +84,15 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 
 - [ ] **Step 1: Write `scripts/browser-fixtures.mjs <outdir> [--demo|--bench]`.** A seeded PRNG (mulberry32) writes text inputs: `ref.fa` with lowercase runs and N runs; `genes.gff3` (gene, mRNA, exon, CDS at depth 3; one exon with `Parent=t1,t2`; one split CDS as 3 lines sharing an `ID`; one `Parent` cycle A to B to A); `genes.gtf`; `blocks.bed` (BED12 with thick fields, plus BED3 lines in `bed3.bed`); `extra.as` and `extra.bed` (BED12+2 for BigBed); `signal.bedgraph` with negative values; `variants.vcf` with contigs named `1` and `2` and records for SNV, MNV, insertion, deletion, multi-allelic, `<DEL>` with `END`, `<DUP>` with `SVLEN` only, `<INS>` with `SVLEN`, and a BND pair; `aliases.txt` (`chr1\t1`, `chr2\t2`); `reads.sam` (paired 150 bp reads at 20x with mismatches, insertions, deletions, soft clips, and flags 0x4, 0x100, 0x200, 0x400, 0x800 present); `amp.sam` (1,000x over `chr1:10,001-12,000`); CRLF copies `crlf.bed`, `crlf.gff3`, `crlf.vcf`. `--demo` raises sizes to the demo set (under 10 MB after compression). `--bench` writes the Task 17 inputs.
 - [ ] **Step 2: Write `scripts/browser-fixtures.sh [test|demo|bench] <outdir>`.** It runs the generator, then: `samtools sort` and `samtools index` (BAI) and `samtools index -c` (CSI) for both BAMs; `bgzip -k` plus `tabix -p vcf` and `tabix -C -p vcf` for the VCF; `tabix -p gff` for sorted GFF3 and GTF; `tabix -p bed` for BED and bedGraph; `bgzip -i` plus `samtools faidx` for `ref.fa.gz` (`.fai`, `.gzi`); `samtools faidx ref.fa`; `faToTwoBit` and `faToTwoBit -long` (v0 and v1); `bedGraphToBigWig`; `bedToBigBed -as=extra.as -type=bed12+2`. Expected text: `samtools view -H`, `samtools view reads.bam chr1:5001-6000`, `samtools depth -a -g SECONDARY -r chr1:5001-6000 reads.bam`, the same depth over `amp.bam`, `bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\t%QUAL\t%FILTER\t%INFO/END\n'`, `tabix` region queries, `bigWigToBedGraph`, `bigBedToBed`, `twoBitToFa -seq=chr1 -start=1000 -end=1300` for v0 and v1, `samtools faidx ref.fa.gz chr2:100-400`. The script exits non-zero when a tool is missing and names it.
-- [ ] **Step 3: Run `scripts/browser-fixtures.sh test tests/fixtures/browser`.** Expected: files written, total under 2 MB (`/usr/bin/du -sh`).
-- [ ] **Step 4: Write `tests/browser-fixtures.test.ts`.** `it('regenerates byte-identical text inputs')` reruns the generator into a temp dir and compares every text input with the committed copy. `it('keeps the fixture set under 2 MB')`.
+- [ ] **Step 3: Run `scripts/browser-fixtures.sh test tests/fixtures/browser`.** Commit every text input except `reads.sam` and `amp.sam`; their SHA-256 goes in `expected/sam.sha256`. Expected: total under 3 MB (`/usr/bin/du -sh`).
+- [ ] **Step 4: Write `tests/browser-fixtures.test.ts`.** `it('regenerates byte-identical text inputs')` reruns the generator into a temp dir, compares each committed text input byte for byte, and compares the two SAM files with `expected/sam.sha256`. `it('keeps the fixture set under 3 MB')`.
 - [ ] **Step 5: Run `npx vitest run tests/browser-fixtures.test.ts`.** Expected: PASS.
 - [ ] **Step 6: Commit** `Add synthetic genome browser fixtures and expected tool outputs`.
 
 ### Task 2: Errors, caps and the paged byte source
 
 **Files:**
-- Create: `src/formats/errors.ts`, `src/formats/limits.ts`, `src/formats/lru.ts`, `src/formats/source.ts`
+- Create: `src/formats/errors.ts`, `src/formats/limits.ts`, `src/formats/lru.ts`, `src/formats/source.ts`, `src/formats/types.ts`
 - Test: `tests/formats-source.test.ts`
 
 **Interfaces:**
@@ -116,7 +118,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 ### Task 3: BGZF block cache, tabix changes, `.gzi`, FASTA and 2bit
 
 **Files:**
-- Create: `src/formats/types.ts`, `src/formats/bgzf-reader.ts`, `src/formats/gzi.ts`, `src/formats/fasta.ts`, `src/formats/twobit.ts`
+- Create: `src/formats/bgzf-reader.ts`, `src/formats/gzi.ts`, `src/formats/fasta.ts`, `src/formats/twobit.ts`
 - Modify: `src/genome/tabix.ts` (CSI aux, exact contig first, `SVLEN`, `chunksAt`)
 - Test: `tests/formats-bgzf.test.ts`, `tests/formats-fasta.test.ts`, `tests/genome-tabix.test.ts` (extend if present, else create)
 
@@ -139,7 +141,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `TwoBit rejects counts the file cannot hold`: a copy with sequence count `0xffffffff` throws `code==='format'`.
 - [ ] **Step 2: Run the three test files.** Expected: FAIL.
 - [ ] **Step 3: Implement.** `tabix.ts`: `make` keeps an exact-name map and a normalized map, `chunks` tries exact first; `queryLines` filters lines by exact name when `contig` is in `index.contigs`, else by `normContig`; `parseCsi` with `laux===0` gives `format:'generic'`, `cols:[0,0,0]`, `contigs:[]`. 2bit byte order comes from the signature `0x1A412743`.
-- [ ] **Step 4: Run the three files plus `npx vitest run tests/genome-*.test.ts`.** Expected: PASS, genome-canvas tests unchanged.
+- [ ] **Step 4: Run the three files, `npx vitest run tests/genome-*.test.ts`, then `npm run build && npm run check:size`.** Expected: PASS, genome-canvas tests unchanged, `genome-worker.js` within its 12,288-byte budget. Add a CHANGELOG Unreleased line: tabix lookups try the exact contig name first, and symbolic VCF records without END end at SVLEN.
 - [ ] **Step 5: Commit** `Add BGZF block cache, FASTA and 2bit readers; tabix exact names, SVLEN and empty CSI aux`.
 
 ### Task 4: BigWig and BigBed
@@ -149,7 +151,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 - Test: `tests/formats-bbi.test.ts`
 
 **Interfaces:**
-- Consumes: Task 2 `Reader`, Task 3 `Contig`, `QueryOptions`.
+- Consumes: Task 2 `Reader`, `Contig`, `QueryOptions`.
 - Produces:
   - `interface SignalBins{start:Int32Array;end:Int32Array;mean:Float32Array;min:Float32Array;max:Float32Array;zoom:number}` (`zoom` is the reduction level, -1 for raw data).
   - `class BigWig{constructor(input:Input,o?:OpenOptions);contigs():Promise<Contig[]>;zooms():Promise<number[]>;values(contig:string,start:number,end:number,bpPerPx:number,o?:QueryOptions):Promise<SignalBins>}`.
@@ -165,7 +167,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `bbi rejects an R-tree that points at itself` and `a tree deeper than 64` with `code==='format'`.
   - `bbi detects byte order from the magic` on a header built with swapped bytes.
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement** from Kent et al. 2010 and its supplementary tables. Zoom and data blocks inflate with `inflate` from `src/genome/bgzf.ts` (zlib, `uncompressBufSize>0`). Node counts are checked against file size before allocation.
+- [ ] **Step 3: Implement** from Kent et al. 2010 and its supplementary tables. When `uncompressBufSize>0`, data and zoom blocks are zlib streams (RFC 1950): inflate them with `DecompressionStream('deflate')`. `inflate` in `src/genome/bgzf.ts` returns non-gzip bytes unchanged, so it does not apply. Node counts are checked against file size before allocation.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `Add BigWig and BigBed readers`.
 
@@ -240,7 +242,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `fuzz: every mutated fixture settles in 1 s and fails only with BrowserTrackError`: for each binary fixture and index, 200 seeded mutations (byte flips, truncation at a random offset, 4-byte counts set to `0xffffffff`). Each read either resolves or rejects with `instanceof BrowserTrackError`. A `RangeError` or a hang fails the test.
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement `src/formats.ts`.** Fix every reader the fuzz test breaks by checking bounds before allocation.
-- [ ] **Step 4: Run both files and `npm run check`.** Expected: PASS.
+- [ ] **Step 4: Run both files, `npm run check` and `npm run test:coverage`.** Expected: PASS, floors 90/85/90/95 met.
 - [ ] **Step 5: Commit** `Add the formats entry and the reader fuzz test`.
 
 ### Task 8: Config, inference, assembly and locus
@@ -282,7 +284,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 ### Task 9: Track data (Fable 5.2)
 
 **Files:**
-- Create: `src/browser/data/alignment.ts`, `src/browser/data/features.ts`, `src/browser/data/variants.ts`, `src/browser/data/signal.ts`
+- Create: `src/browser/data/types.ts`, `src/browser/data/alignment.ts`, `src/browser/data/features.ts`, `src/browser/data/variants.ts`, `src/browser/data/signal.ts`
 - Test: `tests/browser-data.test.ts`
 
 **Interfaces:**
@@ -298,6 +300,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `layoutFeatures(f:Feature[]|BedRecord[],cache:Map<string,number>,mode:'expanded'|'collapsed'):Int32Array` (cache key: `Feature.id`, or `${contig}:${start}:${end}:${name}` for a `BedRecord`); `density(starts:Int32Array,ends:Int32Array,start:number,end:number,bins:number):Float32Array`; `chooseMode(count:number,rows:number,fitRows:number,mode:string):'expanded'|'collapsed'|'density'`.
   - `variantArrays(r:VcfRecord[]):{start:Int32Array;end:Int32Array;cls:Uint8Array}`.
   - `summarize(s:SignalBins,start:number,end:number,width:number,how:'mean'|'max'|'min'):Float32Array` (NaN where no data).
+  - In `src/browser/data/types.ts`: `type TrackData=AlignmentData|FeatureData|VariantData|SignalData|SequenceData`, each with `{type;start;end;truncated:boolean}` plus the arrays above; `AlignmentData` carries `cov:Coverage`, `layout:ReadLayout`, `batch:ReadBatch`; `SequenceData` carries `seq:string`.
 
 - [ ] **Step 1: Write the failing tests.**
   - `coverage equals samtools depth -a -g SECONDARY` at every position of `chr1:5001-6000` on `reads.bam`, and over the amplicon on `amp.bam`.
@@ -321,9 +324,8 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 - Test: `tests/browser-worker.test.ts`
 
 **Interfaces:**
-- Consumes: Tasks 3 to 9.
+- Consumes: Tasks 3 to 9, including Task 9 `TrackData`.
 - Produces:
-  - `type TrackData=AlignmentData|FeatureData|VariantData|SignalData|SequenceData`, each with `{type;start;end;truncated:boolean}` plus the Task 9 arrays; `AlignmentData` also carries `cov:Coverage`, `layout:ReadLayout`, `batch:ReadBatch`.
   - `interface FetchJob{track:string;contig:string;start:number;end:number;bpPerPx:number;options:TrackConfig}` (0-based half-open, already padded).
   - `class TrackHost{open(t:ResolvedTrack,policy:FetchPolicy):Promise<{contigs:string[];lengths?:Contig[]}>;fetch(j:FetchJob,signal:AbortSignal):Promise<TrackData>;detail(track:string,item:{start:number;end:number;key:string},signal:AbortSignal):Promise<Record<string,unknown>>;close(track:string):void}`.
   - `class BrowserWorker{constructor(source?:WorkerSource,enabled?:boolean,policy?:FetchPolicy);open(t:ResolvedTrack):Promise<{contigs:string[];lengths?:Contig[]}>;fetch(j:FetchJob):Promise<TrackData>;detail(track:string,item:{start:number;end:number;key:string}):Promise<Record<string,unknown>>;cancel(track:string):void;destroy():void}`.
@@ -350,7 +352,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 - Test: `tests/browser-draw.test.ts`
 
 **Interfaces:**
-- Consumes: Task 10 `TrackData`, `ticks`, `tickLabel`, `tickStep` from `src/synteny/axis.ts`.
+- Consumes: Task 9 `TrackData`, `ticks`, `tickLabel`, `tickStep` from `src/synteny/axis.ts`.
 - Produces:
   - `interface Painter{rect(x:number,y:number,w:number,h:number,fill:string):void;line(x1:number,y1:number,x2:number,y2:number,stroke:string,width?:number):void;path(pts:number[],stroke:string|null,fill:string|null):void;text(s:string,x:number,y:number,o:{fill:string;font?:string;align?:CanvasTextAlign}):void;clip(x:number,y:number,w:number,h:number,fn:()=>void):void}`.
   - `class CanvasPainter implements Painter{constructor(ctx:CanvasRenderingContext2D)}`; `class SvgPainter implements Painter{constructor(w:number,h:number);group(x:number,y:number,fn:()=>void):void;toString():string}`.
@@ -476,7 +478,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `check-packages` installs the tarball alone, builds React, Svelte and Vue consumers, runs SSR imports, loads the global file, and finds no `eval(` or `new Function` in `dist/`.
 - [ ] **Step 2: Run** `npx vitest run tests/browser-integrations.test.ts tests/package-entries.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Size budget: `genome-browser.global.js` is `204800` (200 KB gzip); other rows come from the first build, rounded up to the next KiB.
-- [ ] **Step 4: Run** `npm run build && npm test && npm run check && npm run check:size && npm run check:package && npm run check:quality`. Expected: all pass.
+- [ ] **Step 4: Run** `npm run build && npm run test:coverage && npm run check && npm run check:size && npm run check:package && npm run check:quality`. Expected: all pass, coverage floors met.
 - [ ] **Step 5: Commit** `Add genome browser wrappers and the @nuin/genome-browser package`.
 
 ### Task 16: Demo page and browser tests
@@ -500,7 +502,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 - Modify: `package.json` (`benchmark:genome-browser`), `.gitignore` (`.bench/`), `docs/performance.md`
 
 - [ ] **Step 1: Write the benchmark.** It runs `scripts/browser-fixtures.sh bench .bench/browser` (100x paired 150 bp over 30 kb; 10,000x over 2 kb; a 250 Mb contig BigWig; a 20-track set), serves them with Range support, and drives headed Chromium. It records `sysctl -n hw.model`, the display refresh rate (median `requestAnimationFrame` interval at rest), and headless numbers beside headed ones.
-- [ ] **Step 2: Gates (headed; exit code 1 on any failure):** BAM decode and layout at most 1,000 ms after fetch, pan p95 at most 16 ms; amplicon coverage equals `samtools depth -a` at every position, pan p95 at most 16 ms; 20 tracks pan p95 at most 16 ms; 250 Mb BigWig first draw at most 200 ms after the zoom-level fetch; `genome-browser.global.js` at most 200 KB gzip.
+- [ ] **Step 2: Gates (headed; exit code 1 on any failure):** BAM decode and layout at most 1,000 ms after fetch, pan p95 at most 16 ms; amplicon coverage equals `samtools depth -a -g SECONDARY` at every position, pan p95 at most 16 ms; 20 tracks pan p95 at most 16 ms; 250 Mb BigWig first draw at most 200 ms after the zoom-level fetch; `genome-browser.global.js` at most 200 KB gzip.
 - [ ] **Step 3: Run** `npm run benchmark:genome-browser`. Expected: every gate passes. A failed frame gate starts the worker pool or WebGL question in the spec; stop and report it.
 - [ ] **Step 4: Record** the results and machine in a `docs/performance.md` section. Commit `Add the genome browser benchmark and record the release 1 gates`.
 
@@ -512,6 +514,6 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 
 - [ ] **Step 1: Write `docs/reference/genome-browser.md`:** setup, the inference table, formats, display options, the error table with fixes, CSP headers, the session rule (exported sessions contain URLs; the hash holds none), and which package to pick. Add the README table row.
 - [ ] **Step 2: Run the audit.** Clone igv.js, jbrowse-components and the `@gmod` readers (bam, bbi, cram, tabix, twobit, indexedfasta, bgzf-filehandle) outside the repo; run `node scripts/similarity-audit.mjs scripts/similarity-corpora-browser.json <out>`. Expected: no byte-identical files and no match above the thresholds the script prints. Record the result in `docs/source-similarity-audit.md`.
-- [ ] **Step 3: Update** `CHANGELOG.md` (unreleased entry), `CLAUDE.md` (layout and commands), `docs/RELEASE.md` (first publish of `@nuin/genome-browser` is manual, then trusted publishing, then add it to the publish loop).
-- [ ] **Step 4: Run** `npm run release:check`. Expected: PASS.
+- [ ] **Step 3: Confirm the Firefox floor** from MDN browser-compat-data (`api.Worker.Worker.options_type_parameter`, `api.DecompressionStream.DecompressionStream.format_parameter_deflate-raw`) and write the versions in the reference page. Update `CHANGELOG.md` (unreleased entry), `CLAUDE.md` (layout and commands), `docs/RELEASE.md` (first publish of `@nuin/genome-browser` is manual, then trusted publishing, then add it to the publish loop).
+- [ ] **Step 4: Run** `npm run release:check && npm run test:coverage`. Expected: PASS.
 - [ ] **Step 5: Commit** `Document the genome browser and record its similarity audit`.
