@@ -52,9 +52,12 @@
 
 .ak-browser {
   /* Same names and values as msa-canvas, genome-canvas and synteny-canvas. Light --ak-warn is darker (4.5:1 as text). */
+  /* tokens:start */
   --ak-bg:#fff;--ak-panel:#f6f8fb;--ak-ink:#243447;--ak-muted:#586b80;--ak-line:#d7e0e7;--ak-line-strong:#bfd0e0;
   --ak-accent:#2463a6;--ak-accent-soft:#2463a61a;--ak-hover:#eaf1f8;--ak-danger:#9b2843;--ak-danger-bg:#fff0f1;--ak-warn:#8a5200;
-  --ak-shadow:0 8px 28px #17273733;--ak-shadow-sm:0 1px 3px #17273714;
+  --ak-shadow:0 8px 28px #17273733;--ak-shadow-sm:0 1px 3px #17273714;--ak-text-xs:11px;--ak-text-sm:12px;--ak-text-md:13px;--ak-text-lg:17px;
+  --ak-radius-sm:3px;--ak-radius:5px;--ak-radius-lg:10px;--ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--ak-font:"Alignment Sans","Source Sans 3",system-ui,sans-serif;
+  /* tokens:end */
   /* Added by the browser: chrome. */
   --ak-control-line:#8091a3;--ak-on-accent:#fff;--ak-warn-bg:#fff6e5;--ak-scrim:#17273752;
   /* Added by the browser: data. */
@@ -65,10 +68,7 @@
   --ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;
   --ak-gene:#a63d59;--ak-cds:#a63d59;--ak-utr:#c27489;--ak-selection:#2463a6;--ak-highlight:#ffe9a8;
   /* Type, shape and size. */
-  --ak-font:"Alignment Sans","Source Sans 3",system-ui,sans-serif;
-  --ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-  --ak-text-xs:11px;--ak-text-sm:12px;--ak-text-md:13px;--ak-text-lg:17px;
-  --ak-radius-sm:3px;--ak-radius:5px;--ak-radius-lg:10px;--ak-control:28px;--ak-gutter:152px;--ak-detail:296px;
+  --ak-control:28px;--ak-gutter:152px;--ak-detail:296px;
 
   position: relative; container-type: inline-size; isolation: isolate; color-scheme: light;
   font: 400 var(--ak-text-sm)/16px var(--ak-font); font-variant-numeric: tabular-nums;
@@ -76,9 +76,11 @@
   border-radius: var(--ak-radius-lg); text-align: left; -webkit-text-size-adjust: 100%;
 
   &[data-theme=dark] {
+    /* tokens:start */
     --ak-bg:#172333;--ak-panel:#1d2b3c;--ak-ink:#e3ecf5;--ak-muted:#a5b7c8;--ak-line:#354356;--ak-line-strong:#4d6078;
     --ak-accent:#82b5ef;--ak-accent-soft:#82b5ef2e;--ak-hover:#293e55;--ak-danger:#ff9fb2;--ak-danger-bg:#3a1f2a;--ak-warn:#f0b04a;
     --ak-shadow:0 8px 28px #0009;--ak-shadow-sm:0 1px 3px #0006;
+    /* tokens:end */
     --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
     --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
     --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;
@@ -90,9 +92,11 @@
   }
   @media (prefers-color-scheme: dark) {
     &[data-theme=auto] {
+      /* tokens:start */
       --ak-bg:#172333;--ak-panel:#1d2b3c;--ak-ink:#e3ecf5;--ak-muted:#a5b7c8;--ak-line:#354356;--ak-line-strong:#4d6078;
       --ak-accent:#82b5ef;--ak-accent-soft:#82b5ef2e;--ak-hover:#293e55;--ak-danger:#ff9fb2;--ak-danger-bg:#3a1f2a;--ak-warn:#f0b04a;
       --ak-shadow:0 8px 28px #0009;--ak-shadow-sm:0 1px 3px #0006;
+      /* tokens:end */
       --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
       --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
       --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;

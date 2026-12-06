@@ -188,7 +188,7 @@ Override these on `.ak-viewer`. The seven color properties from earlier releases
 | `--ak-accent-soft` | `#2463a61a` | `#82b5ef2e` | Overview window fill, label resize handle |
 | `--ak-hover` | `#eaf1f8` | `#293e55` | Hover and pressed backgrounds, messages |
 | `--ak-danger`, `--ak-danger-bg` | `#9b2843`, `#fff0f1` | `#ff9fb2`, `#3a1f2a` | Error messages |
-| `--ak-warn` | `#b96f00` | `#f0b04a` | Current search hit |
+| `--ak-warn` | `#8a5200` | `#f0b04a` | Current search hit |
 | `--ak-feature` | `#a63d59` | `#e58aa3` | Feature card edge |
 | `--ak-scrollbar` | `#aebfce` | `#52657c` | Scrollbar thumbs |
 | `--ak-shadow`, `--ak-shadow-sm` | | | Menu and card shadows |

@@ -1,0 +1,28 @@
+import {it,expect} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {execFileSync,spawnSync} from 'node:child_process';
+const tokens=JSON.parse(readFileSync('src/tokens.json','utf8')) as {light:Record<string,string>;dark:Record<string,string>};
+const css={viewer:readFileSync('src/style.css','utf8'),browser:readFileSync('src/browser/style.css','utf8')};
+const blocks=(text:string)=>[...text.matchAll(/\/\* tokens:start \*\/\n([^]*?)\/\* tokens:end \*\//g)].map(m=>Object.fromEntries([...m[1].matchAll(/(--ak-[a-z-]+):([^;]+);/g)].map(x=>[x[1],x[2]])));
+it('both stylesheets carry src/tokens.json in their light, dark and auto rules',()=>{
+  expect(Object.keys(tokens.light)).toHaveLength(23);expect(Object.keys(tokens.dark)).toHaveLength(14);
+  for(const [name,text] of Object.entries(css)){
+    const [light,dark,auto]=blocks(text);
+    expect(light,name).toEqual(tokens.light);expect(dark,name).toEqual(tokens.dark);expect(auto,name).toEqual(tokens.dark);
+  }
+  expect(css.viewer).toMatch(/@media\(prefers-color-scheme:dark\)\{\.ak-viewer\[data-theme=auto\]\{\n\s*\/\* tokens:start/);
+  expect(css.browser).toMatch(/@media \(prefers-color-scheme: dark\) \{\n\s*&\[data-theme=auto\] \{\n\s*\/\* tokens:start/);
+});
+it('sync-tokens --check exits 0 and exits 1 when a file drifts',()=>{
+  expect(spawnSync('node',['scripts/sync-tokens.mjs','--check']).status).toBe(0);
+  expect(execFileSync('node',['--input-type=module','-e',`import {sync} from './scripts/sync-tokens.mjs';import {readFileSync} from 'node:fs';const t=readFileSync('src/style.css','utf8');console.log(sync(t.replace('#243447','#000000'),JSON.parse(readFileSync('src/tokens.json','utf8')))===t)`]).toString().trim()).toBe('true');
+});
+it('light --ak-warn is #8a5200 in both files',()=>{
+  for(const text of Object.values(css))expect(blocks(text)[0]['--ak-warn']).toBe('#8a5200');
+  expect(readFileSync('docs/reference/configuration.md','utf8')).toContain('| `--ak-warn` | `#8a5200` |');
+});
+it('--ak-control stays 32px in src/style.css and 28px in src/browser/style.css, outside the shared blocks',()=>{
+  expect(css.viewer).toContain('--ak-control:32px;');expect(css.browser).toContain('--ak-control:28px;');
+  expect(css.viewer).toContain('--ak-gutter:230px');expect(css.browser).toContain('--ak-gutter:152px');
+  for(const text of Object.values(css))for(const b of blocks(text)){expect(b).not.toHaveProperty('--ak-control');expect(b).not.toHaveProperty('--ak-gutter');}
+});

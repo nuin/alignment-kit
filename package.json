@@ -159,6 +159,7 @@
     "preview:files": "node scripts/preview.mjs",
     "check:datasets": "node scripts/check-datasets.mjs",
     "sync:bindings": "node scripts/sync-bindings.mjs",
+    "sync:tokens": "node scripts/sync-tokens.mjs",
     "build:guide": "node scripts/build-guide.mjs",
     "build:browser-css": "tailwindcss -i src/browser/style.css -o examples/browser/style.gen.css --minify",
     "docs:api": "typedoc",
