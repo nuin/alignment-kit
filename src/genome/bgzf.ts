@@ -32,7 +32,7 @@ export async function inflate(b:Uint8Array,cap=Infinity):Promise<Uint8Array> {
   if(!isGzip(b))return b;
   if(!blockSize(b,0))return run('gzip',b,cap);
   const at:[number,number][]=[];let n=0,o:Uint8Array[]=[];
-  for(let p=0;p<b.length;){const sz=blockSize(b,p);if(!sz)throw new Error('BGZF: bad block header');n+=(b[p+sz-4]|b[p+sz-3]<<8|b[p+sz-2]<<16|b[p+sz-1]<<24)>>>0;if(n>cap||at.length>cap/4096+64)throw new InflateCapError(cap);at.push([p,sz]);p+=sz;}
+  for(let p=0;p<b.length;){const sz=blockSize(b,p);if(!sz)throw new Error('BGZF: bad block header');n+=(b[p+sz-4]|b[p+sz-3]<<8|b[p+sz-2]<<16|b[p+sz-1]<<24)>>>0;if(n>cap||at.length>=cap/4096+64)throw new InflateCapError(cap);at.push([p,sz]);p+=sz;}
   for(let i=0;i<at.length;)o=o.concat(await Promise.all(at.slice(i,i+=cap<1/0?8:cap).map(([p,sz])=>block(b,p,sz))));
   return concat(o);
 }
