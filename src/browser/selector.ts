@@ -38,11 +38,11 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
   const input=h('input','',{type:'file',multiple:true,hidden:true,tabindex:-1,'aria-hidden':'true'}) as HTMLInputElement;
   const pick=h('button','ak-btn gb:mt-1',{...sm},'Choose files');pick.addEventListener('click',()=>input.click());
   input.addEventListener('change',()=>{const f=[...input.files??[]];input.value='';if(f.length)hk.addFiles(f);});
-  const REST='ak-drop gb:px-3 gb:py-3 gb:flex gb:flex-col gb:gap-1 gb:items-center gb:text-center',OVER='ak-drop gb:px-3 gb:py-4 gb:flex gb:flex-col gb:gap-1 gb:items-center gb:text-center';
-  const zone=h('div',REST);
-  const rest=()=>{zone.className=REST;zone.removeAttribute('data-over');zone.replaceChildren(h('p','',undefined,'Drop data files with their index files'),h('p','gb:text-xs gb:text-muted',undefined,'For example ',h('code','',undefined,'sampleC.bam'),' and ',h('code','',undefined,'sampleC.bam.bai'),'. Files stay on this computer.'),pick,input);};
+  // `data-over` holds the drag state; the padding grows with it through a variant of the one class list.
+  const zone=h('div','ak-drop gb:px-3 gb:py-3 gb:data-over:py-4 gb:flex gb:flex-col gb:gap-1 gb:items-center gb:text-center');
+  const rest=()=>{zone.removeAttribute('data-over');zone.replaceChildren(h('p','',undefined,'Drop data files with their index files'),h('p','gb:text-xs gb:text-muted',undefined,'For example ',h('code','',undefined,'sampleC.bam'),' and ',h('code','',undefined,'sampleC.bam.bai'),'. Files stay on this computer.'),pick,input);};
   const over=(fs:File[])=>{
-    const [lines,n]=pairs(fs);zone.className=OVER;zone.setAttribute('data-over','');
+    const [lines,n]=pairs(fs);zone.setAttribute('data-over','');
     zone.replaceChildren(h('p','gb:semibold gb:text-accent',undefined,fs.length?`Drop to add ${n} track${n===1?'':'s'}`:'Drop to add tracks'),...lines);
   };
   rest();
@@ -57,7 +57,7 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
     const c=h('button','ak-check',{type:'button',role:'checkbox','aria-checked':String(r.shown),'aria-label':`Show ${r.name}`},icon('check',12)),m=h('button','ak-btn gb:text-muted',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${r.name} track menu`,'aria-haspopup':'dialog'},icon('more',14));
     c.addEventListener('click',()=>hk.toggle(r.id,c.getAttribute('aria-checked')!=='true'));m.addEventListener('click',()=>hk.menu(r.id,m));
     const bar=h('span','gb:w-[3px] gb:h-4 gb:rounded-full');bar.style.background=r.swatch;
-    return h('li','gb:flex gb:items-center gb:gap-2 gb:px-3 gb:min-h-control gb:hover:bg-hover',undefined,c,bar,h('span',r.shown?'gb:flex-1 gb:truncate':'gb:flex-1 gb:truncate gb:text-muted',{'data-name':true},r.name),h('span','gb:text-xs gb:text-muted',{'data-format':true},r.kind),m);
+    return h('li','gb:flex gb:items-center gb:gap-2 gb:px-3 gb:min-h-control gb:hover:bg-hover',undefined,c,bar,h('span','gb:flex-1 gb:truncate gb:data-off:text-muted',{'data-name':true,'data-off':!r.shown},r.name),h('span','gb:text-xs gb:text-muted',{'data-format':true},r.kind),m);
   };
   const local=(l:LocalFile)=>{
     const f=h('input','',{type:'file',multiple:true,hidden:true,tabindex:-1,'aria-hidden':'true'}) as HTMLInputElement,b=h('button','ak-btn',{...sm},'Choose file');

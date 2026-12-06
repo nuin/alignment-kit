@@ -300,11 +300,6 @@ export class GenomeBrowser{
   /** Lets go of a track's selection and its detail panel. */
   private drop(tv:TrackView):void{if(this.sel?.tv===tv){this.sel=undefined;this.sr.textContent='';this.panels.close('detail');}}
   private async addFiles(fs:File[]):Promise<void>{await Promise.all(pairFiles(fs).map(c=>this.addTrack(c)));}
-  /**
-   * Lists tracks of a restored session whose local files the page cannot read. The track list shows each with a `Choose file` button that adds that track under its ID.
-   * @internal
-   */
-  wait(l:LocalFile[]):void{this.locals=[...l];this.picker?.refresh();}
   private reopen(id:string,fs:File[]):void{
     const l=this.locals.find(x=>x.id===id),c=pairFiles(fs)[0];if(!l||!c)return;
     this.locals=this.locals.filter(x=>x!==l);this.taken.delete(id);void this.addTrack({...l.config,...c,id:l.id,name:l.name});

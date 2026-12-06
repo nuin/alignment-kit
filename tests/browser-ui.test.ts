@@ -203,6 +203,8 @@ describe('selector',()=>{
     const show=(n:string)=>s.querySelector<HTMLElement>(`[role=checkbox][aria-label="Show ${n}"]`)!;
     expect(show('ATAC').getAttribute('aria-checked')).toBe('true');const n0=states.length;show('ATAC').click();expect(show('ATAC').getAttribute('aria-checked')).toBe('false');expect(track('ATAC')).toBeUndefined();expect(s.textContent).toContain('5 of 6 shown');expect(states.length).toBe(n0+1);
     expect(b.getState().tracks.find(t=>!t.visible)).toBeDefined();
+    // The shown state is an attribute on the name; its class list stays the same.
+    const nm=(n:string)=>show(n).closest('li')!.querySelector<HTMLElement>('[data-name]')!;expect(nm('ATAC').hasAttribute('data-off')).toBe(true);expect(nm('Genes').hasAttribute('data-off')).toBe(false);expect(nm('ATAC').className).toBe(nm('Genes').className);
     show('ATAC').click();expect(track('ATAC')).toBeDefined();expect($$('.ak-track').map(x=>x.getAttribute('aria-label')!.replace(' track','')).indexOf('ATAC')).toBe(4);
     // A track menu opens from its row.
     s.querySelector<HTMLElement>('[aria-label="Genes track menu"]')!.click();await frame();expect($('[role=dialog][aria-label="Genes track menu"]')).not.toBeNull();key(document.activeElement!,'Escape');
@@ -222,8 +224,8 @@ describe('selector',()=>{
   it('a drag over the panel sets data-over on .ak-drop',async()=>{
     const {$,btn,root}=await mk();btn('Tracks').click();await frame();const z=$('.ak-drop')!;expect(z.hasAttribute('data-over')).toBe(false);expect(z.textContent).toContain('Drop data files with their index files');
     const e=drop(z,[file('a.bam','reads.bam'),file('a.bam.bai','reads.bam.bai')],'dragover');expect(e.defaultPrevented).toBe(true);
-    expect(z.hasAttribute('data-over')).toBe(true);expect(z.textContent).toContain('Drop to add 1 track');expect(z.className).toContain('gb:py-4');expect(z.className).not.toContain('gb:py-3');expect(z.textContent).toContain('a.bam with a.bam.bai');
-    z.dispatchEvent(new Event('dragleave',{bubbles:true}));expect(z.hasAttribute('data-over')).toBe(false);expect(z.className).toContain('gb:py-3');expect(z.textContent).toContain('Drop data files');
+    expect(z.hasAttribute('data-over')).toBe(true);expect(z.textContent).toContain('Drop to add 1 track');const cls=z.className;expect(z.textContent).toContain('a.bam with a.bam.bai');
+    z.dispatchEvent(new Event('dragleave',{bubbles:true}));expect(z.hasAttribute('data-over')).toBe(false);expect(z.className).toBe(cls);expect(cls).toContain('gb:py-3 gb:data-over:py-4');expect(z.textContent).toContain('Drop data files');
     drop(z,[file('a.bam','reads.bam'),file('a.bam.bai','reads.bam.bai'),file('b.bw','signal.bw')],'dragover');expect(z.textContent).toContain('Drop to add 2 tracks');
     // The names are hidden from a page until the drop: the text then says only that files are coming.
     const hid=new Event('dragover',{bubbles:true,cancelable:true});Object.defineProperty(hid,'dataTransfer',{value:{files:[],items:[{kind:'file',getAsFile:()=>null}],types:['Files']}});z.dispatchEvent(hid);expect(z.hasAttribute('data-over')).toBe(true);expect(z.textContent).toContain('Drop to add tracks');
@@ -246,8 +248,7 @@ describe('selector',()=>{
     a.b.removeTrack(id);expect(asm.mock.calls.at(-1)![0].ref).toBeUndefined();
   });
   it('local files from a restored session wait in their own rows',async()=>{
-    const {b,btn,$,track,sub}=await mk({tracks:[genes],locus:'chr1:1-2000'});
-    b.wait([{id:'c1',name:'Sample C',files:'sampleC.bam with sampleC.bam.bai'},{id:'c2',name:'Peaks',files:'peaks.bed, no index needed'}]);
+    const {btn,$,track,sub}=await mk({tracks:[genes,{local:'sampleC.bam',id:'c1',name:'Sample C'},{local:'peaks.bed',id:'c2',name:'Peaks'}],locus:'chr1:1-2000'});
     btn('Tracks').click();await frame();const s=$('[role=dialog][aria-label=Tracks]')!;expect(s.textContent).toContain('2 local files to reopen');expect(s.textContent).toMatch(/\d of \d shown/);
     const rows=[...s.querySelectorAll<HTMLElement>('[data-local]')];expect(rows).toHaveLength(2);expect(rows[0].textContent).toContain('Sample C');expect(rows[0].textContent).toContain('sampleC.bam with sampleC.bam.bai');
     expect([...rows[0].querySelectorAll('button')].map(x=>x.textContent)).toEqual(['Choose file']);
