@@ -12,13 +12,13 @@
 
 ## Global Constraints
 
-- Zero runtime dependencies in the published package. No WASM.
+- Zero runtime dependencies in the published package. No WASM. `tailwindcss` and `@tailwindcss/cli`, both exactly `4.3.5`, are root `devDependencies` and run at build time only. The package ships static CSS.
 - Node >= 22. npm only. Every new `src/` file goes in `deno.json` `publish.exclude`, so JSR keeps publishing only the msa-canvas core.
 - Browser floor: Chrome 103, Firefox 114, Safari 16.4.
 - `packages/genome-browser/package.json` carries the lockstep version (0.7.0 today) and is in `tests/version-sync.test.ts` and the release tag check. The `release.yml` publish loop does not list it; the first-publish PR adds it (plan ruling, because the v0.7.0 tag may be pushed after this merges).
 - The msa-canvas root package does not export the browser. `scripts/build.mjs` and root `package.json` `exports` do not change.
 - Coverage floors: statements 90, branches 85, functions 90, lines 95.
-- Source style matches `src/`: dense, short names, few comments.
+- Source style matches `src/`: dense, short names, few comments. DOM classes in `src/browser/*.ts` are whole literal strings (`'gb:flex gb:items-center'`), never built from parts, because Tailwind scans the source text. State goes in attributes (`aria-*`, `data-*`), never in class toggles.
 - Nothing leaves the browser except fetches of URLs the caller passes and index URLs derived from them. No telemetry, no CDN fetch, no MD5 reference lookup.
 - No pathogenicity, ACMG, pass/fail or reportable status. VCF fields show as given. Thresholds only choose colors.
 - Clean room: readers are written from the hts-specs (SAMv1, CSIv1, tabix), the UCSC 2bit FAQ, Kent et al. 2010 and its supplementary tables, and the bgzip manual. Implementers do not open igv.js, JBrowse 2, `@gmod/*` or htslib source.
@@ -28,6 +28,11 @@
 - The URL hash never holds URLs or file names.
 - Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain-file cap 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 ops, per query 256 MiB decompressed and 1,000,000 records, tree depth 64, tree nodes 1,000,000.
 - Defaults: visibility window 5 Mb features, 1 Mb variants, 30 kb alignments. Density above 5,000 items. Downsampling 100 reads per 100 bp bucket. Allele color at non-reference fraction 0.2 or more. Read rows 10, 4, then 1 px. Max zoom 20 px per base.
+- UI: `docs/superpowers/specs/2026-12-06-genome-browser-ui.md` (the UI spec) fixes tokens, classes, components, copy and the keyboard map. Where it and this plan differ on appearance, the UI spec wins.
+- CSS: `src/browser/style.css` is the Tailwind v4 input from UI spec section 2. Utilities use `prefix(gb)`. No Preflight. Every compiled selector starts with `.ak-browser`. The output has no `@property`, `@layer`, `:root`, `--tw-`, `color-mix` or `&`. The compiled CSS is at most 14,336 bytes gzip. `src/style.css` does not change.
+- Theme and pointer: the root carries `data-theme` (`auto`, `light`, `dark`) and `data-pointer` (`fine`, `coarse`). Controls are 28 px, and 44 px when coarse. The smallest UI text is 11 px.
+- `BrowserTrackError.fix` holds the instruction on line 1 and the command on the following lines. The error row splits it at the first newline.
+- Mismatches under 1 px per base (UI spec ruling): a pixel of a read row with one mismatch base draws in that base color; with 2 or more different bases it draws in `--ak-mismatch`.
 
 ## Review Focus
 
@@ -354,11 +359,11 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 **Interfaces:**
 - Consumes: Task 9 `TrackData`, `ticks`, `tickLabel`, `tickStep` from `src/synteny/axis.ts`.
 - Produces:
-  - `interface Painter{rect(x:number,y:number,w:number,h:number,fill:string):void;line(x1:number,y1:number,x2:number,y2:number,stroke:string,width?:number):void;path(pts:number[],stroke:string|null,fill:string|null):void;text(s:string,x:number,y:number,o:{fill:string;font?:string;align?:CanvasTextAlign}):void;clip(x:number,y:number,w:number,h:number,fn:()=>void):void}`.
+  - `interface Painter{rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number):void;line(x1:number,y1:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]):void;path(pts:number[],stroke:string|null,fill:string|null,alpha?:number,width?:number):void;text(s:string,x:number,y:number,o:{fill:string;font?:string;align?:CanvasTextAlign}):void;clip(x:number,y:number,w:number,h:number,fn:()=>void):void}`.
   - `class CanvasPainter implements Painter{constructor(ctx:CanvasRenderingContext2D)}`; `class SvgPainter implements Painter{constructor(w:number,h:number);group(x:number,y:number,fn:()=>void):void;toString():string}`.
   - `interface ViewWindow{contig:string;start:number;end:number;width:number}` (0-based half-open, CSS pixels).
-  - `drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:TrackConfig,c:Colors):{hidden:number;hits:Hit[]}` with `interface Hit{x:number;y:number;w:number;h:number;key:string}` for click lookup; `drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors):void`.
-  - `interface Colors{ink:string;muted:string;bg:string;line:string;accent:string;base:Record<'A'|'C'|'G'|'T'|'N',string>}`; `readColors(el:HTMLElement):Colors` from `--ak-*`.
+  - `drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:TrackConfig&{selected?:string},c:Colors):{hidden:number;hits:Hit[];legend:LegendKey[]}` with `interface Hit{x:number;y:number;w:number;h:number;key:string}` for click lookup and `type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd'`; `drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors,o?:{contigLength:number;selected?:[number,number]}):void` (`h` is 44: overview 20 px, ruler 24 px); `drawGlyph(p:Painter,key:LegendKey,x:number,y:number,c:Colors):void` for the footer legend.
+  - `interface Colors{ink:string;muted:string;bg:string;panel:string;line:string;lineStrong:string;controlLine:string;accent:string;accentSoft:string;warn:string;base:Record<'A'|'C'|'G'|'T'|'N',string>;strand:{fwd:string;rev:string;fwdEdge:string;revEdge:string};coverage:string;allele:string;mismatch:string;insertion:string;deletion:string;softclip:string;signal:{pos:string;neg:string};variant:Record<'snv'|'mnv'|'ins'|'del'|'sv'|'bnd',string>;gene:string;cds:string;utr:string;selection:string;highlight:string;font:string;mono:string}`; `readColors(el:HTMLElement):Colors` reads each field from its `--ak-*` token (table in UI spec section 5) and falls back to `LIGHT:Colors`, the light values, when a property is empty.
 
 - [ ] **Step 1: Write the failing tests** (jsdom, a recording `ctx` stub as in `tests/genome-viewer.test.ts`).
   - `SvgPainter escapes text` (`<b>&"` becomes `&lt;b&gt;&amp;&quot;`).
@@ -366,11 +371,20 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `sequence shows letters at 7 px per base, blocks at 0.5, nothing at 0.4`, a reverse complement row, and lowercase soft-mask.
   - `BED12 draws blocks with thick parts taller than thin parts`.
   - `signal draws a zero line when min < 0 and writes the scale range at the top left`.
-  - `alignment colors mismatches at 1 px per base and above`, `draws the deletion length when it fits`, `writes +N rows hidden`.
+  - `alignment draws a mismatch as a tile in c.base[b] with a 9px letter in c.bg at 7 px per base and above`, `as a tick in c.base[b] from 1 to 7 px per base`, and `under 1 px per base uses c.base[b] for a pixel with one mismatch base and c.mismatch for a pixel with 2 or more`.
+  - `draws a deletion as a 2 px line in c.deletion with the length when the gap is 12 px or wider`, `draws an insertion in c.insertion`, `returns hidden: N for rows beyond the height` (the view shows `+N rows hidden` as DOM; `SvgPainter` output holds the same text).
+  - `coverage draws a fill in c.coverage at alpha 0.3 and a 1.25 px top line`; `a position at non-reference fraction 0.2 or more stacks bars in base colors` and one at 0.19 does not.
   - `signal draws bars, line and points`, `autoscales to the visible maximum`, and `uses fixed min and max when set`.
-  - `reads color by strand by default and by MAPQ on request`; `soft clips stay hidden unless softClips is true`.
-  - `variants color by class only`.
-  - `ruler labels use tickLabel` (`43.05 Mb`).
+  - `reads color by strand by default`: bodies fill `c.strand.fwd` or `c.strand.rev`; a read 12 px or longer draws its 3' end in `c.strand.fwdEdge` or `c.strand.revEdge` (2 px cap at 4 px rows, 5 px point at 10 px rows); 10 px rows add a 1.5 px line along the bottom in the edge color; a read under 12 px draws no end, so its body tint is the only strand cue.
+  - `reads color by MAPQ on request`: MAPQ 20 or more fills `c.strand.fwd`; 1 to 19 fills `c.bg` with a 1 px outline in `c.strand.fwdEdge`; 0 fills `c.bg` with a 1 px outline in `c.softclip`.
+  - `soft clips stay hidden unless softClips is true`, then draw in `c.softclip`.
+  - `variants color by class only`: 6 records of classes snv, mnv, ins, del, sv and bnd use `c.variant.snv` to `c.variant.bnd` and no other variant color, whatever FILTER and INFO hold.
+  - `each variant class draws its own glyph`: snv 1 rect 3 by 14; mnv 2 rects; ins 1 filled path and 1 rect; del 3 rects, 11 px wide at least; sv 1 rect at alpha 0.2 and 1 stroked path of width 1.5, with the text `DEL 1.8 kb` when 70 px or wider; bnd 1 stroked path of width 2.
+  - `feature density draws a fill in c.gene at alpha 0.34 and a 1.5 px line`; `CDS is 11 px high in c.cds and UTR 5 px high in c.utr`; `the selected feature gets a 1.5 px outline in c.selection over c.accentSoft`.
+  - `ruler labels use tickLabel` (`43.05 Mb`), in `11px` `c.font` and `c.muted`; `major ticks use c.controlLine and minor ticks c.lineStrong`.
+  - `the overview draws the contig bar, the lens and 2 lens lines to the ruler ends`; a 24 kb window on a 5 Mb contig gives a lens 7 px wide (the minimum).
+  - `drawTrack returns the legend keys it drew`: an alignment window with a mismatch, an insertion and a deletion at 10 px rows returns `['fwd','rev','bases','insertion','deletion']`; a feature track in density mode returns `['density']`.
+  - `readColors falls back to the light values` (`base.A==='#098474'` in jsdom) and `reads a host override` (`el.style.setProperty('--ak-base-a','#123456')` gives `base.A==='#123456'`).
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run.** Expected: PASS.
@@ -380,7 +394,8 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 
 **Files:**
 - Create: `src/browser/browser.ts` (`GenomeBrowser`, `createBrowser`), `src/browser/nav.ts`, `src/browser/track-view.ts`, `src/genome-browser.ts` (entry)
-- Modify: `src/style.css` (`.ak-browser` rules)
+- Create: `src/browser/style.css` (the Tailwind input, copied from UI spec section 2), `src/browser/dom.ts`, `src/browser/toolbar.ts`, `src/browser/footer.ts`
+- Modify: `package.json` (`devDependencies` `tailwindcss` and `@tailwindcss/cli` at `4.3.5`; script `build:browser-css`: `tailwindcss -i src/browser/style.css -o examples/browser/style.gen.css --minify`; append ` && npm run build:browser-css` to the existing `predev`, `prebuild:demo` and `pretest:browser` scripts, and keep what they run now: `npm run build:guide`, `npm run build:guide` and `npm run build`), `.gitignore` (`examples/browser/style.gen.css`)
 - Test: `tests/browser-view.test.ts`
 
 **Interfaces:**
@@ -389,6 +404,8 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `createBrowser(el:HTMLElement,config:BrowserConfig):Promise<GenomeBrowser>`: resolves after the contig list loads; rejects with `code==='contig'` when no assembly and no track gives lengths.
   - `class GenomeBrowser{addTrack(t:TrackInput):Promise<string>;removeTrack(id:string):void;setLocus(l:string|Locus):void;getLocus():Locus;getState():BrowserState;setState(s:BrowserState):void;exportSession():BrowserConfig;exportSvg():string;exportPng(o?:{ratio?:number}):Promise<Blob>;on<K extends keyof BrowserEvents>(type:K,fn:(v:BrowserEvents[K])=>void):()=>void;destroy():void}`.
   - `interface BrowserEvents{locus:Locus;select:{trackId:string;item:Record<string,unknown>};error:BrowserTrackError;state:BrowserState}`.
+  - `BrowserConfig` gains `theme?:'auto'|'light'|'dark'` (default `'auto'`). It is not part of `BrowserState` or the hash.
+  - `h(tag:string,cls:string,attrs?:Record<string,string|number|boolean|undefined>,...kids:(Node|string)[]):HTMLElement` and `icon(name:IconName,size?:number):SVGSVGElement` in `src/browser/dom.ts`. String children become text nodes.
   - Task 14 fills `getState`, `setState`, `exportSession`, `exportSvg` and `exportPng`; this task stubs them to throw `Error('not implemented')`.
 
 - [ ] **Step 1: Write the failing tests** (jsdom, `worker:false`, fixtures served by a `fetch` stub that honours Range).
@@ -396,14 +413,25 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `the locus box moves the view and emits locus`.
   - `drag pans by dx times bases per pixel`; `Left and Right pan by 10% of the width`; `+ and - zoom 2x`; `double-click zooms 2x at the point`; `Ctrl or Cmd plus wheel zooms`; `horizontal wheel pans`; `a plain vertical wheel is not prevented` (`event.defaultPrevented===false`); `drag on the ruler zooms to the region`.
   - `zoom stops at 20 px per base and at the whole contig`.
-  - `a missing index shows no-index in place with the URLs tried and the command`, and `on('error')` gets the same object.
+  - `a missing index shows no-index in place with the URLs tried and the command`, and `on('error')` gets the same object. The row is `[role=alert]` with the title `No index found`, `.ak-chip[data-tone=danger]` with the text `no-index`, the fix line `Create one next to the file:`, `.ak-cmd code` with the text `samtools index 'a.bam'`, a `Copy command` button that calls `navigator.clipboard.writeText("samtools index 'a.bam'")`, and `Retry`, which fetches again. The sub line reads `BAM, not loaded`.
+  - `each error code has its title`: `Request blocked`, `Byte ranges are off`, `Redirect not followed`, `No index found`, `File too large to load whole`, `No contig named <name>`, `Cannot read <file>`, `Request failed`.
+  - `commands quote and never guess`: the no-range and http commands are `curl -s -o /dev/null -w '%{http_code}\n' -r 0-99 '<url>'` and hold no `-I`; a URL with `&` and `'` comes out inside single quotes with `'\''`; the contig command is `assembly: { aliases: { chr17: ['<contig name in calls.vcf.gz>'] } }` and holds none of the file's contig names; the too-large command for `a.gff3` starts with `(grep '^#' 'a.gff3';` and for `a.vcf` with `bcftools sort`.
   - `a track with no matching contig shows the file's first 5 contig names`.
   - `addTrack returns the id and removeTrack drops it`.
-  - `a truncated result shows the truncation note in the track` (budget of 10 records).
-  - `views wider than the visibility window show the zoom message`; `Load anyway` fetches.
-  - `tracks are focusable and labelled`.
+  - `a truncated result shows the truncation note in the track` (budget of 10 records): `.ak-chip[data-tone=warn]` with the text `truncated`, the text `10 records drawn.` and a `Zoom in` button.
+  - `a loading track keeps its height`: `.ak-body` keeps `--h`, holds `[role=progressbar]` with `aria-valuenow` from bytes read, and the sub line reads `Loading 1.4 of 3.1 MiB`.
+  - `an empty window shows No features in <locus>`.
+  - `views wider than the visibility window show the zoom message`: `Zoom in to see reads` with the button `Zoom to 30 kb`, which sets a 30,000 bp window at the center; `Zoom in to see variants` with `Load anyway`, which fetches.
+  - `tracks are focusable and labelled`: each `.ak-track` has `role="group"`, `tabindex="0"` and `aria-label="<name> track"`; a track in error has `aria-label="<name> track, error <code>"`.
+  - `the root carries data-theme and data-pointer`: `config.theme:'dark'` gives `data-theme="dark"`; the Theme button cycles `auto`, `light`, `dark`; a `pointerdown` with `pointerType:'touch'` sets `data-pointer="coarse"` and one with `'mouse'` sets `"fine"`.
+  - `the toolbar holds 9 labelled controls`: `Locus or feature name`, `Zoom out`, `Zoom in`, `Tracks`, `Export`, `Share`, `Theme: auto`, `Keyboard shortcuts`, and `More: export, share, theme, shortcuts`, which opens a menu with those 4 items. The span chip reads `24 kb` for 24,000 bp, `80 bp` for 80 and `5 Mb` for 5,000,000.
+  - `/ focuses the locus field`, `? opens the shortcuts sheet`, `Esc closes the top panel and returns focus to its opener`; single keys do nothing while a text field has focus.
+  - `the pointer line follows pointermove`: `.ak-cursor` gets `--ak-at` equal to x divided by the data width, the readout holds the 1-based position, and both are removed on `pointerleave` and when `data-pointer="coarse"`.
+  - `the center line is one base wide at 7 px per base or more` (`data-col`, `--ak-cols` equal to the bases in view), and the ruler tag reads `1,212,441, sorted by base` when an alignment track sorts by base.
+  - `the footer lists the legend keys drawTrack returned, in track order, then the scale`: `27.6 bp/px` at 24,000 bp over 870 px, `15.1 px/bp` at 80 bp over 1,208 px.
+  - `no class is assembled`: every `gb:` token in `src/browser/*.ts` sits inside one string literal (regex over the source).
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement.** One canvas per track through `prepareCanvas`. Drawing runs in `requestAnimationFrame`; a pan redraws from held data and calls `needsFetch`.
+- [ ] **Step 3: Implement.** One canvas per track through `prepareCanvas`. Drawing runs in `requestAnimationFrame`; a pan redraws from held data and calls `needsFetch`. DOM is built with `h()` and the classes of UI spec section 4: root `div.ak-browser`, toolbar, ruler head, one `.ak-track` (`.ak-label`, `.ak-body`, `.ak-edge`) per track, `.ak-center`, `.ak-cursor`, footer. The center line, pointer line, messages, pills and error rows are DOM over the canvas. `readColors` runs at mount and on each theme change, then every track redraws.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `Add the genome browser view, navigation and runtime API`.
 
@@ -411,20 +439,29 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 
 **Files:**
 - Create: `src/browser/menu.ts`, `src/browser/selector.ts`, `src/browser/detail.ts`
-- Modify: `src/browser/browser.ts`, `src/style.css`
+- Modify: `src/browser/browser.ts`
 - Test: `tests/browser-ui.test.ts`
 
 **Interfaces:**
-- Consumes: Task 12 `GenomeBrowser`, Task 10 `BrowserWorker.detail`, `ThemedSelects` from `src/selects.ts`.
+- Consumes: Task 12 `GenomeBrowser`, `h` and `icon`, Task 10 `BrowserWorker.detail`, Task 11 `drawTrack` (the glyph in the detail header). Menus use segmented controls (`.ak-seg`), so `ThemedSelects` is not used.
 - Produces: no new public API. Menu changes go through the track options and emit `state`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - `the menu sets height, display mode, color, sort and filters, and removes the track`; each change emits `state`.
-  - `dragging the bottom edge resizes`; `dragging the label and Alt+Up or Alt+Down reorder`.
-  - `the selector shows and hides tracks, adds a track by URL and adds local files`, pairing indexes through `pairFiles`.
+  - `the menu sets height, display mode, color, sort and filters, and removes the track`; each change emits `state`. The menu is `[role=dialog]` without `aria-modal`, named `<name> track menu`, with the heading `<name>` and `<file name>, <index type>`. It holds no `[role=menu]`, `[role=menuitem]` or `[role=menuitemcheckbox]`, and its opener has `aria-haspopup=dialog`.
+  - `the alignment menu holds`: Height (minus, field, plus; step 10, range 24 to 1,000); `Display` (`Coverage and reads` sets `mode:'expanded'`, `Coverage only` sets `mode:'density'`); `Color by` (`Strand`, `MAPQ`); `Sort at center` (`None`, `Base`, `Strand`, `MAPQ`; `None` deletes `sortBy`); `Hide secondary reads`, `Hide supplementary reads`, `Show soft clips` as `button[role=checkbox][aria-checked]` whose `.ak-check` child has no `aria-checked`; `Minimum MAPQ`; `Move up`, `Move down`, `Remove track`.
+  - `the feature menu holds` Height, `Display` (`Expanded`, `Collapsed`, `Density`) and the 3 last items; `the signal menu holds` Height, `Summary` (`Mean`, `Max`, `Min`), `Style` (`Bars`, `Line`, `Points`), `Scale` (`Auto`, `Fixed`), 2 range fields shown only for `Fixed` (`Auto` deletes `min` and `max`), and the 3 last items; `variant and sequence menus hold` Height and the 3 last items.
+  - `segmented controls are radiogroups`: `[role=radiogroup]` with `[role=radio][aria-checked]`; Right and Left move focus and select.
+  - `opening a menu focuses its first control`, `Tab moves through its controls`, `Esc closes it and focuses the menu button`, and `Enter on the menu button opens it`.
+  - `the keyboard reaches the detail panel`: on a focused track `]` makes the item nearest the center line current, `]` and `[` step through the items in view and stop at the ends, `.ak-sr[aria-live=polite]` reads `SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4`, and Enter opens the detail panel for that item and moves focus into it.
+  - `dragging the bottom edge resizes`: `.ak-edge[role=separator]` shows a tag with the text `150 px` while dragged, and the height stays within 24 and 1,000.
+  - `dragging the label and Alt+Up or Alt+Down reorder`: the dragged track has `data-drag`, `opacity:1` and `--ak-dy`, one `.ak-dropline` sits at the landing gap, and both go on drop.
+  - `the selector shows and hides tracks, adds a track by URL and adds local files`, pairing indexes through `pairFiles`. Each row is a `[role=checkbox]` named `Show <name>`, the name, and the format with its index type (`BAM, BAI`, `BAM, CSI`, `VCF, tabix`, `GFF3, tabix`, `BigWig`, `2bit`). The header counts `5 of 6 shown`.
+  - `a drag over the panel sets data-over on .ak-drop` and shows `Drop to add 1 track` with `a.bam with a.bam.bai`.
+  - `local files from a restored session wait in their own rows`: the heading `2 local files to reopen`, and per file the track name, `sampleC.bam with sampleC.bam.bai` and a `Choose file` button that reopens that one track.
   - `a drop of several files adds paired tracks`; a FASTA or 2bit dropped with no assembly sequence becomes the sequence.
   - `the detail panel sets file text with textContent`: a feature named `<img src=x onerror=alert(1)>` creates no `img` element.
-  - `feature detail queries the full extent and lists every child`; `variant detail lists INFO keys with their descriptions`; `a BND mate link moves the view`; `read detail decodes the flag to words` (`paired, proper pair, mate reverse strand, first in pair`).
+  - `the detail header holds the feature name as [role=heading]`, the subtitle `mRNA of gene SYN4, minus strand`, `Zoom to feature` (sets the locus to the extent) and `Copy location` (writes `synth1:1,206,501-1,221,000`).
+  - `feature detail queries the full extent and lists every child` in a table with the columns Type, Start, End, bp, one row per child, 1-based inclusive; `variant detail lists INFO keys with their descriptions`; `a BND mate link moves the view`; `read detail decodes the flag to words` (`paired, proper pair, mate reverse strand, first in pair`).
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run.** Expected: PASS.
@@ -433,7 +470,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 ### Task 14: Session, hash and export
 
 **Files:**
-- Create: `src/browser/session.ts`, `src/browser/export.ts`
+- Create: `src/browser/session.ts`, `src/browser/export.ts`, `src/browser/dialogs.ts` (export dialog, share panel, shortcuts sheet)
 - Modify: `src/browser/browser.ts`
 - Test: `tests/browser-session.test.ts`
 
@@ -447,8 +484,14 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `the hash holds no URL or file name`: with a track URL containing `secret-NA12878`, `location.hash` does not contain `secret` or `NA12878`.
   - `the hash keeps other keys` and `ignores unknown track ids`.
   - `exportSession includes URLs and gives File tracks as {local:name}`; `createBrowser(el,exportSession())` restores locus and order.
-  - `exportSvg parses as SVG` (no `parsererror`), has one group per visible track and the ruler, and escapes text.
+  - `exportSvg parses as SVG` (no `parsererror`), has one group per visible track and the ruler, and escapes text. It holds resolved colors and a `font-family`, and no `var(`.
   - `exportPng gives image/png at the chosen ratio`: ratio 2 doubles the width.
+  - `the export dialog` is `[role=dialog][aria-modal=true]` with `Format` (`SVG`, `PNG`) and `Pixel ratio` (`1x`, `2x`, `3x`, shown for PNG only, default `2x`) as radiogroups, a `File name` field that defaults to `synth1_1204001-1228000`, the size text `1,332 x 782 px` at 2x for a 152 px label column, a 514 px data area and tracks of 24, 70, 150, 58 and 40 px (666 by 391 px at 1x: 44 px ruler head, then each track with its 1 px line; the toolbar, footer and root border are not counted), and a button `Export SVG` or `Export PNG` that calls `exportSvg()` or `exportPng({ratio})` and downloads `<name>.svg` or `<name>.png`. Tab stays inside the dialog.
+  - `the share panel` shows the link in a read-only field, the lists `In the link` (3 items) and `Never in the link` (`Track URLs`, `File names`, `Sample names`), and the decoded state in `pre[tabindex="0"]` as `'{"v":1,"locus":'+JSON.stringify(locus)+',"tracks":[\n'+tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']}'`, one track per line, hidden tracks included; `JSON.parse` of that text equals `getState()`. The link is `location.href` without its hash plus the hash from `writeHash`. With `hash:false` the panel has no link field and no `Copy link`, and shows `This page does not put the view in its address.` `Copy link` writes the link to the clipboard and reads `Copied` for 2 s with a `[role=status]` line.
+  - `Save session.json downloads exportSession()` and sits beside a `.ak-chip[data-tone=warn]` with the text `contains URLs`.
+  - `exportSvg draws the label column`: each visible track group holds its name as text; the SVG holds no legend and no toolbar; its `width` and `height` are the size text at 1x.
+  - `feature labels do not overlap`: 2 features in one row whose labels would meet give one label; no 2 label boxes in a row are closer than 4 px.
+  - `the shortcuts sheet lists 11 rows in 3 groups` (`Move`, `Tracks`, `Panels`) and closes on Esc.
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** SVG export runs `drawTrack` once per track with `SvgPainter`. PNG export redraws every track with `CanvasPainter` on one canvas at the ratio.
 - [ ] **Step 4: Run.** Expected: PASS.
@@ -468,30 +511,45 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `interface BrowserProps{config?:BrowserConfig;locus?:string;onReady?:(b:GenomeBrowser)=>void;onLocus?:(l:Locus)=>void;onSelect?:(s:BrowserEvents['select'])=>void;onError?:(e:BrowserTrackError)=>void;onState?:(s:BrowserState)=>void}`.
   - `mountBrowser(el:HTMLElement,p?:BrowserProps):{update(p:BrowserProps):void;destroy():void}`: a new `config` object recreates the browser; a new `locus` calls `setLocus`; `onReady` runs after `createBrowser` resolves; a destroy before it resolves destroys the late browser.
   - React `GenomeBrowser`, Svelte action `genomeBrowser`, Svelte component `GenomeBrowser`, Vue `GenomeBrowser`, element `MsaBrowserElement` (`<msa-browser>`, events `browser-ready`, `browser-locus`, `browser-select`, `browser-error`, `browser-state`), global `MsaBrowser`.
-  - `build-packages.mjs` row `'genome-browser'`: entries `index` `src/genome-browser.ts`, `react`, `svelte`, `vue`, `element`, `formats` `src/formats.ts`, `browser-worker` `src/browser-worker.js`; define `__MSA_BROWSER_WORKER__`; global `genome-browser.global.js` named `MsaBrowser`; component `{name:'GenomeBrowser',action:'genome-browser-svelte'}`; css `browser`.
+  - `build-packages.mjs` row `'genome-browser'`: entries `index` `src/genome-browser.ts`, `react`, `svelte`, `vue`, `element`, `formats` `src/formats.ts`, `browser-worker` `src/browser-worker.js`; define `__MSA_BROWSER_WORKER__`; global `genome-browser.global.js` named `MsaBrowser`; component `{name:'GenomeBrowser',action:'genome-browser-svelte'}`; css `'tailwind'`. For this value `build-packages.mjs` runs `npx --no-install @tailwindcss/cli -i src/browser/style.css -o <out>/style.tw.css --minify`, strips the license comment, calls `assertInRoot(css:string):void` (exported; throws on `@property`, `@layer`, `:root`, `--tw-`, `color-mix`, `&`, or a selector that does not start with `.ak-browser`) and writes `dist/style.css` as `src/fonts.css` plus the output. The 2 older rows keep `viewCss`.
 
 - [ ] **Step 1: Write the failing tests.**
   - `mountBrowser calls onReady after the promise resolves`, `recreates on a new config object`, `calls setLocus on a new locus`, `destroys a browser that resolves after destroy`.
   - Each wrapper mounts and unmounts in jsdom, as in `tests/genome-integrations.test.ts`.
   - `package-entries`: the row `'genome-browser':{exports:['.','./react','./svelte','./svelte/GenomeBrowser.svelte','./vue','./element','./formats','./browser-worker.js','./genome-browser.global.js','./style.css'],worker:'browser-worker.js',global:'genome-browser.global.js',globalName:'MsaBrowser',view:'ak-browser'}`.
   - `version-sync` covers `packages/genome-browser/package.json`.
+  - `assertInRoot rejects` `@property --tw-x{}`, `:root{--a:1}` and `.gb\:flex{display:flex}`, and accepts `.ak-browser .gb\:flex{display:flex}`.
+  - `dist/style.css passes assertInRoot after the 2 @font-face rules`, and `every gb: class in src/browser/*.ts has a rule in it`.
+  - `the package has no dependencies and no tailwind import`: `packages/genome-browser/package.json` has no `dependencies` key, the root `devDependencies` pin `tailwindcss` and `@tailwindcss/cli` at `4.3.5`, and no file in `dist/` contains `tailwindcss`.
+  - `size-budget.json` has the row `"style.css":14848`.
   - `check-packages` installs the tarball alone, builds React, Svelte and Vue consumers, runs SSR imports, loads the global file, and finds no `eval(` or `new Function` in `dist/`.
 - [ ] **Step 2: Run** `npx vitest run tests/browser-integrations.test.ts tests/package-entries.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Size budget: `genome-browser.global.js` is `204800` (200 KB gzip); other rows come from the first build, rounded up to the next KiB.
+- [ ] **Step 3: Implement.** Size budget: `genome-browser.global.js` is `204800` (200 KB gzip); `style.css` is `14848` (14,336 for the compiled CSS plus 512 for the 2 font rules); other rows come from the first build, rounded up to the next KiB.
 - [ ] **Step 4: Run** `npm run build && npm run test:coverage && npm run check && npm run check:size && npm run check:package && npm run check:quality`. Expected: all pass, coverage floors met.
 - [ ] **Step 5: Commit** `Add genome browser wrappers and the @nuin/genome-browser package`.
 
 ### Task 16: Demo page and browser tests
 
 **Files:**
-- Create: `examples/browser/index.html`, `examples/browser/main.ts`, `demo/public/browser/` (from `scripts/browser-fixtures.sh demo`), `tests/genome-browser.spec.ts`
+- Create: `examples/browser/index.html`, `examples/browser/main.ts` (imports `../../src/fonts.css` and `./style.gen.css`), `demo/public/browser/` (from `scripts/browser-fixtures.sh demo`), `tests/genome-browser.spec.ts`
 - Modify: `vite.config.ts` (`build.rollupOptions.input.browser`), `index.html` (link to the page)
 
 **Interfaces:**
 - Consumes: the package entry by name through the Vite alias.
 
 - [ ] **Step 1: Build the demo data.** `scripts/browser-fixtures.sh demo demo/public/browser`: 2 contigs, GFF3, VCF, BAM, BigWig, 2bit, under 10 MB (`/usr/bin/du -sh`). The page labels every file synthetic.
-- [ ] **Step 2: Write `tests/genome-browser.spec.ts`** for Chromium and WebKit: load, locus entry, pan, zoom, track menu, selector, detail panel, hash session round trip, SVG download parses, PNG download is `image/png`, and `AxeBuilder` with `['wcag2a','wcag2aa','wcag21a','wcag21aa']` reports 0 violations. A CSP case serves the page with `worker-src 'self'` and checks the ESM worker loads; a second serves the global file with `worker-src blob:`.
+- [ ] **Step 2: Write `tests/genome-browser.spec.ts`** for Chromium and WebKit: load, locus entry, pan, zoom, track menu, selector, detail panel, hash session round trip, SVG download parses, PNG download is `image/png`, and `AxeBuilder` with `['wcag2a','wcag2aa','wcag21a','wcag21aa']` reports 0 violations in light and in dark (`colorScheme`), at 1280 by 800 and at 400 by 800. UI cases, each in both browsers:
+  - `at 400 px each label is a strip above its track`: `.ak-label` is 24 px high and `.ak-body` is as wide as the root minus 2 px; the track menu and the selector open with their bottom edge on the root's bottom edge when the root fits the viewport.
+  - `a sheet stays on screen when the root is taller than the viewport`: with 8 tracks at 400 by 640, after a tap on the last label the track menu's bottom edge is within 1 px of `min(root bottom, viewport bottom)`, its height is at most the visible root height minus 40 px, and it is still so after `window.scrollBy(0,-200)`. At 1000 by 500 the export dialog's top is 40 px under `max(root top, 0)`.
+  - `touch gestures reach the tracks`: `.ak-body` has `touch-action:pan-y`; `.ak-ruler`, `.ak-edge` and `.ak-grip` have `touch-action:none`; a touch drag of 100 px to the left on a track moves the locus right and `window.scrollX` stays 0; a 2-pointer spread from 100 to 200 px halves the span.
+  - `every box that scrolls takes focus`: `.ak-cmd code`, the detail field list and the decoded link have `tabindex="0"`; `.ak-legend` has `overflow:hidden` and no item is cut (each `span` lies inside the legend box or is on a hidden line).
+  - `at 700 px the label column is 120 px and the detail panel overlays the tracks`; `at 1000 px the column is 152 px and the panel is 296 px in flow`; `at 1300 px the panel is 336 px`.
+  - `a touch context gets 44 px controls`: with `hasTouch:true` and a tap, `data-pointer` is `coarse`, every toolbar button is 44 by 44 px, `.ak-edge` and `.ak-grip` are hidden, and a tap on a label opens the track menu.
+  - `every control shows the focus ring`: Tab through the page; each focused element has `outline-style:solid`, `outline-width:2px`.
+  - `reduced motion removes transitions`: with `reducedMotion:'reduce'`, `.ak-btn` has `transition-duration:0s`.
+  - `host styles do not leak in`: the page with Tailwind Preflight and the rules `button{border:3px solid red;border-radius:0}`, `h2{font-size:40px}`, `*{box-sizing:content-box}`, `.i{fill:red}` added gives a screenshot equal to the page without them (`maxDiffPixels:0`). A second case adds the Bootstrap 5.3 reboot rules `code{font-size:.875em;color:#d63384;word-wrap:break-word}`, `kbd{padding:.1875rem .375rem;color:#fff;background-color:#212529;border-radius:.25rem}`, `label{display:inline-block;margin-bottom:.5rem}`, `pre{margin-bottom:1rem;overflow:auto;font-size:.875em}` and `a{color:#0d6efd}`, with the same result.
+  - `a host override restyles the browser`: with `data-theme="light"`, the rule `.host .ak-browser{--ak-accent:#7a2fc0}`, in a stylesheet placed before `style.css`, with the root inside `.host`, makes the `Add` button background `rgb(122, 47, 192)`. With `data-theme="dark"`, `.host .ak-browser[data-theme=dark]{--ak-accent:#c9a2f5}` in the same sheet makes it `rgb(201, 162, 245)`. `:root{--ak-accent:#7a2fc0}` alone leaves the light value `rgb(36, 99, 166)`.
+  - `text is never under 11 px`: no element with text inside `.ak-browser` has a computed `font-size` under 11 px. A CSP case serves the page with `worker-src 'self'` and checks the ESM worker loads; a second serves the global file with `worker-src blob:`.
 - [ ] **Step 3: Run** `npx playwright test tests/genome-browser.spec.ts`. Expected: FAIL before the page exists, PASS after.
 - [ ] **Step 4: Commit** `Add the genome browser demo page and browser tests`.
 
