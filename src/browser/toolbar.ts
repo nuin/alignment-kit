@@ -3,7 +3,9 @@ import {frame,h,icon,kbd,type IconName} from './dom';
 export type Theme='auto'|'light'|'dark';
 /** The order the Theme button cycles in. */
 export const THEMES:Theme[]=['auto','light','dark'];
-const FOCUS='button:not([disabled]),input,a[href],[tabindex="0"]';
+/** The Tab stops of a panel: a segmented control is one, through its checked segment; a hidden file input and a hidden element are none. */
+const FOCUS='button:not([disabled]):not([tabindex="-1"]),input:not([hidden]):not([type=file]),a[href],[tabindex="0"]';
+const stops=(el:HTMLElement)=>[...el.querySelectorAll<HTMLElement>(FOCUS)].filter(x=>!x.closest('[hidden]')&&x.checkVisibility?.()!==false);
 interface Open{name:string;el:HTMLElement;host:HTMLElement;opener?:HTMLElement;back?:HTMLElement;modal:boolean;sticky?:boolean;onClose?:()=>void}
 /** How a panel opens. `mount` is the parent, the root without it. `sticky` keeps it open while the pointer presses elsewhere (the detail panel). `focus:'opener'` returns focus to the opener, not to the element that had it. `scrim` puts a bottom sheet (a root under 560 px) on a scrim. `anchor` places it at its opener on a root of 560 px or more. `quiet` leaves focus where it is. */
 export interface ShowOpts{mount?:HTMLElement;sticky?:boolean;focus?:'opener';scrim?:boolean;anchor?:boolean;quiet?:boolean;onClose?:()=>void}
@@ -49,14 +51,14 @@ export class Panels{
     if(modal||sheet)host.addEventListener('pointerdown',e=>{if(e.target===host)this.close();});
     if(modal){
       el.addEventListener('keydown',e=>{
-        if(e.key!=='Tab')return;const f=[...el.querySelectorAll<HTMLElement>(FOCUS)],i=f.indexOf(document.activeElement as HTMLElement);
+        if(e.key!=='Tab')return;const f=stops(el),i=f.indexOf(document.activeElement as HTMLElement);
         e.preventDefault();f[(i+(e.shiftKey?-1:1)+f.length)%f.length]?.focus();
       });
     }
     (o.mount??this.root).append(host);this.list.push({name,el,host,opener,back,modal,sticky:o.sticky,onClose:o.onClose});
     if(this.list.length===1)this.listen(true);
     this.place();if(o.anchor&&opener&&!sheet&&this.root.clientWidth>=560)this.anchor(el,opener);
-    if(!o.quiet)(el.querySelector<HTMLElement>(FOCUS)??el).focus();
+    if(!o.quiet)(stops(el)[0]??el).focus();
   }
   /** Closes the top panel, or the named one, and returns focus. False when none is open. */
   close(name?:string):boolean{

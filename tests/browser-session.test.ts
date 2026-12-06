@@ -232,6 +232,16 @@ describe('dialogs',()=>{
     for(let i=0;i<12;i++){key(document.activeElement!,'Tab',{shiftKey:i%5===4});expect(d.contains(document.activeElement)).toBe(true);}
     key(d,'Escape');expect(dialog(root,'Export figure')).toBeNull();
   });
+  it('a Format or Pixel ratio change keeps focus in the export dialog, a segmented control is one Tab stop, and Esc closes',async()=>{
+    W=514;const {root,btn}=await mk({...five});btn('Export').click();const d=dialog(root,'Export figure'),[svg,png]=radios(d,'Format');
+    svg.focus();key(svg,'ArrowRight');expect(document.activeElement).toBe(png);expect(png.getAttribute('aria-checked')).toBe('true');expect(radios(d,'Pixel ratio')).toHaveLength(3);
+    const r2=radios(d,'Pixel ratio')[1];r2.focus();key(r2,'ArrowRight');expect(document.activeElement).toBe(radios(d,'Pixel ratio')[2]);expect(d.textContent).toContain('1,998 x 1,173 px');
+    // Close, Format, Pixel ratio, File name, Cancel and Export PNG: 6 stops, then round again.
+    const start=document.activeElement,seen=new Set<Element>();for(let i=0;i<6;i++){key(document.activeElement!,'Tab');seen.add(document.activeElement!);}
+    expect(document.activeElement).toBe(start);expect(seen.size).toBe(6);expect([...seen].filter(x=>x.getAttribute('role')==='radio').map(x=>x.textContent)).toEqual(['PNG','3x']);
+    png.focus();key(png,'ArrowLeft');expect(document.activeElement).toBe(svg);expect(radios(d,'Pixel ratio')).toHaveLength(0);expect(d.textContent).toContain('666 x 391 px');
+    key(document.activeElement!,'Escape');expect(dialog(root,'Export figure')).toBeNull();expect(document.activeElement).toBe(btn('Export'));
+  });
   it('a PNG that is too large says so and stays open',async()=>{
     W=514;const {b,root,btn}=await mk({...five});btn('Export').click();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();
     vi.spyOn(b,'exportPng').mockRejectedValue(new RangeError('A PNG of 99,999 x 99,999 px is too large. Use a lower pixel ratio, or SVG.'));

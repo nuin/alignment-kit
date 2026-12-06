@@ -39,10 +39,11 @@ export function exportDialog(hk:ExportHooks):HTMLElement{
   const what=`The figure holds the ruler and the ${hk.tracks===1?'track':hk.tracks+' tracks'} on screen at their height, with the track names at the left. The toolbar, the legend and read rows hidden on screen are left out.`;
   const fmtRow=row('Format',seg('Format',[['svg','SVG'],['png','PNG']],'svg',v=>{fmt=v;show();})),ratioRow=row('Pixel ratio',seg('Pixel ratio',[['1','1x'],['2','2x'],['3','3x']],'2',v=>{ratio=+v;show();}));
   const fileRow=row('File name',h('label','ak-field gb:flex-1 gb:max-w-[250px]',undefined,name,suffix));
-  const body=h('div','gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-1');
+  // The rows are built once and Pixel ratio goes in and out, so the control that has focus stays in the page.
+  const body=h('div','gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-1',undefined,fmtRow,fileRow,row('Region',hk.locus),row('Size',size),note,status);
   function show():void{
     const png=fmt==='png',r=png?ratio:1;
-    body.replaceChildren(fmtRow,...(png?[ratioRow]:[]),fileRow,row('Region',hk.locus),row('Size',size),note,status);
+    if(!png)ratioRow.remove();else if(!ratioRow.parentNode)fmtRow.after(ratioRow);
     suffix.textContent=png?'.png':'.svg';size.textContent=sizeText(w*r,hh*r);status.textContent='';
     note.textContent=(png?`2x suits slides, 3x suits print. At 3x this figure is ${num(w*3)} x ${num(hh*3)} px. `:'Text stays text. The file opens in a vector editor. ')+what;
     go.replaceChildren(icon('export',14),`Export ${png?'PNG':'SVG'}`);
