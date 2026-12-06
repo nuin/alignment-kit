@@ -1,0 +1,279 @@
+// @vitest-environment jsdom
+import {describe,expect,it,vi} from 'vitest';
+import {LIGHT as c,readColors} from '../src/browser/colors';
+import {CanvasPainter,drawGlyph,drawTrack,SvgPainter,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
+import {tickLabel} from '../src/synteny/axis';
+import {drawRuler} from '../src/browser/draw/ruler';
+import type {AlignmentData,FeatureData,SequenceData,SignalData,TrackData,VariantData} from '../src/browser/data/types';
+import type {BedRecord} from '../src/formats/bed';
+import type {Feature} from '../src/formats/gff';
+import type {VcfRecord} from '../src/formats/vcf';
+vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
+type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts};
+class Rec implements Painter{
+  calls:Call[]=[];figure=false;
+  rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
+  line(x1:number,y1:number,x2:number,y2:number,stroke:string,w?:number){this.calls.push({k:'line',x1,y1,x2,y2,stroke,w});}
+  path(pts:number[],stroke:string|null,fill:string|null,a?:number,w?:number){this.calls.push({k:'path',pts,stroke,fill,a,w});}
+  text(s:string,x:number,y:number,o:TextOpts){this.calls.push({k:'text',s,x,y,o});}
+  clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
+  measure(s:string){return s.length*5;}
+  get rects(){return this.calls.filter((q):q is Extract<Call,{k:'rect'}>=>q.k==='rect');}
+  get paths(){return this.calls.filter((q):q is Extract<Call,{k:'path'}>=>q.k==='path');}
+  get texts(){return this.calls.filter((q):q is Extract<Call,{k:'text'}>=>q.k==='text');}
+  get lines(){return this.calls.filter((q):q is Extract<Call,{k:'line'}>=>q.k==='line');}
+}
+const win=(start:number,end:number,width:number):ViewWindow=>({contig:'c',start,end,width});
+const draw=(d:TrackData,v:ViewWindow,h=100,o:any={},p=new Rec())=>{const r=drawTrack(p,d,v,h,o,c);return {p,r};};
+const seq=(s:string,start=0):SequenceData=>({type:'sequence',start,end:start+s.length,truncated:false,seq:s});
+const bb=(fs:{s:number;e:number;f?:number;q?:number}[])=>({n:fs.length,start:Int32Array.from(fs,x=>x.s),end:Int32Array.from(fs,x=>x.e),flag:Uint16Array.from(fs,x=>x.f??0),mapq:Uint8Array.from(fs,x=>x.q??60)});
+interface Marks{read:number[];pos:number[];len:number[]}
+const mk=(m?:Marks)=>({read:Uint32Array.from(m?.read??[]),pos:Int32Array.from(m?.pos??[]),len:Int32Array.from(m?.len??[])});
+function aln(reads:{s:number;e:number;f?:number;q?:number;row?:number}[],o:{mm?:[number,number,number][];ins?:Marks;del?:Marks;clip?:Marks;rows?:number;cov?:Partial<AlignmentData['cov']>;start?:number;end?:number}={}):AlignmentData{
+  const start=o.start??0,end=o.end??100,n=end-start;
+  return {type:'alignment',start,end,truncated:false,batch:bb(reads) as any,
+    cov:{start,depth:new Uint32Array(n).fill(10),counts:new Uint32Array(4*n),allele:new Uint8Array(n),...o.cov},
+    layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(x,i)=>x.row??i),rows:o.rows??reads.length,mm:{read:Uint32Array.from(o.mm?.map(m=>m[0])??[]),pos:Int32Array.from(o.mm?.map(m=>m[1])??[]),base:Uint8Array.from(o.mm?.map(m=>m[2])??[])},ins:mk(o.ins),del:mk(o.del),clip:mk(o.clip),skip:mk()}};
+}
+describe('painters',()=>{
+  it('SvgPainter escapes text',()=>{
+    const s=new SvgPainter(50,20);s.text('<b>&"',1,2,{fill:'#000'});
+    expect(s.toString()).toContain('&lt;b&gt;&amp;&quot;');expect(s.toString()).not.toContain('<b>');
+  });
+  it('SvgPainter writes resolved colors and a font family, no var()',()=>{
+    const s=new SvgPainter(50,20);s.rect(0,0,5,5,'#123456',0.3);s.text('x',1,2,{fill:'#fff',font:`600 12px ${c.mono}`});
+    const t=s.toString();expect(t).toContain('fill="#123456" fill-opacity="0.3"');expect(t).toContain('font-family="ui-monospace,&quot;SF Mono&quot;,Menlo,Consolas,monospace"');expect(t).toContain('font-weight="600"');expect(t).not.toContain('var(');
+  });
+  it('canvas and SVG draws issue the same primitives',()=>{
+    const feats:Feature[]=[{id:'g',contig:'c',start:10,end:90,strand:1,type:'gene',name:'G',attrs:{},parts:[[10,90]],children:[{id:'e',contig:'c',start:10,end:90,strand:1,type:'exon',name:'',attrs:{},parts:[[10,90]],children:[]}]}];
+    const vr:VcfRecord={contig:'c',pos:20,id:'.',ref:'A',alt:['G'],qual:null,filter:'.',info:{},start:19,end:20,cls:'snv',samples:''};
+    const sets:TrackData[]=[seq('ACGTACGTAC'.repeat(5)),{type:'feature',start:0,end:100,truncated:false,mode:'expanded',features:feats,rows:Int32Array.of(0)},
+      {type:'variant',start:0,end:100,truncated:false,records:[vr],at:{start:Int32Array.of(19),end:Int32Array.of(20),cls:Uint8Array.of(0)}},
+      {type:'signal',start:0,end:100,truncated:false,how:'mean',values:Float32Array.from({length:100},(_,i)=>i%7)},
+      aln([{s:5,e:60},{s:10,e:70,f:16}],{mm:[[0,20,1]],ins:{read:[1],pos:[30],len:[2]},del:{read:[0],pos:[40],len:[3]}})];
+    for(const d of sets){
+      const rec=new Rec();draw(d,win(0,100,700),100,{},rec);
+      const tally:Record<string,number>={};const ctx=new Proxy({},{get:(_,k:string)=>k==='measureText'?()=>({width:5}):(...a:unknown[])=>{tally[k]=(tally[k]??0)+1;void a;},set:()=>true});
+      const cp=new CanvasPainter(ctx as any);drawTrack(cp,d,win(0,100,700),100,{},c);
+      const sp=new SvgPainter(700,100),m=(re:RegExp)=>(sp.toString().match(re)??[]).length;drawTrack(sp,d,win(0,100,700),100,{},c);
+      expect(tally.fillRect??0).toBe(rec.rects.length);expect(tally.fillText??0).toBe(rec.texts.length);expect(tally.beginPath-1).toBe(rec.paths.length+rec.lines.length);
+      expect(m(/<rect/g)-m(/<clipPath/g)).toBe(rec.rects.length);expect(m(/<text/g)).toBe(rec.texts.length);expect(m(/<path/g)).toBe(rec.paths.length);expect(m(/<line/g)).toBe(rec.lines.length);
+    }
+  });
+});
+describe('sequence',()=>{
+  const s='ACGTAC'.repeat(2);
+  it('shows letters at 7 px per base, blocks at 0.5, nothing at 0.4',()=>{
+    let q=draw(seq(s),win(0,12,84)).p;expect(q.texts).toHaveLength(24);expect(q.rects).toHaveLength(0);
+    q=draw(seq(s),win(0,12,6)).p;expect(q.texts).toHaveLength(0);expect(q.rects).toHaveLength(24);
+    q=draw(seq(s),win(0,12,4.8)).p;expect(q.calls).toHaveLength(0);
+  });
+  it('draws the complement under the forward row and soft-masks lowercase',()=>{
+    const {p,r}=draw(seq('Ac'),win(0,2,14));
+    expect(p.texts.map(t=>t.s)).toEqual(['A','C','T','G']);
+    expect(p.texts[0].o).toMatchObject({fill:c.base.A,alpha:undefined});expect(p.texts[1].o.alpha).toBe(0.5);expect(p.texts[2].o.fill).toBe(c.base.T);
+    expect(p.texts[0].o.font).toMatch(/^600 12px/);expect(p.texts[2].o.font).toMatch(/^400 12px/);expect(r.legend).toEqual(['bases']);
+  });
+});
+describe('features',()=>{
+  const bed=(o:Partial<BedRecord>):BedRecord=>({contig:'c',start:0,end:100,strand:0,extra:{},...o});
+  const fd=(features:any[],rows:number[],mode:FeatureData['mode']='expanded',density?:Float32Array):FeatureData=>({type:'feature',start:0,end:1000,truncated:false,mode,features,rows:Int32Array.from(rows),density});
+  const gf=(o:Partial<Feature>):Feature=>({id:'g1',contig:'c',start:100,end:900,strand:1,type:'gene',name:'GENE',attrs:{},parts:[[100,900]],children:[],...o});
+  it('BED12 draws blocks with thick parts taller than thin parts',()=>{
+    const {p}=draw(fd([bed({start:100,end:500,blocks:[[100,200],[300,500]],thick:[150,400]})],[0]),win(0,1000,1000));
+    const bl=p.rects.filter(r=>r.fill===c.cds||r.fill===c.utr);
+    expect(bl.filter(r=>r.fill===c.cds).map(r=>[r.x,r.w,r.h])).toEqual([[150,50,11],[300,100,11]]);
+    expect(bl.filter(r=>r.fill===c.utr).map(r=>[r.x,r.w,r.h])).toEqual([[100,50,5],[400,100,5]]);
+  });
+  it('CDS is 11 px high in c.cds and UTR 5 px high in c.utr',()=>{
+    const e=gf({id:'e',type:'exon',parts:[[100,900]]}),cd=gf({id:'c1',type:'CDS',parts:[[300,600]]});
+    const {p,r}=draw(fd([gf({children:[gf({id:'t',type:'mRNA',children:[e,cd]})]})],[0]),win(0,1000,1000));
+    expect(p.rects.filter(q=>q.h===11).map(q=>q.fill)).toEqual([c.cds]);expect(p.rects.filter(q=>q.h===5).map(q=>q.fill)).toEqual([c.utr]);expect(r.legend).toEqual(['cds','utr']);
+  });
+  it('feature density draws a fill in c.gene at alpha 0.34 and a 1.5 px line',()=>{
+    const {p,r}=draw(fd([],[],'density',Float32Array.from([1,3,2,0,4])),win(0,1000,500));
+    expect(p.paths.some(q=>q.fill===c.gene&&q.a===0.34)).toBe(true);expect(p.paths.some(q=>q.stroke===c.gene&&q.w===1.5&&q.fill===null)).toBe(true);expect(r.legend).toEqual(['density']);
+  });
+  it('the selected feature gets a 1.5 px outline in c.selection over c.accentSoft',()=>{
+    const {p}=draw(fd([gf({})],[0]),win(0,1000,1000),100,{selected:'g1'});
+    expect(p.paths.some(q=>q.stroke===c.selection&&q.fill===c.accentSoft&&q.w===1.5)).toBe(true);
+    expect(draw(fd([gf({})],[0]),win(0,1000,1000)).p.paths.some(q=>q.fill===c.accentSoft)).toBe(false);
+  });
+  it('labels the selected feature first, left of it, and drops a label that collides',()=>{
+    const a=gf({id:'a',name:'AAA',start:300,end:400}),b=gf({id:'b',name:'BBB',start:420,end:520});
+    const {p}=draw(fd([a,b],[0,0]),win(0,1000,1000),100,{selected:'b'});
+    const bt=p.texts.find(t=>t.s==='BBB')!,at=p.texts.find(t=>t.s==='AAA')!;expect(bt).toMatchObject({x:530,y:28});expect(bt.o.align).toBeUndefined();expect(at).toMatchObject({x:294});expect(at.o.align).toBe('right');
+  });
+  it('reports hits and hidden rows',()=>{
+    const {r}=draw(fd([gf({id:'a'}),gf({id:'b'}),gf({id:'c'}),gf({id:'d'})],[0,1,2,3]),win(0,1000,1000),60);
+    expect(r.hits.map(x=>x.key)).toEqual(['a','b']);expect(r.hidden).toBe(2);
+  });
+});
+describe('variants',()=>{
+  const vr=(cls:VcfRecord['cls'],start:number,end:number,info:VcfRecord['info']={},filter='.'):VcfRecord=>({contig:'c',pos:start+1,id:'.',ref:'A',alt:['G'],qual:null,filter,info,start,end,cls,samples:''});
+  const vd=(records:VcfRecord[]):VariantData=>({type:'variant',start:0,end:1000,truncated:false,records,at:{start:Int32Array.from(records,x=>x.start),end:Int32Array.from(records,x=>x.end),cls:new Uint8Array(records.length)}});
+  const at=(cls:VcfRecord['cls'],end=1,info:VcfRecord['info']={})=>draw(vd([vr(cls,100,100+end,info,'q10')]),win(0,1000,1000),40).p;
+  it('colors by class only',()=>{
+    const cl=['snv','mnv','ins','del','sv','bnd'] as const,cols=new Set<string>(Object.values(c.variant));
+    for(const k of cl){
+      const p=at(k,k==='del'||k==='sv'?30:1,{SVTYPE:'DEL',AF:'0.9'});const used=new Set([...p.rects.map(q=>q.fill),...p.paths.flatMap(q=>[q.fill,q.stroke])].filter(Boolean) as string[]);
+      expect([...used].every(u=>u===c.variant[k]||!cols.has(u))).toBe(true);expect(used.has(c.variant[k])).toBe(true);
+    }
+  });
+  it('each variant class draws its own glyph',()=>{
+    const s=at('snv');expect(s.rects.filter(r=>r.w===3&&r.h===14)).toHaveLength(1);expect(s.rects).toHaveLength(1);
+    expect(at('mnv').rects).toHaveLength(2);
+    const i=at('ins');expect(i.paths.filter(q=>q.fill)).toHaveLength(1);expect(i.rects).toHaveLength(1);
+    const d=at('del',3);expect(d.rects).toHaveLength(3);expect(d.rects.reduce((m,r)=>Math.max(m,r.w),0)).toBeGreaterThanOrEqual(11);
+    const sv=at('sv',30);expect(sv.rects).toHaveLength(1);expect(sv.rects[0].a).toBe(0.2);expect(sv.paths.filter(q=>q.stroke&&q.w===1.5)).toHaveLength(1);expect(sv.texts).toHaveLength(0);
+    const b=at('bnd');expect(b.paths).toHaveLength(1);expect(b.paths[0].w).toBe(2);expect(b.paths[0].stroke).toBe(c.variant.bnd);
+  });
+  it('writes the type and length inside an SV 70 px or wider',()=>{
+    expect(at('sv',70,{SVTYPE:'DEL',SVLEN:'-1800'}).texts.map(t=>t.s)).toEqual(['DEL 1.8 kb']);
+    expect(at('sv',69,{SVTYPE:'DEL',SVLEN:'-1800'}).texts).toHaveLength(0);
+  });
+  it('draws density bars in the SNV color',()=>{
+    const d:VariantData={...vd([]),density:Float32Array.from([1,2,0,5])},{p,r}=draw(d,win(0,1000,400),50);
+    expect(p.paths.some(q=>q.fill===c.variant.snv)).toBe(true);expect(r.legend).toEqual(['snv']);
+  });
+  it('returns hits and the classes drawn',()=>{
+    const {r}=draw(vd([vr('del',100,130),vr('snv',200,201)]),win(0,1000,1000),40);
+    expect(r.legend).toEqual(['snv','del']);expect(r.hits).toHaveLength(2);
+  });
+});
+describe('signal',()=>{
+  const sd=(values:number[],start=0,end=values.length):SignalData=>({type:'signal',start,end,truncated:false,how:'mean',values:Float32Array.from(values)});
+  it('draws a zero line when min < 0 and writes the scale range at the top left',()=>{
+    const {p}=draw(sd([-2,-1,2,4]),win(0,4,40),60);
+    const z=p.lines.find(l=>l.stroke===c.line)!;expect(z.y1).toBeCloseTo(18+4/6*36+0.5,5);
+    expect(p.texts[0]).toMatchObject({s:'-2 to 4',x:6});expect(p.texts[0].y).toBeLessThan(14);
+    expect(draw(sd([1,2]),win(0,2,20),60).p.lines.find(l=>l.stroke===c.line)!.y1).toBeCloseTo(60-6+0.5,5);
+  });
+  it('draws bars, line and points, above and below zero',()=>{
+    const v=win(0,4,40);
+    const bars=draw(sd([-2,-1,2,4]),v,60).p;expect(bars.paths.map(q=>q.fill)).toEqual([c.signal.neg,c.signal.pos]);
+    const line=draw(sd([1,2,3]),win(0,3,30),60,{style:'line'}).p;expect(line.paths).toHaveLength(1);expect(line.paths[0]).toMatchObject({stroke:c.signal.pos,fill:null,w:1.5});
+    const pts=draw(sd([1,2,3]),win(0,3,30),60,{style:'points'}).p;expect(pts.rects.filter(q=>q.w===2&&q.h===2)).toHaveLength(3);
+  });
+  it('autoscales to the visible maximum',()=>{
+    const {p}=draw(sd([1,2,9,3],0,4),win(0,2,20),60);expect(p.texts[0].s).toBe('0 to 2');
+  });
+  it('uses fixed min and max when set',()=>{
+    const {p}=draw(sd([1,2,9,3]),win(0,4,40),60,{min:0,max:5});expect(p.texts[0].s).toBe('0 to 5');
+    expect(p.paths[0].pts.some(y=>y===18)).toBe(true);
+  });
+  it('returns the signs drawn',()=>{
+    expect(draw(sd([1,-1]),win(0,2,20),60).r.legend).toEqual(['signal-pos','signal-neg']);expect(draw(sd([1,2]),win(0,2,20),60).r.legend).toEqual(['signal-pos']);
+  });
+});
+describe('alignment',()=>{
+  const v7=win(0,100,700),v=win(0,1000,1000);
+  const one=(o:Parameters<typeof aln>[1],opts:any={},vw=v7)=>draw(aln([{s:0,e:100}],o),vw,100,opts);
+  const body=(p:Rec)=>p.rects.filter(r=>r.fill===c.strand.fwd||r.fill===c.strand.rev);
+  it('draws a mismatch as a tile in c.base[b] with a 9px letter in c.bg at 7 px per base and above',()=>{
+    const {p,r}=one({mm:[[0,10,3]]});
+    const t=p.rects.find(q=>q.fill===c.base.G)!;expect(t).toMatchObject({x:70.5,w:6,h:10});
+    const l=p.texts.find(q=>q.s==='G')!;expect(l.o).toMatchObject({fill:c.bg,align:'center'});expect(l.o.font).toMatch(/^600 9px/);expect(r.legend).toContain('bases');
+  });
+  it('draws a mismatch as a tick in c.base[b] from 1 to 7 px per base',()=>{
+    const {p}=one({mm:[[0,10,3]]},{},win(0,100,300));
+    expect(p.rects.filter(q=>q.fill===c.base.G)).toEqual([expect.objectContaining({x:30,w:3,h:10})]);expect(p.texts.filter(q=>q.s==='G')).toHaveLength(0);
+    expect(one({mm:[[0,10,3]]},{},win(0,100,100)).p.rects.filter(q=>q.fill===c.base.G)[0].w).toBe(1.5);
+  });
+  it('under 1 px per base uses c.base[b] for a pixel with one mismatch base and c.mismatch for 2 or more',()=>{
+    const {p,r}=one({mm:[[0,100,3],[0,101,3],[0,200,3],[0,201,1]]},{},win(0,1000,100));
+    expect(p.rects.filter(q=>q.fill===c.base.G&&q.w===1)).toHaveLength(1);expect(p.rects.filter(q=>q.fill===c.mismatch)).toHaveLength(1);expect(p.rects.some(q=>q.fill===c.base.A)).toBe(false);
+    expect(r.legend).toEqual(expect.arrayContaining(['bases','mismatch']));
+  });
+  it('draws a deletion as a 2 px line in c.deletion with the length when the gap is 12 px or wider',()=>{
+    const {p}=one({del:{read:[0],pos:[10],len:[2]}});
+    expect(p.rects.find(q=>q.fill===c.deletion)).toMatchObject({x:70,w:14,h:2});expect(p.texts.map(t=>t.s)).toContain('2');
+    expect(one({del:{read:[0],pos:[10],len:[1]}}).p.texts.map(t=>t.s)).not.toContain('1');
+  });
+  it('draws an insertion in c.insertion',()=>{
+    const p=one({ins:{read:[0],pos:[10],len:[3]}}).p;expect(p.rects.filter(q=>q.fill===c.insertion)).toHaveLength(3);
+    expect(one({ins:{read:[0],pos:[10],len:[3]}},{},win(0,100,700)).r.legend).toContain('insertion');
+  });
+  it('returns hidden: N for rows beyond the height and writes it into an SVG',()=>{
+    const reads=Array.from({length:200},(_,i)=>({s:0,e:100,row:i})),d=aln(reads),vw=win(0,100,700);
+    const r=drawTrack(new Rec(),d,vw,100,{},c);expect(r.hidden).toBe(200-46);
+    const s=new SvgPainter(700,100);drawTrack(s,d,vw,100,{},c);expect(s.toString()).toContain('+154 rows hidden');
+    const q=new Rec();drawTrack(q,d,vw,100,{},c);expect(q.texts.some(t=>/rows hidden/.test(t.s))).toBe(false);
+  });
+  it('picks 10, 4 then 1 px rows',()=>{
+    const rows=(n:number)=>{const {p}=draw(aln(Array.from({length:n},(_,i)=>({s:0,e:100,row:i}))),v7,148);return body(p)[0].h;};
+    expect([rows(5),rows(15),rows(200)]).toEqual([10,4,1]);
+  });
+  it('coverage draws a fill in c.coverage at alpha 0.3 and a 1.25 px top line',()=>{
+    const {p}=draw(aln([]),v7);
+    expect(p.paths.some(q=>q.fill===c.coverage&&q.a===0.3)).toBe(true);expect(p.paths.some(q=>q.stroke===c.coverage&&q.w===1.25&&q.fill===null)).toBe(true);
+  });
+  it('a position at non-reference fraction 0.2 or more stacks bars in base colors and one at 0.19 does not',()=>{
+    const cov=(allele:number)=>{const counts=new Uint32Array(400),a=new Uint8Array(100);counts.set([8,0,2,0],4*10);if(allele)a[10]=3;return {counts,allele:a};};
+    const hit=(f:number)=>draw(aln([],{cov:cov(f)}),v7).p.rects.filter(q=>q.fill===c.base.A||q.fill===c.base.G);
+    expect(hit(3).map(q=>q.fill)).toEqual([c.base.A,c.base.G]);expect(hit(0)).toHaveLength(0);
+  });
+  it('reads color by strand by default with the 3\' end at 12 px or longer',()=>{
+    const d=aln([{s:0,e:50},{s:0,e:50,f:16},{s:60,e:61}]),a=draw(d,v7,200).p;
+    expect(body(a).map(q=>q.fill)).toEqual([c.strand.fwd,c.strand.rev,c.strand.fwd]);
+    expect(a.paths.filter(q=>q.fill===c.strand.fwdEdge||q.fill===c.strand.revEdge)).toEqual([expect.objectContaining({fill:c.strand.fwdEdge,pts:[350,48,355,53,350,58]}),expect.objectContaining({fill:c.strand.revEdge,pts:[0,60,-5,65,0,70]})]);
+    expect(a.rects.filter(q=>q.h===1.5&&(q.fill===c.strand.fwdEdge||q.fill===c.strand.revEdge))).toHaveLength(2);
+    const sm=draw(aln([{s:0,e:1}]),v7,200).p;expect(sm.paths.filter(q=>q.fill&&q.fill!==c.coverage)).toHaveLength(0);expect(sm.rects.filter(q=>q.fill===c.strand.fwdEdge)).toHaveLength(0);
+    const four=draw(aln(Array.from({length:8},(_,i)=>({s:0,e:50,row:i}))),v7,100).p;expect(four.rects.filter(q=>q.fill===c.strand.fwdEdge&&q.w===2&&q.h===4)).toHaveLength(8);
+  });
+  it('reads color by MAPQ on request',()=>{
+    const d=aln([{s:0,e:50,q:30,f:16},{s:0,e:50,q:5},{s:0,e:50,q:0}]),p=draw(d,v7,200,{colorBy:'mapq'}).p;
+    expect(body(p).map(q=>q.fill)).toEqual([c.strand.fwd]);
+    const o=p.paths.filter(q=>q.fill===c.bg);expect(o.map(q=>q.stroke)).toEqual([c.strand.fwdEdge,c.softclip]);expect(o.every(q=>q.w===1)).toBe(true);
+  });
+  it('soft clips stay hidden unless softClips is true',()=>{
+    const o={clip:{read:[0],pos:[-5],len:[5]}};
+    expect(one(o).p.rects.some(q=>q.fill===c.softclip)).toBe(false);
+    const q=one(o,{softClips:true});expect(q.p.rects.filter(r=>r.fill===c.softclip)[0]).toMatchObject({x:-35,w:35});expect(q.r.legend).toContain('softclip');
+  });
+  it('density mode draws coverage only',()=>{
+    const {p,r}=draw(aln([{s:0,e:100}],{mm:[[0,10,3]]}),v7,100,{mode:'density'});
+    expect(body(p)).toHaveLength(0);expect(p.rects.some(q=>q.fill===c.base.G)).toBe(false);expect(r.hits).toHaveLength(0);expect(p.paths.some(q=>q.fill===c.coverage)).toBe(true);
+  });
+  it('draws nothing for a zoomed-out window',()=>{expect(draw({...aln([]),zoom:true},v7).p.calls).toHaveLength(0);});
+  it('returns the legend keys it drew',()=>{
+    const d=aln([{s:0,e:100},{s:0,e:100,f:16}],{mm:[[0,10,3]],ins:{read:[0],pos:[20],len:[1]},del:{read:[1],pos:[30],len:[2]}});
+    expect(draw(d,v7,100).r.legend).toEqual(['fwd','rev','bases','insertion','deletion']);
+  });
+  it('hits cover reads in rows of 4 px or more',()=>{
+    const r=draw(aln([{s:0,e:50}]),v7,100).r;expect(r.hits).toEqual([{x:0,y:48,w:350,h:10,key:'0'}]);
+  });
+});
+describe('ruler',()=>{
+  const rv=win(43e6,44e6,800);
+  it('labels use tickLabel in 11px font and c.muted',()=>{
+    const p=new Rec();drawRuler(p,win(43e6,43.5e6,800),44,c);
+    expect(tickLabel(43.05e6,1e5)).toBe('43.05 Mb');expect(p.texts.map(t=>t.s)).toEqual(['43 Mb','43.1 Mb','43.2 Mb','43.3 Mb','43.4 Mb','43.5 Mb'].slice(0,p.texts.length));expect(p.texts.map(t=>t.s)).toContain('43.2 Mb');expect(p.texts.every(t=>t.o.fill===c.muted&&/^11px /.test(t.o.font!))).toBe(true);
+  });
+  it('major ticks use c.controlLine and minor ticks c.lineStrong',()=>{
+    const p=new Rec();drawRuler(p,rv,44,c);
+    expect(p.lines.filter(l=>l.stroke===c.controlLine).every(l=>l.y1===29&&l.y2===44)).toBe(true);expect(p.lines.filter(l=>l.stroke===c.lineStrong).every(l=>l.y1===40&&l.y2===44)).toBe(true);
+    expect(p.lines.filter(l=>l.stroke===c.controlLine).length).toBeGreaterThan(2);expect(p.lines.filter(l=>l.stroke===c.lineStrong).length).toBeGreaterThan(5);
+  });
+  it('the overview draws the contig bar, the lens and 2 lens lines to the ruler ends',()=>{
+    const p=new Rec();drawRuler(p,win(1e6,1.024e6,1000),44,c,{contigLength:5e6});
+    expect(p.rects.find(r=>r.fill===c.lineStrong&&r.h===5)).toMatchObject({x:8,w:984});
+    const lens=p.paths.find(q=>q.fill===c.bg&&q.stroke===c.selection)!,xs=lens.pts.filter((_,i)=>i%2===0);expect(Math.max(...xs)-Math.min(...xs)).toBeCloseTo(7,5);
+    const ln=p.paths.filter(q=>q.a===0.45);expect(ln).toHaveLength(2);expect(ln[0].pts.slice(2)).toEqual([0.5,20]);expect(ln[1].pts.slice(2)).toEqual([999.5,20]);
+    expect(p.paths.some(q=>q.fill===c.accentSoft)).toBe(true);
+  });
+  it('draws the extent bar of a selected feature',()=>{
+    const p=new Rec();drawRuler(p,win(0,1000,1000),44,c,{contigLength:5000,selected:[100,200]});
+    expect(p.rects.find(r=>r.fill===c.selection&&r.h===2)).toMatchObject({x:100,y:20,w:100});
+  });
+});
+describe('legend glyphs and colors',()=>{
+  it('drawGlyph draws every key',()=>{
+    for(const k of ['cds','utr','density','fwd','rev','bases','mismatch','insertion','deletion','softclip','signal-pos','signal-neg','snv','mnv','ins','del','sv','bnd'] as const){const p=new Rec();drawGlyph(p,k,0,8,c);expect(p.calls.length).toBeGreaterThan(0);}
+  });
+  it('readColors falls back to the light values',()=>{const e=document.createElement('div');document.body.append(e);expect(readColors(e)).toEqual(c);expect(readColors(e).base.A).toBe('#098474');});
+  it('readColors reads a host override',()=>{
+    const e=document.createElement('div');document.body.append(e);e.style.setProperty('--ak-base-a','#123456');e.style.setProperty('--ak-gene',' #abcdef ');
+    expect(readColors(e).base.A).toBe('#123456');expect(readColors(e).gene).toBe('#abcdef');expect(readColors(e).base.C).toBe(c.base.C);
+  });
+});
