@@ -1,0 +1,66 @@
+import {BrowserTrackError} from '../formats/errors';
+import {fnv8,formatOf,indexCandidates} from './config';
+import type {LocalFile} from './selector';
+import {HEIGHT_MAX,HEIGHT_MIN} from './track-view';
+import type {BrowserState,ResolvedTrack,TrackConfig,TrackState} from './types';
+/** The options of a track that `getState` keeps. */
+export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','sortBy','softClips'] as const;
+/** The hash key of the state, and the longest hash `readHash` decodes. */
+const KEY='gb',MAX=65536;
+const ENUM:Record<string,string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','mapq'],sortBy:['base','strand','mapq']};
+const BOOL=['hideSecondary','hideSupplementary','softClips'],NUM=['min','max','minMapq','visibilityWindow'];
+const obj=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
+/** A state from untrusted input (a link, a page's `state`): only the known keys with the right types stay, a height is clamped to 24 to 1,000 px, and anything else is dropped. Undefined when it is not a state of version 1. */
+export function cleanState(x:unknown):BrowserState|undefined{
+  if(!obj(x)||x.v!==1||typeof x.locus!=='string'||x.locus.length>500||!Array.isArray(x.tracks)||x.tracks.length>1000)return undefined;
+  const tracks:TrackState[]=[];
+  for(const t of x.tracks){
+    if(!obj(t)||typeof t.id!=='string'||!t.id||t.id.length>200||typeof t.visible!=='boolean'||typeof t.height!=='number'||!Number.isFinite(t.height))return undefined;
+    const o:TrackState={id:t.id,visible:t.visible,height:Math.max(HEIGHT_MIN,Math.min(HEIGHT_MAX,Math.round(t.height)))};
+    for(const k in ENUM)if(typeof t[k]==='string'&&ENUM[k].includes(t[k] as string))o[k]=t[k];
+    for(const k of BOOL)if(typeof t[k]==='boolean')o[k]=t[k];
+    for(const k of NUM)if(typeof t[k]==='number'&&Number.isFinite(t[k]))o[k]=t[k];
+    if(typeof t.color==='string'&&t.color.length<=64&&/^[\w#(),.%\s-]+$/.test(t.color)&&!/url\s*\(/i.test(t.color))o.color=t.color;
+    tracks.push(o);
+  }
+  return {v:1,locus:x.locus,tracks};
+}
+const b64=(s:string)=>{let b='';for(const c of new TextEncoder().encode(s))b+=String.fromCharCode(c);return btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');};
+const unb64=(s:string)=>{const b=atob(s.replace(/-/g,'+').replace(/_/g,'/'));return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(b,c=>c.charCodeAt(0)));};
+/** The decoded text of a state as the share panel shows it: one track per line. It parses to the same value as `s`. */
+export const stateText=(s:BrowserState):string=>'{"v":1,"locus":'+JSON.stringify(s.locus)+',"tracks":[\n'+s.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']}';
+/** `hash` with its `gb` key set to `s` as base64url JSON, as `#` and the keys. The other keys stay as they are. The state holds track IDs, never a URL or a file name. */
+export function writeHash(s:BrowserState,hash:string):string{
+  const rest=hash.replace(/^#/,'').split('&').filter(p=>p&&p.split('=')[0]!==KEY);
+  return '#'+[...rest,`${KEY}=${b64(JSON.stringify(s))}`].join('&');
+}
+/** The state in the `gb` key of `hash`, cleaned, or undefined when there is none or it is not a state. */
+export function readHash(hash:string):BrowserState|undefined{
+  if(hash.length>MAX)return undefined;
+  const p=hash.replace(/^#/,'').split('&').find(q=>q.startsWith(KEY+'='));if(!p)return undefined;
+  try{return cleanState(JSON.parse(unb64(p.slice(KEY.length+1))));}catch{return undefined;}
+}
+/** The tracks of a start-up list in the order of `s`, tracks it does not list after them in their own order. Each placed track takes the visibility, height and options of its entry; an ID that no track has is ignored. */
+export function applyState<T extends {t:ResolvedTrack|BrowserTrackError}>(list:T[],s:BrowserState):T[]{
+  const id=(x:T)=>x.t instanceof BrowserTrackError?x.t.trackId:x.t.id,at=new Map<string,number>();
+  s.tracks.forEach((e,i)=>{if(!at.has(e.id))at.set(e.id,i);});
+  for(const x of list){
+    const e=s.tracks[at.get(id(x)!)??-1];if(!e||x.t instanceof BrowserTrackError)continue;
+    const o:Record<string,unknown>={...x.t.options,visible:e.visible,height:e.height};
+    for(const k of STATE_KEYS){if(e[k]===undefined)delete o[k];else o[k]=e[k];}
+    x.t={...x.t,options:o as TrackConfig};
+  }
+  return list.map((x,i)=>[at.get(id(x)!)??Infinity,i,x] as const).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
+}
+/** A track config for a session file: a `File` becomes `local: <name>`, and index files are left out because only the page can reopen them. */
+export function portable(c:TrackConfig):TrackConfig{
+  const o:Record<string,unknown>={...c};
+  if(c.file){delete o.file;o.local=c.file.name;}
+  for(const k of ['index','gzi'] as const)if(typeof c[k]==='object')delete o[k];
+  return o as TrackConfig;
+}
+/** A track of a restored session that has only a file name: the row that waits for `Choose file`. */
+export function localOf(c:TrackConfig):LocalFile{
+  const {local,...config}=c,name=local!,f=formatOf(name),idx=f?indexCandidates(name,f)[0]:undefined;
+  return {id:c.id??fnv8('local:'+name),name:c.name??name,files:idx?`${name} with ${idx}`:`${name}, no index needed`,config};
+}

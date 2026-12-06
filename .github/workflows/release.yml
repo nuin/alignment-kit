@@ -11,10 +11,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version: 22, cache: npm }
-      - name: Tag matches the version of all three packages, package-lock.json and deno.json
+      - name: Tag matches the version of all four packages, package-lock.json and deno.json
         run: |
           tag=${GITHUB_REF_NAME#v}
-          for file in package.json package-lock.json deno.json packages/genome-canvas/package.json packages/synteny-canvas/package.json; do
+          for file in package.json package-lock.json deno.json packages/genome-canvas/package.json packages/synteny-canvas/package.json packages/genome-browser/package.json; do
             test "$tag" = "$(node -p "require('./$file').version")" || { echo "$file is not at $tag"; exit 1; }
           done
       - run: npm ci

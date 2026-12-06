@@ -1,0 +1,75 @@
+[
+  {
+    "name": "igv.js",
+    "root": "../audit-corpora/igv.js",
+    "sourceDirs": [
+      "js"
+    ],
+    "url": "https://github.com/igvteam/igv.js"
+  },
+  {
+    "name": "jbrowse-components",
+    "root": "../audit-corpora/jbrowse-components",
+    "sourceDirs": [
+      "packages",
+      "plugins"
+    ],
+    "url": "https://github.com/GMOD/jbrowse-components"
+  },
+  {
+    "name": "bam-js",
+    "root": "../audit-corpora/bam-js",
+    "sourceDirs": [
+      "src"
+    ],
+    "url": "https://github.com/GMOD/bam-js"
+  },
+  {
+    "name": "bbi-js",
+    "root": "../audit-corpora/bbi-js",
+    "sourceDirs": [
+      "src"
+    ],
+    "url": "https://github.com/GMOD/bbi-js"
+  },
+  {
+    "name": "cram-js",
+    "root": "../audit-corpora/cram-js",
+    "sourceDirs": [
+      "src"
+    ],
+    "url": "https://github.com/GMOD/cram-js"
+  },
+  {
+    "name": "tabix-js",
+    "root": "../audit-corpora/tabix-js",
+    "sourceDirs": [
+      "src"
+    ],
+    "url": "https://github.com/GMOD/tabix-js"
+  },
+  {
+    "name": "twobit-js",
+    "root": "../audit-corpora/twobit-js",
+    "sourceDirs": [
+      "src"
+    ],
+    "url": "https://github.com/GMOD/twobit-js"
+  },
+  {
+    "name": "indexedfasta",
+    "root": "../audit-corpora/indexedfasta",
+    "sourceDirs": [
+      "src"
+    ],
+    "url": "https://github.com/GMOD/indexedfasta-js"
+  },
+  {
+    "name": "bgzf-filehandle",
+    "root": "../audit-corpora/bgzf-filehandle",
+    "sourceDirs": [
+      "src"
+    ],
+    "url": "https://github.com/GMOD/bgzf-filehandle"
+  }
+]

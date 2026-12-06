@@ -1,0 +1,61 @@
+# @nuin/genome-browser
+
+A linear genome browser in one call: ruler, locus box, pan and zoom, stacked tracks and a detail panel for FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph and BAM files. Track types and index files are inferred from file names. Files are read by byte range in the browser, so there is no server component. It shows values as given in the input files and makes no clinical interpretation. No runtime dependencies. MIT.
+
+```sh
+npm install @nuin/genome-browser
+```
+
+```ts
+import { createBrowser } from '@nuin/genome-browser';
+import '@nuin/genome-browser/style.css';
+const browser = await createBrowser(document.getElementById('gb')!, {
+  assembly: { sequence: 'https://example.org/ref.2bit' },
+  tracks: ['https://example.org/genes.gff3.gz', 'https://example.org/reads.bam'],
+  locus: 'chr1:1,000,000-1,050,000',
+});
+browser.on('locus', l => console.log(l.contig, l.start, l.end));
+```
+
+## Entry points
+
+| Import | Content |
+|---|---|
+| `@nuin/genome-browser` | `createBrowser`, `GenomeBrowser`, config and event types |
+| `@nuin/genome-browser/react` | React component `GenomeBrowser` |
+| `@nuin/genome-browser/svelte` | Svelte action `genomeBrowser`; `/svelte/GenomeBrowser.svelte` is the component |
+| `@nuin/genome-browser/vue` | Vue component `GenomeBrowser` |
+| `@nuin/genome-browser/element` | `<msa-browser>` custom element |
+| `@nuin/genome-browser/formats` | The zero-dependency readers: `BamFile`, `BigWig`, `BigBed`, `TwoBit`, `IndexedFasta`, `TabixFile`, `VcfReader`, `GffReader` |
+| `@nuin/genome-browser/genome-browser.global.js` | One script tag, global `MsaBrowser` |
+| `@nuin/genome-browser/style.css` | Styles and theme tokens, every rule under `.ak-browser` |
+
+React, Svelte and Vue are optional peer dependencies. The worker `browser-worker.js` is resolved next to the package's own `dist/` files by `new URL(..., import.meta.url)`; Vite bundles it with no configuration.
+
+## Framework wrappers
+
+Every wrapper takes `config` (a `BrowserConfig`), `locus` and the callbacks `onReady`, `onLocus`, `onSelect`, `onError` and `onState`. A new `config` object recreates the browser. A new `locus` calls `setLocus`. `hash` is off unless the config sets `hash: true`.
+
+```tsx
+import { GenomeBrowser } from '@nuin/genome-browser/react';
+import '@nuin/genome-browser/style.css';
+export const View = ({ config }) => <div style={{ height: 640 }}><GenomeBrowser config={config} locus="chr1:1-5000" onLocus={l => console.log(l)} /></div>;
+```
+
+```svelte
+<script>
+  import GenomeBrowser from '@nuin/genome-browser/svelte/GenomeBrowser.svelte';
+  import '@nuin/genome-browser/style.css';
+  let { config } = $props();
+</script>
+<div style="height:640px"><GenomeBrowser {config} /></div>
+```
+
+```ts
+import { GenomeBrowser } from '@nuin/genome-browser/vue';   // Vue 3 component; events ready, locus, select, error, state
+import '@nuin/genome-browser/element';                      // defines <msa-browser>; set .config and .locus, listen for browser-ready, browser-locus, browser-select, browser-error, browser-state
+```
+
+Reference: [genome browser](https://github.com/nuin/alignment-kit/blob/master/docs/reference/genome-browser.md): setup, file type inference, display options, the error table with fixes, CSP, keyboard, and the session and hash rules.
+
+Design: [genome browser spec](https://github.com/nuin/alignment-kit/blob/master/docs/superpowers/specs/2026-12-05-genome-browser-design.md).

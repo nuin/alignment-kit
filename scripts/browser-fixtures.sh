@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench] <outdir>
+# Needs node, samtools, bcftools, bgzip, tabix and the UCSC tools faToTwoBit, twoBitToFa, bedGraphToBigWig, bigWigToBedGraph, bedToBigBed, bigBedToBed.
+set -euo pipefail
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" LC_ALL=C
+for t in node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed; do command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 1; }; done
+mode=${1:?usage: browser-fixtures.sh [test|demo|bench] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench] <outdir>}
+root=$(cd "$(dirname "$0")/.." && pwd); flag=; [ "$mode" = test ] || flag=--$mode
+mkdir -p "$out"; out=$(cd "$out" && pwd)
+node "$root/scripts/browser-fixtures.mjs" "$out" $flag
+cd "$out"
+# BAM: no @PG lines, so the headers carry no local paths
+for b in reads amp; do
+  samtools view --no-PG -b -o "$b.unsorted.bam" "$b.sam"
+  samtools sort --no-PG -o "$b.bam" "$b.unsorted.bam"; rm "$b.unsorted.bam"
+  samtools index "$b.bam"; samtools index -c "$b.bam"
+done
+# VCF: bgzip with TBI and CSI indexes
+bgzip -kf variants.vcf; tabix -f -p vcf variants.vcf.gz; tabix -f -C -p vcf variants.vcf.gz
+# GFF3, GTF, BED and bedGraph are written sorted by the generator
+for f in genes.gff3:gff genes.gtf:gff blocks.bed:bed bed3.bed:bed signal.bedgraph:bed; do bgzip -kf "${f%%:*}"; tabix -f -p "${f##*:}" "${f%%:*}.gz"; done
+# gzip copies of the CRLF text, plain gzip without a name or time
+if [ "$mode" = test ]; then for f in crlf.bed crlf.gff3 crlf.gtf crlf.vcf crlf.bedgraph; do gzip -nc "$f" > "$f.gz"; done; bgzip -c crlf.vcf > crlf.vcf.bgz; tabix -f -p vcf crlf.vcf.bgz; fi
+# FASTA: bgzip with .gzi, .fai for both, 2bit v0 and v1
+bgzip -i -kf ref.fa; samtools faidx ref.fa.gz; samtools faidx ref.fa
+faToTwoBit ref.fa ref.2bit; faToTwoBit -long ref.fa ref.long.2bit
+bedGraphToBigWig signal.bedgraph chrom.sizes signal.bw
+bedToBigBed -tab -as=extra.as -type=bed12+2 extra.bed chrom.sizes extra.bb
+if [ "$mode" = test ]; then
+  mkdir -p expected
+  samtools view --no-PG -H reads.bam > expected/reads.header.txt
+  samtools view reads.bam chr1:5001-6000 > expected/reads.chr1_5001-6000.txt
+  samtools depth -a -g SECONDARY -r chr1:5001-6000 reads.bam > expected/depth.reads.txt
+  # this window holds reads with 0x4, 0x100, 0x200, 0x400 and 0x800
+  samtools depth -a -g SECONDARY -r chr1:6001-7200 reads.bam > expected/depth.reads.flagged.txt
+  samtools depth -a -g SECONDARY -r chr1:10001-12000 amp.bam > expected/depth.amp.txt
+  bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\t%QUAL\t%FILTER\t%INFO/END\n' variants.vcf.gz > expected/vcf.query.txt
+  tabix variants.vcf.gz 1:1-6000 > expected/variants.1_1-6000.txt
+  tabix genes.gff3.gz chr1:1-3000 > expected/genes.gff3.chr1_1-3000.txt
+  tabix genes.gtf.gz chr1:1-3000 > expected/genes.gtf.chr1_1-3000.txt
+  tabix blocks.bed.gz chr1:1-5000 > expected/blocks.chr1_1-5000.txt
+  tabix signal.bedgraph.gz chr1:1-2000 > expected/signal.chr1_1-2000.txt
+  bigWigToBedGraph signal.bw expected/signal.bw.txt
+  bigBedToBed extra.bb expected/extra.bb.txt
+  twoBitToFa -seq=chr1 -start=1000 -end=1300 ref.2bit expected/ref.v0.chr1_1000-1300.txt
+  twoBitToFa -seq=chr1 -start=1000 -end=1300 ref.long.2bit expected/ref.v1.chr1_1000-1300.txt
+  samtools faidx ref.fa.gz chr2:100-400 > expected/ref.gz.chr2_100-400.txt
+  shasum -a 256 reads.sam amp.sam > expected/sam.sha256
+  # a 600 Mb contig: samtools index -c writes a depth-6 CSI (min_shift 14) for it, and one read crosses 2^29
+  s=ACGTTGCAACGGATCCTTAGACGTTGCAACGGATCCTTAGACGTTGCAAC
+  { printf '@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:big\tLN:600000000\n@SQ\tSN:chr2\tLN:12000\n'
+    for r in a:1000 b:268435440 c:536870890 d:536870913 e:590000000; do printf '%s\t0\tbig\t%s\t60\t50M\t*\t0\t0\t%s\t*\tNM:i:0\n' "${r%%:*}" "${r##*:}" "$s"; done
+    printf 'f\t0\tchr2\t500\t60\t50M\t*\t0\t0\t%s\t*\tNM:i:0\n' "$s"; } > big.sam
+  samtools view --no-PG -b -o big.bam big.sam; samtools index -c big.bam; rm big.sam
+  for r in 1-600000000 536870900-536870912 536870913-536870920 589999990-590000100 268435456-268435456; do samtools view big.bam "big:$r" > "expected/big.big_$r.txt"; done
+fi
+# demo: keep what the demo page opens. Vite serves .gz with Content-Encoding, which breaks BGZF, so the bgzip files are renamed .bgz
+if [ "$mode" = demo ]; then
+  for f in genes.gff3 variants.vcf; do mv "$f.gz" "$f.bgz"; mv "$f.gz.tbi" "$f.bgz.tbi"; done
+  for f in *; do case "$f" in ref.2bit|genes.gff3.bgz|genes.gff3.bgz.tbi|variants.vcf.bgz|variants.vcf.bgz.tbi|reads.bam|reads.bam.bai|signal.bw) ;; *) rm -f "$f";; esac; done
+fi
+# the SAM inputs are large and fully described by their hashes
+rm -f reads.sam amp.sam

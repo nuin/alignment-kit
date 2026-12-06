@@ -188,7 +188,7 @@ Override these on `.ak-viewer`. The seven color properties from earlier releases
 | `--ak-accent-soft` | `#2463a61a` | `#82b5ef2e` | Overview window fill, label resize handle |
 | `--ak-hover` | `#eaf1f8` | `#293e55` | Hover and pressed backgrounds, messages |
 | `--ak-danger`, `--ak-danger-bg` | `#9b2843`, `#fff0f1` | `#ff9fb2`, `#3a1f2a` | Error messages |
-| `--ak-warn` | `#b96f00` | `#f0b04a` | Current search hit |
+| `--ak-warn` | `#8a5200` | `#f0b04a` | Current search hit |
 | `--ak-feature` | `#a63d59` | `#e58aa3` | Feature card edge |
 | `--ak-scrollbar` | `#aebfce` | `#52657c` | Scrollbar thumbs |
 | `--ak-shadow`, `--ak-shadow-sm` | | | Menu and card shadows |
@@ -201,7 +201,9 @@ Sizes, radii and fonts are shared by both themes:
 | `--ak-radius-sm`, `--ak-radius`, `--ak-radius-lg` | 3, 5, 10 px | Swatches and tabs, controls, the viewer frame |
 | `--ak-control` | 32 px (44 px with a coarse pointer) | Height of toolbar buttons, inputs and menus |
 | `--ak-mono` | `ui-monospace, "SF Mono", Menlo, Consolas, monospace` | Residue badges, legends, text view |
-| `--ak-font` | IBM Plex Sans (bundled, OFL) | Interface text |
+| `--ak-font` | `"Alignment Sans", "Source Sans 3", system-ui, sans-serif`. `Alignment Sans` is the bundled IBM Plex Sans (OFL) | Interface text |
+
+The stylesheet sets every property above except `--ak-font` on `.ak-viewer` itself, so a value set on an ancestor such as `body` does not reach the viewer. Set those on `.ak-viewer` in a rule that comes after the package stylesheet, for example `.ak-viewer { --ak-accent: #0b6e4f; }`. `--ak-font` is only read, with the default above as its fallback, so it works on `.ak-viewer` or on any ancestor, for example `body { --ak-font: Inter, sans-serif; }`. The genome browser carries the properties of `src/tokens.json` on `.ak-browser`, with `--ak-control` at 28 px, and has no `--ak-feature`, `--ak-scrollbar` or `--ak-text-xl`; see [Appearance](genome-browser.md#appearance).
 
 A host that sets a color property in its own rule must set it for the dark theme as well, for example under `.ak-viewer[data-theme=dark]`.
 

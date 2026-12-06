@@ -1,4 +1,4 @@
-// Packs @nuin/genome-canvas and @nuin/synteny-canvas, installs each tarball alone into a temp consumer (no @nuin/msa-canvas), and checks declarations, bundler builds, SSR imports, require(), the global bundle and the prep bin. Run after `npm run build`.
+// Packs @nuin/genome-canvas, @nuin/synteny-canvas and @nuin/genome-browser, installs each tarball alone into a temp consumer (no @nuin/msa-canvas), and checks declarations, bundler builds, SSR imports, require(), the global bundle and the prep bin. Run after `npm run build`.
 import { mkdtemp,writeFile,mkdir,readFile,symlink,realpath,readdir } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,6 +32,29 @@ if(await renderVue(createSSRApp(()=>h(V,{class:'host'})))!=='<div class="host"><
 if(typeof E!=='function'||typeof customElements!=='undefined')throw Error('Genome element import is not SSR-safe');`,
     worker:'genome-worker',global:{file:'genome-canvas.global.js',name:'MsaGenome',tag:'msa-genome',api:'createGenomeViewer',el:'MsaGenomeElement',cls:'.ak-genome'},define:'msa-genome',required:['dist/svelte/GenomeViewer.svelte','dist/svelte/GenomeViewer.svelte.d.ts']
   },
+  'genome-browser':{
+    types:`import { createBrowser, type BrowserConfig, type GenomeBrowser } from '@nuin/genome-browser';
+import { GenomeBrowser as BrowserReact, type BrowserProps } from '@nuin/genome-browser/react';
+import { genomeBrowser } from '@nuin/genome-browser/svelte';
+import BrowserSvelte from '@nuin/genome-browser/svelte/GenomeBrowser.svelte';
+import { GenomeBrowser as BrowserVue } from '@nuin/genome-browser/vue';
+import { MsaBrowserElement } from '@nuin/genome-browser/element';
+import { BamFile, BigWig, type ReadBatch } from '@nuin/genome-browser/formats';
+const config:BrowserConfig={worker:false,assembly:{chromSizes:'https://x.test/sizes'},tracks:['https://x.test/a.bam'],locus:'chr1:1-100'};
+const props:BrowserProps={config,locus:'chr1:1-50',onLocus:locus=>{const n:number=locus.start;return n;}};
+const el:MsaBrowserElement=document.createElement('msa-browser');el.config=config;el.locus='chr1:1-10';
+el.addEventListener('browser-locus',event=>{const n:number=event.detail.start;return n;});
+const made:Promise<GenomeBrowser>=createBrowser(el,config);
+const readers:[typeof BamFile,typeof BigWig,ReadBatch|undefined]=[BamFile,BigWig,undefined];
+export { BrowserReact, genomeBrowser, BrowserSvelte, BrowserVue, made, props, readers };`,
+    app:`import {createRoot} from 'react-dom/client';import {GenomeBrowser} from '@nuin/genome-browser/react';import '@nuin/genome-browser/element';import {mount} from 'svelte';import BrowserSvelte from '@nuin/genome-browser/svelte/GenomeBrowser.svelte';import {createApp,h} from 'vue';import {GenomeBrowser as BrowserVue} from '@nuin/genome-browser/vue';import '@nuin/genome-browser/style.css';const o={worker:false,assembly:{chromSizes:'https://x.test/sizes'}};createRoot(document.getElementById('app')!).render(<GenomeBrowser config={o}/>);mount(BrowserSvelte,{target:document.body,props:{config:o}});createApp(()=>h(BrowserVue,{config:o})).mount(document.body.appendChild(document.createElement('div')));document.body.append(document.createElement('msa-browser'));`,
+    svelteApp:`<script>import GenomeBrowser from '@nuin/genome-browser/svelte/GenomeBrowser.svelte';</script><GenomeBrowser config={{worker:false}}/>`,
+    ssr:`const core=await import('@nuin/genome-browser'),{GenomeBrowser:R}=await import('@nuin/genome-browser/react'),{genomeBrowser:action}=await import('@nuin/genome-browser/svelte'),{GenomeBrowser:V}=await import('@nuin/genome-browser/vue'),{MsaBrowserElement:E}=await import('@nuin/genome-browser/element'),formats=await import('@nuin/genome-browser/formats');
+if(!renderToString(createElement(R,{})).includes('<div')||typeof action!=='function'||typeof core.createBrowser!=='function'||typeof formats.BamFile!=='function')throw Error('Browser SSR failed');
+if(await renderVue(createSSRApp(()=>h(V,{class:'host'})))!=='<div class="host"></div>')throw Error('Browser Vue SSR failed');
+if(typeof E!=='function'||typeof customElements!=='undefined')throw Error('Browser element import is not SSR-safe');`,
+    worker:'browser-worker',global:{file:'genome-browser.global.js',name:'MsaBrowser',tag:'msa-browser',api:'createBrowser',el:'MsaBrowserElement',cls:'.ak-browser',prop:'config',init:`{worker:false,assembly:{chromSizes:'https://x.test/sizes'},locus:'chr1:1-100'}`},define:'msa-browser',required:['dist/svelte/GenomeBrowser.svelte','dist/svelte/GenomeBrowser.svelte.d.ts']
+  },
   'synteny-canvas':{
     types:`import { createSyntenyViewer, type SyntenyLoad, type SyntenyViewerOptions } from '@nuin/synteny-canvas';
 import { SyntenyViewer as SyntenyReact } from '@nuin/synteny-canvas/react';
@@ -58,7 +81,7 @@ const forbidden=/(?:\.map$|^src\/|^tests?\/|fixtures|^scripts\/|^demo\/|^python\
 const peerNames=['react','react-dom','svelte','vue'];
 const peers=Object.fromEntries(peerNames.map(name=>[name,JSON.parse(readFileSync(resolve('node_modules',name,'package.json'),'utf8')).version]));
 const paf='q1\t100\t0\t80\t+\tt1\t100\t0\t80\t70\t80\t60\tcg:Z:40=1X39=\n'+'q1\t100\t0\t80\t-\tt1\t100\t10\t90\t70\t80\t60\tcg:Z:80=\n';
-for(const [name,spec] of Object.entries(specs)){
+for(const [name,spec] of Object.entries(specs).filter(([name])=>!process.argv[2]||name===process.argv[2])){
   const tmp=await realpath(await mkdtemp(join(tmpdir(),`alignment-kit-${name}-`))),pkgSrc=resolve('packages',name),manifest=JSON.parse(readFileSync(join(pkgSrc,'package.json'),'utf8')),scope=`@nuin/${name}`;
   const packed=JSON.parse(execFileSync('npm',['pack','--ignore-scripts','--json','--cache',join(tmp,'cache'),'--pack-destination',tmp,'--logs-dir',join(tmp,'logs')],{cwd:pkgSrc,encoding:'utf8'}));
   const tgz=join(tmp,packed[0].filename),contents=packed[0].files.map(file=>file.path);
@@ -67,6 +90,7 @@ for(const [name,spec] of Object.entries(specs)){
   for(const required of [...exportsFiles,'package.json','README.md','LICENSE','dist/fonts/IBMPlex-LICENSE.txt',...spec.required,...Object.values(manifest.bin??{}).map(file=>file.replace(/^\.\//,''))])assert.ok(contents.includes(required),`${scope} archive lacks ${required}`);
   assert.deepEqual(contents.filter(path=>forbidden.test(path)),[],`${scope} archive holds development files`);
   assert.deepEqual(contents.filter(path=>!/^(?:dist\/|bin\/|package\.json$|README\.md$|LICENSE$)/.test(path)),[],`${scope} archive holds files outside dist, bin and the manifest`);
+  for(const file of contents.filter(path=>/^dist\/.*\.js$/.test(path)))assert.ok(!/\beval\(|new Function\b/.test(readFileSync(join(pkgSrc,file),'utf8')),`${scope} ${file} holds eval( or new Function`);
   await writeFile(join(tmp,'package.json'),JSON.stringify({private:true,type:'module',dependencies:{[scope]:`file:${tgz}`,...peers}}));
   const dir=join(tmp,'node_modules',scope);await mkdir(dir,{recursive:true});
   execFileSync('tar',['-xzf',tgz,'--strip-components=1','-C',dir]);
@@ -103,9 +127,9 @@ console.log('${scope}: server imports pass');`;
   // The global bundle from a plain HTML file. jsdom has no ResizeObserver, canvas or Worker, so the page runs worker: false.
   const g=spec.global,globalJs=await readFile(join(dir,'dist',g.file),'utf8');
   assert.ok(!globalJs.includes('import.meta')&&globalJs.includes('createObjectURL(new Blob(['),`${g.file} must inline its worker and hold no import.meta`);
-  await writeFile(join(tmp,'global.html'),`<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="./node_modules/${scope}/dist/style.css"><script src="./node_modules/${scope}/dist/${g.file}"></script></head><body><${g.tag} id="viewer"></${g.tag}><script>document.getElementById('viewer').options={worker:false};</script></body></html>`);
-  const page=await JSDOM.fromFile(join(tmp,'global.html'),{url:pathToFileURL(join(tmp,'global.html')).href,runScripts:'dangerously',resources:'usable',pretendToBeVisual:true,beforeParse(window){window.ResizeObserver=class{observe(){}disconnect(){}};window.HTMLCanvasElement.prototype.getContext=()=>null;}});
-  await new Promise(done=>page.window.addEventListener('load',done));
+  await writeFile(join(tmp,'global.html'),`<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="./node_modules/${scope}/dist/style.css"><script src="./node_modules/${scope}/dist/${g.file}"></script></head><body><${g.tag} id="viewer"></${g.tag}><script>document.getElementById('viewer').${g.prop??'options'}=${g.init??'{worker:false}'};</script></body></html>`);
+  const page=await JSDOM.fromFile(join(tmp,'global.html'),{url:pathToFileURL(join(tmp,'global.html')).href,runScripts:'dangerously',resources:'usable',pretendToBeVisual:true,beforeParse(window){window.ResizeObserver=class{observe(){}disconnect(){}};window.TextDecoder??=TextDecoder;window.fetch??=async()=>new Response('chr1\t1000\n');window.TextEncoder??=TextEncoder;window.HTMLCanvasElement.prototype.getContext=()=>null;}});
+  await new Promise(done=>page.window.addEventListener('load',done));await new Promise(done=>setTimeout(done,g.init?500:0));
   assert.equal(typeof page.window[g.name]?.[g.api],'function',`${g.file} did not set window.${g.name}`);
   assert.equal(page.window.customElements.get(g.tag),page.window[g.name][g.el],`${g.file} did not define <${g.tag}>`);
   assert.ok(page.window.document.getElementById('viewer').querySelector(g.cls),`<${g.tag}> did not mount from the global bundle`);page.window.close();

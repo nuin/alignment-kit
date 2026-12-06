@@ -1,0 +1,97 @@
+import type {BedRecord} from '../formats/bed';
+import type {Feature} from '../formats/gff';
+import type {VcfRecord} from '../formats/vcf';
+import {copier,h,icon,num} from './dom';
+type Res=Record<string,unknown>;
+type Fe=Feature|BedRecord;
+/** What the panel needs of the item and the page around it. `contig` is the assembly's name for the item's contig; `file` the name of the track's file. */
+export interface DetailFor{name:string;what:'feature'|'variant'|'read';kind:string;contig:string;file:string;start:number;end:number;canonical(name:string):string|undefined}
+export interface DetailHooks{
+  close():void;
+  /** Zoom to the extent of the item. */
+  zoom():void;
+  /** Move the view to a position of a contig of the assembly. */
+  jump(contig:string,pos:number):void;
+  /** Draw the whole feature into a canvas of the glyph row. */
+  glyph(canvas:HTMLCanvasElement,f:Fe):void;
+}
+const mono=(t:string)=>h('code','',undefined,t);
+const dl=(rows:[string|Node,string|Node][])=>h('dl','ak-dl',undefined,...rows.flatMap(([k,v])=>[h('dt','',undefined,k),h('dd','',undefined,v)]));
+const section=(title:string,...kids:Node[])=>h('div','',undefined,h('p','gb:text-muted gb:pb-1',undefined,title),...kids);
+const table=(head:string[],rows:(string|Node)[][])=>h('table','ak-table',undefined,h('thead','',undefined,h('tr','',undefined,...head.map(x=>h('th','',undefined,x)))),h('tbody','',undefined,...rows.map(r=>h('tr','',undefined,...r.map(c=>h('td','',undefined,c))))));
+const where=(c:string,s:number,e:number)=>`${c}:${num(s)}${e>s?'-'+num(e):''}`;
+const strandText=(s:number)=>s>0?'plus strand':s<0?'minus strand':'';
+// SAMv1 1.4, the FLAG bits from 0x1 up, as the host names them.
+const FLAGS=['paired','proper pair','unmapped','mate unmapped','reverse strand','mate reverse strand','first in pair','second in pair','secondary','QC fail','duplicate','supplementary'];
+/** The length of a read from its CIGAR: the operations that consume the read. */
+const readLength=(cigar:string,span:number)=>{let n=0,any=false;for(const [,k,op] of cigar.matchAll(/(\d+)([MIDNSHP=X])/g)){any=true;if('MIS=X'.includes(op))n+=+k;}return any?n:span;};
+/** The detail panel of UI spec section 4: header, then a field list that scrolls. */
+export class DetailPanel{
+  readonly el:HTMLElement;
+  private title=h('div','gb:semibold gb:text-lg gb:truncate',{role:'heading','aria-level':2});private subtitle=h('p','gb:text-muted');
+  private glyph=h('div','gb:relative gb:h-[18px]');private body=h('div','gb:px-3 gb:py-2.5 gb:overflow-auto gb:min-h-0 gb:flex gb:flex-col gb:gap-3',{tabindex:0,role:'group'});
+  private zoom=h('button','ak-btn',{type:'button','data-variant':'outline'});private copy=h('button','ak-btn',{type:'button','data-variant':'outline'},icon('copy',14),'Copy location');
+  private status=h('p','gb:text-xs gb:text-muted',{role:'status'});private locus='';private cp=copier(this.status,on=>{this.status.textContent=on?'Copied':'';});
+  constructor(private hk:DetailHooks){
+    const x=h('button','ak-btn gb:-mr-1',{type:'button','data-icon':true,'aria-label':'Close detail'},icon('x',14));x.addEventListener('click',()=>hk.close());
+    this.zoom.addEventListener('click',()=>hk.zoom());this.copy.addEventListener('click',()=>this.cp.copy(this.locus));
+    this.el=h('aside','ak-detail',{'aria-label':'Detail'},h('span','ak-grab'),
+      h('div','gb:flex gb:flex-col gb:gap-2 gb:px-3 gb:pt-2.5 gb:pb-3 gb:bd-b',undefined,
+        h('div','gb:flex gb:items-start gb:gap-2',undefined,h('div','gb:flex-1 gb:min-w-0',undefined,this.title,this.subtitle),x),this.glyph,
+        h('div','gb:flex gb:gap-1.5',undefined,this.zoom,this.copy),this.status),this.body);
+  }
+  /** Stops the timer of Copy location. */
+  dispose():void{this.cp.dispose();}
+  /** Shows the name of the item at once and clears the rest, until the file text arrives. */
+  loading(f:DetailFor):void{
+    this.begin(f);this.subtitle.textContent=f.kind;this.body.replaceChildren(h('p','gb:text-muted',undefined,'Loading'));
+  }
+  /** A line in place of the field list. */
+  message(text:string):void{this.body.replaceChildren(h('p','gb:text-muted',undefined,text));}
+  private begin(f:DetailFor):void{
+    this.title.textContent=f.name;this.subtitle.textContent='';this.glyph.replaceChildren();this.status.textContent='';
+    this.locus=`${f.contig}:${num(f.start+1)}-${num(f.end)}`;this.body.setAttribute('aria-label',`Fields of ${f.name}`);
+    this.zoom.replaceChildren(icon('target',14),`Zoom to ${f.what}`);this.el.setAttribute('aria-label',`${f.what[0].toUpperCase()+f.what.slice(1)} detail`);
+  }
+  /** Shows what the worker read back: `{kind:'feature'|'variant'|'alignment',...}`. */
+  fill(f:DetailFor,r:Res):void{
+    this.begin(f);const k=r.kind;
+    if(k==='feature')this.feature(f,r.feature as Fe);else if(k==='variant')this.variant(f,r.record as VcfRecord,r.info as Record<string,string>);else if(k==='alignment')this.read(f,r);
+    else this.message('No details found for this item.');
+  }
+  private link(f:DetailFor,contig:string,pos:number):Node{
+    const c=f.canonical(contig);if(c===undefined)return document.createTextNode(`${contig}:${num(pos)}`);
+    const a=h('a','',{href:'#'},`${c}:${num(pos)}`);a.addEventListener('click',e=>{e.preventDefault();this.hk.jump(c,pos);});return a;
+  }
+  private feature(f:DetailFor,x:Fe):void{
+    const gff='id' in x,strand=strandText(x.strand),parent=gff?(x.attrs.Parent??'').split(',')[0]:'';
+    const of=!parent?'':parent.startsWith('gene:')||/(RNA|transcript)$/i.test(gff?x.type:'')?`of gene ${parent.replace(/^gene:/,'')}`:`of ${parent}`;
+    this.subtitle.textContent=[gff?x.type:'feature',of].filter(Boolean).join(' ')+(strand?`, ${strand}`:'');
+    const kids=gff?x.children:[],cds=kids.filter(c=>c.type==='CDS'),rows:[string,string|Node][]=[['Location',this.locus],['Length',`${num(x.end-x.start)} bp`]];
+    if(cds.length)rows.push(['CDS',`${cds.length} part${cds.length===1?'':'s'}, ${num(cds.reduce((a,c)=>a+c.end-c.start,0))} bp`]);
+    const out:Node[]=[dl(rows)];
+    if(kids.length)out.push(section(`Children, all ${num(kids.length)}`,table(['Type','Start','End','bp'],kids.map(c=>[c.type,num(c.start+1),num(c.end),num(c.end-c.start)]))));
+    const at:[string,string][]=gff?Object.entries(x.attrs):[...(x.score!==undefined?[['score',String(x.score)] as [string,string]]:[]),...(x.color?[['color',x.color] as [string,string]]:[]),...Object.entries(x.extra)];
+    if(at.length)out.push(section(`Attributes, as given in ${f.file}`,dl(at.map(([a,b])=>[mono(a),mono(b)]))));
+    this.body.replaceChildren(...out);
+    const d=h('canvas','gb:absolute gb:left-0 gb:top-0',{'aria-hidden':'true'}) as HTMLCanvasElement;this.glyph.append(d);this.hk.glyph(d,x);
+  }
+  private variant(f:DetailFor,r:VcfRecord,info:Record<string,string>):void{
+    this.subtitle.textContent=`${r.cls}, ${r.ref} to ${r.alt.join(',')||'.'}`;
+    const rows:[string,string|Node][]=[['Location',where(f.contig,r.start+1,r.end)],['ID',r.id||'.'],['QUAL',r.qual===null?'.':String(r.qual)],['FILTER',r.filter||'.']];
+    if(r.mate)rows.push(['Mate',this.link(f,r.mate.contig,r.mate.pos)]);
+    const out:Node[]=[dl(rows)],keys=Object.keys(r.info);
+    if(keys.length)out.push(section(`INFO, as given in ${f.file}`,table(['Key','Value','Description'],keys.map(k=>[mono(k),r.info[k]===true?'true':String(r.info[k]),info?.[k]??'']))));
+    if(r.samples)out.push(section('Samples, as given',h('p','gb:font-mono gb:text-xs gb:whitespace-pre gb:overflow-x-auto',{tabindex:0,role:'group','aria-label':'Samples'},r.samples.replace(/\t/g,'  '))));
+    this.body.replaceChildren(...out);
+  }
+  private read(f:DetailFor,r:Res):void{
+    const flag=Number(r.flag),span=Number(r.end)-Number(r.start),cigar=String(r.cigar||''),mate=r.mate as {contig:string;pos:number}|null;
+    this.subtitle.textContent=`${num(readLength(cigar,span))} bp read, ${flag&16?'minus':'plus'} strand`;
+    const words=FLAGS.filter((_,i)=>flag>>i&1).join(', ');
+    const rows:[string,string|Node][]=[['Position',where(f.contig,Number(r.start)+1,Number(r.end))],['MAPQ',String(r.mapq)],['CIGAR',cigar||'*'],['Flag',`${words||'none'} (${flag})`],['Mate',mate?this.link(f,mate.contig,mate.pos):'none']];
+    const out:Node[]=[dl(rows)];
+    if(r.tags)out.push(section(`Tags, as given in ${f.file}`,h('p','gb:font-mono gb:text-xs gb:whitespace-pre-wrap gb:break-all',undefined,String(r.tags))));
+    this.body.replaceChildren(...out);
+  }
+}

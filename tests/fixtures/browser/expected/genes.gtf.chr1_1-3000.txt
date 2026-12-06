@@ -1,0 +1,14 @@
+chr1	synth	exon	500	800	.	+	.	gene_id "chr1g0"; transcript_id "t1"; gene_name "GENE1_0";
+chr1	synth	exon	500	800	.	+	.	gene_id "chr1g0"; transcript_id "t2"; gene_name "GENE1_0";
+chr1	synth	CDS	550	800	.	+	0	gene_id "chr1g0"; transcript_id "t1"; gene_name "GENE1_0";
+chr1	synth	start_codon	550	552	.	+	0	gene_id "chr1g0"; transcript_id "t1"; gene_name "GENE1_0";
+chr1	synth	CDS	600	800	.	+	0	gene_id "chr1g0"; transcript_id "t2"; gene_name "GENE1_0";
+chr1	synth	start_codon	600	602	.	+	0	gene_id "chr1g0"; transcript_id "t2"; gene_name "GENE1_0";
+chr1	synth	exon	1100	1400	.	+	.	gene_id "chr1g0"; transcript_id "t1"; gene_name "GENE1_0";
+chr1	synth	CDS	1100	1400	.	+	1	gene_id "chr1g0"; transcript_id "t1"; gene_name "GENE1_0";
+chr1	synth	exon	1300	1500	.	+	.	gene_id "chr1g0"; transcript_id "t2"; gene_name "GENE1_0";
+chr1	synth	CDS	1300	1500	.	+	0	gene_id "chr1g0"; transcript_id "t2"; gene_name "GENE1_0";
+chr1	synth	stop_codon	1498	1500	.	+	0	gene_id "chr1g0"; transcript_id "t2"; gene_name "GENE1_0";
+chr1	synth	exon	1700	2000	.	+	.	gene_id "chr1g0"; transcript_id "t1"; gene_name "GENE1_0";
+chr1	synth	CDS	1700	1900	.	+	0	gene_id "chr1g0"; transcript_id "t1"; gene_name "GENE1_0";
+chr1	synth	stop_codon	1898	1900	.	+	0	gene_id "chr1g0"; transcript_id "t1"; gene_name "GENE1_0";

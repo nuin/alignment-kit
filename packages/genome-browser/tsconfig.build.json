@@ -1,0 +1,21 @@
+{
+ "extends": "../../tsconfig.json",
+ "compilerOptions": {
+  "noEmit": false,
+  "declaration": true,
+  "emitDeclarationOnly": true,
+  "outDir": "dist",
+  "rootDir": "../../src",
+  "types": [],
+  "allowJs": false
+ },
+ "include": [],
+ "files": [
+  "../../src/genome-browser.ts",
+  "../../src/genome-browser-react.tsx",
+  "../../src/genome-browser-svelte.ts",
+  "../../src/genome-browser-vue.ts",
+  "../../src/genome-browser-element.ts",
+  "../../src/formats.ts"
+ ]
+}

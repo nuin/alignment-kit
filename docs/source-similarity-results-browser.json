@@ -1,0 +1,245 @@
+{
+ "date": "2026-12-06",
+ "method": {
+  "exactMinimumTokens": 20,
+  "normalizedMinimumTokens": 40,
+  "scope": "all of src/ against each corpus"
+ },
+ "local": {
+  "files": 215,
+  "tokens": 168450
+ },
+ "corpora": [
+  {
+   "name": "igv.js",
+   "url": "https://github.com/igvteam/igv.js",
+   "revision": "42bc9378d927947bdfebdf5cae0274882292648b",
+   "sourceDirs": [
+    "js"
+   ],
+   "files": 277,
+   "tokens": 192455,
+   "byteIdenticalFiles": 0,
+   "exact": {
+    "matches": 0,
+    "longest": 0,
+    "localSpans": []
+   },
+   "normalized": {
+    "matches": 3104,
+    "longest": 167,
+    "distinctLocalSpans": 44
+   }
+  },
+  {
+   "name": "jbrowse-components",
+   "url": "https://github.com/GMOD/jbrowse-components",
+   "revision": "e9adbaf303bd8d018e680d9b2fff508c3cafae41",
+   "sourceDirs": [
+    "packages",
+    "plugins"
+   ],
+   "files": 6569,
+   "tokens": 3603548,
+   "byteIdenticalFiles": 0,
+   "exact": {
+    "matches": 14,
+    "longest": 88,
+    "localSpans": [
+     {
+      "span": "src/variants.ts:21-21",
+      "tokens": 88
+     },
+     {
+      "span": "src/config.ts:12-12",
+      "tokens": 32
+     },
+     {
+      "span": "src/analysis.ts:87-87",
+      "tokens": 25
+     },
+     {
+      "span": "src/export.ts:129-130",
+      "tokens": 23
+     },
+     {
+      "span": "src/annotation-export.ts:3-3",
+      "tokens": 22
+     },
+     {
+      "span": "src/genome/tabix.ts:8-8",
+      "tokens": 21
+     },
+     {
+      "span": "src/synteny/msa.ts:31-31",
+      "tokens": 21
+     },
+     {
+      "span": "src/synteny/syn.ts:18-18",
+      "tokens": 21
+     },
+     {
+      "span": "src/viewer/data.ts:31-31",
+      "tokens": 21
+     },
+     {
+      "span": "src/synteny/detail.ts:3-3",
+      "tokens": 20
+     }
+    ]
+   },
+   "normalized": {
+    "matches": 10266,
+    "longest": 168,
+    "distinctLocalSpans": 80
+   }
+  },
+  {
+   "name": "bam-js",
+   "url": "https://github.com/GMOD/bam-js",
+   "revision": "98645a157ad59118075f1977b7262450f85233b8",
+   "sourceDirs": [
+    "src"
+   ],
+   "files": 18,
+   "tokens": 12819,
+   "byteIdenticalFiles": 0,
+   "exact": {
+    "matches": 0,
+    "longest": 0,
+    "localSpans": []
+   },
+   "normalized": {
+    "matches": 0,
+    "longest": 0,
+    "distinctLocalSpans": 0
+   }
+  },
+  {
+   "name": "bbi-js",
+   "url": "https://github.com/GMOD/bbi-js",
+   "revision": "fb0544a9f53d7fe3e5fad28496775d4a30d2b568",
+   "sourceDirs": [
+    "src"
+   ],
+   "files": 12,
+   "tokens": 7148,
+   "byteIdenticalFiles": 0,
+   "exact": {
+    "matches": 0,
+    "longest": 0,
+    "localSpans": []
+   },
+   "normalized": {
+    "matches": 0,
+    "longest": 0,
+    "distinctLocalSpans": 0
+   }
+  },
+  {
+   "name": "cram-js",
+   "url": "https://github.com/GMOD/cram-js",
+   "revision": "7b065ef64ac136347247418ae4c33e515caf0d96",
+   "sourceDirs": [
+    "src"
+   ],
+   "files": 53,
+   "tokens": 31486,
+   "byteIdenticalFiles": 0,
+   "exact": {
+    "matches": 0,
+    "longest": 0,
+    "localSpans": []
+   },
+   "normalized": {
+    "matches": 312,
+    "longest": 113,
+    "distinctLocalSpans": 37
+   }
+  },
+  {
+   "name": "tabix-js",
+   "url": "https://github.com/GMOD/tabix-js",
+   "revision": "ad6fbb446a74e1ea04006cd277bce7d771d98637",
+   "sourceDirs": [
+    "src"
+   ],
+   "files": 9,
+   "tokens": 4433,
+   "byteIdenticalFiles": 0,
+   "exact": {
+    "matches": 0,
+    "longest": 0,
+    "localSpans": []
+   },
+   "normalized": {
+    "matches": 0,
+    "longest": 0,
+    "distinctLocalSpans": 0
+   }
+  },
+  {
+   "name": "twobit-js",
+   "url": "https://github.com/GMOD/twobit-js",
+   "revision": "3c446a8a260a22f4f821a1564bab2873f432230d",
+   "sourceDirs": [
+    "src"
+   ],
+   "files": 2,
+   "tokens": 690,
+   "byteIdenticalFiles": 0,
+   "exact": {
+    "matches": 0,
+    "longest": 0,
+    "localSpans": []
+   },
+   "normalized": {
+    "matches": 0,
+    "longest": 0,
+    "distinctLocalSpans": 0
+   }
+  },
+  {
+   "name": "indexedfasta",
+   "url": "https://github.com/GMOD/indexedfasta-js",
+   "revision": "52e2aaa7ae28d81002c210000d4e3041e593af58",
+   "sourceDirs": [
+    "src"
+   ],
+   "files": 4,
+   "tokens": 928,
+   "byteIdenticalFiles": 0,
+   "exact": {
+    "matches": 0,
+    "longest": 0,
+    "localSpans": []
+   },
+   "normalized": {
+    "matches": 0,
+    "longest": 0,
+    "distinctLocalSpans": 0
+   }
+  },
+  {
+   "name": "bgzf-filehandle",
+   "url": "https://github.com/GMOD/bgzf-filehandle",
+   "revision": "f261db53c03f5a57a6abb044dc98857f0d9f0835",
+   "sourceDirs": [
+    "src"
+   ],
+   "files": 14,
+   "tokens": 7415,
+   "byteIdenticalFiles": 0,
+   "exact": {
+    "matches": 0,
+    "longest": 0,
+    "localSpans": []
+   },
+   "normalized": {
+    "matches": 0,
+    "longest": 0,
+    "distinctLocalSpans": 0
+   }
+  }
+ ]
+}

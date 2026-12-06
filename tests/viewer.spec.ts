@@ -47,3 +47,12 @@ test('filter and theme are usable at narrow widths',async({page})=>{
   await expect(page.locator('.ak-viewer')).toHaveAttribute('data-theme','dark');
   await page.screenshot({path:'test-results/viewer-narrow.png',fullPage:true});
 });
+
+test('the viewer takes --ak-font from an ancestor and falls back to Alignment Sans',async({page})=>{
+  await page.goto(process.env.AK_STATIC_PREVIEW?'file://'+resolve('.preview/index.html'):'/');
+  const v=page.locator('.ak-viewer').first();await expect(v).toBeVisible();
+  const font=()=>v.evaluate(e=>getComputedStyle(e).fontFamily);
+  expect(await font()).toContain('Alignment Sans');
+  await page.evaluate(()=>document.body.style.setProperty('--ak-font','"Courier New",monospace'));
+  expect(await font()).toBe('"Courier New", monospace');
+});

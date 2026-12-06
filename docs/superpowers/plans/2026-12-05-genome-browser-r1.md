@@ -26,10 +26,10 @@
 - Imports are SSR-safe: no DOM access at module load.
 - Every fetch uses `redirect: 'manual'`. `fetchInit` goes only to the page origin and `allowOrigins`.
 - The URL hash never holds URLs or file names.
-- Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain-file cap 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 ops, per query 256 MiB decompressed and 1,000,000 records, tree depth 64, tree nodes 1,000,000.
+- Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain-file cap 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 ops, per query 256 MiB decompressed and 1,000,000 records, BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000.
 - Defaults: visibility window 5 Mb features, 1 Mb variants, 30 kb alignments. Density above 5,000 items. Downsampling 100 reads per 100 bp bucket. Allele color at non-reference fraction 0.2 or more. Read rows 10, 4, then 1 px. Max zoom 20 px per base.
 - UI: `docs/superpowers/specs/2026-12-06-genome-browser-ui.md` (the UI spec) fixes tokens, classes, components, copy and the keyboard map. Where it and this plan differ on appearance, the UI spec wins.
-- CSS: `src/browser/style.css` is the Tailwind v4 input from UI spec section 2. Utilities use `prefix(gb)`. No Preflight. Every compiled selector starts with `.ak-browser`. The output has no `@property`, `@layer`, `:root`, `--tw-`, `color-mix` or `&`. The compiled CSS is at most 14,336 bytes gzip. `src/style.css` does not change.
+- CSS: `src/browser/style.css` is the Tailwind v4 input from UI spec section 2. Utilities use `prefix(gb)`. No Preflight. Every compiled selector starts with `.ak-browser`. The output has no `@property`, `@layer`, `:root`, `--tw-`, `color-mix` or `&`. The compiled CSS is at most 14,336 bytes gzip. `src/style.css` changes only in Task 15, which moves the family tokens to `src/tokens.json`.
 - Theme and pointer: the root carries `data-theme` (`auto`, `light`, `dark`) and `data-pointer` (`fine`, `coarse`). Controls are 28 px, and 44 px when coarse. The smallest UI text is 11 px.
 - `BrowserTrackError.fix` holds the instruction on line 1 and the command on the following lines. The error row splits it at the first newline.
 - Mismatches under 1 px per base (UI spec ruling): a pixel of a read row with one mismatch base draws in that base color; with 2 or more different bases it draws in `--ak-mismatch`.
@@ -191,7 +191,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 
 - [ ] **Step 1: Write the failing tests.**
   - `header refs match samtools view -H` (`@SQ` names and lengths).
-  - `reads match samtools view` with BAI and with CSI: for `read('chr1',5000,6000)`, the rows QNAME, FLAG, RNAME, POS, MAPQ, CIGAR, RNEXT, PNEXT, TLEN, SEQ equal `expected/view-chr1-5001-6000.sam`.
+  - `reads match samtools view` with BAI and with CSI: for `read('chr1',5000,6000)`, the rows QNAME, FLAG, RNAME, POS, MAPQ, CIGAR, RNEXT, PNEXT, TLEN, SEQ equal `expected/reads.chr1_5001-6000.txt`.
   - `rejects a record above 16 MiB` and `rejects more than 1,000,000 CIGAR ops` with `code==='format'` and the byte offset in the message.
   - `stops at the record budget`: `budget.records=10` gives `n===10` and `truncated===true`.
   - `tagsText gives tags as text` (`NM:i:2`, `MD:Z:...`).
@@ -229,6 +229,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `GffReader builds three levels`, `places an exon with two parents under both`, `joins split CDS lines into one feature with 3 parts`, `breaks a Parent cycle without throwing`.
   - `GTF groups by transcript_id, then builds genes by gene_id`.
 - [ ] **Step 2: Run.** Expected: FAIL.
+- Plan rulings from Task 6 review: `TabixOptions` adds `format?:'vcf'|'bed'|'gff'`; `vcfSpan` and `VcfHeader` are exported; a contig missing from the file throws `contig`; `END` applies to any VCF record, not only symbolic ones; Task 7 exports `VariantClass` from `src/formats.ts` (knip flags it until then).
 - [ ] **Step 3: Implement.** Spans: `start=POS-1`, `end=POS-1+len(REF)`, symbolic ALT uses `END`, then `|SVLEN|+POS` for DEL, DUP, INV and CNV.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `Add tabix text, VCF, GFF3, GTF and bedGraph readers`.
@@ -299,10 +300,10 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `interface Coverage{start:number;depth:Uint32Array;counts:Uint32Array;allele:Uint8Array}` (`counts` is 4 per position for A, C, G, T; `allele` holds the base code 1 to 4 when the non-reference fraction is 0.2 or more, else 0).
   - `coverage(b:ReadBatch,keep:Uint32Array,start:number,end:number,ref?:string):Coverage`.
   - `downsample(b:ReadBatch,keep:Uint32Array,bucket=100,max=100):Uint32Array` (stable by FNV of the read name).
-  - `interface ReadLayout{idx:Uint32Array;row:Int32Array;rows:number;mm:{read:Uint32Array;pos:Int32Array;base:Uint8Array};ins:{read:Uint32Array;pos:Int32Array;len:Int32Array};del:{read:Uint32Array;pos:Int32Array;len:Int32Array};clip:{read:Uint32Array;pos:Int32Array;len:Int32Array}}`.
+  - `interface ReadLayout{idx:Uint32Array;row:Int32Array;rows:number;mm:{read:Uint32Array;pos:Int32Array;base:Uint8Array};ins:{read:Uint32Array;pos:Int32Array;len:Int32Array};del:{read:Uint32Array;pos:Int32Array;len:Int32Array};clip:{read:Uint32Array;pos:Int32Array;len:Int32Array};skip?:{read:Uint32Array;pos:Int32Array;len:Int32Array}}` (`skip` holds CIGAR N operations; `layoutReads` always sets it; the `read` arrays index `idx`).
   - `layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,refStart:number,sort?:{by:'base'|'strand'|'mapq';at:number}):ReadLayout`.
   - `rowFit(rows:number,avail:number):{px:10|4|1;hidden:number}`.
-  - `layoutFeatures(f:Feature[]|BedRecord[],cache:Map<string,number>,mode:'expanded'|'collapsed'):Int32Array` (cache key: `Feature.id`, or `${contig}:${start}:${end}:${name}` for a `BedRecord`); `density(starts:Int32Array,ends:Int32Array,start:number,end:number,bins:number):Float32Array`; `chooseMode(count:number,rows:number,fitRows:number,mode:string):'expanded'|'collapsed'|'density'`.
+  - `layoutFeatures(f:Feature[]|BedRecord[],cache:Map<string,number>,mode:'expanded'|'collapsed'):Int32Array` (cache key: `Feature.id`, or `${contig}:${start}:${end}:${name??''}` for a `BedRecord`; a list of more than 5,000 features returns row 0 for all and leaves the cache alone); `density(starts:Int32Array,ends:Int32Array,start:number,end:number,bins:number):Float32Array`; `chooseMode(count:number,rows:number,fitRows:number,mode:string):'expanded'|'collapsed'|'density'`.
   - `variantArrays(r:VcfRecord[]):{start:Int32Array;end:Int32Array;cls:Uint8Array}`.
   - `summarize(s:SignalBins,start:number,end:number,width:number,how:'mean'|'max'|'min'):Float32Array` (NaN where no data).
   - In `src/browser/data/types.ts`: `type TrackData=AlignmentData|FeatureData|VariantData|SignalData|SequenceData`, each with `{type;start;end;truncated:boolean}` plus the arrays above; `AlignmentData` carries `cov:Coverage`, `layout:ReadLayout`, `batch:ReadBatch`; `SequenceData` carries `seq:string`.
@@ -331,11 +332,13 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 **Interfaces:**
 - Consumes: Tasks 3 to 9, including Task 9 `TrackData`.
 - Produces:
-  - `interface FetchJob{track:string;contig:string;start:number;end:number;bpPerPx:number;options:TrackConfig}` (0-based half-open, already padded).
+  - `interface FetchJob{track:string;contig:string;start:number;end:number;bpPerPx:number;options:TrackConfig;center?:number}` (0-based half-open, already padded; `center` is the position alignment rows sort at, the middle of the padded window when absent).
+  - `interface TrackInfo{contigs:string[];lengths?:Contig[]}` (the result of `open`) and `interface DetailItem{start:number;end:number;key:string;contig?:string}` (the argument of `detail`; without `contig`, `detail` reads the contig of the track's last delivered fetch).
   - `class TrackHost{open(t:ResolvedTrack,policy:FetchPolicy):Promise<{contigs:string[];lengths?:Contig[]}>;fetch(j:FetchJob,signal:AbortSignal):Promise<TrackData>;detail(track:string,item:{start:number;end:number;key:string},signal:AbortSignal):Promise<Record<string,unknown>>;close(track:string):void}`.
-  - `class BrowserWorker{constructor(source?:WorkerSource,enabled?:boolean,policy?:FetchPolicy);open(t:ResolvedTrack):Promise<{contigs:string[];lengths?:Contig[]}>;fetch(j:FetchJob):Promise<TrackData>;detail(track:string,item:{start:number;end:number;key:string}):Promise<Record<string,unknown>>;cancel(track:string):void;destroy():void}`.
+  - `class BrowserWorker{constructor(source?:WorkerSource,enabled?:boolean,policy?:FetchPolicy);open(t:ResolvedTrack):Promise<{contigs:string[];lengths?:Contig[]}>;fetch(j:FetchJob):Promise<TrackData>;detail(track:string,item:{start:number;end:number;key:string}):Promise<Record<string,unknown>>;cancel(track:string):void;close(track:string):void;destroy():void}`. `close` cancels the track's jobs and frees its reader.
   - `spawnBrowserWorker(source?:WorkerSource):Worker` (factory, URL, inlined `__MSA_BROWSER_WORKER__`, sibling `browser-worker.js`, in that order).
-  - `padWindow(start:number,end:number,length:number):[number,number]`; `needsFetch(have:{start:number;end:number;bpPerPx:number}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean`.
+  - `padWindow(start:number,end:number,length:number):[number,number]`; `needsFetch(have:{start:number;end:number;bpPerPx:number;density?:boolean}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean` (the 2x rule applies to signal, and to feature and variant tracks when `have.density` is true, which the caller sets when the track is drawn as density).
+  - `transferList(v:unknown):ArrayBuffer[]` (the worker's transfer list) and the detail keys `featureKey(f:Feature|BedRecord):string`, `variantKey(v:VcfRecord):string`, `readKey(b:ReadBatch,i:number):string`.
 
 - [ ] **Step 1: Write the failing tests** (`worker:false` path; Playwright covers the real worker).
   - `a new fetch for a track aborts the previous one`: the first promise rejects with `isAbort`, and the host's signal for it is aborted.
@@ -431,7 +434,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `the footer lists the legend keys drawTrack returned, in track order, then the scale`: `27.6 bp/px` at 24,000 bp over 870 px, `15.1 px/bp` at 80 bp over 1,208 px.
   - `no class is assembled`: every `gb:` token in `src/browser/*.ts` sits inside one string literal (regex over the source).
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement.** One canvas per track through `prepareCanvas`. Drawing runs in `requestAnimationFrame`; a pan redraws from held data and calls `needsFetch`. DOM is built with `h()` and the classes of UI spec section 4: root `div.ak-browser`, toolbar, ruler head, one `.ak-track` (`.ak-label`, `.ak-body`, `.ak-edge`) per track, `.ak-center`, `.ak-cursor`, footer. The center line, pointer line, messages, pills and error rows are DOM over the canvas. `readColors` runs at mount and on each theme change, then every track redraws.
+- [ ] **Step 3: Implement.** One canvas per track through `prepareCanvas`. Drawing runs in `requestAnimationFrame`; a pan redraws from held data and calls `needsFetch` with `density` true when the track is drawn as density. Each `FetchJob` sets `center` to the view center. `removeTrack` calls `BrowserWorker.close`. The assembly sequence opens as a track through the worker, so alignment tracks get reference bases. DOM is built with `h()` and the classes of UI spec section 4: root `div.ak-browser`, toolbar, ruler head, one `.ak-track` (`.ak-label`, `.ak-body`, `.ak-edge`) per track, `.ak-center`, `.ak-cursor`, footer. The center line, pointer line, messages, pills and error rows are DOM over the canvas. `readColors` runs at mount and on each theme change, then every track redraws.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `Add the genome browser view, navigation and runtime API`.
 
@@ -443,7 +446,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 - Test: `tests/browser-ui.test.ts`
 
 **Interfaces:**
-- Consumes: Task 12 `GenomeBrowser`, `h` and `icon`, Task 10 `BrowserWorker.detail`, Task 11 `drawTrack` (the glyph in the detail header). Menus use segmented controls (`.ak-seg`), so `ThemedSelects` is not used.
+- Consumes: Task 12 `GenomeBrowser`, `h` and `icon`, Task 10 `BrowserWorker.detail` (pass `DetailItem.contig`, the file's name for the contig the item was drawn on, and build `key` with `featureKey`, `variantKey` or `readKey`), Task 11 `drawTrack` (the glyph in the detail header). Menus use segmented controls (`.ak-seg`), so `ThemedSelects` is not used.
 - Produces: no new public API. Menu changes go through the track options and emit `state`.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -503,7 +506,8 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 - Create: `src/genome-browser-integration.ts`, `src/genome-browser-react.tsx`, `src/genome-browser-svelte.ts`, `src/svelte/GenomeBrowser.svelte`, `src/svelte/GenomeBrowser.svelte.d.ts`, `src/genome-browser-vue.ts`, `src/genome-browser-element.ts`, `src/genome-browser-global.ts`
 - Create: `packages/genome-browser/{package.json,README.md,LICENSE,size-budget.json,tsconfig.build.json}`
 - Modify: `scripts/build-packages.mjs`, `scripts/check-packages.mjs`, `tests/package-entries.test.ts`, `tests/version-sync.test.ts`, `.github/workflows/release.yml` (tag check only), `knip.json`, `deno.json`, `vite.config.ts` (alias `@nuin/genome-browser`)
-- Test: `tests/browser-integrations.test.ts`
+- Create: `src/tokens.json`, `scripts/sync-tokens.mjs`. Modify: `src/style.css` and `src/browser/style.css` (token rules only), `docs/reference/configuration.md` (the `--ak-warn` row), `package.json` (script `sync:tokens`). The family design rule (user, 2026-12-06): every package shows one design and installs alone, so tokens are shared at build time and each package ships its own copy.
+- Test: `tests/browser-integrations.test.ts`, `tests/tokens.test.ts`
 
 **Interfaces:**
 - Consumes: Task 12 `createBrowser`.
@@ -512,6 +516,8 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `mountBrowser(el:HTMLElement,p?:BrowserProps):{update(p:BrowserProps):void;destroy():void}`: a new `config` object recreates the browser; a new `locus` calls `setLocus`; `onReady` runs after `createBrowser` resolves; a destroy before it resolves destroys the late browser.
   - React `GenomeBrowser`, Svelte action `genomeBrowser`, Svelte component `GenomeBrowser`, Vue `GenomeBrowser`, element `MsaBrowserElement` (`<msa-browser>`, events `browser-ready`, `browser-locus`, `browser-select`, `browser-error`, `browser-state`), global `MsaBrowser`.
   - `build-packages.mjs` row `'genome-browser'`: entries `index` `src/genome-browser.ts`, `react`, `svelte`, `vue`, `element`, `formats` `src/formats.ts`, `browser-worker` `src/browser-worker.js`; define `__MSA_BROWSER_WORKER__`; global `genome-browser.global.js` named `MsaBrowser`; component `{name:'GenomeBrowser',action:'genome-browser-svelte'}`; css `'tailwind'`. For this value `build-packages.mjs` runs `npx --no-install @tailwindcss/cli -i src/browser/style.css -o <out>/style.tw.css --minify`, strips the license comment, calls `assertInRoot(css:string):void` (exported; throws on `@property`, `@layer`, `:root`, `--tw-`, `color-mix`, `&`, or a selector that does not start with `.ak-browser`) and writes `dist/style.css` as `src/fonts.css` plus the output. The 2 older rows keep `viewCss`.
+  - `src/tokens.json`: `{"light":{...},"dark":{...}}`, the family tokens. Light holds the 22 names that `src/style.css` and `src/browser/style.css` both define today, less `--ak-control` and `--ak-gutter`, plus `--ak-font` (`"Alignment Sans","Source Sans 3",system-ui,sans-serif`). Dark holds the color and shadow names of that set. Light `--ak-warn` is `#8a5200` (`#b96f00` is 3.6:1 as text). Size tokens stay per package (ruling: `--ak-control` 32px and `--ak-gutter` 230px in `src/style.css`, 28px and 152px in the browser, because the browser stacks more tracks), and so do the tokens only one package defines.
+  - `scripts/sync-tokens.mjs`: writes the light set into the root rule (`.ak-viewer{` in `src/style.css`, `.ak-browser {` in `src/browser/style.css`) and the dark set into each file's `[data-theme=dark]` rule and its `[data-theme=auto]` rule under `prefers-color-scheme: dark`, between `/* tokens:start */` and `/* tokens:end */` comments, in each file's own formatting. `--check` writes nothing and exits 1 when a file differs from what it would write. Root script `sync:tokens`.
 
 - [ ] **Step 1: Write the failing tests.**
   - `mountBrowser calls onReady after the promise resolves`, `recreates on a new config object`, `calls setLocus on a new locus`, `destroys a browser that resolves after destroy`.
@@ -522,9 +528,10 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `dist/style.css passes assertInRoot after the 2 @font-face rules`, and `every gb: class in src/browser/*.ts has a rule in it`.
   - `the package has no dependencies and no tailwind import`: `packages/genome-browser/package.json` has no `dependencies` key, the root `devDependencies` pin `tailwindcss` and `@tailwindcss/cli` at `4.3.5`, and no file in `dist/` contains `tailwindcss`.
   - `size-budget.json` has the row `"style.css":14848`.
+  - `tokens.test.ts`: `both stylesheets carry src/tokens.json in their light, dark and auto rules` (parse each marked block, compare name and value), `sync-tokens --check exits 0`, `light --ak-warn is #8a5200 in both files`, `--ak-control stays 32px in src/style.css and 28px in src/browser/style.css`, and `no package dist imports another package` (no `@nuin/` specifier in any `dist/` of `packages/*`).
   - `check-packages` installs the tarball alone, builds React, Svelte and Vue consumers, runs SSR imports, loads the global file, and finds no `eval(` or `new Function` in `dist/`.
-- [ ] **Step 2: Run** `npx vitest run tests/browser-integrations.test.ts tests/package-entries.test.ts`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Size budget: `genome-browser.global.js` is `204800` (200 KB gzip); `style.css` is `14848` (14,336 for the compiled CSS plus 512 for the 2 font rules); other rows come from the first build, rounded up to the next KiB.
+- [ ] **Step 2: Run** `npx vitest run tests/browser-integrations.test.ts tests/package-entries.test.ts tests/tokens.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Implement.** Size budget: `genome-browser.global.js` is `204800` (200 KB gzip); `style.css` is `14848` (14,336 for the compiled CSS plus 512 for the 2 font rules); other rows come from the first build, rounded up to the next KiB. Commit the token move on its own first: `Share the family design tokens through src/tokens.json and darken the light warn color`.
 - [ ] **Step 4: Run** `npm run build && npm run test:coverage && npm run check && npm run check:size && npm run check:package && npm run check:quality`. Expected: all pass, coverage floors met.
 - [ ] **Step 5: Commit** `Add genome browser wrappers and the @nuin/genome-browser package`.
 

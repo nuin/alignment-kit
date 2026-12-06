@@ -1,0 +1,62 @@
+import {BrowserTrackError,fileName} from '../formats/errors';
+import type {Input} from '../formats/source';
+import type {Format,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
+const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
+const TYPE:Record<Format,TrackType>={bam:'alignment',vcf:'variant',gff3:'feature',gtf:'feature',bed:'feature',bigbed:'feature',bedgraph:'signal',bigwig:'signal',fasta:'sequence',twobit:'sequence'};
+const path=(u:string)=>u.replace(/[?#].*$/,''),query=(u:string)=>{const i=u.search(/[?#]/);return i<0?'':u.slice(i);};
+export const formatOf=(name:string):Format|undefined=>{const p=path(name).toLowerCase();return FMT.find(([r])=>r.test(p))?.[1];};
+/** Index names to try, in order; the query string of a signed URL stays on each. */
+export function indexCandidates(url:string,format:Format):string[]{
+  const p=path(url),q=query(url),gz=/\.b?gz$/i.test(p);
+  if(format==='bam')return [p+'.bai',p.replace(/\.bam$/i,'.bai'),p+'.csi'].map(x=>x+q);
+  if(format==='fasta')return [p+'.fai',...gz?[p+'.gzi']:[]].map(x=>x+q);
+  if(format==='bigbed'||format==='bigwig'||format==='twobit'||!gz)return [];
+  return [p+'.tbi',p+'.csi'].map(x=>x+q);
+}
+/** FNV-1a 32 bit as 8 hex digits. */
+export function fnv8(s:string):string{let h=0x811c9dc5;for(const b of new TextEncoder().encode(s)){h^=b;h=Math.imul(h,0x01000193)>>>0;}return h.toString(16).padStart(8,'0');}
+const base=()=>typeof location!=='undefined'?location.href:undefined;
+const abs=(u:string)=>{try{return new URL(u,base()).href;}catch{throw new BrowserTrackError('format',`${u} is not a valid URL.`,'Give an absolute URL, or a path relative to the page.');}};
+/** The file name of a URL or path, without its query and decoded. */
+export const leaf=(u:string)=>{const p=path(u).replace(/\/+$/,'');try{return decodeURIComponent(p.slice(p.lastIndexOf('/')+1))||p;}catch{return p.slice(p.lastIndexOf('/')+1)||p;}};
+const ext=(x:string|File|undefined):Input|undefined=>x===undefined?undefined:typeof x==='string'?abs(x):x;
+/** What the default ID hashes: the URL without its query, a file's name and size, or the start of a text. */
+const keyOf=(c:TrackConfig)=>{if(c.url!==undefined){try{return path(abs(c.url));}catch{return c.url;}}return c.file?`${c.file.name}:${c.file.size}`:c.text!==undefined?`text:${c.text.length}:${c.text.slice(0,64)}`:'';};
+function place(c:TrackConfig,id:string):ResolvedTrack{
+  const n=[c.url,c.file,c.text].filter(x=>x!==undefined).length;
+  if(n!==1)throw new BrowserTrackError('format',`A track needs exactly one of url, file or text${c.name?` (${c.name})`:''}.`,'Give each track one url, file or text.');
+  let data:Input,label:string,url:string|undefined;
+  if(c.url!==undefined){url=abs(c.url);data=url;label=leaf(url);}
+  else if(c.file){data=c.file;label=c.file.name;}
+  else{data=new TextEncoder().encode(c.text);label=c.name??'text';}
+  const format=c.format??formatOf(label);
+  if(!format)throw new BrowserTrackError('format',`Cannot tell the format of ${label}.`,'Use a known suffix (.bam, .vcf.gz, .gff3, .bed, .bb, .bw, .fa, .2bit) or set format.');
+  const index=ext(c.index),gzi=ext(c.gzi);
+  return {id,type:c.type??TYPE[format],format,name:c.name??label,data,index,gzi,indexTried:url&&index===undefined?indexCandidates(url,format):[],options:c};
+}
+/** The file name of a track for messages and commands: the URL's last path part, the File's name, else the track name. */
+export const fileOf=(t:ResolvedTrack):string=>{const f=fileName(t.data);return f==='<file>'?t.name:f;};
+/** One track. `taken` holds the IDs in use: a repeated ID gets `-2`, `-3` and so on, the first one free, and the ID joins `taken`. A track that cannot be placed throws a BrowserTrackError whose `trackId` is that ID. */
+export function resolveTrack(t:TrackInput,taken=new Set<string>()):ResolvedTrack{
+  const c:TrackConfig=typeof t==='string'?{url:t}:t,b=c.id??fnv8(keyOf(c));let id=b;for(let k=2;taken.has(id);k++)id=`${b}-${k}`;taken.add(id);
+  try{return place(c,id);}catch(e){if(e instanceof BrowserTrackError)e.trackId=id;throw e;}
+}
+/** Every track in order. A track that cannot be placed comes back as its BrowserTrackError and the others still resolve; its ID stays in `taken`. */
+export function resolveTracks(tracks:TrackInput[],taken=new Set<string>()):(ResolvedTrack|BrowserTrackError)[]{
+  return tracks.map(t=>{try{return resolveTrack(t,taken);}catch(e){return e as BrowserTrackError;}});
+}
+const IDX=/\.(bai|csi|tbi|fai|gzi)$/i;
+/** True for a URL or file name that ends in .gzi, the query aside. */
+export const isGzi=(x:unknown):boolean=>typeof x==='string'&&/\.gzi$/i.test(path(x));
+/** Group dropped files into tracks: each data file takes the index files named for it, in any drop order. */
+export function pairFiles(files:File[]):TrackConfig[]{
+  const idx=new Map<string,File>();for(const f of files)if(IDX.test(f.name))idx.set(f.name.toLowerCase(),f);
+  const out:TrackConfig[]=[];
+  for(const f of files){
+    if(IDX.test(f.name))continue;
+    const fm=formatOf(f.name),c:TrackConfig={file:f};
+    if(fm)for(const cand of indexCandidates(f.name,fm)){const x=idx.get(cand.toLowerCase());if(!x)continue;if(isGzi(x.name))c.gzi=x;else if(!c.index)c.index=x;}
+    out.push(c);
+  }
+  return out;
+}

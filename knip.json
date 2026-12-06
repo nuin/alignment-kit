@@ -30,10 +30,24 @@
     "src/synteny/synteny-worker.js",
     "src/synteny/prep.ts",
     "src/synteny-msa.ts",
+    "src/formats.ts",
+    "src/genome-browser.ts",
+    "src/genome-browser-react.tsx",
+    "src/genome-browser-svelte.ts",
+    "src/svelte/GenomeBrowser.svelte",
+    "src/genome-browser-vue.ts",
+    "src/genome-browser-element.ts",
+    "src/genome-browser-global.ts",
+    "src/browser-worker.js",
+    "src/browser/browser-worker.js",
     "packages/synteny-canvas/bin/synteny-canvas.mjs",
     "scripts/browser-benchmark-client.ts",
+    "scripts/browser-fixtures.mjs",
     "scripts/genome-benchmark-client.ts",
     "scripts/synteny-benchmark-client.ts"
+  ],
+  "ignoreDependencies": [
+    "tailwindcss"
   ],
   "ignore": [
     "python/**",

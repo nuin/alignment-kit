@@ -1,0 +1,418 @@
+import AxeBuilder from '@axe-core/playwright';
+import {test,expect,type Locator,type Page} from '@playwright/test';
+import {existsSync,readFileSync} from 'node:fs';
+import type {GenomeBrowser} from '../src/browser/browser';
+declare global {interface Window {browserDemo:{browser?:GenomeBrowser;error?:string}}}
+const URL_='/examples/browser/',TAGS=['wcag2a','wcag2aa','wcag21a','wcag21aa'];
+// legacy mode runs axe in the page itself: the default opens a second blank page, which hangs in the WebKit build seen here (2359)
+const audit=async(page:Page)=>{
+  const r=await new AxeBuilder({page}).withTags(TAGS).setLegacyMode(true).analyze();
+  expect(r.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
+};
+/** Every track has loaded its first view and the frame queue is empty. */
+const settle=async(page:Page,n=5)=>{
+  await page.waitForFunction(k=>{const t=[...document.querySelectorAll('.ak-track [data-sub]')];return !!window.browserDemo?.browser&&t.length>=k&&!document.querySelector('[role=progressbar]')&&t.every(s=>!!s.textContent&&!/oading/.test(s.textContent));},n,{timeout:20000,polling:100});
+  await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+};
+/** Opens the demo. `w` sets the width of the element that holds the browser, so a container step is tested at its own width whatever the window. */
+const open=async(page:Page,o:{w?:number;h?:number;win?:number;path?:string}={})=>{
+  await page.setViewportSize({width:o.win??Math.max(o.w??1280,400)+(o.w&&o.w>=560?80:0),height:o.h??800});
+  await page.goto(o.path??URL_);await settle(page);
+  if(o.w&&o.w>=560)await page.evaluate(w=>{document.getElementById('browser')!.style.width=w+'px';},o.w);
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+};
+const root=(page:Page)=>page.locator('.ak-browser');
+const box=async(l:Locator)=>(await l.boundingBox())!;
+const locus=(page:Page)=>page.evaluate(()=>window.browserDemo.browser!.getLocus());
+const span=(l:{start:number;end:number})=>l.end-l.start+1;
+const track=(page:Page,name:string)=>page.getByRole('group',{name:`${name} track`,exact:true});
+const dialog=(page:Page,name:string)=>page.getByRole('dialog',{name,exact:true});
+const frames=(page:Page,n=3)=>page.evaluate(k=>new Promise<void>(r=>{const f=()=>--k<=0?r():requestAnimationFrame(f);requestAnimationFrame(f);}),n);
+/** More tracks, so the root is taller than a phone screen. */
+const more=(page:Page,n:number)=>page.evaluate(async k=>{for(let i=0;i<k;i++)await window.browserDemo.browser!.addTrack({url:'/browser/signal.bw',name:`Extra ${i+1}`});},n);
+
+test.describe('the demo page',()=>{
+  test('takes --ak-font from an ancestor and falls back to Alignment Sans',async({page})=>{
+    await open(page);
+    const font=()=>root(page).evaluate(e=>getComputedStyle(e).fontFamily);
+    expect(await font()).toContain('Alignment Sans');
+    await page.evaluate(()=>document.body.style.setProperty('--ak-font','"Courier New",monospace'));
+    expect(await font()).toBe('"Courier New", monospace');
+  });
+  test('loads five tracks and no error',async({page})=>{
+    await open(page);
+    expect(await page.evaluate(()=>window.browserDemo.error)).toBeUndefined();
+    for(const n of ['Sequence','Genes','Variants','Sample A','Signal'])await expect(track(page,n)).toBeVisible();
+    await expect(page.getByLabel('Locus or feature name')).toHaveValue('chr1:1-6,000');
+    // the Genes canvas holds drawn pixels
+    const drawn=await page.evaluate(()=>{const c=document.querySelector<HTMLCanvasElement>('.ak-track[aria-label="Genes track"] canvas')!;const d=c.getContext('2d')!.getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=4)if(d[i])return true;return false;});
+    expect(drawn).toBe(true);
+    await expect(page.getByText('Synthetic data.')).toBeVisible();
+    for(const f of ['ref.2bit','genes.gff3.bgz','variants.vcf.bgz','reads.bam','signal.bw'])await expect(page.locator('.files li').filter({has:page.locator('code',{hasText:f})})).toContainText('synthetic');
+    await expect(page.locator('.files li')).toHaveCount(5);
+  });
+
+  test('locus entry goes to a locus, a feature and rejects a bad name',async({page})=>{
+    await open(page);
+    const f=page.getByLabel('Locus or feature name');
+    await f.fill('chr1:10,001-20,000');await f.press('Enter');
+    await expect(f).toHaveValue('chr1:10,001-20,000');expect(await locus(page)).toEqual({contig:'chr1',start:10001,end:20000});
+    await f.fill('GENE1_1');await f.press('Enter');
+    await expect.poll(async()=>(await locus(page)).contig).toBe('chr1');
+    await expect(f).not.toHaveAttribute('aria-invalid','true');
+    await f.fill('nosuch');await f.press('Enter');
+    await expect(f).toHaveAttribute('aria-invalid','true');await expect(f).toHaveValue('nosuch');
+    await expect(page.getByText('No contig or feature named nosuch')).toBeVisible();
+  });
+
+  test('a drag pans, the wheel and the zoom keys zoom',async({page})=>{
+    await open(page);
+    const b=await box(track(page,'Genes').locator('.ak-body')),y=b.y+b.height/2,v0=await locus(page);
+    await page.mouse.move(b.x+400,y);await page.mouse.down();await page.mouse.move(b.x+300,y,{steps:5});await page.mouse.up();
+    const v1=await locus(page);expect(v1.start).toBeGreaterThan(v0.start+300);expect(span(v1)).toBe(span(v0));
+    await page.getByRole('button',{name:'Zoom in'}).click();
+    await expect.poll(async()=>span(await locus(page))).toBeLessThan(span(v1)*0.6);
+    const v2=await locus(page);
+    await page.mouse.move(b.x+10,y);await page.keyboard.press('-');
+    await expect.poll(async()=>span(await locus(page))).toBeGreaterThan(span(v2)*1.5);
+    await page.getByRole('button',{name:'Zoom out'}).click();
+    await expect.poll(async()=>span(await locus(page))).toBeGreaterThan(span(v2)*3);
+  });
+
+  test('the track menu changes a track and closes with Escape',async({page})=>{
+    await open(page);
+    const opener=page.getByRole('button',{name:'Signal track menu'});
+    await opener.click();
+    const m=dialog(page,'Signal track menu');await expect(m).toBeVisible();await expect(opener).toHaveAttribute('aria-expanded','true');
+    await m.getByRole('radio',{name:'Max'}).click();
+    await expect.poll(()=>page.evaluate(()=>window.browserDemo.browser!.getState().tracks.find(t=>t.summary)?.summary)).toBe('max');
+    const h0=(await box(track(page,'Signal'))).height;
+    await m.getByRole('button',{name:'Taller'}).click();
+    await expect.poll(async()=>(await box(track(page,'Signal'))).height).toBeGreaterThan(h0+5);
+    await page.keyboard.press('Escape');await expect(m).toBeHidden();await expect(opener).toBeFocused();
+    await opener.click();await m.getByRole('button',{name:'Move up'}).click();
+    await expect.poll(()=>page.evaluate(()=>window.browserDemo.browser!.getState().tracks.map(t=>t.id).indexOf(document.querySelector('.ak-track[aria-label="Signal track"]')!.getAttribute('data-id')!))).toBe(3);
+  });
+
+  test('the selector hides a track and adds one by URL',async({page})=>{
+    await open(page);
+    await page.getByRole('button',{name:'Tracks',exact:true}).click();
+    const s=dialog(page,'Tracks');await expect(s).toBeVisible();
+    await s.getByRole('checkbox',{name:'Show Variants'}).click();
+    await expect(track(page,'Variants')).toBeHidden();
+    await s.getByRole('checkbox',{name:'Show Variants'}).click();
+    await expect(track(page,'Variants')).toBeVisible();
+    await s.getByLabel('Track URL').fill('/browser/signal.bw');await s.getByRole('button',{name:'Add',exact:true}).click();
+    await expect(page.locator('.ak-track')).toHaveCount(6);
+    await page.keyboard.press('Escape');await expect(s).toBeHidden();
+  });
+
+  test('Enter opens the detail panel of a feature, Escape closes it and focus returns',async({page})=>{
+    await open(page);
+    const g=track(page,'Genes');await g.focus();await page.keyboard.press(']');
+    await expect(page.locator('.ak-sr')).toContainText('item 1 of');
+    await page.keyboard.press('Enter');
+    const d=page.getByRole('complementary',{name:'Detail'});await expect(d).toBeVisible();
+    await expect(d.getByRole('group',{name:/^Fields of /})).toHaveAttribute('tabindex','0');
+    await expect(d).toContainText('Location');
+    await page.keyboard.press('Escape');await expect(d).toBeHidden();await expect(g).toBeFocused();
+  });
+
+  test('the shortcuts sheet opens with ? and traps focus',async({page})=>{
+    await open(page);
+    await track(page,'Genes').focus();await page.keyboard.press('?');
+    const s=page.getByRole('dialog',{name:'Keyboard shortcuts'});await expect(s).toBeVisible();await expect(s).toHaveAttribute('aria-modal','true');
+    for(let i=0;i<8;i++)await page.keyboard.press('Tab');
+    expect(await page.evaluate(()=>!!document.activeElement?.closest('[aria-label="Keyboard shortcuts"]'))).toBe(true);
+    await page.keyboard.press('Escape');await expect(s).toBeHidden();
+  });
+
+  test('the address holds the view and a new page opens the same view',async({page,context})=>{
+    await open(page);
+    const f=page.getByLabel('Locus or feature name');await f.fill('chr1:30,001-40,000');await f.press('Enter');
+    await page.getByRole('button',{name:'Variants track menu'}).click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Tracks',exact:true}).click();await dialog(page,'Tracks').getByRole('checkbox',{name:'Show Signal'}).click();
+    // the address is written 150 ms after the last change: wait until it decodes to the state in hand
+    await expect.poll(()=>page.evaluate(()=>{try{const h=location.hash;return /^#gb=[\w-]+$/.test(h)&&JSON.stringify(JSON.parse(atob(h.slice(4).replace(/-/g,'+').replace(/_/g,'/'))))===JSON.stringify(window.browserDemo.browser!.getState());}catch{return false;}})).toBe(true);
+    const url=await page.evaluate(()=>location.href),state=await page.evaluate(()=>window.browserDemo.browser!.getState());
+    expect(url).not.toContain('browser/signal.bw');expect(url).not.toContain('reads.bam');
+    const p2=await context.newPage();await p2.bringToFront();await p2.goto(url);await settle(p2,4);
+    expect(await locus(p2)).toEqual({contig:'chr1',start:30001,end:40000});
+    expect(await p2.evaluate(()=>window.browserDemo.browser!.getState())).toEqual(state);
+    // evaluate, not expect: a second page in the WebKit build seen here (2359) gets no animation frames, which expect polls on
+    expect(await p2.evaluate(()=>{const t=document.querySelector('.ak-track[aria-label="Signal track"]');return !t||!t.checkVisibility();})).toBe(true);
+    // no p2.close(): in the WebKit build seen here (2359) it hangs; the context closes both pages
+  });
+
+  test('the SVG figure downloads and parses, the PNG figure is image/png',async({page})=>{
+    await open(page);
+    await page.getByRole('button',{name:'Export',exact:true}).click();
+    const d=page.getByRole('dialog',{name:'Export figure'});await expect(d).toBeVisible();
+    const sv=page.waitForEvent('download');
+    await d.getByRole('button',{name:/^Export SVG/}).click();
+    const dl=await sv;expect(dl.suggestedFilename()).toMatch(/\.svg$/);
+    const text=readFileSync((await dl.path())!,'utf8');
+    const ok=await page.evaluate(t=>{const x=new DOMParser().parseFromString(t,'image/svg+xml');return x.documentElement.nodeName==='svg'&&!x.querySelector('parsererror');},text);
+    expect(ok).toBe(true);
+    await page.getByRole('button',{name:'Export',exact:true}).click();
+    await d.getByRole('radio',{name:'PNG'}).click();
+    const pg=page.waitForEvent('download');await d.getByRole('button',{name:/^Export PNG/}).click();
+    const pd=await pg;expect(pd.suggestedFilename()).toMatch(/\.png$/);
+    const bytes=readFileSync((await pd.path())!);expect([...bytes.subarray(0,8)]).toEqual([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+    expect(await page.evaluate(async()=>(await window.browserDemo.browser!.exportPng()).type)).toBe('image/png');
+  });
+});
+
+for(const scheme of ['light','dark'] as const)for(const w of [1280,400])test.describe(`axe in ${scheme} at ${w} px`,()=>{
+  test.use({colorScheme:scheme});
+  test('the page, the track menu, the selector and the detail panel report no violations',async({page})=>{
+    await open(page,{win:w,h:800});
+    await audit(page);
+    await page.getByRole('button',{name:'Sample A track menu'}).click();await audit(page);await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Tracks',exact:true}).first().click().catch(()=>page.getByRole('button',{name:'Tracks'}).first().click());await audit(page);await page.keyboard.press('Escape');
+    await track(page,'Genes').focus();await page.keyboard.press('Enter');await expect(page.getByRole('complementary',{name:'Detail'})).toBeVisible();await audit(page);
+  });
+});
+
+test.describe('layout rules of UI spec section 6',()=>{
+  test('at 400 px each label is a strip above its track',async({page})=>{
+    await open(page,{win:400,h:1500});
+    const r=await box(root(page));
+    expect(r.width).toBeLessThan(560);
+    for(const l of await page.locator('.ak-label').all())expect((await box(l)).height).toBe(24);
+    for(const b of await page.locator('.ak-body').all())expect(Math.abs((await box(b)).width-(r.width-2))).toBeLessThanOrEqual(0.5);
+    const bottom=r.y+r.height;expect(bottom).toBeLessThan(1500);
+    await page.getByRole('button',{name:'Sample A track menu'}).click().catch(()=>{});
+    if(!await dialog(page,'Sample A track menu').isVisible())await track(page,'Sample A').locator('.ak-label').click();
+    const m=dialog(page,'Sample A track menu');await expect(m).toBeVisible();
+    expect(Math.abs((await box(m)).y+(await box(m)).height-bottom)).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Tracks',exact:true}).click();
+    const s=dialog(page,'Tracks');await expect(s).toBeVisible();
+    expect(Math.abs((await box(s)).y+(await box(s)).height-bottom)).toBeLessThanOrEqual(1);
+  });
+
+  test.describe('on a touch screen',()=>{
+    test.use({hasTouch:true});
+    test('a sheet stays on screen when the root is taller than the viewport',async({page})=>{
+      await open(page,{win:400,h:640});await more(page,3);
+      await expect(page.locator('.ak-track')).toHaveCount(8);await settle(page,8);
+      const last=page.locator('.ak-track').last().locator('.ak-label');
+      await last.scrollIntoViewIfNeeded();await last.tap();
+      const m=dialog(page,'Extra 3 track menu');await expect(m).toBeVisible();await frames(page);
+      const vp=640,check=async()=>{
+        const r=await box(root(page)),b=await box(m),vis=Math.min(r.y+r.height,vp)-Math.max(r.y,0);
+        expect(Math.abs(b.y+b.height-Math.min(r.y+r.height,vp))).toBeLessThanOrEqual(1);
+        expect(b.height).toBeLessThanOrEqual(vis-40+1);
+      };
+      await check();
+      await page.evaluate(()=>window.scrollBy(0,-200));await frames(page,4);await check();
+    });
+  });
+
+  test('a dialog sits 40 px under the top of the visible root',async({page})=>{
+    await open(page,{win:1000,h:500});
+    await page.getByRole('button',{name:'Export',exact:true}).click();
+    const d=dialog(page,'Export figure');await expect(d).toBeVisible();await frames(page);
+    const top=async()=>{const r=await box(root(page));return [(await box(d)).y,Math.max(r.y,0)+40] as const;};
+    let [a,e]=await top();expect(Math.abs(a-e)).toBeLessThanOrEqual(1);
+    const r=await box(root(page));await page.evaluate(y=>window.scrollBy(0,y),r.y+100);await frames(page,4);
+    [a,e]=await top();expect(e).toBe(40);expect(Math.abs(a-e)).toBeLessThanOrEqual(1);
+  });
+
+  test('touch gestures reach the tracks',async({page})=>{
+    await open(page);
+    const css=(sel:string)=>page.locator(sel).first().evaluate(e=>getComputedStyle(e).touchAction);
+    expect(await css('.ak-body')).toBe('pan-y');
+    for(const s of ['.ak-ruler','.ak-edge','.ak-grip'])expect(await css(s)).toBe('none');
+    const b=await box(track(page,'Genes').locator('.ak-body')),y=b.y+b.height/2;
+    const fire=(type:string,id:number,x:number)=>page.evaluate(([t,i,cx,cy])=>{
+      const el=document.elementFromPoint(cx as number,cy as number)!;
+      el.dispatchEvent(new PointerEvent(t as string,{pointerId:i as number,pointerType:'touch',isPrimary:i===1,clientX:cx as number,clientY:cy as number,button:0,buttons:t==='pointerup'?0:1,bubbles:true,cancelable:true}));
+    },[type,id,x,y]);
+    const v0=await locus(page);
+    await fire('pointerdown',1,b.x+300);await fire('pointermove',1,b.x+250);await fire('pointermove',1,b.x+200);await fire('pointerup',1,b.x+200);
+    const v1=await locus(page);expect(v1.start).toBeGreaterThan(v0.start+200);expect(span(v1)).toBe(span(v0));
+    expect(await page.evaluate(()=>window.scrollX)).toBe(0);
+    // spread: 2 pointers 100 px apart move to 200 px apart
+    const m=b.x+b.width/2;
+    await fire('pointerdown',1,m-50);await fire('pointerdown',2,m+50);
+    await fire('pointermove',1,m-75);await fire('pointermove',2,m+75);await fire('pointermove',1,m-100);await fire('pointermove',2,m+100);
+    await fire('pointerup',2,m+100);await fire('pointerup',1,m-100);
+    const v2=await locus(page);expect(span(v2)/span(v1)).toBeGreaterThan(0.45);expect(span(v2)/span(v1)).toBeLessThan(0.55);
+    expect(await page.evaluate(()=>window.scrollX)).toBe(0);
+  });
+
+  test('every box that scrolls takes focus',async({page})=>{
+    await open(page);
+    await page.evaluate(async()=>{await window.browserDemo.browser!.addTrack({url:'/browser/nope.bam',name:'Broken'});});
+    const err=page.locator('[role=alert]').first();await expect(err).toBeVisible();
+    const code=err.locator('.ak-cmd code').first();await expect(code).toHaveAttribute('tabindex','0');
+    await track(page,'Genes').focus();await page.keyboard.press('Enter');
+    await expect(page.getByRole('group',{name:/^Fields of /})).toHaveAttribute('tabindex','0');
+    await page.getByRole('button',{name:'Share',exact:true}).click();
+    await expect(page.getByRole('group',{name:'Decoded link'})).toHaveAttribute('tabindex','0');
+    for(const win of [400,700,1280]){
+      await page.setViewportSize({width:win,height:800});await frames(page,3);
+      const bad=await page.evaluate(()=>{
+        const lg=document.querySelector('.ak-legend')!,L=lg.getBoundingClientRect(),out:string[]=[];
+        if(getComputedStyle(lg).overflow!=='hidden')out.push('overflow');
+        for(const s of lg.children){const r=s.getBoundingClientRect();if(!(r.left>=L.left-.5&&r.right<=L.right+.5&&r.top>=L.top-.5&&r.bottom<=L.bottom+.5)&&!(r.top>=L.bottom-.5))out.push(s.getAttribute('data-key')||'?');}
+        return out;
+      });
+      expect(bad,`legend at ${win}`).toEqual([]);
+    }
+  });
+
+  for(const [w,col,pan] of [[700,120,296],[1000,152,296],[1300,152,336]] as const)test(`at ${w} px the column is ${col} px and the detail panel is ${pan} px${w===700?' over the tracks':w===1000?' in flow':''}`,async({page})=>{
+    await open(page,{w,h:900});
+    expect(Math.round((await box(track(page,'Genes').locator('.ak-label'))).width)).toBe(col);
+    const b0=await box(track(page,'Genes').locator('.ak-body'));
+    await track(page,'Genes').focus();await page.keyboard.press('Enter');
+    const d=page.getByRole('complementary',{name:'Detail'});await expect(d).toBeVisible();
+    expect(Math.round((await box(d)).width)).toBe(pan);
+    const b1=await box(track(page,'Genes').locator('.ak-body'));
+    if(w<768)expect(Math.abs(b1.width-b0.width)).toBeLessThanOrEqual(1);
+    else expect(Math.abs(b0.width-b1.width-pan)).toBeLessThanOrEqual(1);
+    const pos=await d.evaluate(e=>getComputedStyle(e).position);if(w<768)expect(pos).toBe('absolute');else expect(pos).not.toBe('absolute');
+  });
+
+  test('every control shows the focus ring',async({page,browserName})=>{
+    // Safari tabs to buttons only with Option held
+    const tab=browserName==='webkit'?'Alt+Tab':'Tab';
+    await open(page,{win:1280});
+    await page.getByLabel('Locus or feature name').focus();
+    const seen:string[]=[];
+    for(let i=0;i<60;i++){
+      const r=await page.evaluate(()=>{
+        const a=document.activeElement as HTMLElement|null;if(!a||!a.closest('.ak-browser'))return undefined;
+        const t=a.tagName==='INPUT'&&a.closest('.ak-field')?a.closest('.ak-field')!:a,c=getComputedStyle(t);
+        return {name:a.getAttribute('aria-label')||a.textContent?.slice(0,20)||a.tagName,style:c.outlineStyle,width:c.outlineWidth};
+      });
+      if(!r)break;
+      expect(r,`stop ${i}: ${r.name}`).toMatchObject({style:'solid',width:'2px'});seen.push(r.name);
+      await page.keyboard.press(tab);
+    }
+    expect(seen.length).toBeGreaterThan(15);
+  });
+
+  test('reduced motion removes transitions',async({page})=>{
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await open(page);
+    const d=await page.getByRole('button',{name:'Zoom in'}).evaluate(e=>getComputedStyle(e).transitionDuration);
+    expect(d).toBe('0s');
+    expect(await page.locator('.ak-btn').first().evaluate(e=>getComputedStyle(e).transitionDuration)).toBe('0s');
+  });
+
+  test('text is never under 11 px',async({page})=>{
+    await open(page);
+    const scan=()=>page.evaluate(()=>{
+      const out:string[]=[];
+      for(const e of document.querySelectorAll('.ak-browser *')){
+        if(![...e.childNodes].some(n=>n.nodeType===3&&n.textContent!.trim()))continue;
+        if(e.closest('svg'))continue;
+        const c=getComputedStyle(e);if(c.display==='none')continue;
+        if(parseFloat(c.fontSize)<11)out.push(`${e.tagName}.${e.className}:${c.fontSize}:${e.textContent!.slice(0,20)}`);
+      }
+      return out;
+    });
+    expect(await scan()).toEqual([]);
+    await page.evaluate(async()=>{await window.browserDemo.browser!.addTrack({url:'/browser/nope.bam',name:'Broken'});});
+    await track(page,'Genes').focus();await page.keyboard.press('Enter');await expect(page.getByRole('complementary',{name:'Detail'})).toBeVisible();
+    expect(await scan()).toEqual([]);
+    for(const [btn,name] of [['Sample A track menu','Sample A track menu'],['Tracks','Tracks'],['Share','Share this view'],['Export','Export figure']] as const){
+      await page.getByRole('button',{name:btn,exact:true}).first().click();await expect(dialog(page,name)).toBeVisible();
+      expect(await scan(),name).toEqual([]);await page.keyboard.press('Escape');
+    }
+  });
+});
+
+test.describe('a touch context',()=>{
+  test.use({hasTouch:true});
+  test('gets 44 px controls, hides the edges and opens the track menu on a tap',async({page})=>{
+    await open(page,{w:700,h:900});
+    await page.locator('.ak-ruler').first().tap();
+    await expect(root(page)).toHaveAttribute('data-pointer','coarse');
+    const bs=await page.locator('[role=toolbar] button').all();
+    for(const b of bs){if(!await b.isVisible())continue;const r=await box(b);expect(r.height,await b.getAttribute('aria-label')||'').toBe(44);expect(r.width).toBe(44);}
+    for(const s of ['.ak-edge','.ak-grip'])for(const e of await page.locator(s).all())await expect(e).toBeHidden();
+    await track(page,'Genes').locator('.ak-label').tap();
+    await expect(dialog(page,'Genes track menu')).toBeVisible();
+  });
+});
+
+test.describe('styles of the host page',()=>{
+  const bootstrap='code{font-size:.875em;color:#d63384;word-wrap:break-word}kbd{padding:.1875rem .375rem;color:#fff;background-color:#212529;border-radius:.25rem}label{display:inline-block;margin-bottom:.5rem}pre{margin-bottom:1rem;overflow:auto;font-size:.875em}a{color:#0d6efd}';
+  const rules='button{border:3px solid red;border-radius:0}h2{font-size:40px}*{box-sizing:content-box}.i{fill:red}';
+  const shot=async(page:Page,css?:string)=>{
+    if(css)await page.addInitScript(c=>{const add=()=>{const s=document.createElement('style');s.textContent=c;document.head.append(s);};if(document.head)add();else document.addEventListener('DOMContentLoaded',add);},css);
+    await open(page,{w:1100,h:900});
+    // pinned to the corner of the window: host rules change the page above the root (h1 size, margins), and a root on a fractional pixel anti-aliases its rounded corners differently
+    await page.evaluate(()=>{document.getElementById('browser')!.style.cssText='position:fixed;left:0;top:0;width:1100px;margin:0;z-index:9';});
+    await page.waitForTimeout(400);await frames(page,3);
+    await page.mouse.move(2,2);await page.evaluate(()=>(document.activeElement as HTMLElement|null)?.blur());await frames(page,3);
+    if(css)expect(await page.evaluate(()=>{const c=getComputedStyle(document.querySelector('main a')!),h=getComputedStyle(document.querySelector('h1')!);return [c.color,h.fontSize===getComputedStyle(document.body).fontSize];}),'the host rules apply to the page').toEqual(css.includes('#0d6efd')?['rgb(13, 110, 253)',false]:[expect.any(String),true]);
+    return root(page).screenshot({animations:'disabled'});
+  };
+  for(const [name,extra] of [['Tailwind Preflight and the generic rules',''],['the Bootstrap 5.3 reboot',bootstrap]] as const)test(`host styles do not leak in: ${name}`,async({browser})=>{
+    const mk=async(css?:string)=>{const c=await browser.newContext({viewport:{width:1280,height:900}});const p=await c.newPage();const b=await shot(p,css);await c.close();return b;};
+    const plain=await mk();
+    const css=(extra?extra:readFileSync('node_modules/tailwindcss/preflight.css','utf8')+rules);
+    const styled=await mk(css);
+    expect(styled.equals(plain)).toBe(true);
+  });
+
+  test('a host override restyles the browser',async({page})=>{
+    await open(page);
+    await page.evaluate(()=>{
+      const s=document.createElement('style');s.textContent='.host .ak-browser{--ak-accent:#7a2fc0}.host .ak-browser[data-theme=dark]{--ak-accent:#c9a2f5}';
+      document.head.prepend(s);document.getElementById('browser')!.classList.add('host');
+    });
+    const add=async(theme:string)=>{
+      await page.evaluate(t=>{document.querySelector<HTMLElement>('.ak-browser')!.dataset.theme=t;},theme);
+      await page.getByRole('button',{name:'Tracks',exact:true}).click();
+      const c=await dialog(page,'Tracks').getByRole('button',{name:'Add',exact:true}).evaluate(e=>getComputedStyle(e).backgroundColor);
+      await page.keyboard.press('Escape');return c;
+    };
+    expect(await add('light')).toBe('rgb(122, 47, 192)');
+    expect(await add('dark')).toBe('rgb(201, 162, 245)');
+  });
+
+  test('a rule on :root alone leaves the accent',async({page})=>{
+    await open(page);
+    await page.evaluate(()=>{const s=document.createElement('style');s.textContent=':root{--ak-accent:#7a2fc0}';document.head.prepend(s);document.querySelector<HTMLElement>('.ak-browser')!.dataset.theme='light';});
+    await page.getByRole('button',{name:'Tracks',exact:true}).click();
+    expect(await dialog(page,'Tracks').getByRole('button',{name:'Add',exact:true}).evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(36, 99, 166)');
+  });
+});
+
+test.describe('content security policy',()=>{
+  const serve=async(page:Page,csp:string,pattern:string)=>{
+    await page.route(pattern,async r=>{const res=await r.fetch();await r.fulfill({response:res,headers:{...res.headers(),'content-security-policy':csp}});});
+  };
+  test("the ESM worker loads under worker-src 'self'",async({page})=>{
+    const msgs:string[]=[];page.on('console',m=>{if(/Content Security Policy|violat/i.test(m.text()))msgs.push(m.text());});
+    await serve(page,"worker-src 'self'",`**${URL_}`);
+    const w=page.waitForEvent('worker');
+    await open(page);
+    const worker=await w;expect(worker.url()).toContain('browser-worker');
+    expect(page.workers().length).toBeGreaterThan(0);expect(msgs).toEqual([]);
+    expect(await page.evaluate(()=>window.browserDemo.error)).toBeUndefined();
+  });
+
+  const global_='packages/genome-browser/dist/genome-browser.global.js';
+  test('the global file loads its inlined worker under worker-src blob:',async({page})=>{
+    test.skip(!existsSync(global_),'run npm run build first: the global file is not built');
+    const msgs:string[]=[];page.on('console',m=>{if(/Content Security Policy|violat/i.test(m.text()))msgs.push(m.text());});
+    await page.route('**/csp/global.js',r=>r.fulfill({contentType:'text/javascript',body:readFileSync(global_,'utf8')}));
+    await page.route('**/csp/index.html',r=>r.fulfill({contentType:'text/html',headers:{'content-security-policy':'worker-src blob:'},body:'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>csp</title></head><body><div id="b"></div><script src="/csp/global.js"></script><script>MsaBrowser.createBrowser(document.getElementById("b"),{assembly:{sequence:"/browser/ref.2bit"},tracks:["/browser/genes.gff3.bgz"],locus:"chr1:1-6000"}).then(function(b){window.gb=b},function(e){window.gbError=String(e)})</script></body></html>'}));
+    const w=page.waitForEvent('worker');
+    await page.goto('/csp/index.html');
+    const worker=await w;expect(worker.url()).toMatch(/^blob:/);
+    await page.waitForFunction(()=>(window as any).gb||(window as any).gbError);
+    expect(await page.evaluate(()=>(window as any).gbError)).toBeUndefined();
+    await expect(page.locator('.ak-track [data-sub]').last()).toContainText('GFF3');
+    expect(msgs).toEqual([]);
+  });
+});

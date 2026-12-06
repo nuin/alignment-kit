@@ -1,0 +1,104 @@
+{
+  "name": "@nuin/genome-browser",
+  "version": "0.7.0",
+  "type": "module",
+  "description": "A linear genome browser for BAM, VCF, BigWig, BigBed, GFF3, GTF, BED, 2bit and FASTA files, with no runtime dependencies, for JavaScript, React, Svelte, Vue and Web Components",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "unpkg": "./dist/genome-browser.global.js",
+  "jsdelivr": "./dist/genome-browser.global.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
+    "./svelte": {
+      "types": "./dist/svelte.d.ts",
+      "default": "./dist/svelte.js"
+    },
+    "./svelte/GenomeBrowser.svelte": {
+      "types": "./dist/svelte/GenomeBrowser.svelte.d.ts",
+      "svelte": "./dist/svelte/GenomeBrowser.svelte",
+      "default": "./dist/svelte/GenomeBrowser.svelte"
+    },
+    "./vue": {
+      "types": "./dist/vue.d.ts",
+      "default": "./dist/vue.js"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "default": "./dist/element.js"
+    },
+    "./formats": {
+      "types": "./dist/formats.d.ts",
+      "default": "./dist/formats.js"
+    },
+    "./browser-worker.js": "./dist/browser-worker.js",
+    "./genome-browser.global.js": "./dist/genome-browser.global.js",
+    "./style.css": "./dist/style.css"
+  },
+  "sideEffects": [
+    "**/*.css",
+    "./dist/element.js",
+    "./dist/browser-worker.js",
+    "./dist/genome-browser.global.js"
+  ],
+  "peerDependencies": {
+    "react": ">=18",
+    "svelte": "^5.0.0",
+    "vue": "^3.3.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    },
+    "vue": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nuin/alignment-kit.git",
+    "directory": "packages/genome-browser"
+  },
+  "homepage": "https://bioinformat.org/genome-browser",
+  "bugs": {
+    "url": "https://github.com/nuin/alignment-kit/issues"
+  },
+  "keywords": [
+    "genome-browser",
+    "bam",
+    "vcf",
+    "bigwig",
+    "bigbed",
+    "gff3",
+    "bed",
+    "2bit",
+    "canvas",
+    "react",
+    "svelte",
+    "vue",
+    "web-components",
+    "custom-element",
+    "bioinformatics"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
+}
