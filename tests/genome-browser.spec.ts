@@ -4,8 +4,9 @@ import {existsSync,readFileSync} from 'node:fs';
 import type {GenomeBrowser} from '../src/browser/browser';
 declare global {interface Window {browserDemo:{browser?:GenomeBrowser;error?:string}}}
 const URL_='/examples/browser/',TAGS=['wcag2a','wcag2aa','wcag21a','wcag21aa'];
+// legacy mode runs axe in the page itself: the default opens a second blank page, which hangs in the WebKit build seen here (2359)
 const audit=async(page:Page)=>{
-  const r=await new AxeBuilder({page}).withTags(TAGS).analyze();
+  const r=await new AxeBuilder({page}).withTags(TAGS).setLegacyMode(true).analyze();
   expect(r.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
 };
 /** Every track has loaded its first view and the frame queue is empty. */
@@ -40,6 +41,8 @@ test.describe('the demo page',()=>{
     const drawn=await page.evaluate(()=>{const c=document.querySelector<HTMLCanvasElement>('.ak-track[aria-label="Genes track"] canvas')!;const d=c.getContext('2d')!.getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=4)if(d[i])return true;return false;});
     expect(drawn).toBe(true);
     await expect(page.getByText('Synthetic data.')).toBeVisible();
+    for(const f of ['ref.2bit','genes.gff3.bgz','variants.vcf.bgz','reads.bam','signal.bw'])await expect(page.locator('.files li').filter({has:page.locator('code',{hasText:f})})).toContainText('synthetic');
+    await expect(page.locator('.files li')).toHaveCount(5);
   });
 
   test('locus entry goes to a locus, a feature and rejects a bad name',async({page})=>{
@@ -130,9 +133,9 @@ test.describe('the demo page',()=>{
     const p2=await context.newPage();await p2.bringToFront();await p2.goto(url);await settle(p2,4);
     expect(await locus(p2)).toEqual({contig:'chr1',start:30001,end:40000});
     expect(await p2.evaluate(()=>window.browserDemo.browser!.getState())).toEqual(state);
-    // evaluate, not expect: a second page in WebKit gets no animation frames, which expect polls on
+    // evaluate, not expect: a second page in the WebKit build seen here (2359) gets no animation frames, which expect polls on
     expect(await p2.evaluate(()=>{const t=document.querySelector('.ak-track[aria-label="Signal track"]');return !t||!t.checkVisibility();})).toBe(true);
-    // no p2.close(): in WebKit it waits for the page's worker and hangs; the context closes both pages
+    // no p2.close(): in the WebKit build seen here (2359) it hangs; the context closes both pages
   });
 
   test('the SVG figure downloads and parses, the PNG figure is image/png',async({page})=>{
