@@ -22,7 +22,7 @@ export class MsaBrowserElement extends ElementBase {
   /** The imperative browser once it is ready and while the element is connected. */
   get browser():GenomeBrowser|undefined {return this.live;}
   get config():BrowserConfig|undefined {return this.held.config;}
-  set config(value:BrowserConfig|undefined) {this.held.config=value??undefined;this.live=undefined;this.controller?.update(this.props());}
+  set config(value:BrowserConfig|undefined) {if(value!==this.held.config)this.live=undefined;this.held.config=value??undefined;this.controller?.update(this.props());}
   get locus():string|undefined {return this.held.locus;}
   set locus(value:string|undefined) {this.held.locus=value??undefined;this.controller?.update(this.props());}
   /** A property assigned before the element was defined is an own property that hides the accessor; move it through the setter. */

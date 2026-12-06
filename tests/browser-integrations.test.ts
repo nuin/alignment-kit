@@ -6,7 +6,7 @@ import {MsaBrowserElement} from '../src/genome-browser-element';
 import {GenomeBrowser as GenomeBrowserVue} from '../src/genome-browser-vue';
 import {genomeBrowser} from '../src/genome-browser-svelte';
 import {GenomeBrowser as GenomeBrowserReact} from '../src/genome-browser-react';
-import {createElement,act} from 'react';
+import {createElement,act,StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createApp,nextTick,reactive as Vue_reactive,h as Vue_h} from 'vue';
 import {BrowserTrackError} from '../src/formats/errors';
@@ -57,6 +57,12 @@ it('mountBrowser sends a locus the browser refuses to onError',async()=>{
   const g=fake();g.b.setLocus.mockImplementation(()=>{throw 'plain';});let done!:(b:never)=>void;spy().mockReturnValue(new Promise(r=>{done=r;}) as never);
   const late=vi.fn(),n=mountBrowser(host(),{config,onError:late});n.update({config,locus:'q',onError:late});done(g.b as never);await vi.waitFor(()=>expect(late).toHaveBeenCalled());expect(late.mock.calls[0][0].message).toBe('plain');n.destroy();
 });
+it('mountBrowser without a config calls neither createBrowser nor onError, then creates once a config arrives',async()=>{
+  const f=fake(),create=spy().mockResolvedValue(f.b as never),onError=vi.fn(),onReady=vi.fn(),m=mountBrowser(host(),{onError,onReady});
+  await new Promise(r=>setTimeout(r,5));expect(create).not.toHaveBeenCalled();expect(onError).not.toHaveBeenCalled();
+  m.update({config:cfg(),onError,onReady});await vi.waitFor(()=>expect(onReady).toHaveBeenCalledTimes(1));expect(create).toHaveBeenCalledTimes(1);
+  m.update({onError,onReady});expect(f.b.destroy).toHaveBeenCalledTimes(1);expect(create).toHaveBeenCalledTimes(1);m.destroy();
+});
 it('mountBrowser destroys a browser that resolves after destroy',async()=>{
   const f=fake();let done!:(b:never)=>void;spy().mockReturnValue(new Promise(r=>{done=r;}) as never);const onReady=vi.fn(),m=mountBrowser(host(),{config:cfg(),onReady});
   m.destroy();done(f.b as never);await vi.waitFor(()=>expect(f.b.destroy).toHaveBeenCalledTimes(1));expect(onReady).not.toHaveBeenCalled();expect(f.b.on).not.toHaveBeenCalled();
@@ -94,6 +100,14 @@ it('moves properties assigned before the element was upgraded through their sett
 it('the element ignores a second connect and survives a disconnect before ready',async()=>{
   const el=document.createElement('msa-browser') as MsaBrowserElement;el.config=cfg();document.body.appendChild(el);document.body.appendChild(el);el.remove();await new Promise(r=>setTimeout(r,20));expect(el.querySelector('.ak-browser')).toBeNull();
 });
+it('an <msa-browser> keeps el.browser when the same config object is assigned again',async()=>{
+  const f=fake();spy().mockResolvedValue(f.b as never);const el=document.createElement('msa-browser') as MsaBrowserElement,config=cfg(),ready=vi.fn(),err=vi.fn();
+  el.addEventListener('browser-ready',ready);el.addEventListener('browser-error',err);document.body.appendChild(el);
+  await new Promise(r=>setTimeout(r,5));expect(el.browser).toBeUndefined();expect(err).not.toHaveBeenCalled();
+  el.config=config;await vi.waitFor(()=>expect(ready).toHaveBeenCalledTimes(1));expect(el.browser).toBe(f.b);
+  el.config=config;expect(el.browser).toBe(f.b);expect(ready).toHaveBeenCalledTimes(1);
+  el.config=cfg();expect(el.browser).toBeUndefined();el.remove();
+});
 it('the Svelte action mounts, updates and destroys',async()=>{
   const el=host(),onReady=vi.fn(),config=cfg(),a=genomeBrowser(el,{config,onReady})!;
   await vi.waitFor(()=>expect(onReady).toHaveBeenCalledTimes(1));expect(el.querySelector('.ak-browser')).not.toBeNull();
@@ -109,8 +123,8 @@ it('the Vue component recreates on a new config prop',async()=>{
 });
 it('the React component mounts and unmounts, also under StrictMode',async()=>{
   const el=host(),root=createRoot(el),onReady=vi.fn(),config=cfg();
-  await act(async()=>{root.render(createElement(GenomeBrowserReact,{config,onReady,className:'c',id:'b'}));});
-  await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());expect(el.querySelector('#b.c .ak-browser')).not.toBeNull();
-  await act(async()=>{root.render(createElement(GenomeBrowserReact,{config:cfg(),onReady,className:'c',id:'b'}));});
+  await act(async()=>{root.render(createElement(StrictMode,null,createElement(GenomeBrowserReact,{config,onReady,className:'c',id:'b'})));});
+  await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());expect(el.querySelector('#b.c .ak-browser')).not.toBeNull();expect(el.querySelectorAll('.ak-browser')).toHaveLength(1);
+  await act(async()=>{root.render(createElement(StrictMode,null,createElement(GenomeBrowserReact,{config:cfg(),onReady,className:'c',id:'b'})));});
   await act(async()=>{root.unmount();});expect(el.querySelector('.ak-browser')).toBeNull();
 });

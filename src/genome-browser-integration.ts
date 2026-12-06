@@ -19,6 +19,7 @@ export function mountBrowser(el:HTMLElement,initial:BrowserProps={}) {
   const go=(b:GenomeBrowser,l:string)=>{try{b.setLocus(l);}catch(e){props.onError?.(new BrowserTrackError('contig',String((e as Error)?.message??e),'Give a contig name from the assembly, for example chr1:1-100.'));}};
   const make=()=>{
     const n=++gen,used=locus;stop();
+    if(!config)return;
     createBrowser(el,{...config,...(used?{locus:used}:{})}).then(b=>{
       if(n!==gen||dead){b.destroy();return;}
       browser=b;

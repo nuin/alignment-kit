@@ -119,6 +119,8 @@ it('assertInRoot rejects global at-rules, :root, --tw- and selectors outside .ak
   expect(()=>assertInRoot('.gb\\:flex{display:flex}')).toThrow(/outside \.ak-browser/);
   expect(()=>assertInRoot('.ak-browser .a,.b{display:flex}')).toThrow(/outside \.ak-browser/);
   expect(()=>assertInRoot('@media (width>=1px){.b{display:flex}}')).toThrow(/outside \.ak-browser/);
+  expect(()=>assertInRoot('@media (x){@supports (y){.b{display:flex}}}')).toThrow(/outside \.ak-browser/);
+  expect(()=>assertInRoot('@container (width>1px){@media (pointer:coarse){div{color:red}}}')).toThrow(/outside \.ak-browser/);
   expect(()=>assertInRoot('@layer base{.ak-browser{a:b}}')).toThrow(/@layer/);
   expect(()=>assertInRoot('.ak-browser{--x:color-mix(in srgb,red,blue)}')).toThrow(/color-mix/);
   expect(()=>assertInRoot('.ak-browser{--tw-a:1}')).toThrow(/--tw-/);
@@ -131,9 +133,9 @@ it('dist/style.css passes assertInRoot after the 2 @font-face rules',()=>{
 });
 it('every gb: class in src/browser/*.ts has a rule in dist/style.css',()=>{
   const {css}=tw(),esc=(c:string)=>c.replace(/[^\w-]/g,m=>'\\'+m),used=new Set<string>();
-  for(const f of readdirSync('src/browser',{recursive:true}).map(String).filter(f=>f.endsWith('.ts')))for(const m of readFileSync(`src/browser/${f}`,'utf8').matchAll(/(?<![\w:-])gb:[^\s'"`\\;,)]+/g))used.add(m[0]);
+  for(const f of readdirSync('src/browser',{recursive:true}).map(String).filter(f=>f.endsWith('.ts')))for(const m of readFileSync(`src/browser/${f}`,'utf8').matchAll(/(?<![\w:-])gb:[^\s'"`\\;,]+/g))used.add(m[0]);
   expect(used.size).toBeGreaterThan(100);
-  expect([...used].filter(c=>!css.includes('.'+esc(c))&&!css.includes(esc(c)))).toEqual([]);
+  expect([...used].filter(c=>!new RegExp('\\.'+esc(c).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?![\\w\\\\-])').test(css))).toEqual([]);
 });
 it('the browser package has no dependencies and no tailwind import',()=>{
   const manifest=JSON.parse(readFileSync('packages/genome-browser/package.json','utf8'));

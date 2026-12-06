@@ -33,16 +33,15 @@ const inRoot=head=>topCommas(head).every(sel=>sel.trim().startsWith('.ak-browser
 export function assertInRoot(css) {
   for(const bad of ['@property','@layer',':root','--tw-','color-mix'])if(css.includes(bad))throw new Error(`Compiled CSS holds ${bad}.`);
   if(css.includes('&'))throw new Error('Compiled CSS holds an unflattened &.');
-  const rules=css.replace(/\/\*[^]*?\*\//g,'');let depth=0,start=0;
+  const rules=css.replace(/\/\*[^]*?\*\//g,'');const heads=[];let start=0;
   for(let i=0;i<rules.length;i++){
     const c=rules[i];
     if(c==='{'){
       const head=rules.slice(start,i).trim();
-      if(depth===0&&!head.startsWith('@')&&!inRoot(head))throw new Error(`Compiled CSS holds a selector outside .ak-browser: ${head.slice(0,80)}`);
-      if(depth===1&&!head.startsWith('@')&&!/^(?:from|to|\d)/.test(head)&&!inRoot(head))throw new Error(`Compiled CSS holds a selector outside .ak-browser: ${head.slice(0,80)}`);
-      depth++;start=i+1;
-    }else if(c==='}'){depth--;start=i+1;}
-    else if(c===';'&&depth===0)start=i+1;
+      if(!head.startsWith('@')&&!heads.some(h=>/^@(?:-\w+-)?keyframes/.test(h))&&!inRoot(head))throw new Error(`Compiled CSS holds a selector outside .ak-browser: ${head.slice(0,80)}`);
+      heads.push(head);start=i+1;
+    }else if(c==='}'){heads.pop();start=i+1;}
+    else if(c===';')start=i+1;
   }
 }
 /** The Tailwind CLI output for src/browser/style.css without its license comment, checked by assertInRoot. */

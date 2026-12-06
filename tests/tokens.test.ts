@@ -1,6 +1,9 @@
 import {it,expect} from 'vitest';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
 import {execFileSync,spawnSync} from 'node:child_process';
+import {mkdtempSync,writeFileSync,cpSync,mkdirSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 const tokens=JSON.parse(readFileSync('src/tokens.json','utf8')) as {light:Record<string,string>;dark:Record<string,string>};
 const css={viewer:readFileSync('src/style.css','utf8'),browser:readFileSync('src/browser/style.css','utf8')};
 const blocks=(text:string)=>[...text.matchAll(/\/\* tokens:start \*\/\n([^]*?)\/\* tokens:end \*\//g)].map(m=>Object.fromEntries([...m[1].matchAll(/(--ak-[a-z-]+):([^;]+);/g)].map(x=>[x[1],x[2]])));
@@ -13,7 +16,18 @@ it('both stylesheets carry src/tokens.json in their light, dark and auto rules',
   expect(css.viewer).toMatch(/@media\(prefers-color-scheme:dark\)\{\.ak-viewer\[data-theme=auto\]\{\n\s*\/\* tokens:start/);
   expect(css.browser).toMatch(/@media \(prefers-color-scheme: dark\) \{\n\s*&\[data-theme=auto\] \{\n\s*\/\* tokens:start/);
 });
-it('sync-tokens --check exits 0 and exits 1 when a file drifts',()=>{
+it('sync-tokens run(true) returns the drifted file and writes nothing',async()=>{
+  const {run}=await import('../scripts/sync-tokens.mjs'),cwd=process.cwd(),dir=mkdtempSync(join(tmpdir(),'tok-'));
+  mkdirSync(join(dir,'src/browser'),{recursive:true});cpSync('src/tokens.json',join(dir,'src/tokens.json'));
+  const drifted=css.viewer.replace('#243447','#000000');writeFileSync(join(dir,'src/style.css'),drifted);writeFileSync(join(dir,'src/browser/style.css'),css.browser);
+  process.chdir(dir);
+  try{
+    expect(run(true)).toEqual(['src/style.css']);
+    expect(readFileSync('src/style.css','utf8')).toBe(drifted);expect(readFileSync('src/browser/style.css','utf8')).toBe(css.browser);
+    expect(run(false)).toEqual(['src/style.css']);expect(readFileSync('src/style.css','utf8')).toBe(css.viewer);expect(run(true)).toEqual([]);
+  }finally{process.chdir(cwd);}
+});
+it('sync-tokens --check exits 0 and sync rewrites a changed value back',()=>{
   expect(spawnSync('node',['scripts/sync-tokens.mjs','--check']).status).toBe(0);
   expect(execFileSync('node',['--input-type=module','-e',`import {sync} from './scripts/sync-tokens.mjs';import {readFileSync,readdirSync,existsSync} from 'node:fs';const t=readFileSync('src/style.css','utf8');console.log(sync(t.replace('#243447','#000000'),JSON.parse(readFileSync('src/tokens.json','utf8')))===t)`]).toString().trim()).toBe('true');
 });

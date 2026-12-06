@@ -51,7 +51,7 @@
 @utility w-gutter { width: var(--ak-gutter); }
 
 .ak-browser {
-  /* Same names and values as msa-canvas, genome-canvas and synteny-canvas. Light --ak-warn is darker (4.5:1 as text). */
+  /* Same names and values as msa-canvas, genome-canvas and synteny-canvas. The block between the markers is written from src/tokens.json by npm run sync:tokens. */
   /* tokens:start */
   --ak-bg:#fff;--ak-panel:#f6f8fb;--ak-ink:#243447;--ak-muted:#586b80;--ak-line:#d7e0e7;--ak-line-strong:#bfd0e0;
   --ak-accent:#2463a6;--ak-accent-soft:#2463a61a;--ak-hover:#eaf1f8;--ak-danger:#9b2843;--ak-danger-bg:#fff0f1;--ak-warn:#8a5200;
