@@ -43,7 +43,7 @@
    "tokens": 3603548,
    "byteIdenticalFiles": 0,
    "exact": {
-    "matches": 18,
+    "matches": 14,
     "longest": 88,
     "localSpans": [
      {
@@ -53,10 +53,6 @@
      {
       "span": "src/config.ts:12-12",
       "tokens": 32
-     },
-     {
-      "span": "src/formats/bedgraph.ts:8-8",
-      "tokens": 29
      },
      {
       "span": "src/analysis.ts:87-87",
@@ -69,10 +65,6 @@
      {
       "span": "src/annotation-export.ts:3-3",
       "tokens": 22
-     },
-     {
-      "span": "src/formats/vcf.ts:12-12",
-      "tokens": 21
      },
      {
       "span": "src/genome/tabix.ts:8-8",

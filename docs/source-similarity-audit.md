@@ -61,7 +61,7 @@ Screening script: `scripts/similarity-audit.mjs`, configuration `scripts/similar
 | Source | Commit | Source dirs | Files | Byte-identical | Exact matches >=20 tokens (longest) | Normalized matches >=40 tokens (longest) |
 |---|---|---|---:|---:|---|---|
 | [igv.js](https://github.com/igvteam/igv.js) | `42bc9378d927947bdfebdf5cae0274882292648b` | `js` | 277 | 0 | 0 | 3,104 (167) |
-| [jbrowse-components](https://github.com/GMOD/jbrowse-components) | `e9adbaf303bd8d018e680d9b2fff508c3cafae41` | `packages`, `plugins` | 6,569 | 0 | 18 (88) | 10,266 (168) |
+| [jbrowse-components](https://github.com/GMOD/jbrowse-components) | `e9adbaf303bd8d018e680d9b2fff508c3cafae41` | `packages`, `plugins` | 6,569 | 0 | 14 (88) | 10,266 (168) |
 | [bam-js](https://github.com/GMOD/bam-js) | `98645a157ad59118075f1977b7262450f85233b8` | `src` | 18 | 0 | 0 | 0 |
 | [bbi-js](https://github.com/GMOD/bbi-js) | `fb0544a9f53d7fe3e5fad28496775d4a30d2b568` | `src` | 12 | 0 | 0 | 0 |
 | [cram-js](https://github.com/GMOD/cram-js) | `7b065ef64ac136347247418ae4c33e515caf0d96` | `src` | 53 | 0 | 0 | 312 (113) |
@@ -70,11 +70,11 @@ Screening script: `scripts/similarity-audit.mjs`, configuration `scripts/similar
 | [indexedfasta-js](https://github.com/GMOD/indexedfasta-js) | `52e2aaa7ae28d81002c210000d4e3041e593af58` | `src` | 4 | 0 | 0 | 0 |
 | [bgzf-filehandle](https://github.com/GMOD/bgzf-filehandle) | `f261db53c03f5a57a6abb044dc98857f0d9f0835` | `src` | 14 | 0 | 0 | 0 |
 
-The result does not meet the target "no match above the thresholds". There are no byte-identical files and no exact match of 20 tokens or more against igv.js or any `@gmod` reader. jbrowse-components has 18 exact matches and 3 corpora have normalized matches. All of them are accounted for here.
+The result does not meet the target "no match above the thresholds". There are no byte-identical files and no exact match of 20 tokens or more against igv.js or any `@gmod` reader. jbrowse-components has 14 exact matches and 3 corpora have normalized matches. All of them are accounted for here.
 
-Exact matches against jbrowse-components, by local span (12 distinct):
+Exact matches against jbrowse-components, by local span (10 distinct):
 
-- 11 are one-line idioms of 20 to 32 tokens (29 for the sort comparator): an ascending sort comparator `.sort((a,b)=>a[0]-b[0]||a[1]-b[1])` (`src/formats/bedgraph.ts:8` at 29 tokens, `src/genome/tabix.ts:8`), `Math.round(x).toLocaleString('en-US')`, a loop over a string's characters in `src/formats/vcf.ts:12`, the CRC-32 step `c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1` (a constant fixed by the CRC-32 definition), `Math.min(a,b)` with `Math.max(a,b)`, a hex-escape expression, an `isRecord` type guard, a CIGAR regex `(\d+)([MIDNSHP=X])` fixed by the SAM spec, a `Record<string,string>` that maps A, C, G and T to themselves, and a typed empty-array declaration in `src/export.ts:129`.
+- 9 are one-line idioms of 20 to 32 tokens: an ascending sort comparator `.sort((a,b)=>a[0]-b[0]||a[1]-b[1])` (`src/genome/tabix.ts:8`), `Math.round(x).toLocaleString('en-US')`, the CRC-32 step `c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1` (a constant fixed by the CRC-32 definition), `Math.min(a,b)` with `Math.max(a,b)`, a hex-escape expression, an `isRecord` type guard, a CIGAR regex `(\d+)([MIDNSHP=X])` fixed by the SAM spec, a `Record<string,string>` that maps A, C, G and T to themselves, and a typed empty-array declaration in `src/export.ts:129`.
 - 1 is the 88-token table of the 20 standard three-letter amino acid names, Sec and Pyl, mapped to their one-letter codes (`src/variants.ts:21`, in the viewer since before the browser). The mapping is fixed by IUPAC.
 
 Normalized matches: 86 distinct local spans. Normalization replaces identifiers and string and number literals, so a run of `key:'value',` pairs collapses to a repeating `ID:STRING,` sequence and matches any long object literal or string list. The longest, 168 tokens in `src/visibility.ts:25-33`, and the others in `src/residue-details.ts`, `src/variants.ts`, `src/colors.ts`, `src/search.ts`, `src/link.ts`, `src/analysis.ts` and `src/viewer/*` are code from before the genome browser. The 14 spans in the new files (`src/browser/footer.ts:5`, `track-view.ts:14`, `colors.ts:4-8`, `config.ts:5-6`, `data/variants.ts:5-6`, `data/alignment.ts:62`, `dom.ts:19`, `painter.ts:25` and `src/formats/bam.ts:19`, 40 to 55 tokens each) are also literals: a label dictionary, a format-to-type map, a color table, a list of `Int32Array.from(r,v=>v.field)` columns, an array of number triples, a union of string literal types and the SAM flag lookup `{65:1,99:1,...}`. None holds control flow. The upstream paths that matched are files of constants and generated type lists (`colorPalettes.js`, `cssColorsLevel4.ts`, `geneticCodes.ts`, `trackTypes.generated.ts`, `dataSeriesTypes.ts`), which supports this reading, but the upstream text was not read.
@@ -87,4 +87,4 @@ To reproduce, clone the nine repositories to `../audit-corpora/<name>` at the co
 node scripts/similarity-audit.mjs scripts/similarity-corpora-browser.json out.json 20 40
 ```
 
-No source in `src/browser/` or `src/formats/` was changed as a result of this audit.
+Two spans in new files were rewritten after the first run: the sort comparator in `src/formats/bedgraph.ts:8` and the character loop in `src/formats/vcf.ts:12`. The jbrowse-components pass was repeated at the same commit: exact matches fell from 18 to 14 and distinct spans from 12 to 10, and the normalized count stayed 10,266. The other eight corpora were not re-run. The 14 normalized spans in new files stay: they are label, color and type literals, and rewording a table to dodge a token match would add no independence. The target "no match above the thresholds" stays unmet for normalized matches until the controller rules on it. `src/config.ts:12` and `src/genome/tabix.ts:8` are files from before the browser and were not touched.

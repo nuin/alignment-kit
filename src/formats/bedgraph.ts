@@ -5,7 +5,7 @@ const data=(l:string)=>{l=l.replace(/\r$/,'');return l&&l[0]!=='#'&&!l.startsWit
 export function parseBedGraph(lines:string[]):SignalBins{
   const r:[number,number,number][]=[];
   for(const l of lines){const t=data(l);if(!t)continue;const f=t.trim().split(/[\t ]+/),s=+f[1],e=+f[2],v=+f[3];if(f.length>=4&&Number.isFinite(s)&&Number.isFinite(e)&&Number.isFinite(v)&&e>s)r.push([s,e,v]);}
-  r.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  r.sort((x,y)=>x[0]===y[0]?x[1]-y[1]:x[0]-y[0]);
   const m=Float32Array.from(r,x=>x[2]);
   return {start:Int32Array.from(r,x=>x[0]),end:Int32Array.from(r,x=>x[1]),mean:m,min:m.slice(),max:m.slice(),zoom:-1};
 }

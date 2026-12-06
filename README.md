@@ -11,7 +11,7 @@ npm install @nuin/synteny-canvas  # synteny atlas
 npm install @nuin/genome-browser  # linear genome browser
 ```
 
-The three packages are released together at the same version (0.7.0), have no runtime dependencies and share one repository. Install only the one you need.
+The four packages are released together at the same version (0.7.0), have no runtime dependencies and share one repository. Install only the one you need.
 
 | You want | Package | Entry |
 |---|---|---|

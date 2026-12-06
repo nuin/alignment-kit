@@ -5,7 +5,7 @@ Four packages are published from this repository: `@nuin/msa-canvas` (npm and JS
 ## Release decisions
 
 - Names: `@nuin/msa-canvas`, `@nuin/genome-canvas` and `@nuin/synteny-canvas`, under the npm user scope `nuin`. `@nuin/msa-canvas` is also on the JSR scope `@nuin`.
-- Lockstep: all three packages carry the same version, `0.7.0` for the first split release. The new packages live in `packages/genome-canvas` and `packages/synteny-canvas`, are built from `src/` by `scripts/build-packages.mjs` and bundle the shared modules, so none has a runtime dependency. `@nuin/msa-canvas` does not depend on them. Its `./genome*` and `./synteny*` entries stay in 0.7.0 as deprecated and are removed in 0.8.0.
+- Lockstep: all four packages carry the same version, `0.7.0` for the first split release. The new packages live in `packages/genome-canvas`, `packages/synteny-canvas` and `packages/genome-browser`, are built from `src/` by `scripts/build-packages.mjs` and bundle the shared modules, so none has a runtime dependency. `@nuin/msa-canvas` does not depend on them. Its `./genome*` and `./synteny*` entries stay in 0.7.0 as deprecated and are removed in 0.8.0.
 - License: MIT, copyright Bioinformat. Third-party MIT and OFL notices remain in `THIRD_PARTY_NOTICES.md`.
 - Versions: `0.1.0` (commit `0e1b6ef`, tag `v0.1.0`), then `0.2.0`, `0.3.0`, `0.4.0` and `0.5.0`, public, on the `latest` tag. The `v0.5.1` source tag was preserved after its release job was cancelled before registry publication; `0.5.2` includes those changes and the mirror fix below.
 - JSR publishes the core TypeScript source (`deno.json`). React, Svelte, PAVI and CSS stay npm-only. The genome entries and their wrappers stay npm-only: `deno.json` exports only `./src/index.ts`.

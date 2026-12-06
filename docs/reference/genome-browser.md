@@ -139,18 +139,23 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 |---|---|
 | Left, Right | Pan by 10% of the width |
 | `+`, `-` | Zoom 2x in or out |
-| `/` | Focus the locus field |
+| `/` | Focus the locus field and select its text |
 | Enter in the locus field | Go to the locus or feature |
 | Tab, Shift+Tab | Toolbar, then each track and its menu button, then the detail panel |
 | `]`, `[` on a focused track | Next or previous item in view (feature, variant or read) |
-| Enter on a focused track | Open the detail panel for the current item |
+| Enter on a focused track | Open the detail panel for the current item and move focus to it. With no current item, take the first item in view |
+| Enter or Space on a track menu button | Open its menu |
+| Tab in the track menu | Move through the controls of the menu |
+| Left, Right in a segmented control | A segmented control is one Tab stop. A segment is selected as it gets focus |
 | Alt+Up, Alt+Down on a focused track | Move the track |
 | Esc | Close the top menu, panel or dialog and return focus |
 | `?` | Open the shortcuts sheet |
 
+The root holds one `aria-live=polite` region. Each `]` or `[` step writes `<name>, <type>, <locus>, item <i> of <n>` there, for example `SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4`. Export and Keyboard shortcuts are modal sheets: `aria-modal="true"`, focus trapped, scrim. The track menu, the selector, Share and the detail panel are not modal. Esc clears the current item when no panel is open, and closing the detail panel returns focus to the track.
+
 ## Errors
 
-Each track shows its own error in place, with the fix. `on('error')` reports the same `BrowserTrackError`: `code`, `trackId`, `message` and `fix`. `fix` holds the instruction on line 1 and the command on the lines after it; the error row splits it at the first newline. Commands are for a POSIX shell. Every URL and file name is in single quotes. Checks use GET with a 100-byte range, because a presigned URL signs the method and answers 403 to HEAD.
+Each track shows its own error in place, with the fix. `on('error')` reports the same `BrowserTrackError`: `code`, `trackId`, `message` and `fix`. `fix` holds the instruction on line 1 and the command on the lines after it; the error row splits it at the first newline. Commands are for a POSIX shell. Every URL and file name is in single quotes, and a `'` inside one is written `'\''`. Checks use GET with a 100-byte range, because a presigned URL signs the method and answers 403 to HEAD.
 
 | Code | Title | Message | Fix line | Command |
 |---|---|---|---|---|
@@ -163,7 +168,7 @@ Each track shows its own error in place, with the fix. `on('error')` reports the
 | `format` | Cannot read `<file>` | `Line <n> has <k> columns. BED needs at least 3.` or the byte offset | Look at the line: | `sed -n '<n>p' '<file>'` |
 | `http` | Request failed | `<url> answered <status> <text>.` | Check that the URL is public and that its signature has not expired. This must print 206: | `curl -s -o /dev/null -w '%{http_code}\n' -r 0-99 '<url>'` |
 
-`http` covers a 404 or 500 on a data file. A rejected fetch is reported as `cors`, because a CORS failure and a network failure look the same to the page. The `contig` command keeps the placeholder `<contig name in <file>>` as text: the browser never picks one of the file's contigs, because a wrong pick draws another chromosome's records. The `-r 0-99` in the redirect command keeps `curl -L` from downloading the whole file.
+`http` covers a 404 or 500 on a data file. A rejected fetch is reported as `cors`, because a CORS failure and a network failure look the same to the page. When the page passed `aliases` as a file, the `contig` command is one tab-separated line for that file: `<name>`, a tab, then the placeholder. The `contig` command keeps the placeholder `<contig name in <file>>` as text: the browser never picks one of the file's contigs, because a wrong pick draws another chromosome's records. The `-r 0-99` in the redirect command keeps `curl -L` from downloading the whole file.
 
 `too-large` commands, with `<f>` the file name. Each keeps header lines first, splits on tabs and sorts in the C locale:
 

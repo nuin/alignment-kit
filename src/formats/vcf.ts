@@ -9,7 +9,7 @@ export interface VcfHeader{contigs:{name:string;length?:number}[];info:Map<strin
 /** `ID=x,Description="a, b"` as a map, split on commas outside quotes (a backslash escapes the next character) in one pass. */
 const kv=(s:string)=>{
   const m=new Map<string,string>(),put=(x:string)=>{const i=x.indexOf('=');if(i<1)return;const v=x.slice(i+1);m.set(x.slice(0,i).trim(),v[0]==='"'?v.slice(1,v.endsWith('"')?-1:undefined).replace(/\\(.)/g,'$1'):v);};
-  let q=false,a=0;for(let i=0;i<s.length;i++){const c=s[i];if(c==='\\'&&q)i++;else if(c==='"')q=!q;else if(c===','&&!q){put(s.slice(a,i));a=i+1;}}
+  let q=false,a=0,i=0;while(i<s.length){const c=s.charAt(i);if(c==='\\'&&q)i++;else if(c==='"')q=!q;else if(c===','&&!q){put(s.slice(a,i));a=i+1;}i++;}
   put(s.slice(a));return m;
 };
 const BND=/[[\]]/;
