@@ -113,7 +113,7 @@ Inputs and detection:
 
 Sorting (my calls):
 
-- Input is read as a stream in chunks. Lines are kept as slices of the chunk buffers, and sort keys go in typed arrays: contig number, start, end, input order. Peak memory is about the decompressed input plus 24 bytes per line. The sort is stable.
+- Input is read as a stream in chunks. The chunk buffers stay in memory, and each line is a chunk number, an offset and a length in typed arrays, beside its sort keys: contig number, start, input order. Peak memory is about the decompressed input plus 40 bytes per line. The sort is stable, so lines with equal starts keep their input order (a GFF3 parent stays before its children).
 - Contig order: VCF `##contig` order first, then order of first appearance.
 - Header lines go first, in input order: GFF3 and GTF lines starting with `#`, VCF lines starting with `#`, BED and bedGraph lines starting with `#`. GFF3 `###` lines are dropped. A GFF3 `##FASTA` section is dropped with a warning naming its line count. BED `track` and `browser` lines are dropped with a warning, because the tabix BED preset would index them as records.
 - A record with a non-numeric or negative coordinate stops `prep` with the file name and line number.
@@ -137,14 +137,14 @@ Index writer:
 - Bins come from `reg2bin` with min_shift 14 and depth 5 (tabix.pdf). A chunk runs from the virtual offset of a line to the virtual offset of the next line. Chunks in one bin merge when one ends where the next begins.
 - Linear index: each 16 kb window takes the virtual offset of the first record overlapping it. Windows before a contig's first record take that record's offset. Other empty windows take the previous window's value, which is a valid lower bound because records are sorted by start (my call).
 - The metadata pseudo-bin holds the first and last virtual offsets, the record count and 0 unplaced records (SAMv1 5.2). Its number is 37450 in a TBI and (8^(depth + 1) minus 1) / 7 + 1 in a CSI, the number `parseCsi` skips (`src/genome/tabix.ts:57`); at depth 6 bin 37450 is a real bin. No `n_no_coor`.
-- CSI replaces TBI when any record ends past 2^29 minus 1 (536,870,911) or with `--csi`. It uses min_shift 14 and the smallest depth of at least 5 with 2^(14 + 3 × depth) above the largest end. The aux field holds the tabix header. Each bin's `loffset` is the virtual offset of its first record (CSIv1).
+- CSI replaces TBI when any record ends past 2^29 minus 1 (536,870,911) or with `--csi`. It uses min_shift 14 and the smallest depth of at least 5 with 2^(14 + 3 × depth) above the largest end. The aux field holds the tabix header. Each bin's `loffset` is the virtual offset of the first record on the contig whose end is above the bin's start, which counts records filed in ancestor bins (CSIv1: the first overlapping record).
 
 Outputs:
 
 - `<dir>/<input name without .gz or .bgz>.gz` and `.gz.tbi` (or `.csi`). `--bgz` writes `.bgz` instead, for hosts such as Vite's dev server that add `Content-Encoding` to `.gz` files (my call).
 - Each file is written to a temporary name and renamed when complete. An existing output stops `prep` unless `--force`. An output path equal to an input path always stops it.
 - stderr gets one line per file: `wrote genes.gff3.gz (61,233 records, 2,104,880 bytes) and genes.gff3.gz.tbi`.
-- stdout gets only a config snippet, so it can be redirected to a file (my call):
+- The config snippet goes to `<dir>/browser.json` and to stdout (my call). Its URLs are relative to the folder the files are uploaded to:
 
 ```json
 { "names": "names.tsv.bgz", "tracks": ["genes.gff3.gz", "variants.vcf.gz"] }
@@ -212,12 +212,12 @@ Locus box typeahead (UI spec additions):
 ### `genome-browser check`
 
 ```
-genome-browser check [--origin <url>] [-H "<name>: <value>"]... [--config <file|url>] [--json] [<url|path>...]
+genome-browser check [--origin <url>] [-H "<name>: <value>"]... [--config <file|url>] [--base <url>] [--json] [<url|path>...]
 ```
 
 - `--origin` defaults to `https://example.com`, and the report names the origin used (my call). A host that allows only listed origins fails with it; the fix line says to pass the page origin.
 - `-H` adds request headers for hosts that need auth. Header values are never printed.
-- `--config` checks every URL in one of our config files: assembly sequence, `.fai`, `.gzi`, aliases, chromSizes, names and `.idx`, tracks and their indexes.
+- `--config` checks every URL in one of our config files: assembly sequence, `.fai`, `.gzi`, aliases, chromSizes, names and `.idx`, tracks and their indexes. Relative URLs resolve against `--base`, so `genome-browser check --config out/browser.json --base https://data.example.org/hg38/` checks a `prep` output after upload. A relative URL without `--base` fails, with the fix naming `--base`.
 - Requests use `node:http` and `node:https` (my call). They follow no redirect, send the `Origin` and `-H` headers as given, send `Accept-Encoding: gzip, deflate, br` as browsers do, and read the raw bytes without decoding. Node `fetch` decodes compressed bodies, which would hide the transfer-encoding failure.
 
 Checks per URL, each reported as `ok`, `warn` or `fail` with the release 1 fix text where one exists (`FIX` in `src/formats/errors.ts`). A setup that release 1 opens never fails; a setup it opens by reading the whole file warns.
@@ -283,7 +283,7 @@ genome-browser import <config.json|url> [--assembly <name>] [--base <url>] [-o <
 - Loci are stored with the canonical contig name. When a list is applied (config, `setHighlights`, `setState`, hash), entries whose contig is not in the assembly are dropped, so a link opened on another assembly loses them (my call). `cleanState` checks only shape and caps, since it has no assembly.
 - State: `getState()` adds `highlights` when the list is not empty. `BrowserState` gets `highlights?`, and `v` stays 1, so links from release 1 still load. `cleanState` validates the list with the caps above. `stateText` adds a `"highlights"` line after `"tracks"` only when the list is not empty, so a state without highlights keeps today's exact text; the UI spec's decoded-text line changes to match. The hash carries loci and colors, which hold no URLs or file names.
 - Adding: Shift plus a drag of 3 px or more on the 24 px ruler row adds a highlight over the dragged range. The modifier is read at `pointerdown`, so a plain drag still zooms (`browser.ts:148-162`). The `h` key highlights the selected item's extent, else the visible window. The UI spec's note that the earlier mockups' H key was removed gets a line saying `h` now means highlight (my call).
-- A press and release under 3 px on the ruler is hit-tested in the ruler's `pointerup` handler against the bands, so no DOM element per band is needed. A hit opens a popover anchored to the ruler: the locus, `Zoom to`, `Remove`. The More menu gets `Highlights`, a panel that lists every highlight on the assembly's contigs, with zoom-to and remove buttons and `Clear all`.
+- A press and release under 3 px on the ruler is hit-tested in the ruler's `pointerup` handler against the bands, so no DOM element per band is needed. A hit opens a popover anchored to the ruler: the locus, `Zoom to`, `Remove`. A `Highlights` toolbar button beside Share (container width 560 px and above) and a `Highlights` entry in the More menu (under 560 px, where More shows) open a panel that lists every highlight on the assembly's contigs, with zoom-to and remove buttons and `Clear all`.
 - Drawing: `DrawOpts` gets `highlights?: { start: number; end: number; color?: string }[]` in window coordinates, and `drawTrack` and `drawRuler` draw them first, so they sit under the data as the UI spec's `--ak-highlight` row says. The call sites in `browser.ts` and `track-view.ts` pass the list. The overview row marks highlights on the whole contig. The default color draws opaque. A custom color draws at alpha 0.3 so data stays readable (my call).
 - Export: `Figure` gets a `highlights` field, and `paintFigure` passes it to `drawRuler` and `drawTrack`, so SVG and PNG match the screen.
 
@@ -313,7 +313,7 @@ Messages (informative on issues):
 
 Simple to use:
 
-- `prep` ends by printing what to do next: the config snippet, the upload step in one line, and the `check` command for the uploaded files.
+- `prep` ends by printing what to do next: where `browser.json` is, the upload step in one line, and the `check --config ... --base ...` command for the uploaded files.
 - `check` prints a fix under every failed or warned line, with the exact header, command or config change.
 - `genome-browser` with no command, `-h` or `--help` prints a usage text with one runnable example per command.
 - Defaults need no flags: `genome-browser prep -o out genes.gff3 variants.vcf` writes everything a browser needs.
@@ -345,7 +345,7 @@ The guide (very detailed, no filler):
 
 ### UI spec and docs
 
-- `docs/superpowers/specs/2026-12-06-genome-browser-ui.md` gets the typeahead, highlight bands, popover and panel, translation rows and tokens, key map rows (`h`, Shift-drag on the ruler) and the share-rules line for `highlights`.
+- `docs/superpowers/specs/2026-12-06-genome-browser-ui.md` gets the typeahead, highlight bands, popover and panel, the `Highlights` toolbar button (the toolbar then holds 10 labelled controls), translation rows and tokens, key map rows (`h`, Shift-drag on the ruler) and the share-rules line for `highlights`.
 - `docs/reference/genome-browser.md`: `names`, `search`, `goTo`, `highlights`, `getHighlights`, `setHighlights`, `frames`, the `./jbrowse` entry, keyboard rows.
 - New `docs/reference/genome-browser-cli.md` for `prep`, `check` and `import`, with a README table row.
 - CHANGELOG lines go under the existing `### Added: @nuin/genome-browser` heading in Unreleased (the browser is not published yet).
@@ -377,7 +377,7 @@ The guide (very detailed, no filler):
 Measured by `scripts/genome-browser-benchmark.mjs` (`npm run benchmark:genome-browser`), which gains a seeded generator for the 1,000,000-line GFF3, a Node-side timing for `prep`, and the browser gates in headed Chromium. Results go to `docs/genome-browser-benchmark-results.json` with the Mac model, and the script exits 1 when a gate fails. Thresholds are my call.
 
 - `prep` on a synthetic GFF3 of 1,000,000 lines (seeded generator) writes the bgzip file, the index and the names in at most 20 s.
-- Name search on an index of 1,000,000 names: the first search makes at most 2 requests and fetches at most 200 KB; later searches make at most 1 request; suggestions show at most 300 ms after the last keystroke on a local host.
+- Name search on an index of 1,000,000 names: the first search for an exact name makes at most 2 requests and fetches at most 200 KB (a 4-block prefix read can span 3 pages of 64 KiB, so it is measured and recorded with no gate); later exact searches make at most 1 request; suggestions show at most 300 ms after the last keystroke on a local host.
 - Sequence track with 6 frames at 20 and at 0.5 px per base: pan frames p95 at most 16 ms.
 - Size rows stay within budget, raised per R23 where they grow. The global file stays at most 200 KB gzip.
 
