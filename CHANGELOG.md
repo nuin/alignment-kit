@@ -25,6 +25,10 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 `removeRows()` gives the alignment a new ID, so a state saved before the removal no longer applies.
 
+## Unreleased
+
+- Tabix lookups try the exact contig name first, CSI indexes without tabix header data parse, and symbolic VCF records without END end at SVLEN (insertions keep one base).
+
 ## 0.7.0 (2026-12-02)
 
 ### Changes that can affect existing code

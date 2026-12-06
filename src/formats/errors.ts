@@ -10,5 +10,8 @@ export const FIX={
   noRange:'Enable byte ranges on the host (Accept-Ranges: bytes and 206 answers), or serve a file under 64 MiB.',
   tooLarge:'Request a smaller region or split the read.',
   redirect:'Use the final URL instead of the redirecting one.',
+  format:'Check that the file is complete and matches its extension; re-create it with the standard tool if it was cut short.',
+  noIndex:(what:string)=>`Provide ${what}.`,
+  contig:(names:string[])=>`The file's first contigs are ${names.slice(0,5).join(', ')}. Use one of them, or map names with the aliases option.`,
   http:(status:number,url:string)=>`The server answered ${status} for ${url}. Check the URL and the access rights.`
 };

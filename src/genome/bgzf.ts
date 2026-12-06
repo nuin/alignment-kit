@@ -6,14 +6,14 @@ async function run(fmt:'gzip'|'deflate-raw',b:Uint8Array):Promise<Uint8Array> {
   catch(e){throw new Error(`${fmt==='gzip'?'gzip':'BGZF'}: ${(e as Error).message||'corrupt data'}`);}
 }
 /** Total size of the BGZF block at `p` (BSIZE+1), 0 when the bytes there are not a BGZF header; throws when the block is cut short. */
-function blockSize(b:Uint8Array,p:number):number {
+export function blockSize(b:Uint8Array,p:number):number {
   if(b.length-p<18)throw new Error('BGZF: truncated block header');
   if(b[p]!==0x1f||b[p+1]!==0x8b||b[p+2]!==8||!(b[p+3]&4))return 0;
   const xlen=b[p+10]|b[p+11]<<8;let q=p+12;const end=q+xlen;
   while(q+4<=end){const len=b[q+2]|b[q+3]<<8;if(b[q]===66&&b[q+1]===67&&len===2){const sz=(b[q+4]|b[q+5]<<8)+1;if(p+sz>b.length)throw new Error('BGZF: truncated block');return sz;}q+=4+len;}
   return 0;
 }
-async function block(b:Uint8Array,p:number,sz:number):Promise<Uint8Array> {
+export async function block(b:Uint8Array,p:number,sz:number):Promise<Uint8Array> {
   const xlen=b[p+10]|b[p+11]<<8,out=await run('deflate-raw',b.subarray(p+12+xlen,p+sz-8));
   if(out.length!==(b[p+sz-4]|b[p+sz-3]<<8|b[p+sz-2]<<16|b[p+sz-1]<<24)>>>0)throw new Error('BGZF: block size mismatch');return out;
 }

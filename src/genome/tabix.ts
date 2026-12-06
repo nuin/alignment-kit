@@ -1,6 +1,6 @@
 import {inflate,readBgzfRange,type BlockSource,type VirtualOffset} from './bgzf';
 import {normContig} from './contigs';
-export interface TabixIndex{contigs:string[];format:'vcf'|'bed'|'generic';cols:[number,number,number];zero:boolean;meta:number;chunks(contig:string,start:number,end:number):{start:VirtualOffset;end:VirtualOffset}[]}
+export interface TabixIndex{contigs:string[];format:'vcf'|'bed'|'generic';cols:[number,number,number];zero:boolean;meta:number;chunks(contig:string,start:number,end:number):{start:VirtualOffset;end:VirtualOffset}[];chunksAt(tid:number,start:number,end:number):{start:VirtualOffset;end:VirtualOffset}[]}
 type Bin={loff:number;chunks:[number,number][]};
 // A virtual offset is block*65536+offset, exact below 2^53, so files up to 2^37 compressed bytes.
 const vo=(n:number):VirtualOffset=>({block:Math.floor(n/65536),offset:n%65536});
@@ -9,11 +9,10 @@ const cmp=(a:number[],b:number[])=>a[0]-b[0]||a[1]-b[1];
 function names(b:Uint8Array):string[] {const s=new TextDecoder().decode(b).split('\0');if(s[s.length-1]==='')s.pop();return s;}
 interface Raw{contigs:string[];fmt:number;cols:[number,number,number];meta:number;bins:Map<number,Bin>[];lin:number[][]|null;shift:number;depth:number}
 function make({contigs,fmt,cols,meta,bins,lin,shift,depth}:Raw):TabixIndex {
-  const ids=new Map(contigs.map((c,i)=>[normContig(c),i]));
-  return {contigs,cols,meta,zero:!!(fmt&0x10000),format:(fmt&0xffff)===2?'vcf':fmt===0x10000&&cols[0]===1&&cols[1]===2&&cols[2]===3?'bed':'generic',
-    chunks(contig,start,end) {
-      const tid=ids.get(normContig(contig));if(tid===undefined||end<=start)return [];
-      const hash=bins[tid],list:number[]=[];end--;
+  const exact=new Map(contigs.map((c,i)=>[c,i])),ids=new Map<string,number>();
+  contigs.forEach((c,i)=>{const k=normContig(c);if(!ids.has(k))ids.set(k,i);});
+  const chunksAt=(tid:number,start:number,end:number)=>{
+      const hash=bins[tid];if(!hash||end<=start)return [];const list:number[]=[];end--;
       for(let l=0,t=0,s=shift+depth*3;l<=depth;s-=3,t+=1<<(l*3),l++)for(let k=t+(start>>s);k<=t+(end>>s);k++)list.push(k);
       let min=0;
       if(lin){const a=lin[tid];min=a.length?a[Math.min(start>>shift,a.length-1)]:0;}
@@ -23,7 +22,9 @@ function make({contigs,fmt,cols,meta,bins,lin,shift,depth}:Raw):TabixIndex {
       out.sort(cmp);const m:[number,number][]=[];
       for(const c of out){const last=m[m.length-1];if(last&&c[0]<=last[1])last[1]=Math.max(last[1],c[1]);else m.push([c[0],c[1]]);}
       return m.map(c=>({start:vo(c[0]),end:vo(c[1])}));
-    }};
+    };
+  return {contigs,cols,meta,zero:!!(fmt&0x10000),format:(fmt&0xffff)===2?'vcf':fmt===0x10000&&cols[0]===1&&cols[1]===2&&cols[2]===3?'bed':'generic',chunksAt,
+    chunks(contig,start,end){const tid=exact.get(contig)??ids.get(normContig(contig));return tid===undefined?[]:chunksAt(tid,start,end);}};
 }
 function ref(v:DataView,p:number,csi:boolean,top:number):[Map<number,Bin>,number[],number] {
   const bins=new Map<number,Bin>(),nb=v.getInt32(p,true);p+=4;
@@ -51,9 +52,9 @@ export function parseTbi(b:Uint8Array):TabixIndex {
 export function parseCsi(b:Uint8Array):TabixIndex {
   if(!magic(b,'CSI'))throw new Error('Not a CSI index');
   const v=view(b),shift=v.getInt32(4,true),depth=v.getInt32(8,true),laux=v.getInt32(12,true);
-  if(laux<28)throw new Error('CSI index has no tabix header data');
-  const fmt=v.getInt32(16,true),cols:[number,number,number]=[v.getInt32(20,true),v.getInt32(24,true),v.getInt32(28,true)],meta=v.getInt32(32,true),lnm=v.getInt32(40,true);
-  const cn=names(b.subarray(44,44+lnm)),n=v.getInt32(16+laux,true),bins:Map<number,Bin>[]=[],top=((1<<(3*(depth+1)))-1)/7+1;let p=20+laux;
+  if(laux!==0&&laux<28)throw new Error('CSI index has no tabix header data');
+  const aux=laux>=28,fmt=aux?v.getInt32(16,true):0,cols:[number,number,number]=aux?[v.getInt32(20,true),v.getInt32(24,true),v.getInt32(28,true)]:[0,0,0],meta=aux?v.getInt32(32,true):0,lnm=aux?v.getInt32(40,true):0;
+  const cn=aux?names(b.subarray(44,44+lnm)):[],n=v.getInt32(16+laux,true),bins:Map<number,Bin>[]=[],top=((1<<(3*(depth+1)))-1)/7+1;let p=20+laux;
   for(let i=0;i<n;i++){const [h,,q]=ref(v,p,true,top);bins.push(h);p=q;}
   return make({contigs:cn,fmt,cols,meta,bins,lin:null,shift,depth});
 }
@@ -63,18 +64,18 @@ export async function readIndex(bytes:Uint8Array):Promise<TabixIndex> {
 }
 const rec=(f:string[],idx:TabixIndex):[number,number]=>{
   const [,cb,ce]=idx.cols,s=+f[cb-1]-(idx.zero?0:1);let e=ce?+f[ce-1]:s+1;
-  if(idx.format==='vcf'){e=s+(f[3]?.length||1);const m=/(?:^|;)END=(\d+)/.exec(f[7]||'');if(m)e=+m[1];}
+  if(idx.format==='vcf'){e=s+(f[3]?.length||1);const m=/(?:^|;)END=(\d+)/.exec(f[7]||'');if(m)e=+m[1];else if(f[4]?.[0]==='<'&&!/^<INS/.test(f[4])){const l=/(?:^|;)SVLEN=(-?\d+)/.exec(f[7]||'');if(l)e=s+Math.abs(+l[1]);}}
   return [s,Math.max(e,s+1)];
 };
 /** Whole lines overlapping the 0-based half-open range `start`..`end`; `chr1` and `1` name the same contig. */
 export async function queryLines(src:BlockSource,index:TabixIndex,contig:string,start:number,end:number):Promise<string[]> {
-  const want=normContig(contig),out:string[]=[],[cs]=index.cols;
+  const exact=index.contigs.includes(contig),want=normContig(contig),out:string[]=[],[cs]=index.cols;
   for(const c of index.chunks(contig,start,end)){
     const text=new TextDecoder().decode(await readBgzfRange(src,c.start,c.end));
     for(let line of text.split('\n')){
       if(line.endsWith('\r'))line=line.slice(0,-1);
       if(!line||line.charCodeAt(0)===index.meta)continue;
-      const f=line.split('\t');if(normContig(f[cs-1])!==want)continue;
+      const f=line.split('\t');if(exact?f[cs-1]!==contig:normContig(f[cs-1])!==want)continue;
       const [s,e]=rec(f,index);if(s<end&&e>start)out.push(line);
     }
   }
