@@ -35,7 +35,7 @@ export function exportDialog(hk:ExportHooks):HTMLElement{
   let fmt='svg',ratio=2;const [w,hh]=hk.size;
   const name=h('input','',{'aria-label':'File name',value:hk.name,autocomplete:'off',spellcheck:'false'}) as HTMLInputElement,suffix=h('span','gb:text-muted',undefined,'.svg');
   const size=h('span',''),note=h('p','gb:text-xs gb:text-muted gb:pt-1'),status=h('p','gb:text-xs gb:text-danger',{role:'alert'});
-  const go=h('button','ak-btn',{type:'button','data-variant':'primary'}),cancel=h('button','ak-btn',{type:'button','data-variant':'outline'},'Cancel');
+  const go=h('button','ak-btn',{type:'button','data-variant':'primary'}) as HTMLButtonElement,cancel=h('button','ak-btn',{type:'button','data-variant':'outline'},'Cancel');
   const what=`The figure holds the ruler and the ${hk.tracks===1?'track':hk.tracks+' tracks'} on screen at their height, with the track names at the left. The toolbar, the legend and read rows hidden on screen are left out.`;
   const fmtRow=row('Format',seg('Format',[['svg','SVG'],['png','PNG']],'svg',v=>{fmt=v;show();})),ratioRow=row('Pixel ratio',seg('Pixel ratio',[['1','1x'],['2','2x'],['3','3x']],'2',v=>{ratio=+v;show();}));
   const fileRow=row('File name',h('label','ak-field gb:flex-1 gb:max-w-[250px]',undefined,name,suffix));
@@ -50,7 +50,8 @@ export function exportDialog(hk:ExportHooks):HTMLElement{
   go.addEventListener('click',()=>{
     const n=cleanName(name.value,hk.name)+(fmt==='png'?'.png':'.svg');status.textContent='';
     if(fmt==='svg'){download(new Blob([hk.svg()],{type:'image/svg+xml'}),n);hk.close();return;}
-    hk.png(ratio).then(b=>{download(b,n);hk.close();},e=>{status.textContent=(e as Error)?.message||String(e);});
+    go.disabled=true;
+    hk.png(ratio).then(b=>{download(b,n);hk.close();},e=>{status.textContent=(e as Error)?.message||String(e);}).finally(()=>{go.disabled=false;});
   });
   cancel.addEventListener('click',()=>hk.close());show();
   return h('div','ak-pop ak-sheet ak-modal gb:@narrow:w-[400px]',{role:'dialog','aria-modal':'true','aria-label':'Export figure'},h('span','ak-grab'),head('Export figure','Close export',hk.close),body,
@@ -64,9 +65,10 @@ export interface ShareHooks{
   save():void;close():void;
 }
 /** The share panel of UI spec section 4: the link and what it holds, the decoded state, and the session file. A popover, not modal. */
-export function sharePanel(hk:ShareHooks):HTMLElement{
+export function sharePanel(hk:ShareHooks):{el:HTMLElement;dispose():void}{
+  let timer:ReturnType<typeof setTimeout>|undefined;
   const li=(on:boolean,t:string)=>h('li','gb:flex gb:gap-1.5',undefined,h('span',on?'gb:text-accent':'gb:text-muted',undefined,icon(on?'check':'x',14)),h('span','',undefined,t));
-  const list=(t:string,on:boolean,items:string[])=>h('div','',undefined,h('div','gb:semibold gb:pb-1',{role:'heading','aria-level':3},t),h('ul','gb:flex gb:flex-col gb:gap-1',undefined,...items.map(x=>li(on,x))));
+  const list=(t:string,on:boolean,items:string[])=>h('div','',undefined,h('p','gb:semibold gb:pb-1',undefined,t),h('ul','gb:flex gb:flex-col gb:gap-1',undefined,...items.map(x=>li(on,x))));
   const kids:HTMLElement[]=[];
   if(hk.link===undefined)kids.push(h('p','gb:text-muted',undefined,'This page does not put the view in its address.'));
   else{
@@ -77,7 +79,7 @@ export function sharePanel(hk:ShareHooks):HTMLElement{
       if(!c){manual();return;}
       c.writeText(link.value).then(()=>{
         label.textContent=status.textContent='Copied';status.textContent='The link is on the clipboard.';ic.replaceChildren(icon('check',14));
-        setTimeout(()=>{label.textContent='Copy link';status.textContent='';ic.replaceChildren(icon('copy',14));},2000);
+        clearTimeout(timer);timer=setTimeout(()=>{label.textContent='Copy link';status.textContent='';ic.replaceChildren(icon('copy',14));},2000);
       },manual);
     });
     kids.push(h('div','gb:flex gb:gap-1.5',undefined,h('label','ak-field gb:flex-1',undefined,link),copy),status,
@@ -87,9 +89,10 @@ export function sharePanel(hk:ShareHooks):HTMLElement{
       h('p','gb:text-xs gb:text-muted',undefined,'The link opens this view on a page whose config has the same track IDs.'));
   }
   const save=h('button','ak-btn',{type:'button','data-variant':'outline'},icon('export',14),'Save session.json');save.addEventListener('click',()=>hk.save());
-  return h('div','ak-pop ak-sheet gb:@narrow:w-[440px]',{role:'dialog','aria-label':'Share this view'},h('span','ak-grab'),head('Share this view','Close share',hk.close),
+  const el=h('div','ak-pop ak-sheet gb:@narrow:w-[440px]',{role:'dialog','aria-label':'Share this view'},h('span','ak-grab'),head('Share this view','Close share',hk.close),
     h('div','gb:px-3 gb:py-2.5 gb:flex gb:flex-col gb:gap-2.5',undefined,...kids),
     h('div','gb:px-3 gb:py-2.5 gb:bd-t gb:flex gb:flex-col gb:gap-1.5',undefined,
       h('div','gb:flex gb:items-center gb:gap-2',undefined,h('span','gb:flex-1 gb:flex gb:items-center gb:gap-2',undefined,'Session file',h('span','ak-chip',{'data-tone':'warn'},'contains URLs')),save),
       h('p','gb:text-xs gb:text-muted',undefined,'The file lists every track URL. Local files are listed by name and must be reopened.')));
+  return {el,dispose:()=>clearTimeout(timer)};
 }

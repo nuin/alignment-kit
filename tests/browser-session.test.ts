@@ -94,6 +94,7 @@ describe('hash',()=>{
     expect(readHash('#gb='+'A'.repeat(70000))).toBeUndefined();expect(readHash(enc({v:1,locus:'a',tracks:[{id:'a',visible:'yes',height:5}]}))).toBeUndefined();
     const s=readHash(enc({v:1,locus:'chr1:1-9',tracks:[{id:'a',visible:true,height:5000,mode:'bad',summary:'max',minMapq:'x',min:3,color:'url(javascript:x)',url:'https://x',__proto__:{evil:1}}]}))!;
     expect(s.tracks[0]).toEqual({id:'a',visible:true,height:1000,summary:'max',min:3});expect(({} as any).evil).toBeUndefined();
+    for(const c of ['url(a.png)','url(#x)','URL (a.png)'])expect(cleanState({v:1,locus:'a',tracks:[{id:'a',visible:true,height:9,color:c}]})!.tracks[0].color).toBeUndefined();
     expect(cleanState({v:1,locus:'a',tracks:[{id:'a',visible:true,height:1,color:'#ff00aa'}]})!.tracks[0]).toMatchObject({height:24,color:'#ff00aa'});
   });
   it('a link restores the locus, the order and the options',async()=>{
@@ -108,10 +109,6 @@ describe('hash',()=>{
     const c=await mk({hash:false,tracks:[genes],state:{...s,locus:'chr1:1001-1500'}});expect(c.b.getLocus().start).toBe(1001);
     history.replaceState(null,'',writeHash({...s,locus:'chr1:2001-2500'},''));
     const d=await mk({tracks:[genes],state:{...s,locus:'chr1:1001-1500'}});expect(d.b.getLocus().start).toBe(2001);
-  });
-  it('a change of the hash moves the view',async()=>{
-    const {b}=await mk({tracks:[genes]});location.hash=writeHash({...b.getState(),locus:'chr1:5001-5500'},'');
-    await vi.waitFor(()=>expect(b.getLocus().start).toBe(5001));
   });
 });
 
@@ -174,12 +171,17 @@ describe('figure',()=>{
   });
   it('feature labels do not overlap: two labels that would meet give one',()=>{
     const gf=(id:string,name:string,start:number,end:number):Feature=>({id,contig:'c',start,end,strand:1,type:'gene',name,attrs:{},parts:[[start,end]],children:[]});
-    const d:FeatureData={type:'feature',start:0,end:1000,truncated:false,mode:'expanded',features:[gf('a','AAAAAA',300,400),gf('b','BBBBBB',420,520)],rows:Int32Array.of(0,0)};
-    const p=new SvgPainter(1000,100);drawTrack(p,d,{contig:'c',start:0,end:1000,width:1000},100,{},LIGHT);
-    const t=[...svgOf(p.toString()).querySelectorAll('text')].map(x=>x.textContent);expect(t.length).toBeLessThanOrEqual(2);expect(t.length).toBeGreaterThan(0);
-    // Between two features 20 px apart, 2 labels of 36 px cannot both sit left or right of their own feature.
-    const far:FeatureData={...d,features:[gf('a','AAAAAA',100,200),gf('b','BBBBBB',600,700)]};
-    const q=new SvgPainter(1000,100);drawTrack(q,far,{contig:'c',start:0,end:1000,width:1000},100,{},LIGHT);expect(svgOf(q.toString()).querySelectorAll('text')).toHaveLength(2);
+    const win={contig:'c',start:0,end:1000,width:1000},data=(fs:Feature[]):FeatureData=>({type:'feature',start:0,end:1000,truncated:false,mode:'expanded',features:fs,rows:Int32Array.from(fs,()=>0)});
+    const draw=(fs:Feature[])=>{const p=new SvgPainter(1000,100);drawTrack(p,data(fs),win,100,{},LIGHT);return {p,t:[...svgOf(p.toString()).querySelectorAll('text')]};};
+    // B has A's body on its left and the page edge on its right, so only one of the two labels fits.
+    const {t}=draw([gf('a','AAAAAAAAAA',900,935),gf('b','BBBBBBBBBB',940,990)]);
+    expect(t).toHaveLength(1);expect(t[0].textContent).toBe('AAAAAAAAAA');
+    // Two features 500 px apart each keep their label.
+    expect(draw([gf('a','AAAAAA',100,200),gf('b','BBBBBB',600,700)]).t).toHaveLength(2);
+    // Every pair of labels on one row sits 4 px or more apart.
+    const names=['AAAAAAAAAA','BBBBBBBBBB','CCCCCCCCCC','DDDDDDDDDD','EEEEEEEEEE','FFFFFFFFFF'],fs=names.map((n,i)=>gf('f'+i,n,150+i*90,190+i*90));
+    const {p,t:ts}=draw(fs),font='11px '+LIGHT.font,box=ts.map(x=>{const w=p.measure(x.textContent!,font),X=+x.getAttribute('x')!,r=x.getAttribute('text-anchor')==='end';return [r?X-w:X,r?X:X+w];}).sort((m,n)=>m[0]-n[0]);
+    expect(box.length).toBeGreaterThan(1);for(let i=1;i<box.length;i++)expect(box[i][0]-box[i-1][1]).toBeGreaterThanOrEqual(4);
   });
 });
 
@@ -200,6 +202,19 @@ describe('dialogs',()=>{
     const nm=e.querySelector<HTMLInputElement>('input[aria-label="File name"]')!;nm.value='my/fig:1';
     const g2=[...e.querySelectorAll('button')].find(x=>x.textContent==='Export PNG')!;g2.click();await until(()=>dl.names.length===2);
     expect(png).toHaveBeenCalledWith({ratio:2});expect(dl.names[1]).toBe('my_fig_1.png');
+  });
+  it('Export PNG is disabled while the PNG encodes, so a second click starts no second download',async()=>{
+    W=514;const {b,root,btn}=await mk({...five}),dl=saves();btn('Export').click();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();
+    let done!:(v:Blob)=>void;const png=vi.spyOn(b,'exportPng').mockReturnValue(new Promise<Blob>(r=>{done=r;}));
+    const go=[...d.querySelectorAll('button')].find(x=>x.textContent==='Export PNG')!;go.click();go.click();
+    expect(png).toHaveBeenCalledOnce();expect(go.disabled).toBe(true);done(new Blob(['x'],{type:'image/png'}));await until(()=>dl.names.length===1);expect(dl.names).toHaveLength(1);
+  });
+  it('the Copy link reset timer is cleared when the share panel closes',async()=>{
+    W=514;const {root,btn}=await mk({...five});Object.assign(navigator,{clipboard:{writeText:()=>Promise.resolve()}});
+    btn('Share').click();const p=dialog(root,'Share this view');vi.useFakeTimers();
+    try{const n0=vi.getTimerCount();[...p.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!.click();await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(n0+1);const clr=vi.spyOn(globalThis,'clearTimeout');key(p,'Escape');expect(dialog(root,'Share this view')).toBeNull();expect(clr).toHaveBeenCalled();clr.mockRestore();}
+    finally{vi.useRealTimers();}
   });
   it('Tab stays inside the export dialog',async()=>{
     W=514;const {root,btn}=await mk({...five});btn('Export').click();const d=dialog(root,'Export figure');

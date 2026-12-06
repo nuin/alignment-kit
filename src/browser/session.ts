@@ -20,7 +20,7 @@ export function cleanState(x:unknown):BrowserState|undefined{
     for(const k in ENUM)if(typeof t[k]==='string'&&ENUM[k].includes(t[k] as string))o[k]=t[k];
     for(const k of BOOL)if(typeof t[k]==='boolean')o[k]=t[k];
     for(const k of NUM)if(typeof t[k]==='number'&&Number.isFinite(t[k]))o[k]=t[k];
-    if(typeof t.color==='string'&&t.color.length<=64&&/^[\w#(),.%\s-]+$/.test(t.color))o.color=t.color;
+    if(typeof t.color==='string'&&t.color.length<=64&&/^[\w#(),.%\s-]+$/.test(t.color)&&!/url\s*\(/i.test(t.color))o.color=t.color;
     tracks.push(o);
   }
   return {v:1,locus:x.locus,tracks};

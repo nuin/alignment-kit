@@ -151,7 +151,6 @@ export class GenomeBrowser{
     this.listen(root,'dragover',(e:DragEvent)=>{if(isFiles(e.dataTransfer))e.preventDefault();});
     this.listen(root,'drop',(e:DragEvent)=>{if(e.defaultPrevented||!isFiles(e.dataTransfer))return;const f=filesOf(e.dataTransfer);if(!f.length)return;e.preventDefault();void this.addFiles(f);});
     this.listen(media('(prefers-color-scheme: dark)'),'change',()=>this.recolor());
-    if(this.hashOn)this.listen(window,'hashchange',()=>{const s=readHash(location.hash);if(s&&JSON.stringify(s)!==JSON.stringify(this.getState()))this.setState(s);});
     if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(()=>{this.setView(this.view);this.refresh();});ro.observe(this.ruler);this.off.push(()=>ro.disconnect());}
   }
   /** Moves the pointer line and its readout to the pointer, or removes them: without an event, with a touch pointer, with a coarse root, or outside the data area. */
@@ -475,8 +474,9 @@ export class GenomeBrowser{
   private sharePanel(opener:HTMLElement):void{
     if(this.panels.has('share')){this.panels.close('share');return;}
     const state=this.getState();
-    this.panels.show('share',sharePanel({state,link:this.hashOn?location.href.replace(/#.*$/,'')+writeHash(state,location.hash):undefined,
-      save:()=>download(new Blob([JSON.stringify(this.exportSession(),null,2)],{type:'application/json'}),'session.json'),close:()=>{this.panels.close('share');}}),opener,false,{anchor:true,focus:'opener'});
+    const sp=sharePanel({state,link:this.hashOn?location.href.replace(/#.*$/,'')+writeHash(state,location.hash):undefined,
+      save:()=>download(new Blob([JSON.stringify(this.exportSession(),null,2)],{type:'application/json'}),'session.json'),close:()=>{this.panels.close('share');}});
+    this.panels.show('share',sp.el,opener,false,{anchor:true,focus:'opener',onClose:sp.dispose});
   }
   /** Subscribes to an event and returns the function that unsubscribes. */
   on<K extends keyof BrowserEvents>(type:K,fn:(v:BrowserEvents[K])=>void):()=>void{
