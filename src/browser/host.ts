@@ -1,0 +1,241 @@
+import {BamFile,type ReadBatch} from '../formats/bam';
+import {emptyBins,type SignalBins} from '../formats/bbi';
+import type {BedRecord} from '../formats/bed';
+import {bedRecords,parseBedGraph} from '../formats/bedgraph';
+import {BigBed} from '../formats/bigbed';
+import {BigWig} from '../formats/bigwig';
+import {abortError,BrowserTrackError,FIX,isAbort} from '../formats/errors';
+import {IndexedFasta} from '../formats/fasta';
+import {GffReader,type Feature} from '../formats/gff';
+import {budget,type Budget} from '../formats/limits';
+import {BlockCache,PageCache,type FetchPolicy,type Input,type OpenOptions} from '../formats/source';
+import {TabixFile} from '../formats/tabix-file';
+import {TwoBit} from '../formats/twobit';
+import type {Contig,QueryOptions} from '../formats/types';
+import {VcfReader,type VcfRecord} from '../formats/vcf';
+import {normContig} from '../genome/contigs';
+import {coverage,downsample,keepReads,layoutReads} from './data/alignment';
+import {chooseMode,density,layoutFeatures} from './data/features';
+import {summarize} from './data/signal';
+import type {AlignmentData,FeatureData,SignalData,TrackData,VariantData} from './data/types';
+import {variantArrays} from './data/variants';
+import type {ResolvedTrack,TrackConfig,TrackType} from './types';
+/** A window to load, 0-based half-open and already padded. `contig` is the name the track's file uses. `center` is the position alignment rows sort at (the middle of the window when absent). */
+export interface FetchJob{track:string;contig:string;start:number;end:number;bpPerPx:number;options:TrackConfig;center?:number}
+export interface TrackInfo{contigs:string[];lengths?:Contig[]}
+/** What `detail` looks up: the item's span and its key from `featureKey`, `variantKey` or `readKey`. */
+export interface DetailItem{start:number;end:number;key:string}
+/** The window to fetch for the view [start,end): one window width more on each side, inside [0,length]. A length of 0 means unknown and leaves the end open. */
+export function padWindow(start:number,end:number,length:number):[number,number]{
+  const w=Math.max(0,end-start),e=end+w;return [Math.max(0,start-w),length>0?Math.min(length,e):e];
+}
+/** True when the view leaves the fetched window, or, for the types whose data is binned per pixel (signal, and the density of features and variants), when the scale moved by more than 2x either way. */
+export function needsFetch(have:{start:number;end:number;bpPerPx:number}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean{
+  if(!have||view.start<have.start||view.end>have.end)return true;
+  if(type==='alignment'||type==='sequence')return false;
+  const r=view.bpPerPx/have.bpPerPx;return !(r<=2&&r>=0.5);
+}
+/** The buffers of the typed arrays in a result, each once, for the transfer list of postMessage. Arrays of records are not walked, and a view over part of a buffer is copied instead. */
+export function transferList(v:unknown):ArrayBuffer[]{
+  const s=new Set<ArrayBuffer>();
+  const walk=(x:unknown,d:number)=>{
+    if(!x||typeof x!=='object'||Array.isArray(x))return;
+    if(ArrayBuffer.isView(x)){if(x.byteOffset===0&&x.byteLength===x.buffer.byteLength)s.add(x.buffer as ArrayBuffer);return;}
+    if(d<4)for(const y of Object.values(x))walk(y,d+1);
+  };
+  walk(v,0);return [...s];
+}
+const dec=new TextDecoder();
+export const featureKey=(f:Feature|BedRecord):string=>'id' in f?f.id:`${f.contig}:${f.start}:${f.end}:${f.name??''}`;
+export const variantKey=(v:VcfRecord):string=>`${v.pos}:${v.ref}:${v.alt.join(',')}`;
+const readName=(b:ReadBatch,i:number)=>dec.decode(b.names.subarray(b.nameOff[i],b.nameOff[i+1]));
+export const readKey=(b:ReadBatch,i:number):string=>`${readName(b,i)}:${b.flag[i]}`;
+interface Ctx{signal:AbortSignal;budget:Budget;rows:Map<string,number>;ref:(contig:string,start:number,end:number)=>Promise<string|undefined>}
+type Detail=Record<string,unknown>;
+/** One open file. `get` loads a window, `none` is the same window without records, `one` finds an item again for the detail panel. */
+interface Rd{info:TrackInfo;get(j:FetchJob,c:Ctx):Promise<TrackData>;none(j:FetchJob,c:Ctx):TrackData;one(contig:string,i:DetailItem,c:Ctx):Promise<Detail|undefined>;seq?:(contig:string,start:number,end:number,o:QueryOptions)=>Promise<string>}
+const q=(c:Ctx):QueryOptions=>({signal:c.signal,budget:c.budget});
+const px=(j:FetchJob)=>j.bpPerPx>0?Math.max(1,Math.min(65536,Math.ceil((j.end-j.start)/j.bpPerPx))):1;
+const span=(j:FetchJob,c:Ctx)=>({start:j.start,end:j.end,truncated:c.budget.truncated});
+const wide=(i:DetailItem):[number,number]=>[i.start,Math.max(i.end,i.start+1)];
+function featureData(list:Feature[]|BedRecord[],j:FetchJob,c:Ctx):FeatureData{
+  const f:(Feature|BedRecord)[]=list,mode=chooseMode(f.length,0,Infinity,j.options.mode??'expanded');
+  return {type:'feature',...span(j,c),mode,features:list,rows:layoutFeatures(list,c.rows,mode==='collapsed'?'collapsed':'expanded'),density:density(Int32Array.from(f,x=>x.start),Int32Array.from(f,x=>x.end),j.start,j.end,px(j))};
+}
+function variantData(r:VcfRecord[],j:FetchJob,c:Ctx):VariantData{
+  const at=variantArrays(r);for(const x of r)x.samples='';
+  return {type:'variant',...span(j,c),records:r,at,...(chooseMode(r.length,0,Infinity,'expanded')==='density'?{density:density(at.start,at.end,j.start,j.end,px(j))}:{})};
+}
+function signalData(s:SignalBins,j:FetchJob,c:Ctx):SignalData{const how=j.options.summary??'mean';return {type:'signal',...span(j,c),how,values:summarize(s,j.start,j.end,px(j),how)};}
+const noReads=():ReadBatch=>{
+  const i=()=>new Int32Array(0),o=()=>new Uint32Array(1),b=()=>new Uint8Array(0);
+  return {n:0,start:i(),end:i(),flag:new Uint16Array(0),mapq:b(),cigarOff:o(),cigar:new Uint32Array(0),seqOff:o(),seq:b(),nameOff:o(),names:b(),mateRef:i(),matePos:i(),tlen:i(),tagOff:o(),tags:b(),truncated:false};
+};
+function readData(b:ReadBatch,ref:string|undefined,j:FetchJob,c:Ctx):AlignmentData{
+  const o=j.options,keep=keepReads(b,{hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0});
+  return {type:'alignment',...span(j,c),cov:coverage(b,keep,j.start,j.end,ref),layout:layoutReads(b,downsample(b,keep),ref,j.start,o.sortBy?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined),batch:b};
+}
+// SAMv1 1.4, the FLAG bits from 0x1 up.
+const FLAGS=['paired','proper pair','unmapped','mate unmapped','reverse strand','mate reverse strand','first in pair','second in pair','secondary','QC fail','duplicate','supplementary'];
+const leaf=(x:Input)=>{const p=String(x).replace(/[?#].*$/,'');return p.slice(p.lastIndexOf('/')+1);};
+const noIndex=(t:ResolvedTrack,what:string)=>new BrowserTrackError('no-index',`No index found for ${t.name}${t.indexTried.length?` (tried ${t.indexTried.map(leaf).join(', ')})`:''}.`,FIX.noIndex(what));
+const coded=(e:unknown,code:string)=>e instanceof BrowserTrackError&&e.code===code;
+/** An error that ends the search for an index: a cancelled load, a too-large file, or any failure of an index the caller named. */
+const final=(e:unknown,t:ResolvedTrack)=>isAbort(e)||coded(e,'too-large')||t.index!==undefined;
+const cands=(t:ResolvedTrack):Input[]=>t.index!==undefined?[t.index]:t.indexTried;
+/** The first reader whose index loads. */
+async function pick<T>(t:ResolvedTrack,list:Input[],mk:(ix:Input)=>T,probe:(r:T)=>Promise<unknown>):Promise<T|undefined>{
+  for(const ix of list){const r=mk(ix);try{await probe(r);return r;}catch(e){if(final(e,t))throw e;}}
+  return undefined;
+}
+async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
+  let f:BamFile|undefined,refs:Contig[]=[];
+  for(const ix of cands(t)){
+    const b=new BamFile(t.data,ix,o);refs=await b.contigs();
+    // An empty range loads the index and reads no records.
+    try{await b.read(refs[0]?.name??'',0,0);f=b;break;}catch(e){if(coded(e,'contig')){f=b;break;}if(final(e,t))throw e;}
+  }
+  if(!f)throw noIndex(t,'the .bai or .csi index (samtools index writes it)');
+  const bf=f;
+  return {
+    info:{contigs:refs.map(r=>r.name),lengths:refs},
+    get:async(j,c)=>{const [b,ref]=await Promise.all([bf.read(j.contig,j.start,j.end,q(c)),c.ref(j.contig,j.start,j.end)]);return readData(b,ref,j,c);},
+    none:(j,c)=>readData(noReads(),undefined,j,c),
+    one:async(contig,it,c)=>{
+      const b=await bf.read(contig,...wide(it),q(c));
+      for(let i=0;i<b.n;i++){
+        if(b.start[i]!==it.start||readKey(b,i)!==it.key)continue;
+        let cigar='';for(let k=b.cigarOff[i];k<b.cigarOff[i+1];k++)cigar+=(b.cigar[k]>>>4)+'MIDNSHP=X'[b.cigar[k]&15];
+        const m=refs[b.mateRef[i]];
+        return {kind:'alignment',name:readName(b,i),flag:b.flag[i],flags:FLAGS.filter((_,k)=>b.flag[i]>>k&1),contig,start:b.start[i],end:b.end[i],mapq:b.mapq[i],cigar,mate:m?{contig:m.name,pos:b.matePos[i]+1}:null,tlen:b.tlen[i],tags:bf.tagsText(b,i)};
+      }
+      return undefined;
+    }
+  };
+}
+/** A reader over tabix text: the index the caller named, else the first index name that loads, else the whole file in memory. */
+async function tabixed<T extends {names():Promise<string[]>}>(t:ResolvedTrack,mk:(ix?:Input)=>T):Promise<[T,string[]]>{
+  const r=await pick(t,cands(t),mk,x=>x.names())??mk();return [r,await r.names()];
+}
+const found=(list:(Feature|BedRecord)[],it:DetailItem):Detail|undefined=>{
+  const f=list.find(x=>featureKey(x)===it.key)??list.find(x=>'id' in x&&x.start===it.start&&x.end===it.end);return f&&{kind:'feature',feature:f};
+};
+async function make(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
+  const fm=t.format;
+  if(fm==='bam')return bam(t,o);
+  if(fm==='vcf'){
+    const [f,contigs]=await tabixed(t,ix=>new VcfReader(t.data,ix,o)),lengths=await f.contigs();
+    return {
+      info:{contigs,...(lengths.length?{lengths}:{})},
+      get:async(j,c)=>variantData(await f.records(j.contig,j.start,j.end,q(c)),j,c),none:(j,c)=>variantData([],j,c),
+      one:async(contig,it,c)=>{
+        const r=(await f.records(contig,...wide(it),q(c))).find(x=>variantKey(x)===it.key);if(!r)return undefined;
+        const h=await f.header(c.signal),info:Record<string,string>={};for(const k of Object.keys(r.info))info[k]=h.info.get(k)?.description??'';
+        return {kind:'variant',record:r,info};
+      }
+    };
+  }
+  if(fm==='gff3'||fm==='gtf'){
+    const [f,contigs]=await tabixed(t,ix=>new GffReader(t.data,ix,{...o,format:fm}));
+    return {info:{contigs},get:async(j,c)=>featureData(await f.features(j.contig,j.start,j.end,q(c)),j,c),none:(j,c)=>featureData([],j,c),one:async(contig,it,c)=>found(await f.features(contig,...wide(it),q(c)),it)};
+  }
+  if(fm==='bed'||fm==='bedgraph'){
+    const [f,contigs]=await tabixed(t,ix=>new TabixFile(t.data,ix,{...o,format:'bed'}));
+    if(fm==='bedgraph')return {info:{contigs},get:async(j,c)=>signalData(parseBedGraph(await f.lines(j.contig,j.start,j.end,q(c))),j,c),none:(j,c)=>signalData(emptyBins(-1),j,c),one:async()=>undefined};
+    return {info:{contigs},get:async(j,c)=>featureData(bedRecords(await f.lines(j.contig,j.start,j.end,q(c))),j,c),none:(j,c)=>featureData([],j,c),one:async(contig,it,c)=>found(bedRecords(await f.lines(contig,...wide(it),q(c))),it)};
+  }
+  if(fm==='bigbed'){
+    const f=new BigBed(t.data,o),lengths=await f.contigs();
+    return {info:{contigs:lengths.map(c=>c.name),lengths},get:async(j,c)=>featureData(await f.features(j.contig,j.start,j.end,q(c)),j,c),none:(j,c)=>featureData([],j,c),one:async(contig,it,c)=>found(await f.features(contig,...wide(it),q(c)),it)};
+  }
+  if(fm==='bigwig'){
+    const f=new BigWig(t.data,o),lengths=await f.contigs();
+    return {info:{contigs:lengths.map(c=>c.name),lengths},get:async(j,c)=>signalData(await f.values(j.contig,j.start,j.end,j.bpPerPx,q(c)),j,c),none:(j,c)=>signalData(emptyBins(-1),j,c),one:async()=>undefined};
+  }
+  let f:TwoBit|IndexedFasta|undefined;
+  if(fm==='twobit')f=new TwoBit(t.data,o);
+  else{
+    const gz=(x:Input)=>typeof x==='string'&&/\.gzi([?#]|$)/i.test(x);
+    f=await pick(t,cands(t).filter(x=>!gz(x)),ix=>new IndexedFasta(t.data,ix,t.gzi??t.indexTried.find(gz),o),x=>x.contigs());
+    if(!f)throw noIndex(t,'the .fai index (samtools faidx writes it)');
+  }
+  const s=f,lengths=await s.contigs();
+  return {info:{contigs:lengths.map(c=>c.name),lengths},get:async(j,c)=>{const seq=await s.seq(j.contig,j.start,j.end,q(c));return {type:'sequence',...span(j,c),seq};},none:(j,c)=>({type:'sequence',...span(j,c),seq:''}),one:async()=>undefined,seq:(n,a,z,qo)=>s.seq(n,a,z,qo)};
+}
+/** `p` for a caller whose signal rejects it at once; `p` itself runs on. */
+const until=<T>(p:Promise<T>,sig:AbortSignal):Promise<T>=>new Promise((ok,no)=>{const f=()=>no(abortError());if(sig.aborted)f();sig.addEventListener('abort',f,{once:true});p.then(ok,no).finally(()=>sig.removeEventListener('abort',f));});
+/** A copy of a track error that carries the track ID. The original may belong to a load shared with other tracks. */
+const tag=(e:unknown,id:string):unknown=>e instanceof BrowserTrackError?new BrowserTrackError(e.code,e.message,e.fix,id):e;
+interface Shared{p:Promise<Rd>;n:number}
+interface Slot{t:ResolvedTrack;key:string;sh:Shared;rows:Map<string,number>;contig?:string;bad?:unknown}
+/**
+ * The open files of one browser, on the worker or on the main thread. One page cache and one block cache serve every track.
+ *
+ * Tracks with the same format, data, index and fetch policy share one reader, so a host without Range support has its 200 answer body held once however many tracks open the URL. The reader goes when its last track closes.
+ *
+ * A track whose load or query fails with code `too-large` rejects every later query with that error and reads nothing, until `open` runs for it again.
+ */
+export class TrackHost{
+  private pages=new PageCache();private blocks=new BlockCache();
+  private tracks=new Map<string,Slot>();private shared=new Map<string,Shared>();
+  private ids=new WeakMap<object,number>();private nid=0;
+  private idOf(x:unknown):string{
+    if(x===undefined)return '';if(typeof x==='string'||x instanceof URL)return String(x);
+    let i=this.ids.get(x as object);if(!i)this.ids.set(x as object,i=++this.nid);return '#'+i;
+  }
+  async open(t:ResolvedTrack,policy:FetchPolicy):Promise<TrackInfo>{
+    this.close(t.id);
+    const key=[t.format,t.data,t.index,t.gzi,policy].map(x=>this.idOf(x)).join('\0');
+    let sh=this.shared.get(key);
+    if(!sh){const n:Shared=sh={p:make(t,{policy,pages:this.pages,blocks:this.blocks}),n:0};this.shared.set(key,n);n.p.catch(()=>{if(this.shared.get(key)===n)this.shared.delete(key);});}
+    sh.n++;const s:Slot={t,key,sh,rows:new Map()};this.tracks.set(t.id,s);
+    try{const i=(await sh.p).info;return {contigs:[...i.contigs],...(i.lengths?{lengths:i.lengths.map(c=>({...c}))}:{})};}
+    catch(e){const x=tag(e,t.id);if(this.tracks.get(t.id)===s){if(coded(e,'too-large'))s.bad=x;else this.close(t.id);}throw x;}
+  }
+  /** Runs `f` on the track's reader. A result for a track that was closed or opened again meanwhile is dropped as an abort. */
+  private async run<T>(track:string,signal:AbortSignal,f:(rd:Rd,s:Slot,c:Ctx)=>Promise<T>):Promise<T>{
+    const s=this.tracks.get(track);
+    if(!s)throw new BrowserTrackError('format',`Track ${track} is not open.`,'Open the track before querying it.',track);
+    if(s.bad)throw s.bad;
+    if(signal.aborted)throw abortError();
+    const c:Ctx={signal,budget:budget(),rows:s.rows,ref:(n,a,z)=>this.ref(n,a,z,signal)};
+    try{
+      const r=await until(s.sh.p.then(rd=>f(rd,s,c)),signal);
+      if(signal.aborted||this.tracks.get(track)!==s)throw abortError();
+      return r;
+    }catch(e){
+      if(isAbort(e))throw e;const x=tag(e,track);
+      if(coded(e,'too-large')&&this.tracks.get(track)===s)s.bad=x;
+      throw x;
+    }
+  }
+  /** Reference bases of [start,end) from the first open sequence track: the exact contig name, then the chr prefix rule. Undefined when there is none or the read fails. */
+  private async ref(name:string,start:number,end:number,signal:AbortSignal):Promise<string|undefined>{
+    for(const s of this.tracks.values()){
+      if(s.bad||(s.t.format!=='fasta'&&s.t.format!=='twobit'))continue;
+      try{
+        const rd=await until(s.sh.p,signal),n=rd.info.contigs.includes(name)?name:rd.info.contigs.find(c=>normContig(c)===normContig(name));
+        return n===undefined?undefined:await rd.seq!(n,start,end,{signal,budget:budget()});
+      }catch(e){if(isAbort(e))throw e;return undefined;}
+    }
+    return undefined;
+  }
+  /** The data of a window. A contig the file lacks gives the same result as a window without records. */
+  fetch(j:FetchJob,signal:AbortSignal):Promise<TrackData>{
+    return this.run(j.track,signal,async(rd,s,c)=>{
+      if(s.contig!==j.contig||s.rows.size>100000){s.rows.clear();s.contig=j.contig;}
+      try{return await rd.get(j,c);}catch(e){if(!coded(e,'contig'))throw e;return rd.none(j,c);}
+    });
+  }
+  /** The full record behind a drawn item, read again from the file on the contig of the track's last fetch: `{kind:'feature',feature}`, `{kind:'variant',record,info}` (INFO descriptions by key) or `{kind:'alignment',...}`. Empty when the item is not found. */
+  detail(track:string,item:DetailItem,signal:AbortSignal):Promise<Detail> {
+    return this.run(track,signal,async(rd,s,c)=>{
+      if(s.contig===undefined)return {};
+      try{return await rd.one(s.contig,item,c)??{};}catch(e){if(!coded(e,'contig'))throw e;return {};}
+    });
+  }
+  close(track:string):void{
+    const s=this.tracks.get(track);if(!s)return;this.tracks.delete(track);
+    if(--s.sh.n<=0&&this.shared.get(s.key)===s.sh)this.shared.delete(s.key);
+  }
+}
