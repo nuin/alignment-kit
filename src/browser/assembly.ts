@@ -14,7 +14,7 @@ const big=(u:string)=>new BrowserTrackError('too-large',`${leaf(u)} is above the
 /** A chromSizes or alias table read whole, plain or gzip, at most PLAIN_CAP bytes before and after inflating. */
 async function text(u:string,o?:OpenOptions):Promise<string>{
   const r=open(new URL(u,typeof location!=='undefined'?location.href:undefined).href,o),n=await r.size();if(n>PLAIN_CAP)throw big(u);
-  let d:Uint8Array;try{d=await inflate(await r.read(0,n),PLAIN_CAP);}catch(e){throw e instanceof InflateCapError?big(u):new BrowserTrackError('format',`${leaf(u)} is not a readable gzip file.`,FIX.format);}
+  const raw=await r.read(0,n);let d:Uint8Array;try{d=await inflate(raw,PLAIN_CAP);}catch(e){throw e instanceof InflateCapError?big(u):new BrowserTrackError('format',`${leaf(u)} is not a readable gzip file.`,FIX.format);}
   return dec.decode(d).replace(/\r/g,'');
 }
 /** The data rows of a table split on `sep`, the first REFS of them. */

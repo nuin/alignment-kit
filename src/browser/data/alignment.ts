@@ -43,14 +43,18 @@ export function downsample(b:ReadBatch,keep:Uint32Array,bucket=100,max=100):Uint
   return Uint32Array.from(out).sort();
 }
 /** The reads `idx` (ascending batch indices) as a batch of their own. */
-export function subset(b:ReadBatch,idx:Uint32Array):ReadBatch{
-  const n=idx.length,one=<T extends Int32Array|Uint16Array|Uint8Array>(a:T):T=>{const o=a.slice(0,n) as T;for(let k=0;k<n;k++)o[k]=a[idx[k]];return o;};
-  const runs=<T extends Uint8Array|Uint32Array>(off:Uint32Array,d:T):[Uint32Array,T]=>{
-    const o=new Uint32Array(n+1);for(let k=0;k<n;k++)o[k+1]=o[k]+off[idx[k]+1]-off[idx[k]];
-    const v=d.slice(0,o[n]) as T;for(let k=0;k<n;k++)v.set(d.subarray(off[idx[k]],off[idx[k]+1]),o[k]);return [o,v];
+export const subset=(b:ReadBatch,idx:Uint32Array):ReadBatch=>gather([[b,idx]]);
+type Col='start'|'end'|'flag'|'mapq'|'mateRef'|'matePos'|'tlen';
+/** The reads `idx` of each batch, batch after batch, as one batch. `truncated` comes from the first. */
+export function gather(p:[ReadBatch,Uint32Array][]):ReadBatch{
+  let n=0;for(const x of p)n+=x[1].length;
+  const one=<K extends Col>(k:K):ReadBatch[K]=>{const o=new (p[0][0][k].constructor as new(n:number)=>ReadBatch[K])(n);let m=0;for(const [b,x] of p){const a=b[k];for(const i of x)o[m++]=a[i];}return o;};
+  const runs=<T extends Uint8Array|Uint32Array>(off:(b:ReadBatch)=>Uint32Array,d:(b:ReadBatch)=>T):[Uint32Array,T]=>{
+    const o=new Uint32Array(n+1);let m=0;for(const [b,x] of p){const f=off(b);for(const i of x){o[m+1]=o[m]+f[i+1]-f[i];m++;}}
+    const v=new (d(p[0][0]).constructor as new(n:number)=>T)(o[n]);m=0;for(const [b,x] of p){const f=off(b),a=d(b);for(const i of x)v.set(a.subarray(f[i],f[i+1]),o[m++]);}return [o,v];
   };
-  const [cigarOff,cigar]=runs(b.cigarOff,b.cigar),[seqOff,seq]=runs(b.seqOff,b.seq),[nameOff,names]=runs(b.nameOff,b.names),[tagOff,tags]=runs(b.tagOff,b.tags);
-  return {n,start:one(b.start),end:one(b.end),flag:one(b.flag),mapq:one(b.mapq),cigarOff,cigar,seqOff,seq,nameOff,names,mateRef:one(b.mateRef),matePos:one(b.matePos),tlen:one(b.tlen),tagOff,tags,truncated:b.truncated};
+  const [cigarOff,cigar]=runs(b=>b.cigarOff,b=>b.cigar),[seqOff,seq]=runs(b=>b.seqOff,b=>b.seq),[nameOff,names]=runs(b=>b.nameOff,b=>b.names),[tagOff,tags]=runs(b=>b.tagOff,b=>b.tags);
+  return {n,start:one('start'),end:one('end'),flag:one('flag'),mapq:one('mapq'),cigarOff,cigar,seqOff,seq,nameOff,names,mateRef:one('mateRef'),matePos:one('matePos'),tlen:one('tlen'),tagOff,tags,truncated:p[0][0].truncated};
 }
 class Mk{
   r:number[]=[];p:number[]=[];v:number[]=[];

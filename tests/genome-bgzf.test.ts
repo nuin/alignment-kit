@@ -1,7 +1,7 @@
 import {it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {byteSource} from '../src/genome/source';
-import {block,inflate,isGzip,readBgzfRange} from '../src/genome/bgzf';
+import {block,inflate,InflateCapError,isGzip,readBgzfRange} from '../src/genome/bgzf';
 import {parseTbi,parseCsi,queryLines,readIndex} from '../src/genome/tabix';
 import {normContig} from '../src/genome/contigs';
 const dir='tests/fixtures/genome/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),buf=(n:string)=>{const b=raw(n);return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength) as ArrayBuffer;};
@@ -103,4 +103,11 @@ it('a block that inflates past its ISIZE is a format error before full inflation
   const b=bgzfBlock(await deflate(new Uint8Array(200000)),100);
   await expect(block(b,0,b.length)).rejects.toThrow(/BGZF: block inflates past its ISIZE of 100 bytes/);
   const ok=bgzfBlock(await deflate(new Uint8Array(100).fill(65)),100);expect(await block(ok,0,ok.length)).toEqual(new Uint8Array(100).fill(65));
+});
+it('a capped inflate with more blocks than its cap needs fails before any block inflates, and capped blocks keep their order',async()=>{
+  const eof=bgzfBlock(Uint8Array.from([3,0]),0),many=new Uint8Array(eof.length*1e5);for(let i=0;i<1e5;i++)many.set(eof,i*eof.length);
+  const t0=performance.now();await expect(inflate(many,64*2**20)).rejects.toBeInstanceOf(InflateCapError);expect(performance.now()-t0).toBeLessThan(1000);
+  const te=new TextEncoder(),parts=await Promise.all(Array.from({length:40},async(_,i)=>{const d=te.encode(`block ${i}\n`);return bgzfBlock(await deflate(d),d.length);}));
+  const b=new Uint8Array(parts.reduce((n,x)=>n+x.length,0));parts.reduce((o,x)=>(b.set(x,o),o+x.length),0);
+  expect(text(await inflate(b,1e6))).toBe(Array.from({length:40},(_,i)=>`block ${i}\n`).join(''));
 });

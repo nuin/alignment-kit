@@ -14,7 +14,7 @@ import {TwoBit} from '../formats/twobit';
 import type {Contig,QueryOptions} from '../formats/types';
 import {VcfReader,type VcfRecord} from '../formats/vcf';
 import {normContig} from '../genome/contigs';
-import {coverage,downsample,keepReads,layoutReads,subset} from './data/alignment';
+import {coverage,downsample,keepReads,layoutReads,gather,subset} from './data/alignment';
 import {chooseMode,density,DENSITY_ABOVE,featureKey,layoutFeatures} from './data/features';
 import {summarize} from './data/signal';
 import type {AlignmentData,FeatureData,SignalData,TrackData,VariantData} from './data/types';
@@ -88,8 +88,19 @@ function readData(b:ReadBatch,ref:string|undefined,j:FetchJob,c:Ctx):AlignmentDa
 }
 /** The zoom-in state: the window of the job without reads, coverage or a reference read. */
 const zoomed=(j:FetchJob,c:Ctx):AlignmentData=>({...readData(noReads(),undefined,{...j,end:j.start},c),end:j.end,zoom:true});
-/** Longest left pad of an alignment query. Reads that span more than this (ultra-long, or spliced over a long intron) can keep a different subset of their 100 bp bucket from one window to the next. */
-const PAD_MAX=100_000;
+/** The largest number of 100 bp buckets left of an alignment query that `whole` reads. */
+const EDGE=16;
+/** Adds to `b`, the reads of job `j` from `a` on, the reads it lacks from each 100 bp bucket left of `a` where a read of the window starts, so downsampling sees those buckets whole: the bucket's reads that end by `a`. Each bucket is a query of its own 100 bp, nearest the window first. At most EDGE of them run, on one budget of their own; a bucket that budget cuts short is left out, with every bucket past it. */
+async function whole(bf:BamFile,b:ReadBatch,a:number,j:FetchJob,c:Ctx):Promise<ReadBatch>{
+  const ks=new Set<number>(),p:[ReadBatch,Uint32Array][]=[[b,Uint32Array.from(b.start,(_,i)=>i)]],bd=budget();
+  for(let i=0;i<b.n;i++)if(b.start[i]<a&&b.end[i]>j.start)ks.add(Math.floor(b.start[i]/100));
+  for(const k of [...ks].sort((x,y)=>y-x).slice(0,EDGE)){
+    const r=await bf.read(j.contig,k*100,k*100+100,{signal:c.signal,budget:bd}),x:number[]=[];if(r.truncated)break;
+    for(let i=0;i<r.n;i++)if(r.start[i]>=k*100&&r.end[i]<=a)x.push(i);
+    if(x.length)p.push([r,Uint32Array.from(x)]);
+  }
+  return p.length>1?gather(p):b;
+}
 // SAMv1 1.4, the FLAG bits from 0x1 up.
 const FLAGS=['paired','proper pair','unmapped','mate unmapped','reverse strand','mate reverse strand','first in pair','second in pair','secondary','QC fail','duplicate','supplementary'];
 const noIndex=(t:ResolvedTrack,what:string)=>new BrowserTrackError('no-index',`No index found for ${t.name}${t.indexTried.length?` (tried ${t.indexTried.map(leaf).join(', ')})`:''}.`,FIX.noIndex(what));
@@ -112,19 +123,15 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
   // With no index, an unreachable BAM reports its own error.
   if(ix===undefined){await open(t.data,o).read(0,4);throw noIndex(t,'the .bai or .csi index (samtools index writes it)');}
   const bf=new BamFile(t.data,ix,o),refs=await bf.contigs();
-  // Downsampling keeps the same reads in every window only for the 100 bp buckets it sees whole. The query starts the longest read seen plus 100 bp left of the window, on a multiple of 100, and ends on one; one more query starts at the bucket of a longer read that reaches the window.
-  let long=0;
   // An empty range loads the index and reads no records.
   try{await bf.read(refs[0]?.name??'',0,0);}catch(e){if(!coded(e,'contig'))throw e;}
   return {
     info:{contigs:refs.map(r=>r.name),lengths:refs},
     get:async(j,c)=>{
       if(j.end-j.start>READS_MAX)return zoomed(j,c);
-      const z=Math.ceil(j.end/100)*100,lo=Math.max(0,Math.floor((j.start-PAD_MAX-100)/100)*100);let a=Math.max(lo,Math.floor((j.start-long-100)/100)*100);
-      const [b0,ref]=await Promise.all([bf.read(j.contig,a,z,q(c)),c.ref(j.contig,j.start,j.end)]);let b=b0,m=j.start;
-      for(let i=0;i<b.n;i++){long=Math.min(PAD_MAX,Math.max(long,b.end[i]-b.start[i]));if(b.end[i]>j.start&&b.start[i]<m)m=b.start[i];}
-      if((m=Math.max(lo,Math.floor(m/100)*100))<a){a=m;c.budget=budget();b=await bf.read(j.contig,a,z,q(c));}
-      return readData(b,ref,j,c);
+      // Downsampling keeps the same reads in every window only for the 100 bp buckets it sees whole: the query runs from and to a multiple of 100, and `whole` fills the buckets left of it.
+      const a=Math.floor(j.start/100)*100,[b,ref]=await Promise.all([bf.read(j.contig,a,Math.ceil(j.end/100)*100,q(c)),c.ref(j.contig,j.start,j.end)]);
+      return readData(await whole(bf,b,a,j,c),ref,j,c);
     },
     none:(j,c)=>readData(noReads(),undefined,j,c),
     one:async(contig,it,c)=>{
@@ -206,6 +213,8 @@ export class TrackHost{
   private tracks=new Map<string,Slot>();private shared=new Map<string,Shared>();
   private ids=new WeakMap<object,number>();private nid=0;
   private refId?:string;private alias=new Map<string,string[]>();
+  /** Per reference reader: its contig names, the first contig index of each normContig key, and the names resolved since the last `assembly` call. */
+  private look=new WeakMap<Rd,{has:Set<string>;norm:Map<string,number>;hit:Map<string,string|undefined>}>();
   private idOf(x:unknown):string{
     if(x===undefined)return '';if(typeof x==='string'||x instanceof URL)return String(x);
     let i=this.ids.get(x as object);if(!i)this.ids.set(x as object,i=++this.nid);return '#'+i;
@@ -233,13 +242,16 @@ export class TrackHost{
     }catch(e){throw isAbort(e)?e:tag(e,track);}
   }
   /** Sets the reference track and the alias rows. Later alignment fetches read reference bases from that track only. */
-  assembly(a:HostAssembly):void{this.refId=a.ref;this.alias=new Map();for(const r of a.aliases??[])for(const n of r)this.alias.set(n,r);}
+  assembly(a:HostAssembly):void{this.refId=a.ref;this.alias=new Map();this.look=new WeakMap();for(const r of a.aliases??[])for(const n of r)this.alias.set(n,r);}
   /** Reference bases of [start,end) from the assembly's reference track. The file's contig name matches exactly, then through its alias row, then by the chr prefix rule, as in `Assembly.canonical`. Undefined without a reference track, when it is closed, failed or not a sequence, or when the read fails. */
   private async ref(name:string,start:number,end:number,signal:AbortSignal):Promise<string|undefined>{
     const s=this.refId===undefined?undefined:this.tracks.get(this.refId);if(!s||s.bad)return undefined;
     try{
-      const rd=await until(s.sh.p,signal),cs=rd.info.contigs,k=[name,...this.alias.get(name)??[]];
-      const n=k.find(x=>cs.includes(x))??cs.find(c=>k.some(x=>normContig(x)===normContig(c)));
+      const rd=await until(s.sh.p,signal),cs=rd.info.contigs,l=this.look.get(rd)??{has:new Set(cs),norm:new Map(),hit:new Map()};
+      if(!this.look.has(rd)){this.look.set(rd,l);cs.forEach((c,i)=>{const k=normContig(c);if(!l.norm.has(k))l.norm.set(k,i);});}
+      // Of the contigs that match a name of the row by the chr prefix rule, the first in the file wins.
+      let n=l.hit.get(name);
+      if(!l.hit.has(name)){const k=[name,...this.alias.get(name)??[]];n=k.find(x=>l.has.has(x));if(n===undefined){let m=Infinity;for(const x of k)m=Math.min(m,l.norm.get(normContig(x))??m);n=cs[m];}l.hit.set(name,n);}
       return n===undefined||!rd.seq?undefined:await rd.seq(n,start,end,{signal,budget:budget()});
     }catch(e){if(isAbort(e))throw e;return undefined;}
   }

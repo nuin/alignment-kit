@@ -1,6 +1,6 @@
 import {it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {gzipSync} from 'node:zlib';
+import {deflateRawSync,gzipSync} from 'node:zlib';
 import {PLAIN_CAP,REFS} from '../src/formats/limits';
 import {TrackHost,padWindow,needsFetch,transferList,featureKey,variantKey,readKey,READS_MAX,type FetchJob} from '../src/browser/host';
 import {IndexedFasta} from '../src/formats/fasta';
@@ -21,6 +21,16 @@ const defer=<T>()=>{let ok!:(v:T)=>void,no!:(e:unknown)=>void;const p=new Promis
 const tick=()=>new Promise(r=>setTimeout(r,0));
 /** A batch of reads [start, length] with one M operation each, named r0, r1, ... and without SEQ. */
 const reads=(rs:[number,number][]):ReadBatch=>{const n=rs.length,u=(k:number)=>Uint32Array.from({length:n+1},(_,i)=>i*k),nm=rs.map((_,i)=>'r'+i);return {n,start:Int32Array.from(rs,r=>r[0]),end:Int32Array.from(rs,r=>r[0]+r[1]),flag:new Uint16Array(n),mapq:new Uint8Array(n).fill(60),cigarOff:u(1),cigar:Uint32Array.from(rs,r=>r[1]<<4),seqOff:new Uint32Array(n+1),seq:new Uint8Array(0),nameOff:Uint32Array.from({length:n+1},(_,i)=>nm.slice(0,i).join('').length),names:new TextEncoder().encode(nm.join('')),mateRef:new Int32Array(n).fill(-1),matePos:new Int32Array(n).fill(-1),tlen:new Int32Array(n),tagOff:new Uint32Array(n+1),tags:new Uint8Array(0),truncated:false};};
+/** A BAM of reads [reference index, start, CIGAR as length<<4|op], without SEQ, named q0, q1, ... in the order given, and a BAI whose one chunk covers every record. */
+const mkBam=(refs:[string,number][],rs:[number,number,number[]][])=>{
+  const te=new TextEncoder(),cat=(...p:Uint8Array[])=>{const o=new Uint8Array(p.reduce((n,x)=>n+x.length,0));let i=0;for(const x of p){o.set(x,i);i+=x.length;}return o;};
+  const i32=(...v:number[])=>new Uint8Array(new Int32Array(v).buffer),u32=(...v:number[])=>new Uint8Array(new Uint32Array(v).buffer),u16=(...v:number[])=>new Uint8Array(new Uint16Array(v).buffer);
+  const bgzf=(d:Uint8Array)=>{const o:Uint8Array[]=[];for(let p=0;p<d.length||!p;p+=65280){const s=d.subarray(p,p+65280),c=new Uint8Array(deflateRawSync(s)),z=c.length+25;o.push(cat(Uint8Array.from([0x1f,0x8b,8,4,0,0,0,0,0,0xff,6,0,66,67,2,0,z&255,z>>8]),c,u32(0,s.length)));if(!d.length)break;}return cat(...o);};
+  const rec=([r,pos,cg]:[number,number,number[]],k:number)=>{const nm=te.encode(`q${k}\0`),b=cat(i32(r,pos),Uint8Array.from([nm.length,60]),u16(4680,cg.length,0),u32(0),i32(-1,-1,0),nm,u32(...cg));return cat(i32(b.length),b);};
+  const h=bgzf(cat(te.encode('BAM\x01'),i32(0,refs.length),...refs.map(([n,l])=>cat(i32(n.length+1),te.encode(n+'\0'),i32(l))))),body=bgzf(cat(...rs.map(rec))),vo=(n:number)=>u32(n*65536%2**32,Math.floor(n*65536/2**32));
+  const one=cat(i32(1),u32(0),i32(1),vo(h.length),vo(h.length+body.length),i32(0));
+  return {bam:cat(h,body,bgzf(new Uint8Array(0))),bai:cat(te.encode('BAI\x01'),i32(refs.length),...refs.map(()=>one))};
+};
 const seqData=(s:string):SequenceData=>({type:'sequence',start:0,end:1,truncated:false,seq:s});
 /** Serves fixtures by URL with Range support; `plain` hosts answer 200 with the whole file. */
 function stubFetch(files:Record<string,string|Uint8Array>,plain=false){
@@ -200,6 +210,18 @@ it('lays out reads against the assembly reference track, through its alias rows'
   h.assembly({ref:nc.id,aliases:[['chr1','NC_000001.11']]});const bad=vi.spyOn(IndexedFasta.prototype,'seq').mockRejectedValueOnce(new BrowserTrackError('http','gone','f'));
   expect(await mm()).toBe(0);expect(bad).toHaveBeenCalledTimes(1);expect(await mm()).toBe(base);
   h.close(nc.id);expect(await mm()).toBe(0);
+});
+it('resolves the reference name through a 200,000-name alias row in well under a second per fetch',async()=>{
+  const h=new TrackHost(),bam=local('reads.bam','reads.bam.bai'),fa=local('ref.fa','ref.fa.fai'),mm=async()=>((await h.fetch(job(bam.id,'chr1',5000,6000),sig())) as AlignmentData).layout.mm.read.length;
+  await h.open(bam,{});await h.open(fa,{});h.assembly({ref:fa.id});const base=await mm();expect(base).toBeGreaterThan(0);
+  // 2,000 reference contigs; the last holds chr1 under its RefSeq name.
+  const chr1=readFileSync(dir+'ref.fa','utf8').split('>')[1].split('\n').slice(1).join('');let fa2='',fai='';
+  for(let i=0;i<2000;i++){const n=i<1999?`s${i}`:'NC_000001.11',q=i<1999?'ACGTACGTAC':chr1,hd=`>${n}\n`;fai+=`${n}\t${q.length}\t${fa2.length+hd.length}\t${q.length}\t${q.length+1}\n`;fa2+=hd+q+'\n';}
+  const ref=tr({text:fa2,format:'fasta',index:new File([fai],'x.fai')});await h.open(ref,{});
+  const alts=Array.from({length:199998},(_,i)=>`alt${i}`),timed=async(want:number)=>{for(let k=0;k<2;k++){const t0=performance.now();expect(await mm()).toBe(want);expect(performance.now()-t0).toBeLessThan(1000);}};
+  h.assembly({ref:ref.id,aliases:[['chr1',...alts,'NC_000001.11']]});await timed(base);
+  // A row that matches no reference contig costs the same.
+  h.assembly({ref:ref.id,aliases:[['chr1',...alts,'x']]});await timed(0);
 });
 it('returns the details of a feature, a variant and a read',async()=>{
   const h=new TrackHost(),gff=local('genes.gff3.gz','genes.gff3.gz.tbi'),gtf=local('genes.gtf'),bed=local('blocks.bed'),bb=local('extra.bb'),vcf=local('variants.vcf.gz','variants.vcf.gz.tbi'),bam=local('reads.bam','reads.bam.bai'),bw=local('signal.bw'),fa=local('ref.fa','ref.fa.fai'),bg=local('signal.bedgraph');
@@ -489,6 +511,31 @@ it('two overlapping windows keep the same reads where they overlap',async()=>{
     expect(kept(await h.fetch(job(t.id,'chr1',b0,b1),sig()) as AlignmentData,b0,a1)).toEqual(kx);
   }
 });
+it('reads whole 100 bp buckets left of the window, so a deep window keeps its reads after a spliced read on another contig',async()=>{
+  // chrM: two 100M reads at every position from 10000 to 15199, so each bucket holds 200 reads. chr1: one 50M150000N50M read.
+  const rs:[number,number,number[]][]=[];for(let p=10000;p<15200;p++)rs.push([0,p,[100<<4]],[0,p,[100<<4]]);rs.push([1,100,[50<<4,150000<<4|3,50<<4]]);
+  const {bam,bai}=mkBam([['chrM',16569],['chr1',300000]],rs),t=tr({file:new File([bam],'deep.bam'),index:new File([bai],'deep.bam.bai')});
+  const real=BamFile.prototype.read,seen:[string,number,number][]=[],keys=(d:AlignmentData)=>Array.from(d.layout.idx,i=>readKey(d.batch,i)).sort();
+  // A cap of 3,000 records per query budget stands in for the real 1,000,000.
+  vi.spyOn(BamFile.prototype,'read').mockImplementation(function(this:BamFile,c,s,e,o={}){if(e>s)seen.push([c,s,e]);if(o.budget)o.budget.records=Math.min(o.budget.records,3000);return real.call(this,c,s,e,o);});
+  const fresh=new TrackHost();await fresh.open(t,{});const x=await fresh.fetch(job(t.id,'chrM',15000,15100),sig()) as AlignmentData;
+  const h=new TrackHost();await h.open(t,{});expect(((await h.fetch(job(t.id,'chr1',150000,150100),sig())) as AlignmentData).batch.n).toBe(1);seen.length=0;
+  const y=await h.fetch(job(t.id,'chrM',15000,15100),sig()) as AlignmentData;
+  expect(y.truncated).toBe(false);expect(y.cov.depth[50]).toBe(200);expect(Array.from(y.cov.depth)).toEqual(Array.from(x.cov.depth));
+  expect(y.layout.idx.length).toBeLessThan(y.batch.n);expect(keys(y)).toEqual(keys(x));
+  expect(seen).toEqual([['chrM',15000,15100],['chrM',14900,15000]]);
+});
+it('reads at most 16 buckets left of the window, nearest first, and stops at a bucket its budget cuts short',async()=>{
+  const h=new TrackHost(),t=local('reads.bam','reads.bam.bai');await h.open(t,{});
+  // Buckets 30 to 49 each hold one read that reaches the window [5000,5100) and one that ends before it.
+  const all:[number,number][]=[];for(let k=30;k<50;k++)all.push([k*100,5050-k*100],[k*100+1,50]);
+  const seen:number[]=[];let cut=-1;
+  vi.spyOn(BamFile.prototype,'read').mockImplementation(async(_c,s,e)=>{seen.push(s);const b=reads(all.filter(r=>r[0]<e&&r[0]+r[1]>s));b.truncated=s===cut;return b;});
+  const d=await h.fetch(job(t.id,'chr1',5000,5100),sig()) as AlignmentData;
+  expect(seen).toEqual([5000,...Array.from({length:16},(_,k)=>4900-k*100)]);expect(d.batch.n).toBe(20);expect(d.truncated).toBe(false);
+  seen.length=0;cut=4000;expect(((await h.fetch(job(t.id,'chr1',5000,5100),sig())) as AlignmentData).batch.n).toBe(20);
+  expect(seen).toEqual([5000,4900,4800,4700,4600,4500,4400,4300,4200,4100,4000]);
+});
 it('caps alignment fetches at 1 Mb whatever visibilityWindow says, and reports the zoom-in state above it',async()=>{
   expect(READS_MAX).toBe(1_000_000);
   // Padding shrinks to keep a capped window inside the cap; a view wider than the cap gets none.
@@ -535,4 +582,14 @@ it('reads gzip assembly tables and caps their size and rows',async()=>{
   await expect(Assembly.load({chromSizes:'https://h/s.gz',aliases:'https://h/bad.gz'},[])).rejects.toMatchObject({code:'format'});
   vi.stubGlobal('fetch',async(_u:string,i?:RequestInit)=>{const m=/bytes=(\d+)-/.exec(new Headers(i?.headers).get('Range')!)!;return new Response(new Uint8Array(8),{status:206,headers:{'content-range':`bytes ${m[1]}-${+m[1]+7}/${PLAIN_CAP+1}`}});});
   await expect(Assembly.load({chromSizes:'https://h/big.txt'},[])).rejects.toMatchObject({code:'too-large'});
+});
+it('keeps the http error of a failed page of an assembly table',async()=>{
+  const body=new TextEncoder().encode(Array.from({length:20000},(_,i)=>`chr${i}\t${i+1}`).join('\n')+'\n');
+  vi.stubGlobal('fetch',async(_u:string,i?:RequestInit)=>{const m=/bytes=(\d+)-(\d+)/.exec(new Headers(i?.headers).get('Range')??'');if(!m)return new Response(body,{status:200});if(+m[1]>0)return new Response('denied',{status:403});return new Response(body.slice(+m[1],+m[2]+1),{status:206,headers:{'content-range':`bytes ${m[1]}-${Math.min(+m[2],body.length-1)}/${body.length}`}});});
+  await expect(Assembly.load({chromSizes:'https://h/s.txt'},[])).rejects.toMatchObject({code:'http',message:expect.stringContaining('403')});
+});
+it('rejects a gzip assembly table of 100,000 empty BGZF blocks at once',async()=>{
+  const eof=Uint8Array.from([0x1f,0x8b,8,4,0,0,0,0,0,0xff,6,0,66,67,2,0,27,0,3,0,0,0,0,0,0,0,0,0]),many=new Uint8Array(28e5);for(let i=0;i<1e5;i++)many.set(eof,i*28);
+  stubFetch({'https://h/empty.gz':many});const t0=performance.now();
+  await expect(Assembly.load({chromSizes:'https://h/empty.gz'},[])).rejects.toMatchObject({code:'too-large'});expect(performance.now()-t0).toBeLessThan(2000);
 });
