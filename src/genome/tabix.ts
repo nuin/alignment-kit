@@ -51,10 +51,12 @@ export function parseTbi(b:Uint8Array):TabixIndex {
   for(let i=0;i<n;i++){const [h,l,q]=readRef(v,p,false,37450);bins.push(h);lin.push(l);p=q;}
   return makeIndex({contigs:cn,fmt,cols,meta,bins,lin,shift:14,depth:5});
 }
-/** Parses an inflated CSI index that carries tabix header data. */
+/** Parses an inflated CSI index that carries tabix header data; min_shift must be 0 to 31 and depth 0 to 10. */
 export function parseCsi(b:Uint8Array):TabixIndex {
   if(!magic(b,'CSI'))throw new Error('Not a CSI index');
   const v=view(b),shift=v.getInt32(4,true),depth=v.getInt32(8,true),laux=v.getInt32(12,true);
+  // Bin ids are 32-bit, which holds depth 10; larger values would make chunksAt loop for minutes.
+  if(shift<0||shift>31||depth<0||depth>10)throw new Error('CSI min_shift or depth is out of range');
   if(laux!==0&&laux<28)throw new Error('CSI index has no tabix header data');
   const aux=laux>=28,fmt=aux?v.getInt32(16,true):0,cols:[number,number,number]=aux?[v.getInt32(20,true),v.getInt32(24,true),v.getInt32(28,true)]:[0,0,0],meta=aux?v.getInt32(32,true):0,lnm=aux?v.getInt32(40,true):0;
   const cn=aux?names(b.subarray(44,44+lnm)):[],n=v.getInt32(16+laux,true),bins:Map<number,Bin>[]=[],top=(8**(depth+1)-1)/7+1;let p=20+laux;
@@ -65,9 +67,14 @@ export function parseCsi(b:Uint8Array):TabixIndex {
 export async function readIndex(bytes:Uint8Array,cap=Infinity):Promise<TabixIndex> {
   const b=await inflate(bytes,cap);if(magic(b,'CSI'))return parseCsi(b);if(magic(b,'TBI'))return parseTbi(b);throw new Error('Not a tabix or CSI index');
 }
+/** 0-based half-open span of VCF fields: END when past POS, then POS+|SVLEN| for a symbolic DEL, DUP, INV or CNV (SVTYPE, else the ALT tag), else the REF length. */
+export const vcfSpan=(f:string[]):[number,number]=>{
+  const s=+f[1]-1,i=f[7]||'',m=/(?:^|;)END=(\d+)/.exec(i),a=(f[4]||'').split(',')[0],l=/(?:^|;)SVLEN=-?(\d+)/.exec(i);let e=s+(f[3]?.length||1);
+  if(m){if(+m[1]>s)e=+m[1];}else if(a[0]==='<'&&l&&+l[1]&&/^(DEL|DUP|INV|CNV)$/.test(/(?:^|;)SVTYPE=([A-Z]+)/.exec(i)?.[1]??/^<([A-Z]+)/.exec(a)?.[1]??''))e=s+1+ +l[1];
+  return [s,Math.max(e,s+1)];
+};
 const rec=(f:string[],idx:TabixIndex):[number,number]=>{
-  const [,cb,ce]=idx.cols,s=+f[cb-1]-(idx.zero?0:1);let e=ce?+f[ce-1]:s+1;
-  if(idx.format==='vcf'){e=s+(f[3]?.length||1);const m=/(?:^|;)END=(\d+)/.exec(f[7]||'');if(m)e=+m[1];else if(f[4]?.[0]==='<'&&!/^<INS/.test(f[4])){const l=/(?:^|;)SVLEN=(-?\d+)/.exec(f[7]||'');if(l)e=s+Math.abs(+l[1]);}}
+  if(idx.format==='vcf')return vcfSpan(f);const [,cb,ce]=idx.cols,s=+f[cb-1]-(idx.zero?0:1),e=ce?+f[ce-1]:s+1;
   return [s,Math.max(e,s+1)];
 };
 /** Whole lines overlapping the 0-based half-open range `start`..`end`; `chr1` and `1` name the same contig. */

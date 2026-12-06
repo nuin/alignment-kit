@@ -97,6 +97,10 @@ describe('bbi structure',()=>{
     const b=tiny(false);new DataView(b.buffer).setUint16(64+32+2,65535,true);await expect(new BigWig(b).contigs()).rejects.toMatchObject({code:'format'});
     const r=tiny(false);new DataView(r.buffer).setUint16(64+32+4+12+8+48+2,65535,true);await expect(new BigWig(r).values('chr1',0,1000,1)).rejects.toMatchObject({code:'format'});
   });
+  it('rejects a chromosome id at or above the chromosome count without walking to it',async()=>{
+    for(const id of [1,0x7fffffff]){const b=tiny(false);new DataView(b.buffer).setUint32(64+40,id,true);const t=performance.now();
+      await expect(new BigWig(b).contigs()).rejects.toMatchObject({code:'format'});expect(performance.now()-t).toBeLessThan(5000);}
+  });
   it('rejects a bad R-tree magic',async()=>{await expect(new BigWig(tiny(false,'magic')).values('chr1',0,1000,1)).rejects.toMatchObject({code:'format'});});
   it('rejects offsets past the end and a chromosome count larger than the file',async()=>{
     const b=tiny(false);new DataView(b.buffer).setUint32(8,1e6,true);await expect(new BigWig(b).contigs()).rejects.toMatchObject({code:'format'});
@@ -161,6 +165,11 @@ describe('BigBed hand-built blocks',()=>{
     const bb=new BigBed(mk(['n\tg\tz'],4,as)),spy=vi.spyOn(bb,'autoSql');
     expect((await bb.features('chr1',0,1000))[0].extra).toEqual({geneName:'g',note:'z'});await bb.features('chr1',0,1000);expect(spy).toHaveBeenCalledTimes(1);
     expect((await new BigBed(mk(['n\tg\tz'],4,'table x\n(\n  string a; "q"\n)')).features('chr1',0,1000))[0].extra).toEqual({field5:'g',field6:'z'});
+  });
+  it('sorts the records it returns when the record budget stops the read',async()=>{
+    const b=mk(['a','b','c']),v=new DataView(b.buffer),d=64+32+4+12+8;[30,10,20].forEach((x,i)=>{v.setUint32(d+i*14+4,x,true);v.setUint32(d+i*14+8,40,true);});
+    const bd={...budget(),records:2},r=await new BigBed(b).features('chr1',0,1000,{budget:bd});
+    expect(r.map(x=>[x.name,x.start])).toEqual([['b',10],['a',30]]);expect(bd.truncated).toBe(true);
   });
   it('splits defined columns from extra fields',async()=>{
     const r=(await new BigBed(mk(['n\t5\t+\tx'],6)).features('chr1',0,1000))[0];expect([r.name,r.score,r.strand,r.extra]).toEqual(['n',5,1,{field7:'x'}]);

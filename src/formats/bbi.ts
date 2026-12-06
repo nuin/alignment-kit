@@ -1,35 +1,27 @@
+import {run} from '../genome/bgzf';
 import {abortError,BrowserTrackError,FIX} from './errors';
-import {take,TREE_DEPTH,TREE_NODES,QUERY_BYTES,type Budget} from './limits';
+import {TREE_DEPTH,TREE_NODES,QUERY_BYTES,type Budget} from './limits';
+import {once} from './once';
+import {take} from './quota';
 import {BlockCache,open,type Input,type OpenOptions,type Reader} from './source';
-import type {Contig,QueryOptions} from './types';
+import type {Contig} from './types';
 export interface SignalBins{start:Int32Array;end:Int32Array;mean:Float32Array;min:Float32Array;max:Float32Array;zoom:number}
 interface Zoom{level:number;indexOff:number}
-interface Head{le:boolean;size:number;ctOff:number;dataOff:number;indexOff:number;fields:number;defined:number;asOff:number;buf:number;zooms:Zoom[];chroms:Map<string,{id:number;length:number}>;byId:Contig[]}
+interface Head{le:boolean;size:number;ctOff:number;dataOff:number;indexOff:number;fields:number;defined:number;asOff:number;buf:number;zooms:Zoom[];chroms:Map<string,{id:number;length:number}>;byId:Map<number,Contig>}
 export const BW_MAGIC=0x888FFC26,BB_MAGIC=0x8789F2EB;
 const CT_MAGIC=0x78CA8C91,R_MAGIC=0x2468ACE0,dec=new TextDecoder();
 export const bad=(why:string)=>new BrowserTrackError('format',`Not a valid bigWig or bigBed file: ${why}.`,FIX.format);
 const u64=(d:DataView,p:number,le:boolean)=>le?d.getUint32(p,true)+d.getUint32(p+4,true)*4294967296:d.getUint32(p,false)*4294967296+d.getUint32(p+4,false);
 const dv=(b:Uint8Array)=>new DataView(b.buffer,b.byteOffset,b.length);
-async function inflateZ(b:Uint8Array,cap:number):Promise<Uint8Array>{
-  try{
-    const rd=new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate')).getReader(),ch:Uint8Array[]=[];let n=0;
-    for(;;){const {done,value}=await rd.read();if(done)break;n+=value.length;if(n>cap){await rd.cancel();throw bad(`a block inflates past ${cap} bytes`);}ch.push(value);}
-    const out=new Uint8Array(n);let p=0;for(const c of ch){out.set(c,p);p+=c.length;}return out;
-  }catch(e){if(e instanceof BrowserTrackError)throw e;throw bad(`corrupt zlib block (${(e as Error).message})`);}
-}
+const inflateZ=async(b:Uint8Array,cap:number)=>{try{return await run('deflate',b,cap);}catch{throw bad(`a zlib block is corrupt or inflates past ${cap} bytes`);}};
 /** Shared bigWig and bigBed reader core: header, zoom headers, chromosome B+ tree, R-tree search and block inflation. Byte order comes from the magic. */
 export class Bbi{
-  protected r:Reader;private blocks:BlockCache;private h?:Promise<Head>;
-  constructor(input:Input,private magic:number,o:OpenOptions={}){this.r=open(input,o);this.blocks=o.blocks??new BlockCache();}
+  protected r:Reader;private blocks:BlockCache;readonly head:(sig?:AbortSignal)=>Promise<Head>;
+  constructor(input:Input,private magic:number,o:OpenOptions={}){this.r=open(input,o);this.blocks=o.blocks??new BlockCache();this.head=once(()=>this.load());}
   private async rd(a:number,b:number,sig?:AbortSignal){if(sig?.aborted)throw abortError();return this.r.read(a,b,sig);}
-  head(sig?:AbortSignal):Promise<Head>{
-    if(sig?.aborted)return Promise.reject(abortError());
-    const p=this.h??=this.load();p.catch(e=>{if(this.h===p&&!(e instanceof BrowserTrackError&&e.code==='format'))this.h=undefined;});
-    if(!sig)return p;
-    return new Promise((ok,no)=>{const f=()=>no(abortError());sig.addEventListener('abort',f,{once:true});p.then(ok,no).finally(()=>sig.removeEventListener('abort',f));});
-  }
-  private async load(sig?:AbortSignal):Promise<Head>{
-    const size=await this.r.size(sig),b=await this.rd(0,64,sig);
+  /** Header, zoom headers and chromosome tree; runs once per file without a signal (see `once`). */
+  private async load():Promise<Head>{
+    const size=await this.r.size(),b=await this.rd(0,64);
     if(b.length<64)throw bad('shorter than the header');
     const v=dv(b),m=v.getUint32(0,true),sw=((m&255)<<24|(m>>>8&255)<<16|(m>>>16&255)<<8|m>>>24)>>>0;
     const le=m===this.magic;if(!le&&sw!==this.magic)throw bad('bad magic number');
@@ -37,14 +29,14 @@ export class Bbi{
     if(ctOff>=size||dataOff>=size||indexOff>=size||64+nz*24>size)throw bad('header offsets point past the end of the file');
     if(buf>QUERY_BYTES)throw bad(`block buffer size ${buf} is too large`);
     const zooms:Zoom[]=[];
-    if(nz){const zb=await this.rd(64,64+nz*24,sig);if(zb.length<nz*24)throw bad('zoom headers cut short');const zv=dv(zb);
+    if(nz){const zb=await this.rd(64,64+nz*24);if(zb.length<nz*24)throw bad('zoom headers cut short');const zv=dv(zb);
       for(let i=0;i<nz;i++){const indexOff=u64(zv,i*24+16,le);if(indexOff>=size)throw bad('zoom index offset past the end of the file');zooms.push({level:zv.getUint32(i*24,le),indexOff});}}
     zooms.sort((a,b)=>a.level-b.level);
-    const h:Head={le,size,ctOff,dataOff,indexOff,fields,defined,asOff,buf,zooms,chroms:new Map(),byId:[]};
-    await this.chromTree(h,sig);return h;
+    const h:Head={le,size,ctOff,dataOff,indexOff,fields,defined,asOff,buf,zooms,chroms:new Map(),byId:new Map()};
+    await this.chromTree(h);return h;
   }
-  private async chromTree(h:Head,sig?:AbortSignal){
-    const t=await this.rd(h.ctOff,h.ctOff+32,sig);if(t.length<32)throw bad('chromosome tree cut short');
+  private async chromTree(h:Head){
+    const t=await this.rd(h.ctOff,h.ctOff+32);if(t.length<32)throw bad('chromosome tree cut short');
     const v=dv(t);if(v.getUint32(0,h.le)!==CT_MAGIC)throw bad('bad chromosome tree magic');
     const key=v.getUint32(8,h.le),val=v.getUint32(12,h.le),n=u64(v,16,h.le);
     if(val!==8||key===0||key>4096)throw bad('unsupported chromosome tree item size');
@@ -53,20 +45,21 @@ export class Bbi{
     const walk=async(off:number,depth:number):Promise<void>=>{
       if(depth>TREE_DEPTH||++nodes>TREE_NODES)throw bad('chromosome tree is too deep or too large');
       if(off<0||off+4>h.size)throw bad('chromosome tree node past the end of the file');
-      const hd=await this.rd(off,off+4,sig);if(hd.length<4)throw bad('chromosome tree node cut short');
-      const leaf=hd[0]===1,c=dv(hd).getUint16(2,h.le),isz=key+8;if(off+4+c*isz>h.size)throw bad('chromosome tree node past the end of the file');const body=await this.rd(off+4,off+4+c*isz,sig);
+      const hd=await this.rd(off,off+4);if(hd.length<4)throw bad('chromosome tree node cut short');
+      const leaf=hd[0]===1,c=dv(hd).getUint16(2,h.le),isz=key+8;if(off+4+c*isz>h.size)throw bad('chromosome tree node past the end of the file');const body=await this.rd(off+4,off+4+c*isz);
       if(body.length<c*isz)throw bad('chromosome tree node cut short');
       const bv=dv(body),kids:number[]=[];
       for(let i=0;i<c;i++){
         const p=i*isz;
-        if(leaf){let e=p;while(e<p+key&&body[e])e++;const name=dec.decode(body.subarray(p,e)),id=bv.getUint32(p+key,h.le),length=bv.getUint32(p+key+4,h.le);h.chroms.set(name,{id,length});h.byId[id]={name,length};}
+        if(leaf){let e=p;while(e<p+key&&body[e])e++;const name=dec.decode(body.subarray(p,e)),id=bv.getUint32(p+key,h.le),length=bv.getUint32(p+key+4,h.le);if(id>=n)throw bad(`chromosome id ${id} is not below the chromosome count ${n}`);h.chroms.set(name,{id,length});h.byId.set(id,{name,length});}
         else{const k=u64(bv,p+key,h.le);if(k===off)throw bad('chromosome tree points at itself');kids.push(k);}
       }
       for(const k of kids)await walk(k,depth+1);
     };
     await walk(h.ctOff+32,0);
   }
-  async contigs():Promise<Contig[]>{const h=await this.head();return h.byId.filter(Boolean).map(c=>({...c}));}
+  /** The chromosomes in id order with their lengths. */
+  async contigs(sig?:AbortSignal):Promise<Contig[]>{return [...(await this.head(sig)).byId].sort((a,b)=>a[0]-b[0]).map(([,c])=>({...c}));}
   async chrom(name:string,sig?:AbortSignal){
     const h=await this.head(sig),c=h.chroms.get(name);
     if(!c)throw new BrowserTrackError('contig',`The file has no contig named ${name}.`,FIX.contig([...h.chroms.keys()]));
@@ -96,13 +89,12 @@ export class Bbi{
     await walk(indexOff+48,0);
     return out.sort((a,b)=>a.off-b.off);
   }
-  /** One data block, inflated when the file uses compression, cached by offset and charged to the query budget; returns undefined when the budget ran out. */
-  async block(off:number,size:number,bud?:Budget,sig?:AbortSignal):Promise<Uint8Array|undefined>{
+  /** One data block, inflated when the file uses compression, cached by offset and charged to the query budget (see `quota`); undefined when a caller's budget ran out. */
+  async block(off:number,size:number,bud:Budget,sig?:AbortSignal):Promise<Uint8Array|undefined>{
     const h=await this.head(sig);if(off+size>h.size)throw bad('data block past the end of the file');
     const k=`${this.r.key}:${off}`;let d=this.blocks.get(k);
     if(!d){const raw=await this.rd(off,off+size,sig);if(raw.length<size)throw bad('data block cut short');d=h.buf>0?await inflateZ(raw,h.buf):raw;this.blocks.set(k,d);}
-    if(bud){const n=take(bud,d.length);if(n<d.length)return undefined;}
-    return d;
+    return take(bud,d.length)<d.length?undefined:d;
   }
   async autoSql(sig?:AbortSignal):Promise<string|undefined>{
     const h=await this.head(sig);if(!h.asOff||h.asOff>=h.size)return undefined;
@@ -110,5 +102,4 @@ export class Bbi{
     return dec.decode(e<0?b:b.subarray(0,e));
   }
 }
-export const recs=(bud?:Budget,n=1):boolean=>{if(!bud)return true;if(bud.records<n){bud.truncated=true;return false;}bud.records-=n;return true;};
 export const emptyBins=(zoom:number):SignalBins=>({start:new Int32Array(0),end:new Int32Array(0),mean:new Float32Array(0),min:new Float32Array(0),max:new Float32Array(0),zoom});

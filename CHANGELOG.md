@@ -27,7 +27,12 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ## Unreleased
 
-- Tabix lookups try the exact contig name first, CSI indexes without tabix header data parse, and symbolic VCF records without END end at SVLEN (insertions keep one base).
+These lines apply to `@nuin/genome-canvas` and the deprecated `@nuin/msa-canvas/genome`.
+
+- Tabix lookups try the exact contig name first, and CSI indexes without tabix header data parse.
+- A symbolic VCF record without END ends at POS + |SVLEN| for DEL, DUP, INV and CNV, taken from SVTYPE or else the ALT tag. A `<DUP>` at POS 8000 with SVLEN 600 now covers 8000 to 8600, one base more than before. Insertions and other symbolic records keep the REF length.
+- A BGZF block whose ISIZE is above 65536 is rejected as corrupt.
+- CSI indexes of depth 6, which `samtools index -c` writes for references above 512 Mb, now give the correct bins past 512 Mb. A CSI with min_shift outside 0 to 31 or depth outside 0 to 10 is rejected.
 
 ## 0.7.0 (2026-12-02)
 

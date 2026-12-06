@@ -248,11 +248,12 @@ describe('BamFile on built files',()=>{
       expect((await new B(raw('reads.bam'),raw('reads.bam.csi')).read('chr1',5000,5001)).n).toBeGreaterThan(0);
     }finally{vi.doUnmock('../src/formats/limits');vi.resetModules();}
   });
-  it('reports truncation when no budget is passed and the default runs out',async()=>{
+  it('throws too-large when no budget is passed and the default runs out; a caller budget truncates',async()=>{
     vi.resetModules();vi.doMock('../src/formats/limits',async o=>({...await o<typeof import('../src/formats/limits')>(),budget:()=>({bytes:1<<20,records:3,truncated:false})}));
     try{
-      const {BamFile:B}=await import('../src/formats/bam'),b=await new B(raw('reads.bam'),raw('reads.bam.bai')).read('chr1',5000,6000);
-      expect(b.n).toBe(3);expect(b.truncated).toBe(true);
+      const {BamFile:B}=await import('../src/formats/bam'),f=new B(raw('reads.bam'),raw('reads.bam.bai'));
+      await expect(f.read('chr1',5000,6000)).rejects.toMatchObject({code:'too-large'});
+      const bd={bytes:1<<20,records:3,truncated:false},b=await f.read('chr1',5000,6000,{budget:bd});expect(b.n).toBe(3);expect(b.truncated).toBe(true);expect(bd.truncated).toBe(true);
     }finally{vi.doUnmock('../src/formats/limits');vi.resetModules();}
     vi.doMock('../src/formats/limits',async o=>({...await o<typeof import('../src/formats/limits')>(),budget:()=>({bytes:100,records:3,truncated:false})}));
     try{

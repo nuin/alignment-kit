@@ -1,11 +1,12 @@
 export type VirtualOffset={block:number;offset:number};
 export interface BlockSource{read(start:number,end:number):Promise<Uint8Array>}
 export const isGzip=(b:Uint8Array):boolean=>b.length>1&&b[0]===0x1f&&b[1]===0x8b;
-const concat=(parts:Uint8Array[]):Uint8Array=>{if(parts.length===1)return parts[0];const out=new Uint8Array(parts.reduce((n,x)=>n+x.length,0));let o=0;for(const x of parts){out.set(x,o);o+=x.length;}return out;};
+/** One array holding `parts` in order; a single part comes back as is. */
+export const concat=(parts:Uint8Array[]):Uint8Array=>{if(parts.length===1)return parts[0];const out=new Uint8Array(parts.reduce((n,x)=>n+x.length,0));let o=0;for(const x of parts){out.set(x,o);o+=x.length;}return out;};
 /** Thrown when `inflate` is given a cap and the output would pass it. */
 export class InflateCapError extends Error{constructor(cap:number){super(`gzip: output passes the cap of ${cap} bytes`);this.name='InflateCapError';}}
 /** Inflates `b`; stops and throws once the output passes `cap` bytes. */
-async function run(fmt:'gzip'|'deflate-raw',b:Uint8Array,cap=Infinity):Promise<Uint8Array> {
+export async function run(fmt:'gzip'|'deflate-raw'|'deflate',b:Uint8Array,cap=Infinity):Promise<Uint8Array> {
   try{
     const rd=new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream(fmt)).getReader(),ch:Uint8Array[]=[];let n=0;
     for(;;){const {done,value}=await rd.read();if(done)break;n+=value.length;if(n>cap){await rd.cancel().catch(()=>{});throw fmt==='gzip'?new InflateCapError(cap):new Error(`block inflates past its ISIZE of ${cap} bytes`);}ch.push(value);}

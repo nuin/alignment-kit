@@ -1,8 +1,9 @@
-import {Bbi,BW_MAGIC,bad,emptyBins,recs,type SignalBins} from './bbi';
+import {Bbi,BW_MAGIC,bad,emptyBins,type SignalBins} from './bbi';
+import {count,quota} from './quota';
 import type {Input,OpenOptions} from './source';
 import type {QueryOptions} from './types';
 export type {SignalBins} from './bbi';
-/** BigWig reader. `values` returns the coarsest zoom level whose bins are no wider than bpPerPx, or raw data (zoom -1) below the finest level. */
+/** BigWig reader. `values` returns the coarsest zoom level whose bins are no wider than bpPerPx, or raw data (zoom -1) below the finest level. A caller's budget truncates; without one, passing the query cap throws too-large. */
 export class BigWig extends Bbi{
   constructor(input:Input,o:OpenOptions={}){super(input,BW_MAGIC,o);}
   async zooms():Promise<number[]>{return (await this.head()).zooms.map(z=>z.level);}
@@ -11,10 +12,10 @@ export class BigWig extends Bbi{
     start=Math.max(0,Math.floor(start));end=Math.min(c.length,Math.ceil(end));
     let z=-1,idx=h.indexOff;for(const x of h.zooms)if(x.level<=bpPerPx){z=x.level;idx=x.indexOff;}
     if(end<=start)return emptyBins(z);
-    const S:number[]=[],E:number[]=[],M:number[]=[],L:number[]=[],X:number[]=[];
-    const push=(s:number,e:number,m:number,lo:number,hi:number)=>{if(e>start&&s<end&&recs(o.budget)){S.push(s);E.push(e);M.push(m);L.push(lo);X.push(hi);}};
+    const S:number[]=[],E:number[]=[],M:number[]=[],L:number[]=[],X:number[]=[],bd=quota(o.budget);
+    const push=(s:number,e:number,m:number,lo:number,hi:number)=>{if(e>start&&s<end&&count(bd)){S.push(s);E.push(e);M.push(m);L.push(lo);X.push(hi);}};
     for(const {off,size} of await this.search(idx,c.id,start,end,o.signal)){
-      const d=await this.block(off,size,o.budget,o.signal);if(!d)break;const v=new DataView(d.buffer,d.byteOffset,d.length),le=h.le;
+      const d=await this.block(off,size,bd,o.signal);if(!d)break;const v=new DataView(d.buffer,d.byteOffset,d.length),le=h.le;
       if(z>=0){
         for(let p=0;p+32<=d.length;p+=32){
           if(v.getUint32(p,le)!==c.id)continue;const n=v.getUint32(p+12,le);if(!n)continue;

@@ -1,3 +1,4 @@
+import {concat} from '../genome/bgzf';
 import {resolveUrl} from '../genome/source';
 import {abortError,BrowserTrackError,FIX,isAbort} from './errors';
 import {BLOCK_CACHE,PAGE,PAGE_CACHE,PLAIN_CAP,QUERY_BYTES} from './limits';
@@ -36,7 +37,7 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
     if(!r.body){const a=new Uint8Array(await r.arrayBuffer());if(a.length>cap)throw noRange();return a;}
     const rd=r.body.getReader(),ch:Uint8Array[]=[];let n=0;
     for(;;){const {done,value}=await rd.read();if(done)break;n+=value.length;if(n>cap){await rd.cancel();throw noRange();}ch.push(value);}
-    const out=new Uint8Array(n);let p=0;for(const c of ch){out.set(c,p);p+=c.length;}return out;
+    return concat(ch);
   }
   async function fetchRun(first:number,last:number,signal:AbortSignal):Promise<Map<number,Uint8Array>>{
     const h=new Headers(init?.headers);h.set('Range',`bytes=${first*PAGE}-${(last+1)*PAGE-1}`);

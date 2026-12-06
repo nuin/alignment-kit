@@ -33,6 +33,7 @@
     "src/formats.ts",
     "packages/synteny-canvas/bin/synteny-canvas.mjs",
     "scripts/browser-benchmark-client.ts",
+    "scripts/browser-fixtures.mjs",
     "scripts/genome-benchmark-client.ts",
     "scripts/synteny-benchmark-client.ts"
   ],

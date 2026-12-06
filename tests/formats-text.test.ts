@@ -1,6 +1,7 @@
 import {describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {gzipSync} from 'node:zlib';
+import {inflate} from '../src/genome/bgzf';
 import {BrowserTrackError} from '../src/formats/errors';
 import {budget} from '../src/formats/limits';
 import {parseBedGraph,bedRecords} from '../src/formats/bedgraph';
@@ -34,7 +35,7 @@ describe('TabixFile',()=>{
   });
   it('lists contigs and header lines, indexed and not',async()=>{
     const a=new TabixFile(raw('variants.vcf.gz'),raw('variants.vcf.gz.tbi')),b=new TabixFile(raw('variants.vcf'));
-    expect(await a.contigs()).toEqual(['1','2']);expect(await b.contigs()).toEqual(['1','2']);
+    expect(await a.names()).toEqual(['1','2']);expect(await b.names()).toEqual(['1','2']);
     const m=await a.meta();expect(m[0]).toBe('##fileformat=VCFv4.2');expect(m[m.length-1].startsWith('#CHROM')).toBe(true);
     expect(await b.meta()).toEqual(m);
     expect(await new TabixFile(raw('genes.gff3.gz'),raw('genes.gff3.gz.tbi')).meta()).toEqual(['##gff-version 3']);
@@ -55,7 +56,7 @@ describe('TabixFile',()=>{
     const e=await new TabixFile(new Uint8Array(gzipSync(new Uint8Array(over)))).lines('c',0,1).then(()=>{throw new Error('resolved');},x=>x as BrowserTrackError);
     expect(e).toMatchObject({code:'too-large'});expect(e.fix).toContain('bgzip');expect(e.fix).toContain('tabix -p');
     await expect(new TabixFile(new Uint8Array(over)).lines('c',0,1)).rejects.toMatchObject({code:'too-large'});
-    await expect(new TabixFile(new Uint8Array(over)).contigs()).rejects.toMatchObject({code:'too-large'});
+    await expect(new TabixFile(new Uint8Array(over)).names()).rejects.toMatchObject({code:'too-large'});
   });
   it('reads CRLF files like LF files',async()=>{
     for(const n of ['bed','gff3','gtf','vcf','bedgraph']){
@@ -120,7 +121,7 @@ describe('TabixFile',()=>{
     const c=new AbortController();c.abort();
     await expect(new TabixFile(raw('variants.vcf')).lines('1',0,10,{signal:c.signal})).rejects.toMatchObject({name:'AbortError'});
     await expect(new TabixFile(raw('variants.vcf.gz'),te.encode('nope')).lines('1',0,10)).rejects.toMatchObject({code:'format'});
-    await expect(new TabixFile(raw('variants.vcf.gz'),new Uint8Array(0)).contigs()).rejects.toMatchObject({code:'format'});
+    await expect(new TabixFile(raw('variants.vcf.gz'),new Uint8Array(0)).names()).rejects.toMatchObject({code:'format'});
     await expect(new TabixFile(raw('variants.vcf'),raw('variants.vcf.gz.tbi')).lines('1',0,10)).rejects.toMatchObject({code:'format'});
   });
   it('rejects an index without tabix columns and a file of unknown layout',async()=>{
@@ -136,6 +137,13 @@ describe('TabixFile',()=>{
       await expect(new T(vcf,new Uint8Array(6000)).lines('1',0,10)).rejects.toMatchObject({code:'too-large'});
       expect(await new T(vcf,raw('variants.vcf.gz.tbi')).lines('1',0,400)).toHaveLength(3);
     }finally{vi.doUnmock('../src/formats/limits');vi.resetModules();}
+  });
+  it('rejects a CSI whose min_shift or depth is out of range before walking it',async()=>{
+    const csi=await inflate(raw('variants.vcf.gz.csi')),bad=(at:number,x:number)=>{const b=csi.slice();new DataView(b.buffer).setInt32(at,x,true);return new Uint8Array(gzipSync(b));};
+    for(const ix of [bad(8,0x7fffffff),bad(8,11),bad(4,32),bad(4,-1),bad(12,1e6)]){
+      const t=performance.now();await expect(new TabixFile(raw('variants.vcf.gz'),ix).lines('1',0,40000)).rejects.toMatchObject({code:'format'});expect(performance.now()-t).toBeLessThan(5000);
+    }
+    expect(await new TabixFile(raw('variants.vcf.gz'),raw('variants.vcf.gz.csi')).lines('1',0,6000)).toEqual(exp('variants.1_1-6000.txt'));
   });
   it('fails a plain-gzip index that inflates past the real cap',async()=>{
     const over=new Uint8Array(gzipSync(new Uint8Array(256*1048576+1)));
@@ -200,9 +208,10 @@ describe('VcfReader',()=>{
       expect(h.contigs).toEqual([{name:'1',length:40000},{name:'2',length:12000}]);
       expect(h.info.get('DP')).toEqual({number:'1',type:'Integer',description:'Depth'});expect(h.info.get('AF')?.number).toBe('A');expect(h.info.get('SVLEN')?.description).toBe('SV length');
       expect(h.samples).toEqual([]);
+      expect(await r.contigs()).toEqual([{name:'1',length:40000},{name:'2',length:12000}]);expect(await r.names()).toEqual(['1','2']);
     }
     const s=await new VcfReader(te.encode('##contig=<ID=x>\n##INFO=<ID=Q,Number=.,Type=String,Description="a \\"b\\", c">\n##INFO=<Number=1>\n##contig=<length=5>\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\tS2\nx\t1\t.\tA\tG\t.\t.\t.\n')).header();
-    expect(s.contigs).toEqual([{name:'x'}]);expect(s.info.get('Q')?.description).toBe('a "b", c');expect(s.samples).toEqual(['S1','S2']);
+    expect(s.contigs).toEqual([{name:'x'}]);expect(await new VcfReader(te.encode('##contig=<ID=x>\nx\t1\t.\tA\tG\t.\t.\t.\n')).contigs()).toEqual([]);expect(s.info.get('Q')?.description).toBe('a "b", c');expect(s.samples).toEqual(['S1','S2']);
   });
 });
 describe('GffReader',()=>{
@@ -220,6 +229,9 @@ describe('GffReader',()=>{
     expect(await rd().features('chr1',3500,5000)).toEqual([]);
     expect((await rd().features('chr1',3000,3500)).map(x=>x.id)).toEqual(['chr1g0']);
     expect((await rd().features('chr1',0,40000)).map(x=>x.id)).toEqual(['chr1g0','chr1g1','chr1g2','chr1g3','chr1g4','chr1g5','chr1g6','chr1g7']);
+  });
+  it('lists contig names, indexed and not',async()=>{
+    expect(await rd().names()).toEqual(['chr1','chr2']);expect(await new GffReader(raw('genes.gff3')).names()).toEqual(['chr1','chr2']);
   });
   it('gives the same tree indexed and unindexed',async()=>{
     expect(await new GffReader(raw('genes.gff3')).features('chr1',0,3000)).toEqual(await rd().features('chr1',0,3000));
@@ -239,7 +251,16 @@ describe('GffReader',()=>{
   });
   it('treats an unknown or missing parent as a root and keeps Name over ID',async()=>{
     const f=await new GffReader(te.encode('##gff-version 3\nc\ts\texon\t1\t5\t.\t+\t.\tID=a;Parent=zz\nc\ts\texon\t9\t12\t.\t?\t.\tName=n%2C1\nc\ts\tgene\t20\t30\t.\t.\t.\t.\n')).features('c',0,100);
-    expect(f.map(x=>[x.name,x.strand])).toEqual([['a',1],['n,1',0],['',0]]);expect(f.map(x=>x.id)).toEqual(['a','exon_c_9_12_1','gene_c_20_30_2']);
+    expect(f.map(x=>[x.name,x.strand])).toEqual([['a',1],['n,1',0],['',0]]);expect(f.map(x=>x.id)).toEqual(['a','exon_c_9_12_n,1','gene_c_20_30']);
+  });
+  it('gives a feature without an ID the same id in every window',async()=>{
+    const d=te.encode('c\t.\tgene\t101\t200\t.\t+\t.\tName=a\nc\t.\tgene\t5001\t6000\t.\t+\t.\t.\nc\t.\tgene\t5001\t6000\t.\t+\t.\t.\n');
+    const ids=async(r:GffReader,a:number,z:number)=>(await r.features('c',a,z)).map(f=>[f.id,...f.children.map(c=>c.id)].join(' '));
+    expect(await ids(new GffReader(d),0,7000)).toEqual(['gene_c_101_200_a','gene_c_5001_6000','gene_c_5001_6000_2']);
+    expect(await ids(new GffReader(d),4000,7000)).toEqual(['gene_c_5001_6000','gene_c_5001_6000_2']);
+    const g=te.encode('c\t.\tfoo\t101\t200\t.\t+\t.\tother "z";\nc\t.\tfoo\t5001\t6000\t.\t+\t.\tother "y";\nc\t.\texon\t101\t200\t.\t+\t.\ttranscript_id "u";\nc\t.\texon\t5001\t6000\t.\t+\t.\ttranscript_id "u";\n'),G=()=>new GffReader(g,undefined,{format:'gtf'});
+    expect(await ids(G(),0,7000)).toEqual(['foo_c_101_200','u u.exon_c_101_200 u.exon_c_5001_6000','foo_c_5001_6000']);
+    expect(await ids(G(),4000,7000)).toEqual(['foo_c_5001_6000','u u.exon_c_5001_6000']);
   });
   it('builds a GTF tree: transcripts by transcript_id, genes by gene_id',async()=>{
     const g=new GffReader(raw('genes.gtf.gz'),raw('genes.gtf.gz.tbi')),[x]=await g.features('chr1',0,3000);
@@ -253,8 +274,8 @@ describe('GffReader',()=>{
   it('handles GTF gene and transcript lines, loose lines and orphans',async()=>{
     const t=['c\ts\tgene\t1\t100\t.\t+\t.\tgene_id "g"; gene_name "G";','c\ts\ttranscript\t1\t90\t.\t+\t.\tgene_id "g"; transcript_id "t"; transcript_name "T";','c\ts\texon\t1\t50\t.\t+\t.\tgene_id "g"; transcript_id "t"; exon_id "x1"; exon_number "1";','c\ts\tCDS\t5\t20\t.\t+\t0\tgene_id "g"; transcript_id "t"; tag "a"; tag "b";','c\ts\tCDS\t30\t50\t.\t+\t0\tgene_id "g"; transcript_id "t";','c\ts\tmisc\t60\t70\t.\t+\t.\tgene_id "g";','c\ts\texon\t200\t210\t.\t-\t.\ttranscript_id "u";','c\ts\tfoo\t300\t310\t.\t.\t.\tother "z";','c\ts\texon\t400\t410\t.\t+\t.\tgene_id "h"; gene_name "H"; transcript_id "v";'].join('\n');
     const f=await new GffReader(te.encode(t+'\n'),undefined,{format:'gtf'}).features('c',0,1000);
-    expect(f.map(x=>x.id)).toEqual(['g','u',f[2].id,'h']);expect(f[2].id.startsWith('foo_c_300')).toBe(true);
-    const g=f[0];expect(g).toMatchObject({type:'gene',name:'G',start:0,end:100});expect(g.children.map(c=>c.id)).toEqual(['t','g.misc.0']);
+    expect(f.map(x=>x.id)).toEqual(['g','u','foo_c_300_310','h']);
+    const g=f[0];expect(g).toMatchObject({type:'gene',name:'G',start:0,end:100});expect(g.children.map(c=>c.id)).toEqual(['t','g.misc_c_60_70']);
     const tx=g.children[0];expect(tx).toMatchObject({type:'transcript',name:'T',end:90});expect(tx.children[0]).toMatchObject({id:'x1',name:'x1'});expect(tx.children[0].attrs.exon_number).toBe('1');
     expect(tx.children[1].parts).toEqual([[4,20],[29,50]]);expect(tx.children[1].attrs.tag).toBe('a,b');
     expect(f.find(x=>x.id==='u')).toMatchObject({type:'transcript',strand:-1});expect(f.find(x=>x.id==='h')).toMatchObject({type:'gene',name:'H'});
@@ -271,6 +292,7 @@ describe('bedGraph and BED lines',()=>{
     const l=exp('signal.chr1_1-2000.txt'),b=parseBedGraph(l);
     expect(b.start.length).toBe(l.length);expect(b.zoom).toBe(-1);
     const f=l[0].split('\t');expect([b.start[0],b.end[0]]).toEqual([+f[1],+f[2]]);expect(b.mean[0]).toBeCloseTo(+f[3],5);expect(b.min[0]).toBe(b.max[0]);
+    expect(new Set([b.mean.buffer,b.min.buffer,b.max.buffer]).size).toBe(3);const c=structuredClone(b,{transfer:[b.mean.buffer,b.min.buffer,b.max.buffer]});expect(c.min[0]).toBe(c.max[0]);
     const m=parseBedGraph(['track type=bedGraph','#c','c 20 30 2.5\r','c\t0\t10\t-1','c 5 5 1','c x 6 1','','browser x']);
     expect(Array.from(m.start)).toEqual([0,20]);expect(Array.from(m.mean)).toEqual([-1,2.5]);
   });
@@ -280,4 +302,25 @@ describe('bedGraph and BED lines',()=>{
     const s=bedRecords(['track name=x','chr1 50 60 n','chr1\t10\t20','chr1 x 5','chr1 1','chr1  5','chr1\t\t5\t']);
     expect(s.map(x=>[x.start,x.end,x.name])).toEqual([[10,20,undefined],[50,60,'n']]);
   });
+});
+describe('linear time on long fields',()=>{
+  // Quadratic code takes hours on 4 MiB; linear code takes milliseconds, so a 5 s bound does not flake under load.
+  const N=+(process.env.LONG_N||4*1048576),long='a'.repeat(N),ms=async(f:()=>Promise<unknown>)=>{const t=performance.now();await f();return performance.now()-t;};
+  it('parses a 4 MiB GTF attribute column without whitespace',async()=>{
+    const d=te.encode(`c\ts\texon\t1\t10\t.\t+\t.\t${long}\nc\ts\texon\t1\t10\t.\t+\t.\tgene_id "g"; x ${long}\n`);
+    expect(await ms(()=>new GffReader(d,undefined,{format:'gtf'}).features('c',0,100))).toBeLessThan(5000);
+  },60000);
+  it('parses a 4 MiB VCF header field and a 4 MiB BND ALT',async()=>{
+    const d=te.encode(`##fileformat=VCFv4.2\n##INFO=<${long}>\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nc\t5\t.\tN\t${'['.repeat(N)}\t.\t.\t.\n`),v=new VcfReader(d);
+    expect(await ms(()=>v.header())).toBeLessThan(5000);
+    let r:VcfRecord[]=[];expect(await ms(async()=>{r=await v.records('c',0,10);})).toBeLessThan(5000);expect(r[0].cls).toBe('bnd');expect(r[0].mate).toBeUndefined();
+  },60000);
+  it('hangs a node with 50,000 parents and 50,000 children in linear time',async()=>{
+    const K=+(process.env.LONG_K||50000),ls:string[]=[],ps:string[]=[];
+    for(let i=0;i<K;i++){ls.push(`c\t.\texon\t1\t10\t.\t+\t.\tParent=x`);ps.push('p'+i);}
+    ls.push(`c\t.\tmRNA\t1\t10\t.\t+\t.\tID=x;Parent=${ps.join(',')}`);for(const p of ps)ls.push(`c\t.\tgene\t1\t10\t.\t+\t.\tID=${p}`);
+    let r:Awaited<ReturnType<GffReader['features']>>=[];
+    expect(await ms(async()=>{r=await new GffReader(te.encode(ls.join('\n')+'\n')).features('c',0,100);})).toBeLessThan(5000);
+    expect(r).toHaveLength(K);expect(r[0].children[0].id).toBe('x');expect(r[K-1].children[0]).toBe(r[0].children[0]);expect(r[0].children[0].children).toHaveLength(K);
+  },60000);
 });
