@@ -196,7 +196,10 @@ it('lays out reads against the assembly reference track, through its alias rows'
   // A reference that is not a sequence, not open, failed or closed gives none.
   for(const ref of [bam.id,'gone',undefined]){h.assembly({ref});expect(await mm()).toBe(0);}
   const broken=tr({text:'>a\nAC\n',format:'fasta',id:'broken'});await h.open(broken,{}).catch(()=>{});h.assembly({ref:'broken'});expect(await mm()).toBe(0);
-  h.assembly({ref:nc.id,aliases:[['chr1','NC_000001.11']]});h.close(nc.id);expect(await mm()).toBe(0);
+  // A reference read that fails gives none; the reads still lay out.
+  h.assembly({ref:nc.id,aliases:[['chr1','NC_000001.11']]});const bad=vi.spyOn(IndexedFasta.prototype,'seq').mockRejectedValueOnce(new BrowserTrackError('http','gone','f'));
+  expect(await mm()).toBe(0);expect(bad).toHaveBeenCalledTimes(1);expect(await mm()).toBe(base);
+  h.close(nc.id);expect(await mm()).toBe(0);
 });
 it('returns the details of a feature, a variant and a read',async()=>{
   const h=new TrackHost(),gff=local('genes.gff3.gz','genes.gff3.gz.tbi'),gtf=local('genes.gtf'),bed=local('blocks.bed'),bb=local('extra.bb'),vcf=local('variants.vcf.gz','variants.vcf.gz.tbi'),bam=local('reads.bam','reads.bam.bai'),bw=local('signal.bw'),fa=local('ref.fa','ref.fa.fai'),bg=local('signal.bedgraph');
