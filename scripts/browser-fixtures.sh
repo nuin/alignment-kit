@@ -54,5 +54,10 @@ if [ "$mode" = test ]; then
   samtools view --no-PG -b -o big.bam big.sam; samtools index -c big.bam; rm big.sam
   for r in 1-600000000 536870900-536870912 536870913-536870920 589999990-590000100 268435456-268435456; do samtools view big.bam "big:$r" > "expected/big.big_$r.txt"; done
 fi
+# demo: keep what the demo page opens. Vite serves .gz with Content-Encoding, which breaks BGZF, so the bgzip files are renamed .bgz
+if [ "$mode" = demo ]; then
+  for f in genes.gff3 variants.vcf; do mv "$f.gz" "$f.bgz"; mv "$f.gz.tbi" "$f.bgz.tbi"; done
+  for f in *; do case "$f" in ref.2bit|genes.gff3.bgz|genes.gff3.bgz.tbi|variants.vcf.bgz|variants.vcf.bgz.tbi|reads.bam|reads.bam.bai|signal.bw) ;; *) rm -f "$f";; esac; done
+fi
 # the SAM inputs are large and fully described by their hashes
 rm -f reads.sam amp.sam

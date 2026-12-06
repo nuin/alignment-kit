@@ -7,5 +7,5 @@ const alias=[...sources.map(([name,file])=>({find:new RegExp(`^${name}$`),replac
 export default defineConfig({
   plugins:[svelte()], publicDir:'demo/public', resolve:{alias},
   server:{host:'127.0.0.1',port:Number(process.env.AK_PORT||4173),strictPort:true},
-  build:{outDir:'demo-dist',rollupOptions:{input:{main:resolve('index.html'),react:resolve('examples/react/index.html'),svelte:resolve('examples/svelte/index.html'),genome:resolve('examples/genome/index.html'),synteny:resolve('examples/synteny/index.html')}}}
+  build:{outDir:'demo-dist',rollupOptions:{input:{main:resolve('index.html'),react:resolve('examples/react/index.html'),svelte:resolve('examples/svelte/index.html'),genome:resolve('examples/genome/index.html'),synteny:resolve('examples/synteny/index.html'),browser:resolve('examples/browser/index.html')}}}
 });

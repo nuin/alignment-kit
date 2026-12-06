@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
 import {BrowserWorker} from '../src/browser/worker-client';
+/** The text of a control without its key hints. */
+const txt=(x:Element)=>[...x.childNodes].filter(n=>n.nodeName!=='KBD').map(n=>n.textContent).join('');
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),te=new TextEncoder();
 const H='https://h.test/';
@@ -66,7 +68,7 @@ describe('track menu',()=>{
     expect(m.getAttribute('role')).toBe('dialog');expect(m.hasAttribute('aria-modal')).toBe(false);expect(m.querySelectorAll('[role=menu],[role=menuitem],[role=menuitemcheckbox]')).toHaveLength(0);
     expect(track('Sample A').querySelector('.ak-more')!.getAttribute('aria-haspopup')).toBe('dialog');expect(track('Sample A').querySelector('.ak-more')!.getAttribute('aria-expanded')).toBe('true');
     expect(m.querySelector('[role=heading]')!.textContent).toBe('Sample A');expect(m.textContent).toContain('reads.bam, BAI');
-    const by=(t:string)=>[...m.querySelectorAll<HTMLElement>('button')].find(x=>x.textContent===t||x.getAttribute('aria-label')===t)!;
+    const by=(t:string)=>[...m.querySelectorAll<HTMLElement>('button')].find(x=>x.textContent===t||x.getAttribute('aria-label')===t||txt(x)===t)!;
     const st=()=>b.getState().tracks.find(t=>t.id===track('Sample A').dataset.id)!;
     const n0=states.length;by('Taller').click();expect(st().height).toBe(206);expect(track('Sample A').style.getPropertyValue('--h')).toBe('206px');expect(states.length).toBe(n0+1);
     by('Lower').click();by('Lower').click();expect(st().height).toBe(186);
@@ -95,7 +97,7 @@ describe('track menu',()=>{
   });
   it('the alignment menu holds the rows of the UI spec in order',async()=>{
     const {open,sub}=await mk({tracks:[bam],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(sub('Sample A')));const m=await open('Sample A');
-    const rows=[...m.querySelectorAll('[role=radiogroup],[role=checkbox],input,button:not([role])')].map(x=>x.getAttribute('aria-label')??x.textContent);
+    const rows=[...m.querySelectorAll('[role=radiogroup],[role=checkbox],input,button:not([role])')].map(x=>x.getAttribute('aria-label')??txt(x));
     expect(rows).toEqual(['Lower','Height in px','Taller','Display','Color by','Sort at center','Hide secondary reads','Hide supplementary reads','Show soft clips','Minimum MAPQ','Move up','Move down','Remove track']);
     const labels=(g:string)=>[...m.querySelectorAll(`[role=radiogroup][aria-label="${g}"] [role=radio]`)].map(x=>x.textContent);
     expect(labels('Display')).toEqual(['Coverage and reads','Coverage only']);expect(labels('Color by')).toEqual(['Strand','MAPQ']);expect(labels('Sort at center')).toEqual(['None','Base','Strand','MAPQ']);
@@ -117,7 +119,9 @@ describe('track menu',()=>{
     const sig=()=>b.getState().tracks.find(t=>t.min===0&&t.max===1.25);expect(sig()).toBeDefined();
     pick('Max').click();pick('Line').click();expect(b.getState().tracks.find(t=>t.summary==='max'&&t.style==='line')).toBeDefined();
     pick('Auto').click();expect(field('Scale minimum')).toBeNull();expect(b.getState().tracks.find(t=>'min' in t||'max' in t)).toBeUndefined();
-    m=await open('Variants');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(0);expect([...m.querySelectorAll('button')].map(x=>x.getAttribute('aria-label')??x.textContent)).toEqual(['Lower','Taller','Move up','Move down','Remove track']);
+    m=await open('Variants');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(0);expect([...m.querySelectorAll('button')].map(x=>x.getAttribute('aria-label')??txt(x))).toEqual(['Lower','Taller','Move up','Move down','Remove track']);
+    // axe label-content-name-mismatch: a button with a visible key hint has no aria-label that leaves the hint out; the hint is hidden from the name
+    for(const x of m.querySelectorAll<HTMLElement>('button[aria-keyshortcuts]')){expect(x.hasAttribute('aria-label')).toBe(false);expect([...x.querySelectorAll('kbd')].every(k=>k.getAttribute('aria-hidden')==='true')).toBe(true);};
     m=await open('Sequence');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(0);expect(m.textContent).toContain('ref.2bit');
   });
   it('segmented controls are radiogroups',async()=>{
@@ -127,6 +131,15 @@ describe('track menu',()=>{
     rs[0].focus();key(rs[0],'ArrowRight');expect(document.activeElement).toBe(rs[1]);expect(rs[1].getAttribute('aria-checked')).toBe('true');expect(rs[0].getAttribute('aria-checked')).toBe('false');expect(rs[1].tabIndex).toBe(0);
     key(rs[1],'ArrowLeft');expect(document.activeElement).toBe(rs[0]);expect(rs[0].getAttribute('aria-checked')).toBe('true');
     key(rs[0],'ArrowLeft');expect(document.activeElement).toBe(rs[3]);
+  });
+  it('the root takes focus when a press lands on a control that takes none, so Esc still reaches it in Safari',async()=>{
+    const {root,track,sub}=await mk({tracks:[bam],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(sub('Sample A')));
+    expect(root.getAttribute('tabindex')).toBe('-1');
+    track('Sample A').querySelector<HTMLElement>('.ak-more')!.click();await frame();expect(root.querySelector('[role=dialog]')).not.toBeNull();
+    // Safari leaves focus on the root after a press on a button; the keydown then starts at the root.
+    root.focus();expect(document.activeElement).toBe(root);key(root,'Escape');expect(root.querySelector('[role=dialog]')).toBeNull();
+    // the root is not a Tab stop
+    expect(root.matches('[tabindex="0"]')).toBe(false);
   });
   it('opening focuses the first control, Tab stays in order, Esc closes and returns focus, Enter opens',async()=>{
     const {root,track,open,sub,states}=await mk({tracks:[bam],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(sub('Sample A')));

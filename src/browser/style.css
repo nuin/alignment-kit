@@ -130,6 +130,7 @@
   :where(button, input, a, [tabindex]):focus-visible, [data-focus] { outline: 2px solid var(--ak-accent); outline-offset: 1px; }
   :where(.ak-field):focus-within, .ak-field[data-focus] { outline: 2px solid var(--ak-accent); outline-offset: 1px; }
   .ak-field :where(input):focus-visible { outline: 0; }
+  &:focus, &:focus-visible { outline: 0; }
   :where(.ak-track)[data-focus], :where(.ak-track):focus-visible { outline-offset: -2px; }
 
   /* Controls. */

@@ -58,7 +58,8 @@ export class GenomeBrowser{
     // The locus of a link or a state, else `config.locus`, else the whole first contig: a locus this assembly cannot place falls through.
     const c0=this.asm.contigs[0],at=(t?:string)=>t?parseLocus(t,this.asm):undefined,first=at(boot.locus)??at(config.state?.locus)??at(config.locus)??{contig:c0.name,start:1,end:Math.max(1,c0.length)};
     this.view=fromLocus(first);
-    const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine'});
+    // tabindex -1: Safari gives a pressed button no focus, so focus would fall to the body and Escape and the single keys would stop. A focusable root takes it instead.
+    const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine',tabindex:-1});
     this.panels=new Panels(root);
     this.tb=toolbar(this.panels,{go:t=>{const l=parseLocus(t,this.asm,q=>this.named(q));if(l)this.setView(fromLocus(l));return !!l;},zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
     this.ft=footer();

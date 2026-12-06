@@ -31,7 +31,7 @@ function field(label:string,value:string,width:string,commit:(n:number|undefined
   return [i,f];
 }
 const rule=()=>h('div','gb:bd-t gb:my-1');
-const item=(text:string,run:()=>void,keys:string[]=[],tone?:string)=>{const b=h('button','ak-item',{type:'button','data-tone':tone,'aria-label':keys.length?text:undefined,'aria-keyshortcuts':keys.length?keys.join('+').replace('↑','ArrowUp').replace('↓','ArrowDown'):undefined},h('span','gb:flex-1',undefined,text),...keys.map(kbd));b.addEventListener('click',run);return b;};
+const item=(text:string,run:()=>void,keys:string[]=[],tone?:string)=>{const b=h('button','ak-item',{type:'button','data-tone':tone,'aria-keyshortcuts':keys.length?keys.join('+').replace('↑','ArrowUp').replace('↓','ArrowDown'):undefined},h('span','gb:flex-1',undefined,text),...keys.map(k=>{const e=kbd(k);e.setAttribute('aria-hidden','true');return e;}));b.addEventListener('click',run);return b;};
 const note=(t:string)=>h('p','gb:px-2 gb:pb-1 gb:text-xs gb:text-muted',undefined,t);
 /** The upper limit of a fixed signal scale to start from: the largest value in view, to 3 digits, else 1. */
 function top(tv:TrackView):number{
