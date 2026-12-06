@@ -471,9 +471,9 @@ export class GenomeBrowser{
     const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...portable(tv.options),...on(tv),name:tv.name}));
     return {...(a?{assembly:{...a,...(seq?{sequence:seq}:{})}}:{}),tracks,locus:formatLocus(toLocus(this.view)),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
   }
-  /** What an export draws: the view and the tracks that show, as they are now. Its text keeps the compact sizes in either size. */
+  /** What an export draws: the view and the tracks that show, as they are now, at the current size. */
   private figure():Figure{
-    const v=this.view,c={...this.colors,textXs:LIGHT.textXs,textSm:LIGHT.textSm},danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843';
+    const v=this.view,c=this.colors,danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843';
     return {contig:v.contig,length:this.length(),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:this.width(),colors:c,danger,
       tracks:this.tracks.filter(t=>t.shown).map(tv=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.last,opts:{...tv.options},note:tv.title}))};
   }

@@ -109,11 +109,11 @@ describe('text sizes',()=>{
     fonts=[];b.setSize('large');await frame();
     expect(fonts.some(f=>/^12px /.test(f))).toBe(true);expect(fonts.some(f=>/^11px /.test(f))).toBe(false);
   });
-  it('the export figure keeps 11 px labels and 12 px base letters in large mode',async()=>{
+  it('the export figure uses the large text: 12 px labels and 14 px base letters inside the 30 px sequence track',async()=>{
     style();const {b}=await mk({size:'large',tracks:[genes],locus:'chr1:1-60'});
     const svg=await vi.waitFor(async()=>{await frame();const x=new DOMParser().parseFromString(b.exportSvg(),'image/svg+xml');if(x.querySelectorAll('[data-part=Sequence] text').length<10)throw new Error('not yet');return x;},{timeout:4000,interval:5}),ruler=[...svg.querySelectorAll('[data-part=ruler] text')].slice(2);
-    expect(ruler.length).toBeGreaterThan(2);expect(ruler.every(t=>t.getAttribute('font-size')==='11')).toBe(true);
-    const seq=[...svg.querySelectorAll('[data-part=Sequence] text')].slice(2);expect(seq.length).toBeGreaterThan(10);expect(seq.every(t=>t.getAttribute('font-size')==='12')).toBe(true);
+    expect(ruler.length).toBeGreaterThan(2);expect(ruler.every(t=>t.getAttribute('font-size')==='12')).toBe(true);
+    const seq=[...svg.querySelectorAll('[data-part=Sequence] text')].slice(2);expect(seq.length).toBeGreaterThan(10);expect(seq.every(t=>t.getAttribute('font-size')==='14')).toBe(true);
   });
 });
 
@@ -137,7 +137,7 @@ describe('canvas text and rows follow the text sizes',()=>{
     const f2p=new Rec();drawTrack(f2p,f2,win(0,1000,1000),88,{},big);expect(f2p.texts.map(t=>[t.s,t.y])).toEqual([['GENE',28],['GENE2',46]]);
     const sv:VcfRecord={contig:'c',pos:101,start:100,end:900,id:[],ref:'N',alt:['<DEL>'],qual:null,filter:[],info:{SVTYPE:'DEL',SVLEN:'-800'},cls:'sv'} as unknown as VcfRecord;
     const vd={type:'variant',start:0,end:1000,truncated:false,records:[sv],at:{start:Int32Array.from([100]),end:Int32Array.from([900])}} as unknown as VariantData;
-    const vp=new Rec();drawTrack(vp,vd,win(0,1000,1000),50,{},big);expect(vp.texts).toHaveLength(1);expect(sizes(vp)).toEqual(['12']);
+    const vp=new Rec();drawTrack(vp,vd,win(0,1000,1000),50,{},big);expect(vp.texts).toHaveLength(1);expect(sizes(vp)).toEqual(['11']);
     const sd:SignalData={type:'signal',start:0,end:100,truncated:false,values:Float32Array.from({length:100},(_,i)=>i),how:'mean'} as SignalData;
     const sp=new Rec();drawTrack(sp,sd,win(0,100,100),72,{},big);expect(sizes(sp)).toEqual(['12']);
     const plate=sp.rects.find(q=>q.fill===big.bg&&q.x===0&&q.y===0)!;expect(plate.h).toBe(15);expect(sp.texts[0].y).toBe(12);
@@ -165,8 +165,8 @@ describe('canvas text and rows follow the text sizes',()=>{
 
 describe('the compiled stylesheet',()=>{
   const rule=(sel:string)=>{const i=CSS.indexOf(sel+'{');return i<0?'':CSS.slice(i,CSS.indexOf('}',i)+1);};
-  it('holds the large rule under .ak-browser with the brief values',()=>{
-    const r=rule('.ak-browser[data-size=large]');
+  it('holds the large rule under .ak-browser with the brief values, at the specificity of .ak-browser',()=>{
+    const r=rule('.ak-browser:where([data-size=large])');
     for(const d of ['--ak-text-xs:12px','--ak-text-sm:14px','--ak-text-md:15px','--ak-text-lg:19px','--ak-control:32px','--ak-gutter:184px'])expect(r,d).toContain(d);
   });
   it('gives the legend a fixed two-line height in large mode and one line in compact mode',()=>{
@@ -174,7 +174,7 @@ describe('the compiled stylesheet',()=>{
     expect(rule('.ak-browser .ak-legend')).toContain('height:16px');
   });
   it('lets the coarse 44 px control win in both sizes',async()=>{
-    expect(CSS.indexOf('.ak-browser[data-pointer=coarse]{--ak-control:44px}')).toBeGreaterThan(CSS.indexOf('.ak-browser[data-size=large]{'));
+    expect(CSS.indexOf('.ak-browser[data-pointer=coarse]{--ak-control:44px}')).toBeGreaterThan(-1);expect(CSS).not.toContain('.ak-browser[data-size=large]{');
     style();const {b,root}=await mk({size:'large'}),ctl=()=>getComputedStyle(root).getPropertyValue('--ak-control').trim();
     root.dataset.pointer='fine';expect(ctl()).toBe('32px');root.dataset.pointer='coarse';expect(ctl()).toBe('44px');
     b.setSize('compact');expect(ctl()).toBe('44px');root.dataset.pointer='fine';expect(ctl()).toBe('28px');

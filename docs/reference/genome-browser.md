@@ -128,7 +128,7 @@ The locus box takes `chr1:100-200`, `chr1:1,000-2,000`, `chr1:1.5M-1.6M`, `chr1:
 | `addTrack(t)`, `removeTrack(id)` | `addTrack` resolves with the track ID. `removeTrack` returns nothing |
 | `getState()`, `setState(s)` | `{ v: 1, locus, tracks: [{ id, visible, height, ...options }] }`. No URL or file name |
 | `exportSession()` | A `BrowserConfig` with the URLs. See Session and sharing |
-| `exportSvg()`, `exportPng({ ratio })` | The view as drawn. SVG uses the same draw code as the screen. The figure keeps the compact text sizes in either size |
+| `exportSvg()`, `exportPng({ ratio })` | The view as drawn. SVG uses the same draw code as the screen. The figure uses the text sizes of the current size |
 | `setSize(size)` | `'compact'` or `'large'`; any other value gives `'compact'`. Sets `data-size`, reads the palette and text sizes again and redraws every track. Track heights stay; a track added later takes the default height of the new size. Not part of the state |
 | `on(type, fn)` | Types `locus`, `select`, `error`, `state`. Returns an unsubscribe function |
 | `destroy()` | Removes the DOM, listeners and the worker |
@@ -223,7 +223,7 @@ The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`,
 | Default heights: sequence, feature, alignment, signal, variant | 24, 70, 196, 58, 40 px | 30, 88, 245, 72, 50 px |
 | Footer legend | 1 line (2 under 560 px) | 2 lines |
 
-Canvas text follows `--ak-text-xs` (ruler, feature and value labels) and `--ak-text-sm` (base letters), and the two sequence rows move with the letter size. A track with an explicit `height` keeps it, and heights stay within 24 to 1,000 px. Read rows stay 10 px at a 12 px pitch, then 4, then 1, in both sizes. The export figure keeps its compact sizes. A host that sets `--ak-text-xs` or `--ak-text-sm` gives the canvas that size when it is in px.
+Canvas text follows `--ak-text-xs` (ruler, feature and value labels) and `--ak-text-sm` (base letters), and the two sequence rows move with the letter size. A track with an explicit `height` keeps it, and heights stay within 24 to 1,000 px. Read rows stay 10 px at a 12 px pitch, then 4, then 1, in both sizes. The export figure uses the same sizes as the screen. The SV length label inside its 10 px box stays at 11 px at most. A host that sets `--ak-text-xs` or `--ak-text-sm` on `.ak-browser`, in a rule after the package stylesheet, gives the screen and the canvas that size in both sizes; the canvas reads px values only.
 
 The footer legend lists fixed keys for each shown track, from its type and display mode: feature `CDS`, `UTR`; variant `SNV`, `MNV`, insertion, deletion, `SV`, `BND`; alignment forward, reverse, mismatch by base, mismatch, insertion, deletion, soft clip; sequence bases; signal `mean signal` (or `max`, `min` as its summary) and below zero. A feature or variant track with `mode: 'density'` lists one per-bin key, and an alignment track with `mode: 'density'` lists mismatch by base. A key shows once, under the first track that lists it. Panning, loading and errors leave the legend as it is. Adding, removing, hiding or showing a track, or changing its mode or summary, changes it. The pointer position keeps the width of the longest position of the contig in view, so the legend keeps its width when the pointer moves or leaves.
 

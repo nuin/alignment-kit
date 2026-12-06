@@ -113,7 +113,8 @@
   @container (min-width: 560px) and (max-width: 767.98px) { & > * { --ak-gutter: 120px; } }
   @container (min-width: 1280px) { & > * { --ak-detail: 336px; } }
   /* size: 'large'. The coarse rule after it has the same specificity, so a coarse pointer still gets 44 px controls. */
-  &[data-size=large] { --ak-text-xs:12px;--ak-text-sm:14px;--ak-text-md:15px;--ak-text-lg:19px;--ak-control:32px;--ak-gutter:184px; }
+  /* :where keeps this at the specificity of .ak-browser, so a host rule after the stylesheet still overrides these tokens. */
+  &:where([data-size=large]) { --ak-text-xs:12px;--ak-text-sm:14px;--ak-text-md:15px;--ak-text-lg:19px;--ak-control:32px;--ak-gutter:184px; }
   &[data-pointer=coarse] { --ak-control: 44px; }
 
   /* Reset inside the root. :where keeps it below every class rule. */

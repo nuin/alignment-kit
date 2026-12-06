@@ -32,6 +32,13 @@ const frames=(page:Page,n=3)=>page.evaluate(k=>new Promise<void>(r=>{const f=()=
 const more=(page:Page,n:number)=>page.evaluate(async k=>{for(let i=0;i<k;i++)await window.browserDemo.browser!.addTrack({url:'/browser/signal.bw',name:`Extra ${i+1}`});},n);
 
 test.describe('the demo page',()=>{
+  test('a host rule on .ak-browser after the stylesheet overrides the large text and control tokens',async({page})=>{
+    await open(page);
+    const get=()=>root(page).evaluate(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).getPropertyValue('--ak-control').trim()]);
+    expect(await get()).toEqual(['14px','32px']);
+    await page.addStyleTag({content:'.ak-browser{--ak-text-sm:13px;--ak-control:30px}'});
+    expect(await get()).toEqual(['13px','30px']);
+  });
   test('takes --ak-font from an ancestor and falls back to Alignment Sans',async({page})=>{
     await open(page);
     const font=()=>root(page).evaluate(e=>getComputedStyle(e).fontFamily);
