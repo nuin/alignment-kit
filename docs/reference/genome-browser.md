@@ -36,6 +36,7 @@ The container needs a height. `createBrowser` resolves after the contig list loa
 | `tracks` | A URL string or a `TrackConfig`. A string is always a URL, resolved against the page URL. Inline text needs `{ text }` |
 | `locus` | Start view. Default: the whole first contig |
 | `theme` | `'auto'` (follows `prefers-color-scheme`), `'light'` or `'dark'`. Not part of the state |
+| `size` | `'compact'` (default) or `'large'`. Any other value gives `'compact'`. See Appearance. Not part of the state, the session or the address |
 | `hash` | Default `false`. `true` writes the view to the page address. See Session and sharing |
 | `worker` | `true` (default), `false` to run on the main thread, or a worker source |
 | `fetchInit`, `allowOrigins` | `fetchInit` goes only to the page origin and to origins in `allowOrigins` |
@@ -127,7 +128,8 @@ The locus box takes `chr1:100-200`, `chr1:1,000-2,000`, `chr1:1.5M-1.6M`, `chr1:
 | `addTrack(t)`, `removeTrack(id)` | `addTrack` resolves with the track ID. `removeTrack` returns nothing |
 | `getState()`, `setState(s)` | `{ v: 1, locus, tracks: [{ id, visible, height, ...options }] }`. No URL or file name |
 | `exportSession()` | A `BrowserConfig` with the URLs. See Session and sharing |
-| `exportSvg()`, `exportPng({ ratio })` | The view as drawn. SVG uses the same draw code as the screen |
+| `exportSvg()`, `exportPng({ ratio })` | The view as drawn. SVG uses the same draw code as the screen. The figure keeps the compact text sizes in either size |
+| `setSize(size)` | `'compact'` or `'large'`; any other value gives `'compact'`. Sets `data-size`, reads the palette and text sizes again and redraws every track. Track heights stay; a track added later takes the default height of the new size. Not part of the state |
 | `on(type, fn)` | Types `locus`, `select`, `error`, `state`. Returns an unsubscribe function |
 | `destroy()` | Removes the DOM, listeners and the worker |
 
@@ -208,7 +210,19 @@ The package takes its look from `--ak-*` custom properties on `.ak-browser`. `sr
 
 `--ak-font` is only read, never set, so a value on `.ak-browser` or on any ancestor such as `body` changes the interface font. The other properties are set on `.ak-browser` itself; override them there, in a rule after the package stylesheet.
 
-The root carries `data-theme` (`auto`, `light`, `dark`) and `data-pointer` (`fine`, `coarse`). Controls are 28 px high, and 44 px when the pointer is coarse. The smallest text is 11 px. Every CSS rule starts with `.ak-browser`, so the stylesheet does not restyle the host page.
+The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`, `large`) and `data-pointer` (`fine`, `coarse`). Controls are 28 px high, and 44 px when the pointer is coarse in either size. The smallest text is 11 px. Every CSS rule starts with `.ak-browser`, so the stylesheet does not restyle the host page.
+
+`size: 'large'` is a larger step for a browser that fills a big screen. `.ak-browser[data-size=large]` sets these values, and `setSize` switches at run time:
+
+| Property or value | `compact` | `large` |
+|---|---|---|
+| `--ak-text-xs`, `--ak-text-sm`, `--ak-text-md`, `--ak-text-lg` | 11, 12, 13, 17 px | 12, 14, 15, 19 px |
+| Line heights of those sizes | size + 3, + 4, + 5, + 5 px (14, 16, 18, 22) | the same rule (15, 18, 20, 24) |
+| `--ak-control` | 28 px | 32 px |
+| `--ak-gutter` (768 px and wider) | 152 px | 184 px |
+| Default heights: sequence, feature, alignment, signal, variant | 24, 70, 196, 58, 40 px | 30, 88, 245, 72, 50 px |
+
+Canvas text follows `--ak-text-xs` (ruler, feature and value labels) and `--ak-text-sm` (base letters), and the two sequence rows move with the letter size. A track with an explicit `height` keeps it, and heights stay within 24 to 1,000 px. Read rows stay 10 px at a 12 px pitch, then 4, then 1, in both sizes. The export figure keeps its compact sizes. A host that sets `--ak-text-xs` or `--ak-text-sm` gives the canvas that size when it is in px.
 
 ## Browser support
 

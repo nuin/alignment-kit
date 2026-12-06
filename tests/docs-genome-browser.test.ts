@@ -60,6 +60,12 @@ describe('genome browser docs',()=>{
     for(const p of pages.filter(p=>p.startsWith('examples/')))expect(md).toContain('/'+p);
     expect(md).toContain('Tailwind CLI build of `src/browser/style.css`, checked by `assertInRoot`');
   });
+  it('documents size, setSize and the large values, and lists them under Unreleased',()=>{
+    for(const t of ['| `size` | `\'compact\'` (default) or `\'large\'`','| `setSize(size)` |','`data-size` (`compact`, `large`)','| 11, 12, 13, 17 px | 12, 14, 15, 19 px |','| `--ak-control` | 28 px | 32 px |','| 152 px | 184 px |','| 24, 70, 196, 58, 40 px | 30, 88, 245, 72, 50 px |','The export figure keeps its compact sizes'])expect(ref,t).toContain(t);
+    expect(read('src/browser/browser.ts')).toContain("setSize(size:'compact'|'large'):void");
+    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0'));
+    expect(un).toContain("- `size: 'large'` and `setSize(size)`");expect(un).toContain('The demo uses `size: \'large\'` and fills the window');
+  });
   it('keeps the copy rules and keyboard rows of the UI spec',()=>{
     for(const t of ["`'\\''`",'tab-separated line','select its text','Enter or Space on a track menu button','Left, Right in a segmented control','aria-live','aria-modal'])expect(ref).toContain(t);
   });

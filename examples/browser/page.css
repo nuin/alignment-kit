@@ -1,0 +1,11 @@
+/* The genome browser demo fills the window: a 48 px header, then the browser with 8 px side margins.
+   main and h1 are styled by element alone, so a host stylesheet loaded later still wins over them (tests/genome-browser.spec.ts). */
+main{max-width:none;margin:0;padding:0 8px}
+h1{font-size:18px;letter-spacing:-.3px;margin:0}
+.head{display:flex;align-items:center;gap:16px;height:48px;white-space:nowrap}
+.head > a{font-size:14px}
+.head p{flex:1 1 auto;min-width:0;max-width:none;margin:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;line-height:20px}
+.head output{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;margin:0}
+.files-box{position:relative;flex:none;font-size:13px}
+.files-box summary{cursor:pointer;color:var(--site-muted)}
+.files{position:absolute;right:0;top:calc(100% + 6px);z-index:40;margin:0;padding:8px 14px 8px 30px;background:var(--site-surface);border:1px solid var(--site-line-strong);border-radius:6px;box-shadow:0 8px 28px #17273733;color:var(--site-muted);line-height:1.7}
