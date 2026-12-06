@@ -85,13 +85,16 @@ it('needsFetch is false inside the fetched range at the same scale and true past
     expect(needsFetch(have,{start:3500,end:4001,bpPerPx:10},t)).toBe(true);
     expect(needsFetch(have,{start:999,end:2000,bpPerPx:10},t)).toBe(true);
   }
-  for(const t of ['signal','feature','variant'] as const){
-    expect(needsFetch(have,{start:2000,end:3000,bpPerPx:20},t)).toBe(false);
-    expect(needsFetch(have,{start:2000,end:3000,bpPerPx:5},t)).toBe(false);
-    expect(needsFetch(have,{start:2000,end:3000,bpPerPx:20.5},t)).toBe(true);
-    expect(needsFetch(have,{start:2000,end:3000,bpPerPx:4.9},t)).toBe(true);
+  const dens={...have,density:true};
+  for(const [h,t] of [[have,'signal'],[dens,'signal'],[dens,'feature'],[dens,'variant']] as const){
+    expect(needsFetch(h,{start:2000,end:3000,bpPerPx:20},t)).toBe(false);
+    expect(needsFetch(h,{start:2000,end:3000,bpPerPx:5},t)).toBe(false);
+    expect(needsFetch(h,{start:2000,end:3000,bpPerPx:20.5},t)).toBe(true);
+    expect(needsFetch(h,{start:2000,end:3000,bpPerPx:4.9},t)).toBe(true);
   }
-  for(const t of ['alignment','sequence'] as const)expect(needsFetch(have,{start:2000,end:3000,bpPerPx:100},t)).toBe(false);
+  // Features and variants drawn as records are not binned, so a zoom inside the window keeps them.
+  for(const t of ['feature','variant'] as const)for(const h of [have,{...have,density:false}])expect(needsFetch(h,{start:2000,end:3000,bpPerPx:100},t)).toBe(false);
+  for(const t of ['alignment','sequence'] as const)expect(needsFetch(dens,{start:2000,end:3000,bpPerPx:100},t)).toBe(false);
 });
 it('results list their typed array buffers for transfer',async()=>{
   const h=new TrackHost(),t=local('reads.bam','reads.bam.bai');await h.open(t,{});
@@ -242,7 +245,7 @@ it('tries each index name and names them when none answers',async()=>{
   await expect(h.open(tr({url:'https://x/reads.bam',index:'https://x/none.bai',id:'e'}),{})).rejects.toMatchObject({code:'http',trackId:'e'});
   await expect(h.open(tr({url:'https://x/gone.bam'}),{})).rejects.toMatchObject({code:'http'});
 });
-it('stops querying a track after a too-large load error until it is opened again',async()=>{
+it('stops querying a track after a too-large open error until it is opened again, and a too-large query rejects only itself',async()=>{
   const calls:string[]=[];
   vi.stubGlobal('fetch',async(u:string,i?:RequestInit)=>{calls.push(u);const s=+/bytes=(\d+)-/.exec(new Headers(i?.headers).get('Range')!)![1];return new Response(new Uint8Array(65536),{status:206,headers:{'content-range':`bytes ${s}-${s+65535}/300000000`}});});
   const h=new TrackHost(),t=tr({url:'https://x/huge.vcf.gz',index:'https://x/huge.vcf.gz.tbi'});
@@ -252,14 +255,14 @@ it('stops querying a track after a too-large load error until it is opened again
   await expect(h.detail(t.id,{start:0,end:1,key:''},sig())).rejects.toMatchObject({code:'too-large'});
   expect(calls.length).toBe(n);
   await expect(h.open(t,{})).rejects.toMatchObject({code:'too-large'});expect(calls.length).toBeGreaterThan(n);
-  // The same error raised by a query latches too.
+  // The same error raised by a query rejects that query only.
   stubFetch({'https://x/reads.bam':'reads.bam','https://x/reads.bam.bai':'reads.bam.bai'});
   const b=tr({url:'https://x/reads.bam'});await h.open(b,{});
   const idx=vi.spyOn((await import('../src/formats/bam')).BamFile.prototype,'read').mockRejectedValue(new BrowserTrackError('too-large','big','fix'));
   await expect(h.fetch(job(b.id,'chr1',0,100),sig())).rejects.toMatchObject({code:'too-large',trackId:b.id});
+  await expect(h.detail(b.id,{start:0,end:1,key:'',contig:'chr1'},sig())).rejects.toMatchObject({code:'too-large',trackId:b.id});
   idx.mockRestore();
-  await expect(h.fetch(job(b.id,'chr1',0,100),sig())).rejects.toMatchObject({code:'too-large'});
-  await h.open(b,{});expect(((await h.fetch(job(b.id,'chr1',5000,6000),sig())) as AlignmentData).batch.n).toBe(133);
+  expect(((await h.fetch(job(b.id,'chr1',5000,6000),sig())) as AlignmentData).batch.n).toBe(133);
 });
 it('holds one 200 answer body for tracks that open the same URL',async()=>{
   const calls=stubFetch({'https://x/ref.2bit':'ref.2bit'},true),h=new TrackHost(),pol={};
@@ -282,6 +285,48 @@ it('a cancelled job stops before it builds data',async()=>{
   const lay=vi.spyOn(await import('../src/browser/data/features'),'layoutFeatures');
   await expect(h.fetch(job(t.id,'chr1',0,12000),c.signal)).rejects.toSatisfy(isAbort);await tick();
   expect(spy).toHaveBeenCalled();expect(lay).not.toHaveBeenCalled();
+});
+it('detail reads the contig of the drawn data after a cancelled fetch for another contig',async()=>{
+  const h=new TrackHost(),t=local('genes.gff3'),v=local('variants.vcf.gz','variants.vcf.gz.tbi');await h.open(t,{});await h.open(v,{});
+  const a=await h.fetch(job(t.id,'chr1',0,12000),sig()) as FeatureData,f=a.features[0] as Feature,item={start:f.start,end:f.end,key:featureKey(f)};
+  // Cancelled before its reader answers.
+  const c=new AbortController(),p=h.fetch(job(t.id,'chr2',0,12000),c.signal);c.abort();await expect(p).rejects.toSatisfy(isAbort);await tick();
+  expect(((await h.detail(t.id,item,sig())).feature as Feature).id).toBe(f.id);
+  // The cancelled job left the row cache alone.
+  const again=await h.fetch(job(t.id,'chr1',9000,30000),sig()) as FeatureData,ids=(a.features as Feature[]).map(x=>x.id);
+  expect(again.rows[(again.features as Feature[]).findIndex(x=>x.id==='chr1g2')]).toBe(a.rows[ids.indexOf('chr1g2')]);
+  // Cancelled during its read.
+  const c2=new AbortController(),{GffReader}=await import('../src/formats/gff'),real=GffReader.prototype.features;
+  const spy=vi.spyOn(GffReader.prototype,'features').mockImplementation(async function(this:InstanceType<typeof GffReader>,...x){const r=await real.apply(this,x);c2.abort();return r;});
+  await expect(h.fetch(job(t.id,'chr2',0,12000),c2.signal)).rejects.toSatisfy(isAbort);spy.mockRestore();
+  expect(((await h.detail(t.id,item,sig())).feature as Feature).id).toBe(f.id);
+  // A variant key carries no contig: the same key on the cancelled contig must not answer.
+  const r=(await h.fetch(job(v.id,'1',0,1000),sig()) as VariantData).records[0],vi1={start:r.start,end:r.end,key:variantKey(r)};
+  const c3=new AbortController(),p3=h.fetch(job(v.id,'2',0,1000),c3.signal);c3.abort();await expect(p3).rejects.toSatisfy(isAbort);
+  expect(await h.detail(v.id,vi1,sig())).toMatchObject({kind:'variant',record:{contig:'1',pos:r.pos}});
+  // A delivered fetch moves the detail contig; an item that names its contig is read there.
+  await h.fetch(job(t.id,'chr2',0,12000),sig());
+  expect(await h.detail(t.id,item,sig())).toEqual({});
+  expect(((await h.detail(t.id,{...item,contig:'chr1'},sig())).feature as Feature).id).toBe(f.id);
+  expect(await h.detail(t.id,{...item,contig:'chrZ'},sig())).toEqual({});
+});
+it('reads 4 bytes of each BAM index candidate before it loads one',async()=>{
+  const page=new Uint8Array(300000).fill(60);
+  stubFetch({'https://x/reads.bam':'reads.bam','https://x/reads.bam.bai':page,'https://x/reads.bai':page,'https://x/reads.bam.csi':'reads.bam.csi'});
+  const ranges:[string,string|null][]=[],real=globalThis.fetch as (u:string,i?:RequestInit)=>Promise<Response>;
+  vi.stubGlobal('fetch',(u:string,i?:RequestInit)=>{ranges.push([u,new Headers(i?.headers).get('Range')]);return real(u,i);});
+  const h=new TrackHost(),t=tr({url:'https://x/reads.bam'});
+  expect((await h.open(t,{})).contigs).toEqual(['chr1','chr2']);
+  // A fallback page under an index name costs one 64 KiB page, not its whole body.
+  expect(ranges.filter(r=>r[0].endsWith('.bai'))).toEqual([['https://x/reads.bam.bai','bytes=0-65535'],['https://x/reads.bai','bytes=0-65535']]);
+  expect(((await h.fetch(job(t.id,'chr1',5000,6000),sig())) as AlignmentData).batch.n).toBe(133);
+});
+it('shows an unknown CIGAR op as ? in read details',async()=>{
+  const h=new TrackHost(),t=local('reads.bam','reads.bam.bai');await h.open(t,{});
+  const a=await h.fetch(job(t.id,'chr1',4800,5000),sig()) as AlignmentData,{BamFile}=await import('../src/formats/bam'),real=BamFile.prototype.read;
+  vi.spyOn(BamFile.prototype,'read').mockImplementation(async function(this:InstanceType<typeof BamFile>,...x){const b=await real.apply(this,x);b.cigar.forEach((c,k)=>{b.cigar[k]=(c&~15|9)>>>0;});return b;});
+  const d=await h.detail(t.id,{start:a.batch.start[0],end:a.batch.end[0],key:readKey(a.batch,0)},sig());
+  expect(d.cigar).toMatch(/^(\d+\?)+$/);
 });
 
 class FakeWorker{
@@ -314,6 +359,19 @@ it('talks to the worker by job id and drops late replies',async()=>{
   w.close('other');await expect(f4).rejects.toSatisfy(isAbort);expect(fw.sent[fw.sent.length-1]).toEqual({kind:'close',track:'other'});
   const f5=w.fetch(job(t.id,'chr1',0,1));w.destroy();await expect(f5).rejects.toSatisfy(isAbort);expect(fw.terminate).toHaveBeenCalled();
 });
+it('posts track options to the worker without the data inputs',async()=>{
+  FakeWorker.made=[];vi.stubGlobal('Worker',FakeWorker);
+  const w=new BrowserWorker(),text='>a\nAC\n',t=tr({text,format:'fasta',index:new File(['a\t2\t3\t2\t3\n'],'a.fai'),gzi:new File([''],'a.gzi'),color:'#f00'});
+  expect(t.options.text).toBe(text);
+  const o=w.open(t),fw=FakeWorker.made[0],sent=fw.sent[1];
+  expect(sent.track.options).toEqual({format:'fasta',color:'#f00'});expect(sent.track.data).toBe(t.data);expect(sent.track.index).toBe(t.index);expect(sent.track.gzi).toBe(t.gzi);
+  fw.reply({id:sent.id,result:{contigs:['a']}});await o;
+  const u=tr({url:'https://d/a.bam',index:'https://d/a.bam.bai',minMapq:5}),f=w.fetch(job(t.id,'a',0,2,{...t.options,...u.options,file:file('ref.2bit'),sortBy:'mapq'}));
+  expect(fw.sent[2].job).toEqual({track:t.id,contig:'a',start:0,end:2,bpPerPx:1,options:{format:'fasta',color:'#f00',minMapq:5,sortBy:'mapq'}});
+  // The caller's objects are left as they were.
+  expect(t.options.text).toBe(text);
+  w.destroy();await expect(f).rejects.toSatisfy(isAbort);
+});
 it('rejects every pending job when the worker fails to start',async()=>{
   FakeWorker.made=[];vi.stubGlobal('Worker',FakeWorker);
   const w=new BrowserWorker(),a=w.fetch(job('a','chr1',0,1)),b=w.detail('b',{start:0,end:1,key:''});FakeWorker.made[0].onerror!();
@@ -344,7 +402,7 @@ it('spawns from a factory, a URL, an inlined blob or the sibling file',()=>{
 });
 it('the worker script answers open, fetch, detail, cancel and close',async()=>{
   const out:{m:any;t?:Transferable[]}[]=[],me:any={postMessage:(m:any,t?:Transferable[])=>out.push({m,t})};
-  vi.stubGlobal('self',me);vi.resetModules();await import('../src/browser-worker.js');await import('../src/browser/browser-worker.js');
+  vi.stubGlobal('self',me);vi.resetModules();const fresh=await import('../src/browser/host');await import('../src/browser-worker.js');await import('../src/browser/browser-worker.js');
   const send=async(data:any)=>{await me.onmessage({data});return out[out.length-1];},t=local('reads.bam','reads.bam.bai');
   expect(await send({kind:'policy',policy:{}})).toBeUndefined();
   expect((await send({id:1,kind:'open',track:t})).m).toEqual({id:1,result:{contigs:['chr1','chr2'],lengths:[{name:'chr1',length:40000},{name:'chr2',length:12000}]}});
@@ -354,6 +412,11 @@ it('the worker script answers open, fetch, detail, cancel and close',async()=>{
   expect(out[out.length-1].m).toMatchObject({id:4,error:{name:'AbortError'}});
   expect((await send({id:5,kind:'fetch',job:job('nope','chr1',0,1)})).m).toMatchObject({id:5,error:{name:'BrowserTrackError',code:'format',trackId:'nope'}});expect(out[out.length-1].m.error.fix).toBeTruthy();
   expect((await send({id:6,kind:'nope'})).m).toEqual({id:6,error:{name:'Error',message:'Unknown worker request.'}});
-  expect((await send({id:8,kind:'open',track:{id:'x',format:'bam',data:new Uint8Array(4),index:{}}})).m.error.name).toBeTruthy();
+  expect((await send({id:8,kind:'open',track:{id:'x',format:'bam',data:new Uint8Array(4),index:{}}})).m.error).toMatchObject({name:'BrowserTrackError',code:'format',trackId:'x'});
+  // Only a BrowserTrackError crosses with code and fix; another error that carries a string code crosses as a plain error.
+  vi.spyOn(fresh.TrackHost.prototype,'open').mockRejectedValueOnce(Object.assign(new Error('plain'),{code:'too-large',fix:'f'}));
+  expect((await send({id:9,kind:'open',track:t})).m).toEqual({id:9,error:{name:'Error',message:'plain'}});
+  vi.spyOn(fresh.TrackHost.prototype,'open').mockRejectedValueOnce('text');
+  expect((await send({id:10,kind:'open',track:t})).m).toEqual({id:10,error:{name:'Error',message:'text'}});
   await me.onmessage({data:{kind:'close',track:t.id}});expect((await send({id:7,kind:'fetch',job:job(t.id,'chr1',0,1)})).m.error.code).toBe('format');
 });

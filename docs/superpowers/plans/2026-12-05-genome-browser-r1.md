@@ -327,11 +327,13 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 **Interfaces:**
 - Consumes: Tasks 3 to 9, including Task 9 `TrackData`.
 - Produces:
-  - `interface FetchJob{track:string;contig:string;start:number;end:number;bpPerPx:number;options:TrackConfig}` (0-based half-open, already padded).
+  - `interface FetchJob{track:string;contig:string;start:number;end:number;bpPerPx:number;options:TrackConfig;center?:number}` (0-based half-open, already padded; `center` is the position alignment rows sort at, the middle of the padded window when absent).
+  - `interface TrackInfo{contigs:string[];lengths?:Contig[]}` (the result of `open`) and `interface DetailItem{start:number;end:number;key:string;contig?:string}` (the argument of `detail`; without `contig`, `detail` reads the contig of the track's last delivered fetch).
   - `class TrackHost{open(t:ResolvedTrack,policy:FetchPolicy):Promise<{contigs:string[];lengths?:Contig[]}>;fetch(j:FetchJob,signal:AbortSignal):Promise<TrackData>;detail(track:string,item:{start:number;end:number;key:string},signal:AbortSignal):Promise<Record<string,unknown>>;close(track:string):void}`.
-  - `class BrowserWorker{constructor(source?:WorkerSource,enabled?:boolean,policy?:FetchPolicy);open(t:ResolvedTrack):Promise<{contigs:string[];lengths?:Contig[]}>;fetch(j:FetchJob):Promise<TrackData>;detail(track:string,item:{start:number;end:number;key:string}):Promise<Record<string,unknown>>;cancel(track:string):void;destroy():void}`.
+  - `class BrowserWorker{constructor(source?:WorkerSource,enabled?:boolean,policy?:FetchPolicy);open(t:ResolvedTrack):Promise<{contigs:string[];lengths?:Contig[]}>;fetch(j:FetchJob):Promise<TrackData>;detail(track:string,item:{start:number;end:number;key:string}):Promise<Record<string,unknown>>;cancel(track:string):void;close(track:string):void;destroy():void}`. `close` cancels the track's jobs and frees its reader.
   - `spawnBrowserWorker(source?:WorkerSource):Worker` (factory, URL, inlined `__MSA_BROWSER_WORKER__`, sibling `browser-worker.js`, in that order).
-  - `padWindow(start:number,end:number,length:number):[number,number]`; `needsFetch(have:{start:number;end:number;bpPerPx:number}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean`.
+  - `padWindow(start:number,end:number,length:number):[number,number]`; `needsFetch(have:{start:number;end:number;bpPerPx:number;density?:boolean}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean` (the 2x rule applies to signal, and to feature and variant data when `have.density` is true).
+  - `transferList(v:unknown):ArrayBuffer[]` (the worker's transfer list) and the detail keys `featureKey(f:Feature|BedRecord):string`, `variantKey(v:VcfRecord):string`, `readKey(b:ReadBatch,i:number):string`.
 
 - [ ] **Step 1: Write the failing tests** (`worker:false` path; Playwright covers the real worker).
   - `a new fetch for a track aborts the previous one`: the first promise rejects with `isAbort`, and the host's signal for it is aborted.
@@ -404,7 +406,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `views wider than the visibility window show the zoom message`; `Load anyway` fetches.
   - `tracks are focusable and labelled`.
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement.** One canvas per track through `prepareCanvas`. Drawing runs in `requestAnimationFrame`; a pan redraws from held data and calls `needsFetch`.
+- [ ] **Step 3: Implement.** One canvas per track through `prepareCanvas`. Drawing runs in `requestAnimationFrame`; a pan redraws from held data and calls `needsFetch` with `density` set from the held data (`data.density!==undefined`). Each `FetchJob` sets `center` to the view center. `removeTrack` calls `BrowserWorker.close`. The assembly sequence opens as a track through the worker, so alignment tracks get reference bases.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `Add the genome browser view, navigation and runtime API`.
 
@@ -416,7 +418,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 - Test: `tests/browser-ui.test.ts`
 
 **Interfaces:**
-- Consumes: Task 12 `GenomeBrowser`, Task 10 `BrowserWorker.detail`, `ThemedSelects` from `src/selects.ts`.
+- Consumes: Task 12 `GenomeBrowser`, Task 10 `BrowserWorker.detail` (pass `DetailItem.contig`, the file's name for the contig the item was drawn on, and build `key` with `featureKey`, `variantKey` or `readKey`), `ThemedSelects` from `src/selects.ts`.
 - Produces: no new public API. Menu changes go through the track options and emit `state`.
 
 - [ ] **Step 1: Write the failing tests.**

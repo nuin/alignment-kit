@@ -23,16 +23,16 @@ import type {ResolvedTrack,TrackConfig,TrackType} from './types';
 /** A window to load, 0-based half-open and already padded. `contig` is the name the track's file uses. `center` is the position alignment rows sort at (the middle of the window when absent). */
 export interface FetchJob{track:string;contig:string;start:number;end:number;bpPerPx:number;options:TrackConfig;center?:number}
 export interface TrackInfo{contigs:string[];lengths?:Contig[]}
-/** What `detail` looks up: the item's span and its key from `featureKey`, `variantKey` or `readKey`. */
-export interface DetailItem{start:number;end:number;key:string}
+/** What `detail` looks up: the item's span and its key from `featureKey`, `variantKey` or `readKey`. `contig` is the file's name for the contig the item was drawn on; without it `detail` uses the contig of the track's last delivered fetch. */
+export interface DetailItem{start:number;end:number;key:string;contig?:string}
 /** The window to fetch for the view [start,end): one window width more on each side, inside [0,length]. A length of 0 means unknown and leaves the end open. */
 export function padWindow(start:number,end:number,length:number):[number,number]{
   const w=Math.max(0,end-start),e=end+w;return [Math.max(0,start-w),length>0?Math.min(length,e):e];
 }
-/** True when the view leaves the fetched window, or, for the types whose data is binned per pixel (signal, and the density of features and variants), when the scale moved by more than 2x either way. */
-export function needsFetch(have:{start:number;end:number;bpPerPx:number}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean{
+/** True when the view leaves the fetched window, or, for data binned per pixel, when the scale moved by more than 2x either way. Signal data is always binned. Feature and variant data is binned when it carries `density`; the caller says so with `have.density`. */
+export function needsFetch(have:{start:number;end:number;bpPerPx:number;density?:boolean}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean{
   if(!have||view.start<have.start||view.end>have.end)return true;
-  if(type==='alignment'||type==='sequence')return false;
+  if(type!=='signal'&&!((type==='feature'||type==='variant')&&have.density))return false;
   const r=view.bpPerPx/have.bpPerPx;return !(r<=2&&r>=0.5);
 }
 /** The buffers of the typed arrays in a result, each once, for the transfer list of postMessage. Arrays of records are not walked, and a view over part of a buffer is copied instead. */
@@ -90,10 +90,10 @@ async function pick<T>(t:ResolvedTrack,list:Input[],mk:(ix:Input)=>T,probe:(r:T)
   return undefined;
 }
 async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
-  // Index names are tried by their bytes (BAI, CSI or gzip magic), so the BAM itself opens once: a host without Range support sends its whole body to every reader of the URL.
+  // Index names are tried by their first 4 bytes (BAI, CSI or gzip magic) and only a match is read whole, so the BAM itself opens once: a host without Range support sends its whole body to every reader of the URL.
   let ix=t.index;
   if(ix===undefined)for(const u of t.indexTried){
-    try{const r=open(u,o),b=await r.read(0,await r.size()),m=String.fromCharCode(...b.subarray(0,4));if(m==='BAI\x01'||m==='CSI\x01'||(b[0]===0x1f&&b[1]===0x8b)){ix=b;break;}}
+    try{const r=open(u,o),h=await r.read(0,4),m=String.fromCharCode(...h);if(m==='BAI\x01'||m==='CSI\x01'||(h[0]===0x1f&&h[1]===0x8b)){ix=await r.read(0,await r.size());break;}}
     catch(e){if(final(e,t))throw e;}
   }
   // With no index, an unreachable BAM reports its own error.
@@ -109,7 +109,7 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
       const b=await bf.read(contig,...wide(it),q(c));
       for(let i=0;i<b.n;i++){
         if(b.start[i]!==it.start||readKey(b,i)!==it.key)continue;
-        let cigar='';for(let k=b.cigarOff[i];k<b.cigarOff[i+1];k++)cigar+=(b.cigar[k]>>>4)+'MIDNSHP=X'[b.cigar[k]&15];
+        let cigar='';for(let k=b.cigarOff[i];k<b.cigarOff[i+1];k++)cigar+=(b.cigar[k]>>>4)+('MIDNSHP=X'[b.cigar[k]&15]??'?');
         const m=refs[b.mateRef[i]];
         return {kind:'alignment',name:readName(b,i),flag:b.flag[i],flags:FLAGS.filter((_,k)=>b.flag[i]>>k&1),contig,start:b.start[i],end:b.end[i],mapq:b.mapq[i],cigar,mate:m?{contig:m.name,pos:b.matePos[i]+1}:null,tlen:b.tlen[i],tags:bf.tagsText(b,i)};
       }
@@ -171,13 +171,14 @@ const until=<T>(p:Promise<T>,sig:AbortSignal):Promise<T>=>new Promise((ok,no)=>{
 /** A copy of a track error that carries the track ID. The original may belong to a load shared with other tracks. */
 const tag=(e:unknown,id:string):unknown=>e instanceof BrowserTrackError?new BrowserTrackError(e.code,e.message,e.fix,id):e;
 interface Shared{p:Promise<Rd>;n:number}
-interface Slot{t:ResolvedTrack;key:string;sh:Shared;rows:Map<string,number>;contig?:string;bad?:unknown}
+/** `contig` is the contig the row cache belongs to; `shown` is the contig of the last fetch whose result was delivered. */
+interface Slot{t:ResolvedTrack;key:string;sh:Shared;rows:Map<string,number>;contig?:string;shown?:string;bad?:unknown}
 /**
  * The open files of one browser, on the worker or on the main thread. One page cache and one block cache serve every track.
  *
  * Tracks with the same format, data, index and fetch policy share one reader, so a host without Range support has its 200 answer body held once however many tracks open the URL. The reader goes when its last track closes.
  *
- * A track whose load or query fails with code `too-large` rejects every later query with that error and reads nothing, until `open` runs for it again.
+ * A track whose `open` fails with code `too-large` rejects every later query with that error and reads nothing, until `open` runs for it again. A `too-large` error from a query rejects that query only.
  */
 export class TrackHost{
   private pages=new PageCache();private blocks=new BlockCache();
@@ -196,8 +197,8 @@ export class TrackHost{
     try{const i=(await sh.p).info;return {contigs:[...i.contigs],...(i.lengths?{lengths:i.lengths.map(c=>({...c}))}:{})};}
     catch(e){const x=tag(e,t.id);if(this.tracks.get(t.id)===s){if(coded(e,'too-large'))s.bad=x;else this.close(t.id);}throw x;}
   }
-  /** Runs `f` on the track's reader. A result for a track that was closed or opened again meanwhile is dropped as an abort. */
-  private async run<T>(track:string,signal:AbortSignal,f:(rd:Rd,s:Slot,c:Ctx)=>Promise<T>):Promise<T>{
+  /** Runs `f` on the track's reader. A result for a track that was closed or opened again meanwhile is dropped as an abort. `ok` runs only for a result that is delivered. */
+  private async run<T>(track:string,signal:AbortSignal,f:(rd:Rd,s:Slot,c:Ctx)=>Promise<T>,ok?:(s:Slot)=>void):Promise<T>{
     const s=this.tracks.get(track);
     if(!s)throw new BrowserTrackError('format',`Track ${track} is not open.`,'Open the track before querying it.',track);
     if(s.bad)throw s.bad;
@@ -206,12 +207,8 @@ export class TrackHost{
     try{
       const r=await until(s.sh.p.then(rd=>f(rd,s,c)),signal);
       if(signal.aborted||this.tracks.get(track)!==s)throw abortError();
-      return r;
-    }catch(e){
-      if(isAbort(e))throw e;const x=tag(e,track);
-      if(coded(e,'too-large')&&this.tracks.get(track)===s)s.bad=x;
-      throw x;
-    }
+      ok?.(s);return r;
+    }catch(e){throw isAbort(e)?e:tag(e,track);}
   }
   /** Reference bases of [start,end) from the first open sequence track: the exact contig name, then the chr prefix rule. Undefined when there is none or the read fails. */
   private async ref(name:string,start:number,end:number,signal:AbortSignal):Promise<string|undefined>{
@@ -227,15 +224,17 @@ export class TrackHost{
   /** The data of a window. A contig the file lacks gives the same result as a window without records. */
   fetch(j:FetchJob,signal:AbortSignal):Promise<TrackData>{
     return this.run(j.track,signal,async(rd,s,c)=>{
+      // A job cancelled before its reader was ready leaves the row cache alone.
+      if(c.signal.aborted)throw abortError();
       if(s.contig!==j.contig||s.rows.size>100000){s.rows.clear();s.contig=j.contig;}
       try{return await rd.get(j,c);}catch(e){if(!coded(e,'contig'))throw e;return rd.none(j,c);}
-    });
+    },s=>{s.shown=j.contig;});
   }
-  /** The full record behind a drawn item, read again from the file on the contig of the track's last fetch: `{kind:'feature',feature}`, `{kind:'variant',record,info}` (INFO descriptions by key) or `{kind:'alignment',...}`. Empty when the item is not found. */
+  /** The full record behind a drawn item, read again from the file on `item.contig`, or on the contig of the track's last delivered fetch: `{kind:'feature',feature}`, `{kind:'variant',record,info}` (INFO descriptions by key) or `{kind:'alignment',...}`. Empty when the item is not found. */
   detail(track:string,item:DetailItem,signal:AbortSignal):Promise<Detail> {
     return this.run(track,signal,async(rd,s,c)=>{
-      if(s.contig===undefined)return {};
-      try{return await rd.one(s.contig,item,c)??{};}catch(e){if(!coded(e,'contig'))throw e;return {};}
+      const n=item.contig??s.shown;if(n===undefined)return {};
+      try{return await rd.one(n,item,c)??{};}catch(e){if(!coded(e,'contig'))throw e;return {};}
     });
   }
   close(track:string):void{
