@@ -1,0 +1,4 @@
+@HD	VN:1.6	SO:coordinate
+@SQ	SN:chr1	LN:40000
+@SQ	SN:chr2	LN:12000
+@RG	ID:rg1	SM:synth	PL:ILLUMINA

@@ -22,3 +22,6 @@ __pycache__/
 /r/msacanvas/inst/template/
 /r/*.tar.gz
 .idea/
+
+# Genome browser fixtures: the SAM inputs are hashed in expected/sam.sha256, not committed
+tests/fixtures/browser/*.sam
