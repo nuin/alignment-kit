@@ -28,3 +28,6 @@ tests/fixtures/browser/*.sam
 
 # Genome browser demo CSS: compiled from src/browser/style.css by npm run build:browser-css
 examples/browser/style.gen.css
+
+# Genome browser benchmark fixtures: made by scripts/genome-browser-benchmark.mjs
+.bench/

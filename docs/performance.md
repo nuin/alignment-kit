@@ -44,6 +44,32 @@ The load cap is 50,000,000 cells, so the 40,000,000-cell fixture is the largest 
 
 Memory was not sampled for the genome view. Gzip sizes of the genome entries are enforced by `npm run check:size` against `scripts/size-budget.json` (`genome.js` 54,272 bytes, `genome-worker.js` 12,288, `msa-genome.global.js` 28,672). After `npm run build` on 2026-12-01 they measured 50,967, 10,841 and 27,657 bytes. Input generation is excluded from the load timer. These are results on the recorded machine and fixtures, not guarantees for other browsers, devices or input shapes.
 
+## Genome browser
+
+Recorded 2026-12-06 on a Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, darwin 27.0.0 arm64, Node 26.14.0, Chromium 145.0.7632.6, viewport 1440 × 900, samtools 1.25. The display refreshed every 8.3 ms (median `requestAnimationFrame` interval at rest, 120 Hz). Run `npm run benchmark:genome-browser`; it builds, serves `.bench/browser` with Range support and drives `dist/genome-browser.global.js` in headed Chromium, then repeats in headless Chromium. It writes [genome-browser-benchmark-results.json](genome-browser-benchmark-results.json) and exits 1 when a headed gate fails. One run per scenario, no discarded warm-up, so the figures are single observations.
+
+| Gate (headed) | Limit | Measured | Result |
+|---|---:|---:|---|
+| 100x paired 150 bp reads over 30 kb (20,389 reads): decode and layout | 1,000 ms | 67.0 ms | met |
+| same, pan p95 frame interval (599 frames, 27,994 bp travelled) | 16 ms | 9.0 ms | met |
+| same, coverage against `samtools depth -a -g SECONDARY -d 0` | 0 mismatches | 0 of 30,000 positions | met |
+| 10,000x amplicon over 2 kb (133,333 reads): coverage against `samtools depth` | 0 mismatches | 0 of 2,000 positions | met |
+| same, pan p95 frame interval | 16 ms | 9.5 ms | met |
+| 20 tracks, pan p95 frame interval | 16 ms | 9.2 ms | met |
+| 250 Mb BigWig, first draw after the zoom-level fetch | 200 ms | 25.9 ms | met |
+| `genome-browser.global.js` gzip | 200 KB | 89.1 KB | met |
+
+Headless values beside them: 100x decode 77.3 ms, pan p95 9.3 ms; amplicon decode 393.0 ms, pan p95 9.7 ms; 20 tracks pan p95 9.4 ms (worst frame 18.1 ms); BigWig 25.0 ms. Cold loads, which include the localhost transfer: 100x reads 166.6 ms, amplicon 520.6 ms (decode and layout 408.0 ms), 20 tracks 186.4 ms, BigWig 27.1 ms.
+
+Method and limits:
+
+- Fixtures: `scripts/browser-fixtures.sh bench .bench/browser` (synthetic reads, 2 contigs of 30 kb and 12 kb) and a 250,000,000 bp contig `big` with a bedGraph of 1,000,000 bins of 250 bp converted by `bedGraphToBigWig`. The 20 tracks are 2 BAM, 4 VCF, 3 GFF3, 1 GTF, 2 BED12, 2 BigBed, 3 BigWig, 2 bedGraph and 1 BED3 file, each opened as its own track.
+- Decode and layout: time from `setLocus` until the track holds and has drawn its data, measured after a visit to another contig and back, so the bytes come from the worker page cache and the figure leaves out the network. It includes the worker message, decode, layout, structured clone and the first draw, with up to one frame of quantization. The BigWig figure is taken the same way, after a visit to `big:1-1,000,000`.
+- Pan: one `wheel` event with `deltaX` per animation frame on the track lane, with the view bouncing inside the contig; 5 s per scenario. The figure is the p95 of the `requestAnimationFrame` interval. At a 120 Hz display it can only show whether a frame was missed, not the work per frame. The gate limit is the larger of 16 ms and 1.1 refresh intervals, so a 60 Hz display would not fail on its own 16.7 ms.
+- The amplicon pan moves a 600 bp view over 1,400 bp; the data window already covers it, so the pan draws and does not fetch. The 100x pan moves a 10 kb view across the 30 kb contig under the same condition. The 20-track pan draws every track in every frame.
+- Coverage is compared at every position of the loaded window for both BAM fixtures against `samtools depth -a -g SECONDARY -d 0` on the same file.
+- The page and the data come from one local origin, so the numbers exclude network latency, CORS and a remote host.
+
 ## Synteny atlas
 
 Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made by `msa-canvas synteny prep` without `--keep-cigar`). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.
