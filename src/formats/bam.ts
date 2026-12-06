@@ -1,7 +1,7 @@
 import {concat,type VirtualOffset} from '../genome/bgzf';
 import {parseCsi} from '../genome/tabix';
 import {parseBai} from './bai';
-import {BgzfReader} from './bgzf-reader';
+import {BgzfReader,chunkSpan} from './bgzf-reader';
 import {BrowserTrackError,FIX,noContig} from './errors';
 import {badIndex,indexBytes,magic} from './hts-index';
 import {BAM_RECORD,CIGAR_OPS,REFS,type Budget} from './limits';
@@ -88,7 +88,8 @@ export class BamFile{
     const bd=quota(o.budget);let n=0,cap=64,nc=0,ns=0,nn=0,nt=0;
     let S=new Int32Array(cap),E=new Int32Array(cap),F=new Uint16Array(cap),Q=new Uint8Array(cap),MR=new Int32Array(cap),MP=new Int32Array(cap),TL=new Int32Array(cap),CO=new Uint32Array(cap+1),SO=new Uint32Array(cap+1),NO=new Uint32Array(cap+1),TO=new Uint32Array(cap+1);
     let C=new Uint32Array(256),SQ=new Uint8Array(4096),N=new Uint8Array(1024),T=new Uint8Array(1024);
-    scan:for(const c of end>start?ix(tid,start,end):[]){
+    const cs=end>start?ix(tid,start,end):[];o.progress?.plan(chunkSpan(cs));
+    scan:for(const c of cs){
       const s=new Stream(this.z,c.start,bd,o);
       for(;;){
         const at=s.vo();if(at.block>c.end.block||(at.block===c.end.block&&at.offset>=c.end.offset))break;

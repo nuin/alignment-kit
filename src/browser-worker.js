@@ -12,7 +12,11 @@ self.onmessage = async ({data}) => {
   try {
     let result;
     if(kind==='open') result=await host.open(data.track,policy);
-    else if(kind==='fetch') result=await host.fetch(data.job,c.signal);
+    else if(kind==='fetch'){
+      // At most about 100 progress messages a job: one per 1% of the plan, per 1 MiB while the plan is unknown, and one when the plan is reached.
+      let at=-1,of=-1;
+      result=await host.fetch(data.job,c.signal,data.progress?(read,total)=>{if(total===of&&(read===at||(read<total&&read-at<(total?total/100:1048576))))return;at=read;of=total;self.postMessage({id,kind:'progress',read,total});}:undefined);
+    }
     else if(kind==='detail') result=await host.detail(data.track,data.item,c.signal);
     else throw new Error('Unknown worker request.');
     self.postMessage({id,result},transferList(result));

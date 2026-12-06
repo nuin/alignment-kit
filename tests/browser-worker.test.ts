@@ -593,3 +593,37 @@ it('rejects a gzip assembly table of 100,000 empty BGZF blocks at once',async()=
   stubFetch({'https://h/empty.gz':many});const t0=performance.now();
   await expect(Assembly.load({chromSizes:'https://h/empty.gz'},[])).rejects.toMatchObject({code:'too-large'});expect(performance.now()-t0).toBeLessThan(2000);
 });
+it('a fetch reports the bytes read against the bytes its index chunks span',async()=>{
+  const h=new TrackHost(),run=async(t:ReturnType<typeof tr>,j:FetchJob)=>{await h.open(t,{});const p:[number,number][]=[];const d=await h.fetch(j,sig(),(r,n)=>p.push([r,n]));return {p,d};};
+  for(const [t,j] of [[local('reads.bam','reads.bam.bai'),['chr1',0,40000]],[local('signal.bw'),['chr1',0,40000]],[local('extra.bb'),['chr1',0,40000]],[local('ref.2bit'),['chr1',100,5000]],[local('ref.fa','ref.fa.fai'),['chr1',100,5000]],[local('genes.gff3.gz','genes.gff3.gz.tbi'),['chr1',0,40000]]] as [ReturnType<typeof tr>,[string,number,number]][]){
+    const {p}=await run(t,job(t.id,...j));expect(p.length,t.name).toBeGreaterThan(0);
+    for(let i=0;i<p.length;i++){expect(p[i][0]).toBeLessThanOrEqual(p[i][1]||Infinity);if(i)expect(p[i][0]).toBeGreaterThanOrEqual(p[i-1][0]);}
+  }
+  const bam=local('reads.bam','reads.bam.bai'),a=await run(bam,job(bam.id,'chr1',0,40000)),last=a.p[a.p.length-1];
+  expect(last[1]).toBeGreaterThan(100000);expect(last[0]).toBe(last[1]);expect(a.p.some(([r,n])=>r>0&&r<n)).toBe(true);
+  // A warm window counts cache hits, so it reaches the same total.
+  const b=await run(bam,job(bam.id,'chr1',0,40000));expect(b.p[b.p.length-1]).toEqual(last);
+  // A whole file held in memory plans nothing: the total stays unknown (0).
+  const bed=local('bed3.bed'),c=await run(bed,job(bed.id,'chr1',0,1000));expect(c.p.every(([,n])=>n===0)).toBe(true);
+  const w=new BrowserWorker(undefined,false);await w.open(bam);const seen:number[][]=[];await w.fetch(job(bam.id,'chr1',0,40000),(r,n)=>seen.push([r,n]));expect(seen[seen.length-1]).toEqual(last);w.destroy();
+});
+it('a progress message reaches the callback and leaves the fetch pending',async()=>{
+  FakeWorker.made=[];vi.stubGlobal('Worker',FakeWorker);
+  const w=new BrowserWorker(),got:number[][]=[];let done=false;
+  const p=w.fetch(job('t','chr1',0,10),(r,n)=>got.push([r,n])),fw=FakeWorker.made[0],m=fw.sent[fw.sent.length-1];p.then(()=>{done=true;});
+  expect(m).toMatchObject({kind:'fetch',progress:true});
+  fw.reply({id:m.id,kind:'progress',read:5,total:20});fw.reply({id:m.id,kind:'progress',read:20,total:20});fw.reply({id:999,kind:'progress',read:1,total:1});await tick();
+  expect(got).toEqual([[5,20],[20,20]]);expect(done).toBe(false);
+  fw.reply({id:m.id,result:seqData('x')});expect(await p).toEqual(seqData('x'));
+  fw.reply({id:m.id,kind:'progress',read:1,total:1});expect(got).toHaveLength(2);
+  const q=w.fetch(job('t','chr1',0,10));expect(fw.sent[fw.sent.length-1].progress).toBe(false);fw.reply({id:fw.sent[fw.sent.length-1].id,kind:'progress',read:1,total:1});fw.reply({id:fw.sent[fw.sent.length-1].id,result:seqData('y')});await q;w.destroy();
+});
+it('the worker script posts progress for a fetch that asks for it',async()=>{
+  const out:any[]=[],me:any={postMessage:(m:any)=>out.push(m)};
+  vi.stubGlobal('self',me);vi.resetModules();await import('../src/browser-worker.js');
+  const t=local('reads.bam','reads.bam.bai');await me.onmessage({data:{kind:'policy',policy:{}}});await me.onmessage({data:{id:1,kind:'open',track:t}});
+  await me.onmessage({data:{id:2,kind:'fetch',job:job(t.id,'chr1',0,40000),progress:true}});
+  const pr=out.filter(m=>m.kind==='progress');expect(pr.length).toBeGreaterThan(1);expect(pr.length).toBeLessThan(120);expect(pr.every(m=>m.id===2)).toBe(true);
+  const l=pr[pr.length-1];expect(l.read).toBe(l.total);expect(out[out.length-1]).toMatchObject({id:2});expect(out[out.length-1].result.batch.n).toBeGreaterThan(0);
+  out.length=0;await me.onmessage({data:{id:3,kind:'fetch',job:job(t.id,'chr1',0,40000)}});expect(out.filter(m=>m.kind==='progress')).toHaveLength(0);
+});

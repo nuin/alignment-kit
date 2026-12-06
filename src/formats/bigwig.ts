@@ -14,8 +14,9 @@ export class BigWig extends Bbi{
     if(end<=start)return emptyBins(z);
     const S:number[]=[],E:number[]=[],M:number[]=[],L:number[]=[],X:number[]=[],bd=quota(o.budget);
     const push=(s:number,e:number,m:number,lo:number,hi:number)=>{if(e>start&&s<end&&count(bd)){S.push(s);E.push(e);M.push(m);L.push(lo);X.push(hi);}};
-    for(const {off,size} of await this.search(idx,c.id,start,end,o.signal)){
-      const d=await this.block(off,size,bd,o.signal);if(!d)break;const v=new DataView(d.buffer,d.byteOffset,d.length),le=h.le;
+    const bl=await this.search(idx,c.id,start,end,o.signal);o.progress?.plan(bl.reduce((n,b)=>n+b.size,0));
+    for(const {off,size} of bl){
+      const d=await this.block(off,size,bd,o.signal);if(!d)break;o.progress?.got(size);const v=new DataView(d.buffer,d.byteOffset,d.length),le=h.le;
       if(z>=0){
         for(let p=0;p+32<=d.length;p+=32){
           if(v.getUint32(p,le)!==c.id)continue;const n=v.getUint32(p+12,le);if(!n)continue;

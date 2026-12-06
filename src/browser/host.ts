@@ -11,7 +11,7 @@ import {budget,type Budget} from '../formats/limits';
 import {BlockCache,open,PageCache,type FetchPolicy,type Input,type OpenOptions} from '../formats/source';
 import {TabixFile} from '../formats/tabix-file';
 import {TwoBit} from '../formats/twobit';
-import type {Contig,QueryOptions} from '../formats/types';
+import type {Contig,Progress,QueryOptions} from '../formats/types';
 import {VcfReader,type VcfRecord} from '../formats/vcf';
 import {normContig} from '../genome/contigs';
 import {coverage,downsample,keepReads,layoutReads,gather,subset} from './data/alignment';
@@ -55,11 +55,11 @@ const dec=new TextDecoder();
 export const variantKey=(v:VcfRecord):string=>`${v.pos}:${v.ref}:${v.alt.join(',')}`;
 const readName=(b:ReadBatch,i:number)=>dec.decode(b.names.subarray(b.nameOff[i],b.nameOff[i+1]));
 export const readKey=(b:ReadBatch,i:number):string=>`${readName(b,i)}:${b.flag[i]}`;
-interface Ctx{signal:AbortSignal;budget:Budget;rows:Map<string,number>;ref:(contig:string,start:number,end:number)=>Promise<string|undefined>}
+interface Ctx{signal:AbortSignal;budget:Budget;progress?:Progress;rows:Map<string,number>;ref:(contig:string,start:number,end:number)=>Promise<string|undefined>}
 type Detail=Record<string,unknown>;
 /** One open file. `get` loads a window, `none` is the same window without records, `one` finds an item again for the detail panel. */
 interface Rd{info:TrackInfo;get(j:FetchJob,c:Ctx):Promise<TrackData>;none(j:FetchJob,c:Ctx):TrackData;one(contig:string,i:DetailItem,c:Ctx):Promise<Detail|undefined>;seq?:(contig:string,start:number,end:number,o:QueryOptions)=>Promise<string>}
-const q=(c:Ctx):QueryOptions=>({signal:c.signal,budget:c.budget});
+const q=(c:Ctx):QueryOptions=>({signal:c.signal,budget:c.budget,progress:c.progress});
 const px=(j:FetchJob)=>j.bpPerPx>0?Math.max(1,Math.min(65536,Math.ceil((j.end-j.start)/j.bpPerPx))):1;
 /** The window of a result. Every data builder calls it first, so a cancelled job stops here, before it lays out data or writes rows to the track's cache. */
 const span=(j:FetchJob,c:Ctx)=>{if(c.signal.aborted)throw abortError();return {start:j.start,end:j.end,truncated:c.budget.truncated};};
@@ -230,12 +230,12 @@ export class TrackHost{
     catch(e){const x=tag(e,t.id);if(this.tracks.get(t.id)===s){if(coded(e,'too-large'))s.bad=x;else this.close(t.id);}throw x;}
   }
   /** Runs `f` on the track's reader. A result for a track that was closed or opened again meanwhile is dropped as an abort. `ok` runs only for a result that is delivered. */
-  private async run<T>(track:string,signal:AbortSignal,f:(rd:Rd,s:Slot,c:Ctx)=>Promise<T>,ok?:(s:Slot)=>void):Promise<T>{
+  private async run<T>(track:string,signal:AbortSignal,f:(rd:Rd,s:Slot,c:Ctx)=>Promise<T>,ok?:(s:Slot)=>void,progress?:Progress):Promise<T>{
     const s=this.tracks.get(track);
     if(!s)throw new BrowserTrackError('format',`Track ${track} is not open.`,'Open the track before querying it.',track);
     if(s.bad)throw s.bad;
     if(signal.aborted)throw abortError();
-    const c:Ctx={signal,budget:budget(),rows:s.rows,ref:(n,a,z)=>this.ref(n,a,z,signal)};
+    const c:Ctx={signal,budget:budget(),progress,rows:s.rows,ref:(n,a,z)=>this.ref(n,a,z,signal)};
     try{
       const r=await until(s.sh.p.then(rd=>f(rd,s,c)),signal);
       if(signal.aborted||this.tracks.get(track)!==s)throw abortError();
@@ -256,15 +256,16 @@ export class TrackHost{
       return n===undefined||!rd.seq?undefined:await rd.seq(n,start,end,{signal,budget:budget()});
     }catch(e){if(isAbort(e))throw e;return undefined;}
   }
-  /** The data of a window. A contig the file lacks gives the same result as a window without records. */
-  fetch(job:FetchJob,signal:AbortSignal):Promise<TrackData>{
+  /** The data of a window. A contig the file lacks gives the same result as a window without records. `progress` gets the file bytes read so far and the bytes the job plans to read, from the main query of the track's reader: `read` never falls and never passes `total`, and `total` is 0 while the plan is unknown (a file held whole in memory, a bgzip FASTA). */
+  fetch(job:FetchJob,signal:AbortSignal,progress?:(read:number,total:number)=>void):Promise<TrackData>{
+    let plan=0,got=0,last=0;const say=()=>{if(signal.aborted)return;last=Math.max(last,plan?Math.min(got,plan):got);progress!(last,plan&&Math.max(plan,last));},pr:Progress|undefined=progress&&{plan:n=>{plan+=n;say();},got:n=>{got+=n;say();}};
     const j:FetchJob={...job,start:Math.floor(job.start),end:Math.ceil(job.end),...(job.center!==undefined?{center:Math.floor(job.center)}:{})};
     return this.run(j.track,signal,async(rd,s,c)=>{
       // A job cancelled before its reader was ready leaves the row cache alone.
       if(c.signal.aborted)throw abortError();
       if(s.contig!==j.contig||s.rows.size>100000){s.rows.clear();s.contig=j.contig;}
       try{return await rd.get(j,c);}catch(e){if(!coded(e,'contig'))throw e;return rd.none(j,c);}
-    },s=>{s.shown=j.contig;});
+    },s=>{s.shown=j.contig;},pr);
   }
   /** The full record behind a drawn item, read again from the file on `item.contig`, or on the contig of the track's last delivered fetch: `{kind:'feature',feature}`, `{kind:'variant',record,info}` (INFO descriptions by key) or `{kind:'alignment',...}`. Empty when the item is not found. */
   detail(track:string,item:DetailItem,signal:AbortSignal):Promise<Detail> {

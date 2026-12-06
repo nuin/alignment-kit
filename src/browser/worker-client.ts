@@ -21,7 +21,8 @@ function plainPolicy(p:FetchPolicy={}):FetchPolicy{
   return o;
 }
 type Kind='open'|'fetch'|'detail';
-interface Pending{kind:Kind;track:string;resolve:(v:any)=>void;reject:(e:unknown)=>void;stop:()=>void}
+type OnProgress=(read:number,total:number)=>void;
+interface Pending{kind:Kind;track:string;resolve:(v:any)=>void;reject:(e:unknown)=>void;stop:()=>void;progress?:OnProgress}
 interface WireError{name:string;message:string;code?:ErrorCode;fix?:string;trackId?:string}
 /** Track options without the data inputs. The worker gets the data through `ResolvedTrack.data`, `index` and `gzi`, so a text track is not cloned twice on open and never on fetch. */
 const lean=(o:TrackConfig):TrackConfig=>{const {url:_u,file:_f,text:_t,index:_i,gzi:_g,...r}=o;return r;};
@@ -37,19 +38,19 @@ export class BrowserWorker{
   constructor(private source?:WorkerSource,private enabled=true,policy?:FetchPolicy){this.policy=plainPolicy(policy);}
   private mkHost():TrackHost{const h=new TrackHost();if(this.asm)h.assembly(this.asm);return h;}
   private drop(match:(p:Pending)=>boolean):void{for(const [id,p] of [...this.pending])if(match(p)){this.pending.delete(id);p.stop();p.reject(abortError());}}
-  private job<T>(kind:Kind,track:string,payload:Record<string,unknown>,local:(h:TrackHost,s:AbortSignal)=>Promise<T>):Promise<T>{
+  private job<T>(kind:Kind,track:string,payload:Record<string,unknown>,local:(h:TrackHost,s:AbortSignal,progress?:OnProgress)=>Promise<T>,progress?:OnProgress):Promise<T>{
     this.drop(p=>p.track===track&&(kind==='open'||p.kind===kind));
     return new Promise<T>((resolve,reject)=>{
       const id=++this.next,done=(f:()=>void)=>{if(this.pending.delete(id))f();};
       if(!this.enabled||typeof Worker==='undefined'){
         const c=new AbortController();this.pending.set(id,{kind,track,resolve,reject,stop:()=>c.abort()});
-        local(this.host??=this.mkHost(),c.signal).then(r=>done(()=>resolve(r)),e=>done(()=>reject(e)));return;
+        local(this.host??=this.mkHost(),c.signal,progress&&((r,n)=>{if(this.pending.has(id))progress(r,n);})).then(r=>done(()=>resolve(r)),e=>done(()=>reject(e)));return;
       }
-      this.pending.set(id,{kind,track,resolve,reject,stop:()=>this.worker?.postMessage({kind:'cancel',id})});
+      this.pending.set(id,{kind,track,resolve,reject,progress,stop:()=>this.worker?.postMessage({kind:'cancel',id})});
       try{
         if(!this.worker){
           const w=this.worker=spawnBrowserWorker(this.source);
-          w.onmessage=({data})=>{const p=this.pending.get(data.id);if(!p)return;this.pending.delete(data.id);if(data.error)p.reject(fromWire(data.error));else p.resolve(data.result);};
+          w.onmessage=({data})=>{const p=this.pending.get(data.id);if(!p)return;if(data.kind==='progress'){p.progress?.(data.read,data.total);return;}this.pending.delete(data.id);if(data.error)p.reject(fromWire(data.error));else p.resolve(data.result);};
           w.onerror=()=>{const all=[...this.pending.values()];this.pending.clear();this.worker=undefined;w.terminate?.();for(const p of all)p.reject(new Error('The browser worker could not start. Check the worker URL and your Content Security Policy, or use worker: false.'));};
           w.postMessage({kind:'policy',policy:this.policy});if(this.asm)w.postMessage({kind:'assembly',assembly:this.asm});
         }
@@ -58,8 +59,8 @@ export class BrowserWorker{
     });
   }
   open(t:ResolvedTrack):Promise<TrackInfo>{return this.job('open',t.id,{track:{...t,options:lean(t.options)}},h=>h.open(t,this.policy));}
-  /** `j` is 0-based half-open and already padded (`padWindow`). */
-  fetch(j:FetchJob):Promise<TrackData>{return this.job('fetch',j.track,{job:{...j,options:lean(j.options)}},(h,s)=>h.fetch(j,s));}
+  /** `j` is 0-based half-open and already padded (`padWindow`). `progress` gets the bytes read and the bytes planned (0 while unknown) until the job settles or is cancelled; see `TrackHost.fetch`. */
+  fetch(j:FetchJob,progress?:OnProgress):Promise<TrackData>{return this.job('fetch',j.track,{job:{...j,options:lean(j.options)},progress:!!progress},(h,s,p)=>h.fetch(j,s,p),progress);}
   detail(track:string,item:DetailItem):Promise<Record<string,unknown>>{return this.job('detail',track,{track,item},(h,s)=>h.detail(track,item,s));}
   /** Names the reference track (an open FASTA or 2bit, the assembly sequence) and the alias rows for later fetches. Kept, and sent again to a worker that starts later. */
   assembly(a:HostAssembly):void{this.asm={...(a.ref!==undefined?{ref:a.ref}:{}),aliases:(a.aliases??[]).map(r=>[...r])};this.host?.assembly(this.asm);this.worker?.postMessage({kind:'assembly',assembly:this.asm});}

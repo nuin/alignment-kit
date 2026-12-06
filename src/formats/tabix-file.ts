@@ -1,7 +1,7 @@
 import {InflateCapError,inflate} from '../genome/bgzf';
 import {normContig} from '../genome/contigs';
 import {parseCsi,parseTbi,vcfSpan,type TabixIndex} from '../genome/tabix';
-import {BgzfReader} from './bgzf-reader';
+import {BgzfReader,chunkSpan} from './bgzf-reader';
 import {abortError,BrowserTrackError,fileName,FIX,noContig,sizeText} from './errors';
 import {badIndex,indexBytes,magic} from './hts-index';
 import {LINE_MAX,PLAIN_CAP} from './limits';
@@ -99,8 +99,9 @@ export class TabixFile{
     const exact=ix.contigs.includes(contig),want=normContig(contig);
     if(!exact&&!ix.contigs.some(c=>normContig(c)===want))throw noContig(contig,this.src,ix.contigs);
     const out:string[]=[],bd=quota(o.budget);
-    scan:for(const c of ix.chunks(contig,start,end)){
-      const b=await this.bg.read(c.start,c.end,{signal:o.signal,budget:bd});
+    const cs=ix.chunks(contig,start,end);o.progress?.plan(chunkSpan(cs));
+    scan:for(const c of cs){
+      const b=await this.bg.read(c.start,c.end,{signal:o.signal,budget:bd,progress:o.progress});
       const ls=dec.decode(b).split('\n');if(bd.truncated)ls.pop();
       for(let i=0;i<ls.length;i++){
         let l=ls[i];if(l.endsWith('\r'))l=l.slice(0,-1);

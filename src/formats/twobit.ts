@@ -52,7 +52,7 @@ export class TwoBit{
     if(!recs.has(contig))throw noContig(contig,this.src,recs.keys());
     const r=await this.head(contig,o.signal);start=Math.max(0,start);end=Math.min(r.len,end);if(end<=start)return '';
     end=start+take(quota(o.budget),end-start);if(end<=start)return '';
-    const a=start>>2,z=(end+3)>>2,pk=await this.r.read(r.dna+a,r.dna+z,o.signal);
+    const a=start>>2,z=(end+3)>>2;o.progress?.plan(z-a);const pk=await this.r.read(r.dna+a,r.dna+z,o.signal);o.progress?.got(pk.length);
     if(pk.length<z-a)throw bad('sequence data cut short');
     const out=new Uint8Array(end-start);
     for(let i=start;i<end;i++)out[i-start]=BASES[(pk[(i>>2)-a]>>(6-2*(i&3)))&3];

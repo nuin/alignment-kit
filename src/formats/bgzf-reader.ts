@@ -15,10 +15,10 @@ export class BgzfReader{
     const k=`${this.r.key}:${off}`;
     try{
       const hit=this.cache.get(k),known=this.sizes.get(k);
-      if(hit&&known)return {d:hit,sz:known};
+      if(hit&&known){o?.progress?.got(known);return {d:hit,sz:known};}
       const b=await this.r.read(off,off+BMAX,o?.signal);if(!b.length)return undefined;
       const sz=blockSize(b,0);if(!sz)fail();
-      const d=hit??await block(b,0,sz);this.cache.set(k,d);if(this.sizes.size>=1<<16)this.sizes.clear();this.sizes.set(k,sz);return {d,sz};
+      const d=hit??await block(b,0,sz);this.cache.set(k,d);if(this.sizes.size>=1<<16)this.sizes.clear();this.sizes.set(k,sz);o?.progress?.got(sz);return {d,sz};
     }catch(e){return fmt(e,off);}
   }
   /** Bytes from virtual offset `start` up to, not including, `end`. A caller's budget truncates; without one, passing the query cap throws too-large. The result may share memory with the block cache: callers must not modify it. */
@@ -43,4 +43,6 @@ export class BgzfReader{
     return concat(parts);
   }
 }
+/** The file bytes between the first blocks of each chunk's ends: what a query of `chunks` plans to read, short of each last block. */
+export const chunkSpan=(chunks:{start:VirtualOffset;end:VirtualOffset}[]):number=>chunks.reduce((n,c)=>n+Math.max(0,c.end.block-c.start.block),0);
 const fail=():never=>{throw new Error('Bad BGZF block header');};
