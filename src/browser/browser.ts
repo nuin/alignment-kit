@@ -23,6 +23,7 @@ import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
 import {ITEMS,TrackView} from './track-view';
 import type {BrowserConfig,BrowserState,Locus,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
 import {BrowserWorker} from './worker-client';
+/** `locus` fires on every view change. `state` fires at once when a track changes, 150 ms after the last of a run of view changes, and once per `setState`. */
 export interface BrowserEvents{locus:Locus;select:{trackId:string;item:Record<string,unknown>};error:BrowserTrackError;state:BrowserState}
 /** Default visibility windows in bases: a wider view shows a zoom message in place of the data. */
 const WINDOW:Partial<Record<TrackType,number>>={feature:5_000_000,variant:1_000_000,alignment:30_000};
