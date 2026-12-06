@@ -1,7 +1,7 @@
 import {BgzfReader} from './bgzf-reader';
 import {BrowserTrackError,FIX} from './errors';
 import {locate,parseGzi,type GziEntry} from './gzi';
-import {budget,take} from './limits';
+import {budget,QUERY_BYTES,take} from './limits';
 import {BlockCache,open,type Input,type OpenOptions,type Reader} from './source';
 import type {Contig,QueryOptions} from './types';
 interface Fai extends Contig{off:number;lb:number;lw:number}
@@ -15,7 +15,7 @@ export class IndexedFasta{
     this.fai=slurp(fr).then(b=>{
       const m=new Map<string,Fai>();
       for(const l of dec.decode(b).split('\n')){const f=l.replace(/\r$/,'').split('\t');if(f.length<5)continue;const [n,len,off,lb,lw]=[f[0],+f[1],+f[2],+f[3],+f[4]];
-        if(![len,off,lb,lw].every(Number.isSafeInteger)||len<0||off<0||lb<=0||lw<lb)throw new BrowserTrackError('format',`Bad .fai line for ${n}.`,FIX.format);m.set(n,{name:n,length:len,off,lb,lw});}
+        if(![len,off,lb,lw].every(Number.isSafeInteger)||len<0||off<0||lb<=0||lw<lb||lw-lb>2)throw new BrowserTrackError('format',`Bad .fai line for ${n}.`,FIX.format);m.set(n,{name:n,length:len,off,lb,lw});}
       return m;
     });
     this.fai.catch(()=>{});
@@ -33,7 +33,9 @@ export class IndexedFasta{
     if(!c)throw new BrowserTrackError('contig',`No contig ${contig} in the FASTA index.`,FIX.contig([...m.keys()]));
     start=Math.max(0,start);end=Math.min(c.length,end);if(end<=start)return '';
     end=start+take(o.budget??budget(),end-start);if(end<=start)return '';
-    const at=(p:number)=>c.off+Math.floor(p/c.lb)*c.lw+p%c.lb,a=at(start),z=at(end-1)+1,z0=await this.z();
+    const at=(p:number)=>c.off+Math.floor(p/c.lb)*c.lw+p%c.lb,a=at(start),z=at(end-1)+1;
+    if(z-a>QUERY_BYTES)throw new BrowserTrackError('too-large',`${contig}:${start}-${end} spans ${z-a} bytes of FASTA, above the ${QUERY_BYTES} byte query cap.`,FIX.tooLarge);
+    const z0=await this.z();
     let raw:Uint8Array;
     if(z0){const e=locate(z0.g,a);raw=await z0.b.span(e.c,a-e.u,z-a,{signal:o.signal});}else raw=await this.r.read(a,z,o.signal);
     const out=new Uint8Array(raw.length);let n=0;for(const x of raw)if(x!==10&&x!==13)out[n++]=x;

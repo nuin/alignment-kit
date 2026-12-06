@@ -1,9 +1,14 @@
 export type VirtualOffset={block:number;offset:number};
 export interface BlockSource{read(start:number,end:number):Promise<Uint8Array>}
 export const isGzip=(b:Uint8Array):boolean=>b.length>1&&b[0]===0x1f&&b[1]===0x8b;
-async function run(fmt:'gzip'|'deflate-raw',b:Uint8Array):Promise<Uint8Array> {
-  try{return new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream(fmt))).arrayBuffer());}
-  catch(e){throw new Error(`${fmt==='gzip'?'gzip':'BGZF'}: ${(e as Error).message||'corrupt data'}`);}
+const concat=(parts:Uint8Array[]):Uint8Array=>{if(parts.length===1)return parts[0];const out=new Uint8Array(parts.reduce((n,x)=>n+x.length,0));let o=0;for(const x of parts){out.set(x,o);o+=x.length;}return out;};
+/** Inflates `b`; stops and throws once the output passes `cap` bytes. */
+async function run(fmt:'gzip'|'deflate-raw',b:Uint8Array,cap=Infinity):Promise<Uint8Array> {
+  try{
+    const rd=new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream(fmt)).getReader(),ch:Uint8Array[]=[];let n=0;
+    for(;;){const {done,value}=await rd.read();if(done)break;n+=value.length;if(n>cap){await rd.cancel().catch(()=>{});throw new Error(`block inflates past its ISIZE of ${cap} bytes`);}ch.push(value);}
+    return ch.length?concat(ch):new Uint8Array(0);
+  }catch(e){throw new Error(`${fmt==='gzip'?'gzip':'BGZF'}: ${(e as Error).message||'corrupt data'}`);}
 }
 /** Total size of the BGZF block at `p` (BSIZE+1), 0 when the bytes there are not a BGZF header; throws when the block is cut short. */
 export function blockSize(b:Uint8Array,p:number):number {
@@ -14,10 +19,11 @@ export function blockSize(b:Uint8Array,p:number):number {
   return 0;
 }
 export async function block(b:Uint8Array,p:number,sz:number):Promise<Uint8Array> {
-  const xlen=b[p+10]|b[p+11]<<8,out=await run('deflate-raw',b.subarray(p+12+xlen,p+sz-8));
-  if(out.length!==(b[p+sz-4]|b[p+sz-3]<<8|b[p+sz-2]<<16|b[p+sz-1]<<24)>>>0)throw new Error('BGZF: block size mismatch');return out;
+  const xlen=b[p+10]|b[p+11]<<8,isize=(b[p+sz-4]|b[p+sz-3]<<8|b[p+sz-2]<<16|b[p+sz-1]<<24)>>>0;
+  if(isize>65536)throw new Error(`BGZF: block ISIZE ${isize} is above 65536`);
+  const out=await run('deflate-raw',b.subarray(p+12+xlen,p+sz-8),isize);
+  if(out.length!==isize)throw new Error('BGZF: block size mismatch');return out;
 }
-const concat=(parts:Uint8Array[]):Uint8Array=>{const out=new Uint8Array(parts.reduce((n,x)=>n+x.length,0));let o=0;for(const x of parts){out.set(x,o);o+=x.length;}return out;};
 /** Inflates gzip of any kind: BGZF block by block, other gzip through DecompressionStream. Bytes that are not gzip come back unchanged. */
 export async function inflate(b:Uint8Array):Promise<Uint8Array> {
   if(!isGzip(b))return b;

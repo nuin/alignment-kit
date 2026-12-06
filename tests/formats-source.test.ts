@@ -117,6 +117,14 @@ describe('byte source',()=>{
     }
     expect(open(new Uint8Array(1)).key).not.toBe(open(new Uint8Array(1)).key);
   });
+  it('readers with different fetchInit on one shared PageCache do not share pages',async()=>{
+    const fx=rangeHost(data(2*P));vi.stubGlobal('fetch',fx);const pages=new PageCache(),u='https://page.test/a.bin';
+    const cred={fetchInit:{credentials:'include' as const},pageOrigin:'https://page.test'};
+    const a=open(u,{pages,policy:cred}),b=open(u,{pages}),c=open(u,{pages,policy:cred});
+    await a.read(0,10);await b.read(0,10);expect(fx).toHaveBeenCalledTimes(2);
+    await c.read(0,10);expect(fx).toHaveBeenCalledTimes(2);
+    expect(b.key).toBe(u);expect(a.key).not.toBe(u);expect(c.key).toBe(a.key);expect(open('https://other.test/a.bin',{policy:cred}).key).toBe('https://other.test/a.bin');
+  });
   it('opens URL objects',async()=>{
     const fx=rangeHost(data(10));vi.stubGlobal('fetch',fx);const r=open(new URL('https://h.test/a.bin?sig=1'));
     expect(r.key).toBe('https://h.test/a.bin?sig=1');await r.read(0,3);expect(fx.mock.calls[0][0]).toBe('https://h.test/a.bin?sig=1');

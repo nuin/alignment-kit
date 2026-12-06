@@ -1,7 +1,7 @@
 import {it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {byteSource} from '../src/genome/source';
-import {inflate,isGzip,readBgzfRange} from '../src/genome/bgzf';
+import {block,inflate,isGzip,readBgzfRange} from '../src/genome/bgzf';
 import {parseTbi,parseCsi,queryLines,readIndex} from '../src/genome/tabix';
 import {normContig} from '../src/genome/contigs';
 const dir='tests/fixtures/genome/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),buf=(n:string)=>{const b=raw(n);return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength) as ArrayBuffer;};
@@ -92,4 +92,15 @@ it('wraps blobs, buffers and text',async()=>{
 });
 it('normalizes contig names',()=>{
   expect(normContig('chr1')).toBe('1');expect(normContig('chrM')).toBe(normContig('MT'));expect(normContig('M')).toBe('MT');expect(normContig('chrX')).toBe('X');
+});
+const deflate=async(d:Uint8Array)=>new Uint8Array(await new Response(new Blob([d as BlobPart]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+const bgzfBlock=(c:Uint8Array,isize:number)=>{const n=26+c.length,b=new Uint8Array(n),v=new DataView(b.buffer);b.set([0x1f,0x8b,8,4,0,0,0,0,0,0xff,6,0,66,67,2,0]);v.setUint16(16,n-1,true);b.set(c,18);v.setUint32(n-4,isize,true);return b;};
+it('a block whose ISIZE exceeds 65536 is a format error',async()=>{
+  const b=bgzfBlock(await deflate(new Uint8Array(70000)),70000);
+  await expect(block(b,0,b.length)).rejects.toThrow(/BGZF: block ISIZE 70000 is above 65536/);await expect(inflate(b)).rejects.toThrow(/ISIZE/);
+});
+it('a block that inflates past its ISIZE is a format error before full inflation',async()=>{
+  const b=bgzfBlock(await deflate(new Uint8Array(200000)),100);
+  await expect(block(b,0,b.length)).rejects.toThrow(/BGZF: block inflates past its ISIZE of 100 bytes/);
+  const ok=bgzfBlock(await deflate(new Uint8Array(100).fill(65)),100);expect(await block(ok,0,ok.length)).toEqual(new Uint8Array(100).fill(65));
 });

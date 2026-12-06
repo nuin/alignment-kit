@@ -15,14 +15,17 @@ function initFor(url:string,p?:FetchPolicy):RequestInit|undefined{
   return o===page||(p?.allowOrigins||[]).some(a=>(originOf(a)??a)===o)?init:undefined;
 }
 const EMPTY=new Uint8Array(0);
-let uid=0;
+let uid=0,cid=0;
+const creds=new WeakMap<RequestInit,number>();
+/** Reader key: the bare URL without credentials, else the URL plus an id for this RequestInit object, so readers with different credentials share no cached bytes. */
+const keyOf=(url:string,init?:RequestInit)=>{if(!init)return url;let t=creds.get(init);if(t===undefined)creds.set(init,t=++cid);return `${url}\0cred${t}`;};
 function memory(key:string,len:number,slice:(s:number,e:number)=>Uint8Array|Promise<Uint8Array>):Reader{
   return {key,size:async()=>len,read:async(s,e,sig)=>{if(sig?.aborted)throw abortError();s=Math.min(Math.max(s,0),len);e=Math.min(Math.max(e,s),len);return e>s?await slice(s,e):EMPTY;}};
 }
 interface Run{ctrl:AbortController;waiters:number;done:Promise<Map<number,Uint8Array>>;pages:number[]}
 function remote(raw:string|URL,o:OpenOptions):Reader{
-  const url=resolveUrl(String(raw)),init=initFor(url,o.policy),cache=o.pages??new PageCache();
-  const ck=(i:number)=>url+'\0'+i;
+  const url=resolveUrl(String(raw)),init=initFor(url,o.policy),key=keyOf(url,init),cache=o.pages??new PageCache();
+  const ck=(i:number)=>key+'\0'+i;
   let full:Uint8Array|undefined,total:number|undefined;
   const inflight=new Map<number,Run>();
   const page=(i:number)=>full?full.subarray(i*PAGE,(i+1)*PAGE):undefined;
@@ -109,7 +112,7 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
     for(let i=0;total===undefined;i++){const p=await read(i*PAGE,(i+1)*PAGE,signal);if(p.length<PAGE&&total===undefined)total=i*PAGE+p.length;}
     return total;
   }
-  return {key:url,size,read};
+  return {key,size,read};
 }
 export function open(input:Input,o:OpenOptions={}):Reader{
   if(typeof input==='string'||input instanceof URL)return remote(input,o);

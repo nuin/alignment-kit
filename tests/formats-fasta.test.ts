@@ -31,6 +31,18 @@ describe('IndexedFasta',()=>{
     for(const l of ['c\t-5\t0\t60\t61','c\t10\t-1\t60\t61','c\t10.5\t0\t60\t61','c\t10\t0.5\t60\t61'])await expect(new IndexedFasta(raw('ref.fa'),e(l)).seq('c',0,5)).rejects.toMatchObject({code:'format'});
     new IndexedFasta(raw('ref.fa'),e('c\t-5\t0\t60\t61'));await new Promise(r=>setTimeout(r,10));
   });
+  it('a .fai with a line width far above line bases is a format error',async()=>{
+    const e=(l:string)=>new TextEncoder().encode(l+'\n');
+    await expect(new IndexedFasta(raw('ref.fa'),e('c\t100\t0\t60\t1000000')).contigs()).rejects.toMatchObject({code:'format'});
+    await expect(new IndexedFasta(raw('ref.fa'),e('c\t100\t0\t60\t63')).contigs()).rejects.toMatchObject({code:'format'});
+    expect(await new IndexedFasta(raw('ref.fa'),e('c\t100\t0\t60\t62')).contigs()).toEqual([{name:'c',length:100}]);
+  });
+  it('a FASTA range whose byte span exceeds the query cap fails with too-large',async()=>{
+    const f=new IndexedFasta(raw('ref.fa'),new TextEncoder().encode('c\t300000000\t0\t1\t3\n'));
+    await expect(f.seq('c',0,100000000)).rejects.toMatchObject({code:'too-large'});
+    const g=new IndexedFasta(raw('ref.fa.gz'),raw('ref.fa.gz.fai'),raw('ref.fa.gz.gzi'));
+    expect((await g.seq('chr1',0,40000)).length).toBe(40000);
+  });
   it('needs a gzi for bgzip FASTA',async()=>{
     await expect(new IndexedFasta(raw('ref.fa.gz'),raw('ref.fa.gz.fai')).seq('chr1',0,10)).rejects.toMatchObject({code:'no-index'});
   });
