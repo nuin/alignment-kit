@@ -68,7 +68,7 @@ export function drawFeatures(p:Painter,d:FeatureData,v:ViewWindow,h:number,o:Dra
   }
   if(coding)r.legend.push('cds');if(utr)r.legend.push('utr');
   if(vis.length>400)return;
-  const font=`11px ${c.font}`,byRow=new Map<number,V[]>(),put=new Map<number,[number,number][]>(),clash=(q:V,l:number,rr:number)=>byRow.get(q.row)!.every(g=>g===q||cx(g.f.end)<l-4||cx(g.f.start)>rr+4)&&(put.get(q.row)??[]).every(([pl,pr])=>pr<l-4||pl>rr+4);
+  const font=`${c.textXs}px ${c.font}`,byRow=new Map<number,V[]>(),put=new Map<number,[number,number][]>(),clash=(q:V,l:number,rr:number)=>byRow.get(q.row)!.every(g=>g===q||cx(g.f.end)<l-4||cx(g.f.start)>rr+4)&&(put.get(q.row)??[]).every(([pl,pr])=>pr<l-4||pl>rr+4);
   for(const q of vis){let a=byRow.get(q.row);if(!a)byRow.set(q.row,a=[]);a.push(q);}
   for(const q of [...vis].sort((m,n)=>+(o.selected===n.key)-+(o.selected===m.key)||m.row-n.row||m.f.start-n.f.start)){
     const nm=('id' in q.f?q.f.name||q.f.id:q.f.name)??'';if(!nm)continue;

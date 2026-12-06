@@ -11,7 +11,7 @@ export function drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors,o?:{contigLen
     p.path([l,13.5,0.5,oy],c.selection,null,0.45,1);p.path([r,13.5,W-0.5,oy],c.selection,null,0.45,1);
     p.rect(8,6,W-16,5,c.lineStrong);p.path(rrect(l,3.5,w,10,2),c.selection,c.bg,1,1.5);p.rect(l+1.5,6,Math.max(w-3,0),5,c.selection,0.35);
   }
-  const t=ticks(v.start,v.end,Math.max(2,Math.floor(W/124))),st=tickStep(t),mn=st/(String(st)[0]==='2'?4:5),font=`11px ${c.font}`,gap=o?.tag?p.measure(o.tag,font)/2+10:undefined;
+  const t=ticks(v.start,v.end,Math.max(2,Math.floor(W/124))),st=tickStep(t),mn=st/(String(st)[0]==='2'?4:5),font=`${c.textXs}px ${c.font}`,gap=o?.tag?p.measure(o.tag,font)/2+10:undefined;
   if(t.length>1&&mn>0)for(let q=Math.ceil(v.start/mn)*mn,z=0;q<=v.end&&z<400;q+=mn,z++){const X=Math.round(x(q))+0.5;p.line(X,oy+20,X,oy+24,c.lineStrong);}
   for(const q of t){
     const X=Math.round(x(q))+0.5,s=tickLabel(q,st);p.line(X,oy+9,X,oy+24,c.controlLine);

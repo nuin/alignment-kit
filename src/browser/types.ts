@@ -11,8 +11,10 @@ export interface BrowserState{v:1;locus:string;tracks:TrackState[]}
 /**
  * `theme` is the first value of the root's `data-theme`; `auto` follows `prefers-color-scheme`. It is not part of `BrowserState`.
  *
+ * `size` is the first value of the root's `data-size`, default `compact`; any other value than `large` gives `compact`. `large` sets 12 to 19 px text, 32 px controls, a 184 px label column and default track heights 1.25 times the compact ones. It is not part of `BrowserState` or the session.
+ *
  * `hash: true` writes the state to the page address under the `gb` key and opens a link from it; without it the address is never read or written. Browsers on one page share that key, so give it to one of them.
  */
-export interface BrowserConfig{assembly?:AssemblyConfig;tracks?:TrackInput[];locus?:string;theme?:'auto'|'light'|'dark';hash?:boolean;worker?:boolean|WorkerSource;fetchInit?:RequestInit;allowOrigins?:string[];state?:BrowserState}
+export interface BrowserConfig{assembly?:AssemblyConfig;tracks?:TrackInput[];locus?:string;theme?:'auto'|'light'|'dark';size?:'compact'|'large';hash?:boolean;worker?:boolean|WorkerSource;fetchInit?:RequestInit;allowOrigins?:string[];state?:BrowserState}
 export interface ResolvedTrack{id:string;type:TrackType;format:Format;name:string;data:Input;index?:Input;gzi?:Input;indexTried:string[];options:TrackConfig}
 export type Locus={contig:string;start:number;end:number};

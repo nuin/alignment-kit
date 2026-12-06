@@ -32,7 +32,7 @@ export function drawVariants(p:Painter,d:VariantData,v:ViewWindow,h:number,o:Dra
     if((k==='snv'||k==='mnv')&&xe-xs>3.5)p.rect(xs+0.5,y-7,xe-xs-1,14,c.variant[k]);
     else if(pt){variantGlyph(p,k,cx,y,0,c);bx=cx-5;bw=10;}
     else if(k==='del'){bw=Math.max(xe-xs,11);variantGlyph(p,k,xs,y,bw,c);}
-    else if(k==='sv'){bw=Math.max(xe-xs,6);variantGlyph(p,k,xs,y,bw,c);if(bw>=70){const t=`${q.info.SVTYPE===true||q.info.SVTYPE===undefined?'SV':q.info.SVTYPE} ${len(Math.abs(+(q.info.SVLEN as string))||q.end-q.start)}`;p.text(t,xs+bw/2,y+4,{fill:c.ink,font:`11px ${c.font}`,align:'center'});}}
+    else if(k==='sv'){bw=Math.max(xe-xs,6);variantGlyph(p,k,xs,y,bw,c);if(bw>=70){const t=`${q.info.SVTYPE===true||q.info.SVTYPE===undefined?'SV':q.info.SVTYPE} ${len(Math.abs(+(q.info.SVLEN as string))||q.end-q.start)}`;p.text(t,xs+bw/2,y+4,{fill:c.ink,font:`${c.textXs}px ${c.font}`,align:'center'});}}
     else{variantGlyph(p,k,xs,y,0,c);bw=7;}
     seen.add(k);r.hits.push({x:bx,y:y-7,w:Math.max(bw,6),h:14,key});
   }

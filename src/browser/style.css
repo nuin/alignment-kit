@@ -40,10 +40,10 @@
 @utility bd-b { border-bottom: 1px solid var(--ak-line); }
 @utility bd-l { border-left: 1px solid var(--ak-line); }
 @utility bd-r { border-right: 1px solid var(--ak-line); }
-@utility text-xs { font-size: var(--ak-text-xs); line-height: 14px; }
-@utility text-sm { font-size: var(--ak-text-sm); line-height: 16px; }
-@utility text-md { font-size: var(--ak-text-md); line-height: 18px; }
-@utility text-lg { font-size: var(--ak-text-lg); line-height: 22px; letter-spacing: -.01em; }
+@utility text-xs { font-size: var(--ak-text-xs); line-height: calc(var(--ak-text-xs) + 3px); }
+@utility text-sm { font-size: var(--ak-text-sm); line-height: calc(var(--ak-text-sm) + 4px); }
+@utility text-md { font-size: var(--ak-text-md); line-height: calc(var(--ak-text-md) + 5px); }
+@utility text-lg { font-size: var(--ak-text-lg); line-height: calc(var(--ak-text-lg) + 5px); letter-spacing: -.01em; }
 @utility semibold { font-weight: 600; }
 @utility pop { box-shadow: var(--ak-shadow); }
 @utility h-control { height: var(--ak-control); }
@@ -71,7 +71,7 @@
   --ak-control:28px;--ak-gutter:152px;--ak-detail:296px;
 
   position: relative; container-type: inline-size; isolation: isolate; color-scheme: light;
-  font: 400 var(--ak-text-sm)/16px var(--ak-font,"Alignment Sans","Source Sans 3",system-ui,sans-serif); font-variant-numeric: tabular-nums;
+  font: 400 var(--ak-text-sm)/calc(var(--ak-text-sm) + 4px) var(--ak-font,"Alignment Sans","Source Sans 3",system-ui,sans-serif); font-variant-numeric: tabular-nums;
   color: var(--ak-ink); background: var(--ak-bg); border: 1px solid var(--ak-line-strong);
   border-radius: var(--ak-radius-lg); text-align: left; -webkit-text-size-adjust: 100%;
 
@@ -112,6 +112,8 @@
   @container (max-width: 559.98px) { & > * { --ak-gutter: 0px; } }
   @container (min-width: 560px) and (max-width: 767.98px) { & > * { --ak-gutter: 120px; } }
   @container (min-width: 1280px) { & > * { --ak-detail: 336px; } }
+  /* size: 'large'. The coarse rule after it has the same specificity, so a coarse pointer still gets 44 px controls. */
+  &[data-size=large] { --ak-text-xs:12px;--ak-text-sm:14px;--ak-text-md:15px;--ak-text-lg:19px;--ak-control:32px;--ak-gutter:184px; }
   &[data-pointer=coarse] { --ak-control: 44px; }
 
   /* Reset inside the root. :where keeps it below every class rule. */

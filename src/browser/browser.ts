@@ -1,7 +1,7 @@
 import {prepareCanvas} from '../canvas';
 import {BrowserTrackError,fileName,FIX,isAbort,startsWith} from '../formats/errors';
 import {Assembly,sequenceTrack} from './assembly';
-import {readColors,type Colors} from './colors';
+import {LIGHT,readColors,type Colors} from './colors';
 import {fileOf,pairFiles,resolveTrack,resolveTracks} from './config';
 import type {FeatureData,TrackData} from './data/types';
 import type {Feature} from '../formats/gff';
@@ -47,19 +47,19 @@ export class GenomeBrowser{
   private root:HTMLElement;private lane:HTMLElement;private list:HTMLElement;private ruler:HTMLElement;private head:HTMLCanvasElement;private center:HTMLElement;private tag:HTMLElement;
   private tb:Toolbar;private ft:Footer;private panels:Panels;private cursor?:[HTMLElement,HTMLElement,HTMLElement];
   private worker:BrowserWorker;private asm:Assembly;private taken:Set<string>;private tracks:TrackView[]=[];
-  private view:View;private colors:Colors;private theme:Theme;
+  private view:View;private colors:Colors;private theme:Theme;private large:boolean;
   private subs=new Map<string,Set<Fn>>();private early:BrowserTrackError[]|undefined=[];private queued=false;private dead=false;private off:(()=>void)[]=[];
   private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private asmSeq?:string;private sel?:{tv:TrackView;it:Item};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number};
   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   private depth=new WeakMap<TrackData,number>();private ptrs=new Map<number,number>();private drag?:{x:number;v:View};private pinch?:{d:number;at:number;v:View};
   /** @internal Use `createBrowser`. */
   constructor(private el:HTMLElement,private config:BrowserConfig,boot:Boot){
-    this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=this.asmSeq=boot.ref;this.locals=[...boot.locals];this.theme=config.theme??'auto';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
+    this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=this.asmSeq=boot.ref;this.locals=[...boot.locals];this.theme=config.theme??'auto';this.large=config.size==='large';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
     // The locus of a link or a state, else `config.locus`, else the whole first contig: a locus this assembly cannot place falls through.
     const c0=this.asm.contigs[0],at=(t?:string)=>t?parseLocus(t,this.asm):undefined,first=at(boot.locus)??at(config.state?.locus)??at(config.locus)??{contig:c0.name,start:1,end:Math.max(1,c0.length)};
     this.view=fromLocus(first);
     // tabindex -1: Safari gives a pressed button no focus, so focus would fall to the body and Escape and the single keys would stop. A focusable root takes it instead.
-    const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine',tabindex:-1});
+    const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-size':this.large?'large':'compact','data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine',tabindex:-1});
     this.panels=new Panels(root);
     this.tb=toolbar(this.panels,{go:t=>{const l=parseLocus(t,this.asm,q=>this.named(q));if(l)this.setView(fromLocus(l));return !!l;},zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
     this.ft=footer();
@@ -182,6 +182,8 @@ export class GenomeBrowser{
     clearTimeout(this.moved);this.moved=setTimeout(()=>{this.moved=undefined;this.emit('state',this.getState());},150);
   }
   private setTheme(t:Theme):Theme{this.theme=t;this.root.dataset.theme=t;this.tb.theme(t);this.recolor();return t;}
+  /** Sets the root's `data-size`, reads the palette and the text sizes again and redraws every track. Any other value than `large` gives `compact`. Track heights stay; a track added later takes the default height of this size. Not part of the state or the session. */
+  setSize(size:'compact'|'large'):void{if(this.dead)return;this.large=size==='large';this.root.dataset.size=this.large?'large':'compact';this.recolor();}
   private recolor():void{this.colors=readColors(this.root);this.refresh();}
   /** The text around the canvases, which follows the view at once: locus field, span chip, contig cell, center line and tag, scale. */
   private chrome():void{
@@ -270,9 +272,9 @@ export class GenomeBrowser{
     const hooks={retry:(v:TrackView)=>this.retry(v),resized:()=>this.refresh(),menu:(v:TrackView,o:HTMLElement)=>this.menu(v,o),changed:()=>this.state()};
     if(t instanceof BrowserTrackError){
       // An unplaced track is named, and its format error titled, by its file.
-      const c=typeof input==='object'?input:{url:input},f=fileName(c.url??c.file),file=f==='<file>'?undefined:f,tv=new TrackView(t.trackId!,c.name??file??'Track',undefined,c,hooks);tv.file=file;this.tracks.push(tv);this.list.append(tv.el);this.grab(tv);this.fail(tv,t);return tv;
+      const c=typeof input==='object'?input:{url:input},f=fileName(c.url??c.file),file=f==='<file>'?undefined:f,tv=new TrackView(t.trackId!,c.name??file??'Track',undefined,c,hooks,this.large);tv.file=file;this.tracks.push(tv);this.list.append(tv.el);this.grab(tv);this.fail(tv,t);return tv;
     }
-    const tv=new TrackView(t.id,t.name,t,t.options,hooks);this.tracks.push(tv);tv.shown=t.options.visible!==false;
+    const tv=new TrackView(t.id,t.name,t,t.options,hooks,this.large);this.tracks.push(tv);tv.shown=t.options.visible!==false;
     if(tv.shown)this.list.append(tv.el);this.grab(tv);return tv;
   }
   private open(tv:TrackView,o?:Opening):Promise<void>{
@@ -469,9 +471,9 @@ export class GenomeBrowser{
     const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...portable(tv.options),...on(tv),name:tv.name}));
     return {...(a?{assembly:{...a,...(seq?{sequence:seq}:{})}}:{}),tracks,locus:formatLocus(toLocus(this.view)),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
   }
-  /** What an export draws: the view and the tracks that show, as they are now. */
+  /** What an export draws: the view and the tracks that show, as they are now. Its text keeps the compact sizes in either size. */
   private figure():Figure{
-    const v=this.view,c=this.colors,danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843';
+    const v=this.view,c={...this.colors,textXs:LIGHT.textXs,textSm:LIGHT.textSm},danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843';
     return {contig:v.contig,length:this.length(),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:this.width(),colors:c,danger,
       tracks:this.tracks.filter(t=>t.shown).map(tv=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.last,opts:{...tv.options},note:tv.title}))};
   }
