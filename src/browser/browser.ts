@@ -371,10 +371,10 @@ export class GenomeBrowser{
     });
     g.addEventListener('pointercancel',()=>{end();});
   }
-  /** The items of a track in view, in order. */
+  /** The items of a track in view that its last drawing can outline, in order: an item in a row under the track's height, or in a 1 px read row, is left out. */
   private itemsFor(tv:TrackView):Item[]{
-    const v=this.view;if(tv.held?.contig!==v.contig)return [];
-    return itemsOf(tv.data,v.start,v.end,this.asm.fileName(tv.id,v.contig));
+    const v=this.view;if(tv.held?.contig!==v.contig)return [];const drawn=new Set(tv.hits.map(x=>x.key));
+    return itemsOf(tv.data,v.start,v.end,this.asm.fileName(tv.id,v.contig)).filter(x=>drawn.has(x.key));
   }
   private say(it:Item,i:number,n:number):void{this.sr.textContent=`${it.name}, ${it.kind}, ${this.view.contig}:${num(it.start+1)}-${num(it.end)}, item ${i+1} of ${n}`;}
   private same=(a:Item,b:Item)=>a.di.key===b.di.key&&a.start===b.start;

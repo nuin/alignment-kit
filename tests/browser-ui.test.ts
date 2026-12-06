@@ -290,6 +290,16 @@ describe('keyboard and detail panel',()=>{
     const n=await mk(syn);await ready4(n);const u=n.track('Genes');u.focus();key(u,'Enter');await frame();expect(n.$('.ak-detail')).not.toBeNull();
     await until(()=>n.$('.ak-detail')!.querySelector('[role=heading]')!.textContent==='SYN4-201');
   });
+  it('[ and ] step only through items the track draws',async()=>{
+    // At 24 px the track shows its first row only: SYN4-202, in the second row, is hidden.
+    const m=await mk({...syn,tracks:[{url:H+'syn.gff3',name:'Genes',height:24}]}),{root,track}=m;await ready4(m);const t=track('Genes'),sr=root.querySelector<HTMLElement>('.ak-sr')!;
+    expect(t.querySelector('[data-hidden]')!.textContent).toContain('+1 rows hidden');
+    t.focus();const said:string[]=[];key(t,'[');for(let i=0;i<4;i++){key(t,'[');}said.push(sr.textContent!);for(let i=0;i<4;i++){key(t,']');said.push(sr.textContent!);}
+    expect(said.every(x=>/of 3$/.test(x))).toBe(true);expect(said.some(x=>x.startsWith('SYN4-202'))).toBe(false);expect(said.at(-1)).toContain('SYN5-201');
+    // Reads in 1 px rows have no outline, so none becomes current.
+    const r=await mk({tracks:[{...bam,height:60}],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(r.sub('Sample A')));const u=r.track('Sample A'),rs=r.root.querySelector<HTMLElement>('.ak-sr')!;
+    await until(()=>u.querySelector('[data-hidden]'));u.focus();key(u,']');expect(rs.textContent).toBe('');key(u,'Enter');await frame();expect(r.$('.ak-detail')).toBeNull();
+  });
   it('a click on a feature opens its detail and moves nothing else',async()=>{
     const m=await mk(syn),{$,track,b}=m;await ready4(m);const body=track('Genes').querySelector<HTMLElement>('.ak-body')!;
     // SYN4-201 is the first row, centered on y 24 and 90 px from the left edge.
