@@ -33,14 +33,15 @@ const mutate=(b:Uint8Array,r:()=>number,kind:number):Uint8Array=>{
   if(kind===1)return b.slice(0,Math.floor(r()*b.length));
   const o=b.slice();o.set([255,255,255,255],Math.min(at(r,o.length),Math.max(0,o.length-4)));return o;
 };
-/** The run's outcome and its wall time; parsing is synchronous inside the read, so a timer raced against the promise could not fire before it ends. */
-const timed=async(f:()=>Promise<unknown>)=>{const t=performance.now();let out:unknown='ok';try{await f();}catch(e){out=e;}return {out,ms:performance.now()-t};};
+/** The run's outcome and its wall time. Synchronous parsing blocks a timer, so the wall time catches slow parsing; the 5 s timer reports a promise that never settles as 'hang' with its label. */
+const timed=async(f:()=>Promise<unknown>)=>{const t=performance.now();let h:ReturnType<typeof setTimeout>|undefined;const out=await Promise.race([f().then(()=>'ok',e=>e),new Promise(r=>{h=setTimeout(()=>r('hang'),5000);})]);clearTimeout(h);return {out,ms:performance.now()-t};};
 describe('fuzz',()=>{
   for(const c of cases)it(`fuzz: every mutated input settles within 1 s and fails only with BrowserTrackError: ${c.name}`,async()=>{
     const base=c.data?c.data():c.files.map(raw);let ok=0,fail=0,max=0;
     for(let i=0;i<200;i++){
       const r=rng(i*7919+c.name.length),which=Math.floor(r()*base.length),inputs=base.map((b,j)=>j===which?mutate(b,r,i%3):b),{out,ms}=await timed(()=>c.run(inputs));
       max=Math.max(max,ms);expect(ms,`${c.name} mutation ${i} (file ${c.files[which]}, kind ${i%3}) took ${ms.toFixed(0)} ms`).toBeLessThan(1000);
+      expect(out,`${c.name} mutation ${i} (file ${c.files[which]}, kind ${i%3}) never settled`).not.toBe('hang');
       if(out==='ok')ok++;else{fail++;expect(out,`${c.name} mutation ${i} (file ${c.files[which]}, kind ${i%3}): ${(out as Error)?.stack}`).toBeInstanceOf(BrowserTrackError);}
     }
     expect(ok+fail).toBe(200);

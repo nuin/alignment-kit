@@ -26,7 +26,7 @@ function parse(l:string,gtf:boolean):Ln|undefined{
 }
 const mk=(id:string,l:Ln,name=''):Feature=>({id,contig:l.contig,start:l.s,end:l.e,strand:l.strand,type:l.type,name,attrs:l.attrs,parts:[[l.s,l.e]],children:[]});
 /** Ids for lines without one: a prefix, type, contig, 1-based start, end and name, so the same line gets the same id in any window; exact duplicates add _2, _3 in file order. */
-const anon=()=>{const seen=new Map<string,number>();return (l:Ln,name:string,pre='')=>{const k=`${pre}${l.type}_${l.contig}_${l.s+1}_${l.e}${name?'_'+name:''}`,n=(seen.get(k)??0)+1;seen.set(k,n);return n>1?`${k}_${n}`:k;};};
+const anon=()=>{const used=new Set<string>(),next=new Map<string,number>();return (l:Ln,name:string,pre='')=>{const k=`${pre}${l.type}_${l.contig}_${l.s+1}_${l.e}${name?'_'+name:''}`;let n=next.get(k)??1,id=n>1?`${k}_${n}`:k;while(used.has(id))id=`${k}_${++n}`;next.set(k,n+1);used.add(id);return id;};};
 const order=(f:Feature)=>{f.parts.sort((a,b)=>a[0]-b[0]);f.children.sort((a,b)=>a.start-b.start);};
 function gff3(ls:Ln[]):Feature[]{
   const byId=new Map<string,number>(),all:Feature[]=[],up:string[][]=[],id0=anon();

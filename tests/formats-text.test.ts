@@ -262,6 +262,11 @@ describe('GffReader',()=>{
     expect(await ids(G(),0,7000)).toEqual(['foo_c_101_200','u u.exon_c_101_200 u.exon_c_5001_6000','foo_c_5001_6000']);
     expect(await ids(G(),4000,7000)).toEqual(['foo_c_5001_6000','u u.exon_c_5001_6000']);
   });
+  it('keeps anonymous ids unique when a name looks like a duplicate suffix',async()=>{
+    const d=te.encode('c\t.\tgene\t1\t10\t.\t+\t.\tName=x\nc\t.\tgene\t1\t10\t.\t+\t.\tName=x\nc\t.\tgene\t1\t10\t.\t+\t.\tName=x_2\n');
+    const ids=(await new GffReader(d).features('c',0,100)).map(x=>x.id);
+    expect(new Set(ids).size).toBe(3);expect(ids).toEqual(expect.arrayContaining(['gene_c_1_10_x','gene_c_1_10_x_2']));
+  });
   it('builds a GTF tree: transcripts by transcript_id, genes by gene_id',async()=>{
     const g=new GffReader(raw('genes.gtf.gz'),raw('genes.gtf.gz.tbi')),[x]=await g.features('chr1',0,3000);
     expect(x).toMatchObject({id:'chr1g0',type:'gene',name:'GENE1_0',start:499,end:2000,strand:1});
@@ -323,4 +328,14 @@ describe('linear time on long fields',()=>{
     expect(await ms(async()=>{r=await new GffReader(te.encode(ls.join('\n')+'\n')).features('c',0,100);})).toBeLessThan(5000);
     expect(r).toHaveLength(K);expect(r[0].children[0].id).toBe('x');expect(r[K-1].children[0]).toBe(r[0].children[0]);expect(r[0].children[0].children).toHaveLength(K);
   },60000);
+});
+describe('index loading',()=>{
+  it('a gzip-wrapped gzip index fails with format before a second inflate',async()=>{
+    const ix=gzipSync(gzipSync(new Uint8Array(1<<20))),real=globalThis.DecompressionStream,n=vi.fn();
+    vi.stubGlobal('DecompressionStream',class extends real{constructor(f:CompressionFormat){super(f);n();}});
+    try{await expect(new TabixFile(raw('variants.vcf.gz'),ix).names()).rejects.toMatchObject({code:'format',message:expect.stringMatching(/magic/)});expect(n).toHaveBeenCalledTimes(1);}finally{vi.unstubAllGlobals();}
+  });
+  it('a BAI given as a tabix index is a format error',async()=>{
+    await expect(new TabixFile(raw('variants.vcf.gz'),raw('reads.bam.bai')).names()).rejects.toMatchObject({code:'format'});
+  });
 });

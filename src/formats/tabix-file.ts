@@ -1,9 +1,9 @@
 import {InflateCapError,inflate} from '../genome/bgzf';
 import {normContig} from '../genome/contigs';
-import {readIndex,vcfSpan,type TabixIndex} from '../genome/tabix';
+import {parseCsi,parseTbi,vcfSpan,type TabixIndex} from '../genome/tabix';
 import {BgzfReader} from './bgzf-reader';
 import {abortError,BrowserTrackError,FIX} from './errors';
-import {badIndex,indexBytes} from './hts-index';
+import {badIndex,indexBytes,magic} from './hts-index';
 import {LINE_MAX,PLAIN_CAP} from './limits';
 import {once} from './once';
 import {count,quota,take} from './quota';
@@ -32,7 +32,8 @@ export class TabixFile{
     this.r=open(data,o);this.bg=new BgzfReader(this.r,o.blocks??new BlockCache());this.ixIn=index;if(o.format)this.k=COLS[o.format];
     this.idx=once(async()=>{
       const b=await indexBytes(open(index!,o));let x:TabixIndex;
-      try{x=await readIndex(b);}catch(e){throw badIndex((e as Error).message);}
+      if(magic(b,'BAI'))throw badIndex('a BAI indexes BAM files only');
+      try{x=magic(b,'CSI')?parseCsi(b):parseTbi(b);}catch(e){throw badIndex((e as Error).message);}
       if(x.cols[1]<1)throw new BrowserTrackError('format','The index carries no tabix column header; create it with tabix -p.',FIX.format);
       return x;
     });
