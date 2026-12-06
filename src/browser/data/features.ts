@@ -1,7 +1,7 @@
 import type {BedRecord} from '../../formats/bed';
 import type {Feature} from '../../formats/gff';
 /** Above this many items a window draws as density. */
-export const DENSITY_ABOVE=5000;
+const DENSITY_ABOVE=5000;
 const key=(f:Feature|BedRecord)=>'id' in f?f.id:`${f.contig}:${f.start}:${f.end}:${f.name??''}`;
 /** One row per feature. Expanded mode reads rows from `cache` and adds the new ones, first fit in start order, so a feature keeps its row while panning; a cached row that is taken in this window is assigned again. A repeated key gets `#1`, `#2` in start order. Collapsed mode gives row 0 and leaves the cache alone. */
 export function layoutFeatures(list:Feature[]|BedRecord[],cache:Map<string,number>,mode:'expanded'|'collapsed'):Int32Array{
