@@ -270,6 +270,18 @@ it('holds one 200 answer body for tracks that open the same URL',async()=>{
   // The body lives while one of the tracks is open.
   h.close('a');await h.fetch(job('b','chr1',500,600),sig());expect(calls).toHaveLength(1);
   h.close('b');await h.open(a,pol);expect(calls).toHaveLength(2);
+  // Trying index names does not open the BAM again.
+  const c2=stubFetch({'https://x/reads.bam':'reads.bam','https://x/reads.bam.csi':'reads.bam.csi'},true),bam=tr({url:'https://x/reads.bam'});
+  await h.open(bam,pol);expect(((await h.fetch(job(bam.id,'chr1',5000,6000),sig())) as AlignmentData).batch.n).toBe(133);
+  expect(c2.filter(u=>u==='https://x/reads.bam')).toHaveLength(1);expect(c2.filter(u=>u.endsWith('.csi'))).toHaveLength(1);
+});
+it('a cancelled job stops before it builds data',async()=>{
+  const h=new TrackHost(),t=local('genes.gff3');await h.open(t,{});
+  const c=new AbortController(),{GffReader}=await import('../src/formats/gff'),real=GffReader.prototype.features;
+  const spy=vi.spyOn(GffReader.prototype,'features').mockImplementation(async function(this:InstanceType<typeof GffReader>,...a){const r=await real.apply(this,a);c.abort();return r;});
+  const lay=vi.spyOn(await import('../src/browser/data/features'),'layoutFeatures');
+  await expect(h.fetch(job(t.id,'chr1',0,12000),c.signal)).rejects.toSatisfy(isAbort);await tick();
+  expect(spy).toHaveBeenCalled();expect(lay).not.toHaveBeenCalled();
 });
 
 class FakeWorker{
@@ -342,5 +354,6 @@ it('the worker script answers open, fetch, detail, cancel and close',async()=>{
   expect(out[out.length-1].m).toMatchObject({id:4,error:{name:'AbortError'}});
   expect((await send({id:5,kind:'fetch',job:job('nope','chr1',0,1)})).m).toMatchObject({id:5,error:{name:'BrowserTrackError',code:'format',trackId:'nope'}});expect(out[out.length-1].m.error.fix).toBeTruthy();
   expect((await send({id:6,kind:'nope'})).m).toEqual({id:6,error:{name:'Error',message:'Unknown worker request.'}});
+  expect((await send({id:8,kind:'open',track:{id:'x',format:'bam',data:new Uint8Array(4),index:{}}})).m.error.name).toBeTruthy();
   await me.onmessage({data:{kind:'close',track:t.id}});expect((await send({id:7,kind:'fetch',job:job(t.id,'chr1',0,1)})).m.error.code).toBe('format');
 });

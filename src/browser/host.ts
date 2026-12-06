@@ -8,7 +8,7 @@ import {abortError,BrowserTrackError,FIX,isAbort} from '../formats/errors';
 import {IndexedFasta} from '../formats/fasta';
 import {GffReader,type Feature} from '../formats/gff';
 import {budget,type Budget} from '../formats/limits';
-import {BlockCache,PageCache,type FetchPolicy,type Input,type OpenOptions} from '../formats/source';
+import {BlockCache,open,PageCache,type FetchPolicy,type Input,type OpenOptions} from '../formats/source';
 import {TabixFile} from '../formats/tabix-file';
 import {TwoBit} from '../formats/twobit';
 import type {Contig,QueryOptions} from '../formats/types';
@@ -56,7 +56,8 @@ type Detail=Record<string,unknown>;
 interface Rd{info:TrackInfo;get(j:FetchJob,c:Ctx):Promise<TrackData>;none(j:FetchJob,c:Ctx):TrackData;one(contig:string,i:DetailItem,c:Ctx):Promise<Detail|undefined>;seq?:(contig:string,start:number,end:number,o:QueryOptions)=>Promise<string>}
 const q=(c:Ctx):QueryOptions=>({signal:c.signal,budget:c.budget});
 const px=(j:FetchJob)=>j.bpPerPx>0?Math.max(1,Math.min(65536,Math.ceil((j.end-j.start)/j.bpPerPx))):1;
-const span=(j:FetchJob,c:Ctx)=>({start:j.start,end:j.end,truncated:c.budget.truncated});
+/** The window of a result. Every data builder calls it first, so a cancelled job stops here, before it lays out data or writes rows to the track's cache. */
+const span=(j:FetchJob,c:Ctx)=>{if(c.signal.aborted)throw abortError();return {start:j.start,end:j.end,truncated:c.budget.truncated};};
 const wide=(i:DetailItem):[number,number]=>[i.start,Math.max(i.end,i.start+1)];
 function featureData(list:Feature[]|BedRecord[],j:FetchJob,c:Ctx):FeatureData{
   const f:(Feature|BedRecord)[]=list,mode=chooseMode(f.length,0,Infinity,j.options.mode??'expanded');
@@ -89,14 +90,17 @@ async function pick<T>(t:ResolvedTrack,list:Input[],mk:(ix:Input)=>T,probe:(r:T)
   return undefined;
 }
 async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
-  let f:BamFile|undefined,refs:Contig[]=[];
-  for(const ix of cands(t)){
-    const b=new BamFile(t.data,ix,o);refs=await b.contigs();
-    // An empty range loads the index and reads no records.
-    try{await b.read(refs[0]?.name??'',0,0);f=b;break;}catch(e){if(coded(e,'contig')){f=b;break;}if(final(e,t))throw e;}
+  // Index names are tried by their bytes (BAI, CSI or gzip magic), so the BAM itself opens once: a host without Range support sends its whole body to every reader of the URL.
+  let ix=t.index;
+  if(ix===undefined)for(const u of t.indexTried){
+    try{const r=open(u,o),b=await r.read(0,await r.size()),m=String.fromCharCode(...b.subarray(0,4));if(m==='BAI\x01'||m==='CSI\x01'||(b[0]===0x1f&&b[1]===0x8b)){ix=b;break;}}
+    catch(e){if(final(e,t))throw e;}
   }
-  if(!f)throw noIndex(t,'the .bai or .csi index (samtools index writes it)');
-  const bf=f;
+  // With no index, an unreachable BAM reports its own error.
+  if(ix===undefined){await open(t.data,o).read(0,4);throw noIndex(t,'the .bai or .csi index (samtools index writes it)');}
+  const bf=new BamFile(t.data,ix,o),refs=await bf.contigs();
+  // An empty range loads the index and reads no records.
+  try{await bf.read(refs[0]?.name??'',0,0);}catch(e){if(!coded(e,'contig'))throw e;}
   return {
     info:{contigs:refs.map(r=>r.name),lengths:refs},
     get:async(j,c)=>{const [b,ref]=await Promise.all([bf.read(j.contig,j.start,j.end,q(c)),c.ref(j.contig,j.start,j.end)]);return readData(b,ref,j,c);},

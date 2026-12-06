@@ -1,7 +1,7 @@
 import { TrackHost, transferList } from './browser/host';
 const host=new TrackHost(),jobs=new Map();
 let policy={};
-const wire=(e)=>e instanceof Error||(e&&typeof e==='object')?{name:e.name||'Error',message:String(e.message),...(e.code?{code:e.code,fix:e.fix,trackId:e.trackId}:{})}:{name:'Error',message:String(e)};
+const wire=(e)=>e instanceof Error||(e&&typeof e==='object')?{name:e.name||'Error',message:String(e.message),...(typeof e.code==='string'?{code:e.code,fix:e.fix,trackId:e.trackId}:{})}:{name:'Error',message:String(e)};
 self.onmessage = async ({data}) => {
   const {id,kind}=data;
   if(kind==='policy'){policy=data.policy;return;}
