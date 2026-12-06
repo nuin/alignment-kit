@@ -16,4 +16,10 @@ describe('genome browser docs',()=>{
   it('gives the genome browser index entry headroom',()=>{
     expect(JSON.parse(read('packages/genome-browser/size-budget.json'))['index.js']).toBeGreaterThanOrEqual(83456);
   });
+  it('records the controller ruling on the normalized audit spans',()=>{
+    const a=read('docs/source-similarity-audit.md');
+    expect(a).toContain('Controller ruling: the target "no match above the thresholds" is met with explanation');
+    expect(a).not.toContain('stays unmet');
+    expect(a).not.toContain('does not meet the target');
+  });
 });

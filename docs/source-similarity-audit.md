@@ -70,7 +70,7 @@ Screening script: `scripts/similarity-audit.mjs`, configuration `scripts/similar
 | [indexedfasta-js](https://github.com/GMOD/indexedfasta-js) | `52e2aaa7ae28d81002c210000d4e3041e593af58` | `src` | 4 | 0 | 0 | 0 |
 | [bgzf-filehandle](https://github.com/GMOD/bgzf-filehandle) | `f261db53c03f5a57a6abb044dc98857f0d9f0835` | `src` | 14 | 0 | 0 | 0 |
 
-The result does not meet the target "no match above the thresholds". There are no byte-identical files and no exact match of 20 tokens or more against igv.js or any `@gmod` reader. jbrowse-components has 14 exact matches and 3 corpora have normalized matches. All of them are accounted for here.
+The result meets the target "no match above the thresholds" with an explanation, by controller ruling (see the last paragraph of this section). There are no byte-identical files and no exact match of 20 tokens or more against igv.js or any `@gmod` reader. jbrowse-components has 14 exact matches and 3 corpora have normalized matches. All of them are accounted for here.
 
 Exact matches against jbrowse-components, by local span (10 distinct):
 
@@ -87,4 +87,4 @@ To reproduce, clone the nine repositories to `../audit-corpora/<name>` at the co
 node scripts/similarity-audit.mjs scripts/similarity-corpora-browser.json out.json 20 40
 ```
 
-Two spans in new files were rewritten after the first run: the sort comparator in `src/formats/bedgraph.ts:8` and the character loop in `src/formats/vcf.ts:12`. The jbrowse-components pass was repeated at the same commit: exact matches fell from 18 to 14 and distinct spans from 12 to 10, and the normalized count stayed 10,266. The other eight corpora were not re-run. The 14 normalized spans in new files stay: they are label, color and type literals, and rewording a table to dodge a token match would add no independence. The target "no match above the thresholds" stays unmet for normalized matches until the controller rules on it. `src/config.ts:12` and `src/genome/tabix.ts:8` are files from before the browser and were not touched.
+Two spans in new files were rewritten after the first run: the sort comparator in `src/formats/bedgraph.ts:8` and the character loop in `src/formats/vcf.ts:12`. The jbrowse-components pass was repeated at the same commit: exact matches fell from 18 to 14 and distinct spans from 12 to 10, and the normalized count stayed 10,266. The other eight corpora were not re-run. The 14 normalized spans in new files stay: they are label, color and type literals, and rewording a table to dodge a token match would add no independence. Controller ruling: the target "no match above the thresholds" is met with explanation for the 14 normalized spans in new files, because they are literal tables and type lists and the screening normalizes literals away. `src/config.ts:12` and `src/genome/tabix.ts:8` are files from before the browser and were not touched.
