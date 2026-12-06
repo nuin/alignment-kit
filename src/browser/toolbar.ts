@@ -3,7 +3,9 @@ export type Theme='auto'|'light'|'dark';
 /** The order the Theme button cycles in. */
 export const THEMES:Theme[]=['auto','light','dark'];
 const FOCUS='button:not([disabled]),input,a[href],[tabindex="0"]';
-interface Open{name:string;el:HTMLElement;host:HTMLElement;opener?:HTMLElement;back?:HTMLElement;modal:boolean}
+interface Open{name:string;el:HTMLElement;host:HTMLElement;opener?:HTMLElement;back?:HTMLElement;modal:boolean;sticky?:boolean;onClose?:()=>void}
+/** How a panel opens. `mount` is the parent, the root without it. `sticky` keeps it open while the pointer presses elsewhere (the detail panel). `focus:'opener'` returns focus to the opener, not to the element that had it. `scrim` puts a bottom sheet (a root under 560 px) on a scrim. `anchor` places it at its opener on a root of 560 px or more. `quiet` leaves focus where it is. */
+export interface ShowOpts{mount?:HTMLElement;sticky?:boolean;focus?:'opener';scrim?:boolean;anchor?:boolean;quiet?:boolean;onClose?:()=>void}
 /**
  * The open menus, sheets and dialogs of one browser, the top one last.
  *
@@ -25,33 +27,46 @@ export class Panels{
     this.vv?.[f]('resize',this.tick);this.vv?.[f]('scroll',this.tick);
     if(!on)for(const p of ['--ak-vt','--ak-vb','--ak-vh'])this.root.style.removeProperty(p);
   }
+  /** A popover under its opener, moved up, then left, until it lies inside the visible part of the root with an 8 px margin. */
+  private anchor(el:HTMLElement,opener:HTMLElement):void{
+    const r=this.root.getBoundingClientRect(),o=opener.getBoundingClientRect(),s=this.root.style,vt=parseFloat(s.getPropertyValue('--ak-vt'))||0,vh=parseFloat(s.getPropertyValue('--ak-vh'))||r.height;
+    const w=el.offsetWidth,hh=el.offsetHeight;let top=o.bottom-r.top+4,left=o.left-r.left;
+    if(top+hh>vt+vh-8)top=o.top-r.top-hh-4;
+    top=Math.max(vt+8,top);left=Math.max(8,Math.min(left,r.width-8-w));
+    el.style.top=top+'px';el.style.left=left+'px';
+  }
   /** True while the named panel is open, or any panel without a name. */
   has(name?:string):boolean{return name===undefined?this.list.length>0:this.list.some(p=>p.name===name);}
+  /** True while a panel other than the detail panel is open: the single-key shortcuts wait for it. */
+  blocking():boolean{return this.list.some(p=>p.name!=='detail');}
   /** Opens `el` over the root and moves focus into it. A modal panel sits on a scrim, traps Tab and closes on a press on the scrim. `opener` gets `aria-expanded`; focus returns to the element that had it, or to the opener. */
-  show(name:string,el:HTMLElement,opener?:HTMLElement,modal=false):void{
+  show(name:string,el:HTMLElement,opener?:HTMLElement,modal=false,o:ShowOpts={}):void{
     if(this.has(name))return;
-    const a=document.activeElement,back=a instanceof HTMLElement&&this.root.contains(a)?a:opener;
+    const a=document.activeElement,back=o.focus==='opener'&&opener?opener:a instanceof HTMLElement&&this.root.contains(a)?a:opener;
     opener?.scrollIntoView?.({block:'nearest'});opener?.setAttribute('aria-expanded','true');
-    const host=modal?h('div','gb:absolute gb:inset-0 gb:z-20 gb:bg-scrim gb:rounded-lg',undefined,el):el;
+    const sheet=!modal&&!!o.scrim&&this.root.clientWidth<560,host=modal||sheet?h('div','gb:absolute gb:inset-0 gb:z-20 gb:bg-scrim gb:rounded-lg',undefined,el):el;
+    if(modal||sheet)host.addEventListener('pointerdown',e=>{if(e.target===host)this.close();});
     if(modal){
-      host.addEventListener('pointerdown',e=>{if(e.target===host)this.close();});
       el.addEventListener('keydown',e=>{
         if(e.key!=='Tab')return;const f=[...el.querySelectorAll<HTMLElement>(FOCUS)],i=f.indexOf(document.activeElement as HTMLElement);
         e.preventDefault();f[(i+(e.shiftKey?-1:1)+f.length)%f.length]?.focus();
       });
     }
-    this.root.append(host);this.list.push({name,el,host,opener,back,modal});
+    (o.mount??this.root).append(host);this.list.push({name,el,host,opener,back,modal,sticky:o.sticky,onClose:o.onClose});
     if(this.list.length===1)this.listen(true);
-    this.place();(el.querySelector<HTMLElement>(FOCUS)??el).focus();
+    this.place();if(o.anchor&&opener&&!sheet&&this.root.clientWidth>=560)this.anchor(el,opener);
+    if(!o.quiet)(el.querySelector<HTMLElement>(FOCUS)??el).focus();
   }
-  /** Closes the top panel and returns focus. False when none is open. */
-  close():boolean{
-    const p=this.list.pop();if(!p)return false;
+  /** Closes the top panel, or the named one, and returns focus. False when none is open. */
+  close(name?:string):boolean{
+    const i=name===undefined?this.list.length-1:this.list.findIndex(p=>p.name===name);if(i<0)return false;
+    const [p]=this.list.splice(i,1);
     p.host.remove();p.opener?.setAttribute('aria-expanded','false');if(!this.list.length)this.listen(false);
-    if(p.back?.isConnected)p.back.focus();return true;
+    if(p.back?.isConnected)p.back.focus();
+    p.onClose?.();return true;
   }
-  /** A press at `t`: a top panel that is not modal closes unless the press is inside it or on its opener. */
-  outside(t:EventTarget|null):void{const p=this.list[this.list.length-1];if(p&&!p.modal&&t instanceof Node&&!p.el.contains(t)&&!p.opener?.contains(t))this.close();}
+  /** A press at `t`: a top panel that is not modal closes unless the press is inside it or on its opener. A sticky panel stays. */
+  outside(t:EventTarget|null):void{const p=this.list[this.list.length-1];if(p&&!p.modal&&!p.sticky&&t instanceof Node&&!p.el.contains(t)&&!p.opener?.contains(t))this.close();}
   destroy():void{while(this.close());}
 }
 /** The shortcuts of UI spec section 7 as the sheet lists them: group, then rows of a label and its keys. A key of 6 or more lower-case letters is a gesture and shows as text. */

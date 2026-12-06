@@ -1,7 +1,7 @@
 import type {Colors} from '../colors';
 import type {AlignmentData} from '../data/types';
 import type {Drawn,DrawOpts,LegendKey,Painter,ViewWindow} from '../painter';
-import {BASES,scaleLabel} from './util';
+import {BASES,ring,scaleLabel} from './util';
 const TOP=48,CB=40,CH=34;
 /** Coverage over reads. Rows are 10 px (12 px pitch), then 4 (5), then 1. Coverage positions with an allele stack their A, C, G and T counts in base colors. */
 export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,r:Drawn):void{
@@ -32,7 +32,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-TOP-6),px=rows*12<=avail?10:rows*5<=avail?4:1,pitch=px===10?12:px===4?5:1,fit=px===1?Math.floor(avail):rows;
     r.hidden=Math.max(0,rows-fit);
     const y=(row:number)=>TOP+row*pitch,show=(k:number)=>L.row[k]>=0&&L.row[k]<fit&&L.row[k]<rows;
-    const mq=o.colorBy==='mapq',sc=o.softClips===true;let fwd=false,rev=false;
+    const mq=o.colorBy==='mapq',sc=o.softClips===true;let fwd=false,rev=false,sel:number[]|undefined;
     for(let k=0;k<L.idx.length;k++){
       if(!show(k))continue;
       const i=L.idx[k],xa=x(b.start[i]),xb=x(b.end[i]);if(xb<0||xa>W)continue;
@@ -50,8 +50,9 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
         }
         if(re)rev=true;else fwd=true;
       }
-      if(px>=4)r.hits.push({x:xa,y:yy,w,h:px,key:String(i)});
+      if(px>=4){r.hits.push({x:xa,y:yy,w,h:px,key:String(i)});if(o.selected===String(i))sel=[xa,yy,w];}
     }
+    if(sel)ring(p,sel[0]-3,sel[1]-3,sel[2]+6,px+6,c);
     if(sc)for(let j=0;j<L.clip.read.length;j++){
       const k=L.clip.read[j];if(!show(k))continue;const xa=x(L.clip.pos[j]),w=L.clip.len[j]*s;if(xa+w<0||xa>W)continue;
       p.rect(xa,y(L.row[k]),Math.max(w,1),px,c.softclip,0.6);used.add('softclip');

@@ -5,9 +5,9 @@ import type {TrackData} from './data/types';
 import {h,icon,num} from './dom';
 import type {TrackInfo} from './host';
 import {bytesText} from './nav';
-import {CanvasPainter,drawTrack,type LegendKey,type ViewWindow} from './painter';
+import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
-/** The range of a track's data height in px (UI spec section 4, resize edge). @public */
+/** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
 const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40};
 const SWATCH:Record<TrackType,string>={sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
@@ -24,6 +24,8 @@ export interface TrackHooks{
   resized(tv:TrackView):void;
   /** The track menu button was pressed. */
   menu(tv:TrackView,opener:HTMLElement):void;
+  /** The height changed for good: a drag of the edge ended, or the menu set it. */
+  changed(tv:TrackView):void;
 }
 const clamp=(n:number)=>Math.max(HEIGHT_MIN,Math.min(HEIGHT_MAX,Math.round(n)));
 const sm=(text:string,run:()=>void):HTMLElement=>{const b=h('button','ak-btn',{type:'button','data-variant':'outline','data-size':'sm'},text);b.addEventListener('click',run);return b;};
@@ -34,6 +36,12 @@ const sm=(text:string,run:()=>void):HTMLElement=>{const b=h('button','ak-btn',{t
  */
 export class TrackView{
   readonly el:HTMLElement;readonly body:HTMLElement;readonly options:TrackConfig;readonly type?:TrackType;height:number;
+  /** The drag handle of the label. */
+  readonly grip:HTMLElement;
+  /** The clickable boxes of the last drawing, in track coordinates. */
+  hits:Hit[]=[];
+  /** The key of the item drawn with the selection outline. */
+  selected?:string;
   info?:TrackInfo;err?:BrowserTrackError;data?:TrackData;held?:Held;pending?:Held;
   /** The number of the newest open or fetch; a result of an older one is dropped. */
   job=0;opening=false;loading=false;
@@ -53,12 +61,15 @@ export class TrackView{
   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
   private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks){
-    this.options=options;this.type=t?.type;this.height=clamp(options.height??(t?HEIGHT[t.type]:80));
+    this.options={...options};this.type=t?.type;this.height=clamp(options.height??(t?HEIGHT[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
+    // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.
+    more.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();hk.menu(this,more);}});
+    this.grip=h('span','ak-grip gb:text-muted gb:-ml-2',{title:'Drag to reorder','aria-hidden':'true'},icon('grip',12));
     this.sub=h('span','gb:text-xs gb:text-muted gb:truncate gb:pl-1 gb:@max-narrow:pl-0 gb:@max-narrow:flex-1',{'data-sub':true});
     const label=h('div','ak-label',{'--ak-swatch':t?SWATCH[t.type]:'var(--ak-danger)'},
-      h('div','gb:flex gb:items-center gb:min-w-0 gb:@max-narrow:contents',undefined,h('span','gb:semibold gb:truncate gb:flex-1 gb:pl-1 gb:@max-narrow:pl-0 gb:@max-narrow:flex-none',undefined,name),more),this.sub);
+      h('div','gb:flex gb:items-center gb:min-w-0 gb:@max-narrow:contents',undefined,this.grip,h('span','gb:semibold gb:truncate gb:flex-1 gb:@max-narrow:flex-none',undefined,name),more),this.sub);
     this.canvas=h('canvas','gb:absolute gb:left-0 gb:top-0',{'aria-hidden':'true'}) as HTMLCanvasElement;
     this.body=h('div','ak-body',undefined,this.canvas);
     this.edge=h('div','ak-edge',{role:'separator','aria-orientation':'horizontal','aria-label':`Resize ${name}`});
@@ -67,6 +78,12 @@ export class TrackView{
   }
   /** The format as the sub line names it. */
   get format():string{return this.t?FORMAT[this.t.format]:'Track';}
+  /** The format and the index type as the track list names them: `BAM, BAI`, `VCF, tabix`, `BigWig`. */
+  get kind():string{return this.info?.index?`${this.format}, ${this.info.index}`:this.format;}
+  /** The color of the label stripe. */
+  get swatch():string{return this.t?SWATCH[this.t.type]:'var(--ak-danger)';}
+  /** Sets the data height, within 24 and 1,000 px. */
+  setHeight(n:number):void{this.height=clamp(n);if(!this.err)this.el.style.setProperty('--h',this.height+'px');this.hk.resized(this);}
   private resize():void{
     let from:{y:number;h:number}|undefined,tag:HTMLElement|undefined;const e=this.edge;
     const end=()=>{from=undefined;tag?.remove();tag=undefined;};
@@ -76,7 +93,7 @@ export class TrackView{
       if(!tag)e.append(tag=h('span','gb:absolute gb:right-1 gb:bottom-[7px] gb:bg-accent gb:text-on-accent gb:rounded-sm gb:px-1.5 gb:text-xs'));
       tag.textContent=`${this.height} px`;this.hk.resized(this);
     });
-    e.addEventListener('pointerup',end);e.addEventListener('pointercancel',end);
+    e.addEventListener('pointerup',()=>{if(from&&from.h!==this.height)this.hk.changed(this);end();});e.addEventListener('pointercancel',end);
   }
   /** The sub line: the load progress, `<format>, not loaded` for an error, else the format and `more`. */
   setSub(more?:string):void{
@@ -151,7 +168,7 @@ export class TrackView{
   /** Draws `d` for the window `v`, or clears the canvas without data, and keeps the legend keys and the hidden row count of the drawing. */
   draw(d:TrackData|undefined,v:ViewWindow,c:Colors):void{
     const ctx=prepareCanvas(this.canvas,v.width,this.height);
-    if(!d){this.legend=[];this.setHidden(0);return;}
-    const r=drawTrack(new CanvasPainter(ctx),d,v,this.height,this.options,c);this.legend=r.legend;this.setHidden(r.hidden);
+    if(!d){this.legend=[];this.hits=[];this.setHidden(0);return;}
+    const r=drawTrack(new CanvasPainter(ctx),d,v,this.height,{...this.options,selected:this.selected},c);this.legend=r.legend;this.hits=r.hits;this.setHidden(r.hidden);
   }
 }

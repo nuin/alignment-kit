@@ -1,0 +1,76 @@
+import {h,icon,kbd} from './dom';
+import {HEIGHT_MAX,HEIGHT_MIN,type TrackView} from './track-view';
+import type {TrackConfig} from './types';
+/** What the menu does to its track. `set` writes options; a key whose value is undefined is deleted. */
+export interface MenuHooks{set(patch:Partial<TrackConfig>):void;height(n:number):void;move(d:-1|1):void;remove():void}
+const sm={type:'button','data-variant':'outline','data-size':'sm'};
+/** A row of the menu: a muted label and its control. */
+const mrow=(label:string|HTMLElement,control:HTMLElement):HTMLElement=>h('div','gb:flex gb:items-center gb:justify-between gb:gap-2 gb:px-2 gb:py-1',undefined,typeof label==='string'?h('span','gb:text-muted gb:whitespace-nowrap',undefined,label):label,control);
+/** A segmented control: a radiogroup of buttons. One is a Tab stop; Left and Right move focus and select, and wrap. `on` is the value that shows as checked. */
+function seg(label:string,opts:[string,string][],on:string,pick:(v:string)=>void):HTMLElement{
+  const bs=opts.map(([v,t])=>h('button','',{type:'button',role:'radio','aria-checked':String(v===on),tabindex:v===on?0:-1,'data-value':v},t));
+  const set=(i:number)=>{bs.forEach((b,k)=>{b.setAttribute('aria-checked',String(k===i));b.tabIndex=k===i?0:-1;});pick(opts[i][0]);};
+  const g=h('div','ak-seg',{role:'radiogroup','aria-label':label},...bs);
+  bs.forEach((b,i)=>{
+    b.addEventListener('click',()=>set(i));
+    b.addEventListener('keydown',e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(!d)return;e.preventDefault();const n=(i+d+bs.length)%bs.length;bs[n].focus();set(n);});
+  });
+  return g;
+}
+/** A checkbox row: a button with `role=checkbox` whose box carries no ARIA of its own. */
+function check(label:string,on:boolean,pick:(v:boolean)=>void):HTMLElement{
+  const b=h('button','ak-item',{type:'button',role:'checkbox','aria-checked':String(on)},h('span','ak-check',undefined,icon('check',12)),h('span','gb:flex-1',undefined,label));
+  b.addEventListener('click',()=>{const v=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',String(v));pick(v);});
+  return b;
+}
+/** A small number field and its box. `commit` gets the parsed number, or undefined for text that is not a number; the field then shows `shown()`. */
+function field(label:string,value:string,width:string,commit:(n:number|undefined)=>void,shown:()=>string,unit?:string,title?:string):[HTMLInputElement,HTMLElement]{
+  const i=h('input','gb:text-xs gb:text-right',{'aria-label':label,value,inputmode:'decimal',autocomplete:'off',spellcheck:'false',title}) as HTMLInputElement;
+  const f=h('label','ak-field',{'data-size':'sm'},i,...(unit?[h('span','gb:text-muted gb:text-xs',undefined,unit)]:[]));f.style.width=width;
+  i.addEventListener('change',()=>{const t=i.value.trim(),n=t===''?NaN:Number(t);commit(Number.isFinite(n)?n:undefined);i.value=shown();});
+  return [i,f];
+}
+const rule=()=>h('div','gb:bd-t gb:my-1');
+const item=(text:string,run:()=>void,keys:string[]=[],tone?:string)=>{const b=h('button','ak-item',{type:'button','data-tone':tone,'aria-label':keys.length?text:undefined,'aria-keyshortcuts':keys.length?keys.join('+').replace('↑','ArrowUp').replace('↓','ArrowDown'):undefined},h('span','gb:flex-1',undefined,text),...keys.map(kbd));b.addEventListener('click',run);return b;};
+const note=(t:string)=>h('p','gb:px-2 gb:pb-1 gb:text-xs gb:text-muted',undefined,t);
+/** The upper limit of a fixed signal scale to start from: the largest value in view, to 3 digits, else 1. */
+function top(tv:TrackView):number{
+  const d=tv.data;if(d?.type!=='signal')return 1;let m=0;for(const v of d.values)if(v>m)m=v;return m>0?+m.toPrecision(3):1;
+}
+/**
+ * The menu of a track (UI spec section 4): a `dialog` that is not modal, with segmented controls, checkbox buttons, fields and plain buttons. `file` is the name of the track's file.
+ * Every change goes to `hk`, and the controls show the state they set.
+ */
+export function trackMenu(tv:TrackView,file:string,hk:MenuHooks):HTMLElement{
+  const o=tv.options,type=tv.type,kids:HTMLElement[]=[];
+  kids.push(h('div','gb:flex gb:items-baseline gb:gap-2 gb:px-2 gb:pt-1.5 gb:pb-1.5',undefined,h('div','gb:semibold gb:text-md',{role:'heading','aria-level':2},tv.name),h('span','gb:text-xs gb:text-muted gb:truncate',undefined,tv.info?.index?`${file}, ${tv.info.index}`:file)));
+  // Height: minus, field, plus.
+  const [hf,hbox]=field('Height in px',String(tv.height),'68px',n=>{if(n!==undefined)hk.height(n);},()=>String(tv.height),'px',`${HEIGHT_MIN} to ${HEIGHT_MAX} px`);
+  const step=(label:string,ic:'minus'|'plus',d:number)=>{const b=h('button','ak-btn',{...sm,'data-icon':true,'aria-label':label},icon(ic,12));b.addEventListener('click',()=>{hk.height(tv.height+d);hf.value=String(tv.height);});return b;};
+  kids.push(mrow('Height',h('div','gb:flex gb:items-center gb:gap-1',undefined,step('Lower','minus',-10),hbox,step('Taller','plus',10))));
+  const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string)=>mrow(label,seg(label,opts,on,v=>hk.set({[key]:v===none?undefined:v})));
+  if(type==='alignment'){
+    kids.push(S('Display',[['expanded','Coverage and reads'],['density','Coverage only']],o.mode==='density'?'density':'expanded','mode'),
+      S('Color by',[['strand','Strand'],['mapq','MAPQ']],o.colorBy??'strand','colorBy'),
+      S('Sort at center',[['none','None'],['base','Base'],['strand','Strand'],['mapq','MAPQ']],o.sortBy??'none','sortBy','none'),rule(),
+      h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Filters'),
+      check('Hide secondary reads',!!o.hideSecondary,v=>hk.set({hideSecondary:v||undefined})),check('Hide supplementary reads',!!o.hideSupplementary,v=>hk.set({hideSupplementary:v||undefined})),check('Show soft clips',!!o.softClips,v=>hk.set({softClips:v||undefined})));
+    const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));
+    kids.push(mrow(h('span','gb:text-ink gb:pl-6',undefined,'Minimum MAPQ'),mq),note('Unmapped, QC-fail and duplicate reads are never drawn.'));
+  }else if(type==='feature'){
+    kids.push(S('Display',[['expanded','Expanded'],['collapsed','Collapsed'],['density','Density']],o.mode??'expanded','mode'),note('Density replaces the rows above 5,000 features in view.'));
+  }else if(type==='signal'){
+    kids.push(S('Summary',[['mean','Mean'],['max','Max'],['min','Min']],o.summary??'mean','summary'),S('Style',[['bars','Bars'],['line','Line'],['points','Points']],o.style??'bars','style'));
+    const fixed=o.min!==undefined||o.max!==undefined,hi=()=>String(tv.options.max??top(tv));
+    const [a,abox]=field('Scale minimum',String(o.min??0),'56px',n=>{if(n!==undefined)hk.set({min:n});},()=>String(tv.options.min??0));
+    const [z,zbox]=field('Scale maximum',String(o.max??top(tv)),'56px',n=>{if(n!==undefined)hk.set({max:n});},hi);
+    const row=mrow(h('span','gb:pl-2',undefined,'Range'),h('div','gb:flex gb:items-center gb:gap-1',undefined,abox,h('span','gb:text-muted',undefined,'to'),zbox)),slot=h('div','');slot.append(...fixed?[row]:[]);
+    // Fixed writes the range the fields show; Auto deletes it.
+    kids.push(mrow('Scale',seg('Scale',[['auto','Auto'],['fixed','Fixed']],fixed?'fixed':'auto',v=>{
+      if(v==='auto'){slot.replaceChildren();hk.set({min:undefined,max:undefined});return;}
+      slot.replaceChildren(row);a.value=String(tv.options.min??0);z.value=hi();hk.set({min:Number(a.value),max:Number(z.value)});
+    })),slot);
+  }
+  kids.push(rule(),item('Move up',()=>hk.move(-1),['Alt','↑']),item('Move down',()=>hk.move(1),['Alt','↓']),item('Remove track',()=>hk.remove(),[],'danger'));
+  return h('div','ak-pop ak-sheet gb:p-1 gb:@narrow:w-[324px]',{role:'dialog','aria-label':`${tv.name} track menu`},h('span','ak-grab'),...kids);
+}

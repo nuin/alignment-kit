@@ -141,15 +141,15 @@ it('an empty region draws as empty data',async()=>{
 
 it('opens every release 1 format and reports its contigs',async()=>{
   const h=new TrackHost(),len=[{name:'chr1',length:40000},{name:'chr2',length:12000}];
-  expect(await h.open(local('reads.bam','reads.bam.csi'),{})).toEqual({contigs:['chr1','chr2'],lengths:len});
+  expect(await h.open(local('reads.bam','reads.bam.csi'),{})).toEqual({contigs:['chr1','chr2'],lengths:len,index:'CSI'});
   expect(await h.open(local('ref.2bit'),{})).toEqual({contigs:['chr1','chr2'],lengths:len});
   expect(await h.open(local('ref.fa.gz','ref.fa.gz.fai',{gzi:file('ref.fa.gz.gzi')}),{})).toEqual({contigs:['chr1','chr2'],lengths:len});
   expect(await h.open(local('signal.bw'),{})).toEqual({contigs:['chr1','chr2'],lengths:len});
   expect((await h.open(local('extra.bb'),{})).contigs).toEqual(['chr1','chr2']);
-  expect(await h.open(local('variants.vcf.gz','variants.vcf.gz.tbi'),{})).toEqual({contigs:['1','2'],lengths:[{name:'1',length:40000},{name:'2',length:12000}]});
-  expect(await h.open(local('genes.gff3.gz','genes.gff3.gz.tbi'),{})).toEqual({contigs:['chr1','chr2']});
+  expect(await h.open(local('variants.vcf.gz','variants.vcf.gz.tbi'),{})).toEqual({contigs:['1','2'],lengths:[{name:'1',length:40000},{name:'2',length:12000}],index:'tabix'});
+  expect(await h.open(local('genes.gff3.gz','genes.gff3.gz.tbi'),{})).toEqual({contigs:['chr1','chr2'],index:'tabix'});
   expect(await h.open(local('genes.gtf'),{})).toEqual({contigs:['chr1','chr2']});
-  expect(await h.open(local('bed3.bed.gz','bed3.bed.gz.tbi'),{})).toEqual({contigs:['chr1','chr2']});
+  expect(await h.open(local('bed3.bed.gz','bed3.bed.gz.tbi'),{})).toEqual({contigs:['chr1','chr2'],index:'tabix'});
   expect(await h.open(local('signal.bedgraph'),{})).toEqual({contigs:['chr1','chr2']});
 });
 it('fetches sequence, signal, feature and variant data',async()=>{
@@ -442,12 +442,23 @@ it('spawns from a factory, a URL, an inlined blob or the sibling file',()=>{
   vi.spyOn(URL,'createObjectURL').mockImplementation(()=>{created.push('blob');return 'blob:b';});
   spawnBrowserWorker();spawnBrowserWorker();expect(created).toEqual(['blob']);expect(made[4][0]).toBe('blob:b');expect(made[4][1]).toBeUndefined();
 });
+it('names the index type from the index bytes, never from the file name',async()=>{
+  const h=new TrackHost(),as=(n:string,from:string)=>new File([raw(from)],n);
+  expect((await h.open(tr({file:file('reads.bam'),index:as('x.csi','reads.bam.bai')}),{})).index).toBe('BAI');
+  expect((await h.open(tr({file:file('reads.bam'),index:as('x.bai','reads.bam.csi')}),{})).index).toBe('CSI');
+  expect((await h.open(tr({file:file('genes.gff3.gz'),index:as('x.csi','genes.gff3.gz.tbi')}),{})).index).toBe('tabix');
+  // No index, no type: a whole text file and a BigWig carry none.
+  expect((await h.open(tr({file:file('genes.gff3')}),{})).index).toBeUndefined();expect((await h.open(local('signal.bw'),{})).index).toBeUndefined();
+  // A BAI that cannot be read is no type, and the open still fails with its own error.
+  await expect(h.open(tr({file:file('reads.bam'),index:as('x.bai','chrom.sizes')}),{})).rejects.toBeDefined();
+});
+
 it('the worker script answers open, fetch, detail, cancel and close',async()=>{
   const out:{m:any;t?:Transferable[]}[]=[],me:any={postMessage:(m:any,t?:Transferable[])=>out.push({m,t})};
   vi.stubGlobal('self',me);vi.resetModules();const fresh=await import('../src/browser/host');await import('../src/browser-worker.js');await import('../src/browser/browser-worker.js');
   const send=async(data:any)=>{await me.onmessage({data});return out[out.length-1];},t=local('reads.bam','reads.bam.bai');
   expect(await send({kind:'policy',policy:{}})).toBeUndefined();
-  expect((await send({id:1,kind:'open',track:t})).m).toEqual({id:1,result:{contigs:['chr1','chr2'],lengths:[{name:'chr1',length:40000},{name:'chr2',length:12000}]}});
+  expect((await send({id:1,kind:'open',track:t})).m).toEqual({id:1,result:{contigs:['chr1','chr2'],lengths:[{name:'chr1',length:40000},{name:'chr2',length:12000}],index:'BAI'}});
   const f=await send({id:2,kind:'fetch',job:job(t.id,'chr1',5000,6000)});expect(f.m.result.batch.n).toBe(133);expect(f.t).toContain(f.m.result.cov.depth.buffer);expect(f.t).toContain(f.m.result.layout.mm.read.buffer);
   const b=f.m.result.batch,d=await send({id:3,kind:'detail',track:t.id,item:{start:b.start[0],end:b.end[0],key:readKey(b,0)}});expect(d.m.result.kind).toBe('alignment');
   expect(f.m.result.layout.mm.read).toHaveLength(0);
