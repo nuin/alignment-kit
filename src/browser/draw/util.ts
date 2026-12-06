@@ -8,9 +8,9 @@ export function rrect(x:number,y:number,w:number,h:number,r:number):number[]{
 /** The outline of a selected mark: 1.5 px in `selection`, 3 px radius, over `accentSoft`. */
 export const ring=(p:Painter,x:number,y:number,w:number,h:number,c:Colors)=>p.path(rrect(x,y,w,h,3),c.selection,c.accentSoft,1,1.5);
 const num=(n:number)=>String(+n.toPrecision(3));
-/** The value range of a track at its top left, on a `bg` plate. */
+/** The value range of a track at its top left, on a `bg` plate `textXs`+3 px high. */
 export function scaleLabel(p:Painter,lo:number,hi:number,c:Colors):void{
-  const s=`${num(lo)} to ${num(hi)}`,font=`11px ${c.font}`;
-  p.rect(0,0,Math.ceil(p.measure(s,font))+12,14,c.bg);p.text(s,6,11,{fill:c.muted,font});
+  const s=`${num(lo)} to ${num(hi)}`,z=c.textXs,font=`${z}px ${c.font}`;
+  p.rect(0,0,Math.ceil(p.measure(s,font))+12,z+3,c.bg);p.text(s,6,z,{fill:c.muted,font});
 }
 export const BASES=['','A','C','G','T','N'] as const;

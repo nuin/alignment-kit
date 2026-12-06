@@ -35,7 +35,9 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - `hash` is off by default. `hash: true` writes the view to the page address under the `gb` key, one browser per page, and the hash holds no URL or file name. `setLocus` accepts the name or ID of a loaded feature.
 - `src/tokens.json` is the one source of the family `--ak-*` tokens. `npm run sync:tokens` writes it into `src/style.css` and `src/browser/style.css`.
 - `tailwindcss` and `@tailwindcss/cli`, both `4.3.5`, are root dev dependencies and run at build time only. The package ships static CSS.
-- Demo at `/examples/browser/` (synthetic data), `npm run benchmark:genome-browser` and its gate results in `docs/performance.md`.
+- `size: 'large'` and `setSize(size)`: 12 to 19 px text, 32 px controls, a 184 px label column, default track heights 1.25 times the compact ones (30, 88, 245, 72 and 50 px) and a two-line footer legend. Canvas labels and base letters follow the text sizes. The default `compact` keeps the look of the UI spec, coarse pointers keep 44 px controls in both sizes, and the size is not part of the state.
+- The footer legend lists fixed keys for each track type and display mode, so panning and loading leave its items and their swatches in place. The pointer position keeps the width of the longest position of the contig in view.
+- Demo at `/examples/browser/` (synthetic data), `npm run benchmark:genome-browser` and its gate results in `docs/performance.md`. The demo uses `size: 'large'` and fills the window: a 48 px header that wraps below 480 px, and a Sample A track that takes the height the other tracks leave, again on each window resize.
 - Reference: `docs/reference/genome-browser.md`. Similarity screening against igv.js, jbrowse-components and seven `@gmod` readers: `docs/source-similarity-audit.md`.
 - First publish of `@nuin/genome-browser` is manual; see `docs/RELEASE.md`. `release.yml` does not publish it until the first-publish pull request adds it to the publish loop.
 

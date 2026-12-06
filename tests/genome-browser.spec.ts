@@ -32,6 +32,13 @@ const frames=(page:Page,n=3)=>page.evaluate(k=>new Promise<void>(r=>{const f=()=
 const more=(page:Page,n:number)=>page.evaluate(async k=>{for(let i=0;i<k;i++)await window.browserDemo.browser!.addTrack({url:'/browser/signal.bw',name:`Extra ${i+1}`});},n);
 
 test.describe('the demo page',()=>{
+  test('a host rule on .ak-browser after the stylesheet overrides the large text and control tokens',async({page})=>{
+    await open(page);
+    const get=()=>root(page).evaluate(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).getPropertyValue('--ak-control').trim()]);
+    expect(await get()).toEqual(['14px','32px']);
+    await page.addStyleTag({content:'.ak-browser{--ak-text-sm:13px;--ak-control:30px}'});
+    expect(await get()).toEqual(['13px','30px']);
+  });
   test('takes --ak-font from an ancestor and falls back to Alignment Sans',async({page})=>{
     await open(page);
     const font=()=>root(page).evaluate(e=>getComputedStyle(e).fontFamily);
@@ -139,7 +146,9 @@ test.describe('the demo page',()=>{
     expect(url).not.toContain('browser/signal.bw');expect(url).not.toContain('reads.bam');
     const p2=await context.newPage();await p2.bringToFront();await p2.goto(url);await settle(p2,4);
     expect(await locus(p2)).toEqual({contig:'chr1',start:30001,end:40000});
-    expect(await p2.evaluate(()=>window.browserDemo.browser!.getState())).toEqual(state);
+    // the demo fits Sample A to each window, so its height is the one value a new page may change
+    const fitted=(s:typeof state)=>({...s,tracks:s.tracks.map(t=>t.id==='sample-a'?{...t,height:0}:t)});
+    expect(fitted(await p2.evaluate(()=>window.browserDemo.browser!.getState()))).toEqual(fitted(state));
     // evaluate, not expect: a second page in the WebKit build seen here (2359) gets no animation frames, which expect polls on
     expect(await p2.evaluate(()=>{const t=document.querySelector('.ak-track[aria-label="Signal track"]');return !t||!t.checkVisibility();})).toBe(true);
     // no p2.close(): in the WebKit build seen here (2359) it hangs; the context closes both pages
@@ -213,6 +222,8 @@ test.describe('layout rules of UI spec section 6',()=>{
 
   test('a dialog sits 40 px under the top of the visible root',async({page})=>{
     await open(page,{win:1000,h:500});
+    // the demo fills the window, so 3 more tracks make the root taller than it and the page scrolls
+    await more(page,3);await settle(page,8);
     await page.getByRole('button',{name:'Export',exact:true}).click();
     const d=dialog(page,'Export figure');await expect(d).toBeVisible();await frames(page);
     const top=async()=>{const r=await box(root(page));return [(await box(d)).y,Math.max(r.y,0)+40] as const;};
@@ -265,7 +276,8 @@ test.describe('layout rules of UI spec section 6',()=>{
     }
   });
 
-  for(const [w,col,pan] of [[700,120,296],[1000,152,296],[1300,152,336]] as const)test(`at ${w} px the column is ${col} px and the detail panel is ${pan} px${w===700?' over the tracks':w===1000?' in flow':''}`,async({page})=>{
+  // the demo passes size 'large': its column is 184 px at 768 px and wider, and 120 px from 560 to 767 px as in compact
+  for(const [w,col,pan] of [[700,120,296],[1000,184,296],[1300,184,336]] as const)test(`at ${w} px the column is ${col} px and the detail panel is ${pan} px${w===700?' over the tracks':w===1000?' in flow':''}`,async({page})=>{
     await open(page,{w,h:900});
     expect(Math.round((await box(track(page,'Genes').locator('.ak-label'))).width)).toBe(col);
     const b0=await box(track(page,'Genes').locator('.ak-body'));
@@ -325,6 +337,71 @@ test.describe('layout rules of UI spec section 6',()=>{
       await page.getByRole('button',{name:btn,exact:true}).first().click();await expect(dialog(page,name)).toBeVisible();
       expect(await scan(),name).toEqual([]);await page.keyboard.press('Escape');
     }
+  });
+});
+
+test.describe('the full-window demo',()=>{
+  const fill=(page:Page)=>page.evaluate(()=>{
+    const r=document.querySelector('.ak-browser')!.getBoundingClientRect(),d=document.documentElement;
+    return {scrollY:d.scrollHeight-d.clientHeight,scrollX:d.scrollWidth-d.clientWidth,gap:d.clientHeight-r.bottom,left:r.left,right:d.clientWidth-r.right,top:r.top};
+  });
+  for(const [w,h] of [[1920,1080],[1280,720]] as const)test(`at ${w}x${h} the browser fills the window with no page scroll`,async({page})=>{
+    await open(page,{win:w,h});
+    const m=await fill(page);
+    expect(m.scrollY).toBeLessThanOrEqual(0);expect(m.scrollX).toBeLessThanOrEqual(0);
+    expect(m.gap).toBeGreaterThanOrEqual(0);expect(m.gap).toBeLessThanOrEqual(16);
+    expect([m.left,m.right]).toEqual([8,8]);expect(m.top).toBeLessThanOrEqual(56);
+    await expect(page.getByText('Synthetic data.')).toBeVisible();
+  });
+  test('at 1920x1080 the text is 14 px, controls are 32 px and Sample A draws 10 px read rows',async({page})=>{
+    await open(page,{win:1920,h:1080});
+    await expect(root(page)).toHaveAttribute('data-size','large');
+    expect(await root(page).evaluate(e=>getComputedStyle(e).fontSize)).toBe('14px');
+    for(const n of ['Zoom out','Zoom in','Tracks','Export','Share'])expect((await box(page.getByRole('button',{name:n,exact:true}))).height,n).toBe(32);
+    expect(Math.round((await box(track(page,'Genes').locator('.ak-label'))).width)).toBe(184);
+    // the boxes of the last drawing of Sample A, read from the browser's private track list
+    const hits=await page.evaluate(()=>{const tv=(window.browserDemo.browser as unknown as {tracks:{name:string;hits:{h:number}[]}[]}).tracks.find(t=>t.name==='Sample A')!;return {n:tv.hits.length,h:[...new Set(tv.hits.map(x=>x.h))]};});
+    expect(hits.n).toBeGreaterThan(20);expect(hits.h).toEqual([10]);
+  });
+  test('Sample A takes the height a window resize leaves',async({page})=>{
+    await open(page,{win:1280,h:720});
+    const h0=(await box(track(page,'Sample A').locator('.ak-body'))).height;
+    await page.setViewportSize({width:1280,height:900});await frames(page,4);
+    await expect.poll(async()=>(await box(track(page,'Sample A').locator('.ak-body'))).height).toBe(h0+180);
+    const m=await fill(page);expect(m.scrollY).toBeLessThanOrEqual(0);expect(m.gap).toBeGreaterThanOrEqual(0);expect(m.gap).toBeLessThanOrEqual(16);
+  });
+  // toBeVisible passes for text an ancestor's overflow cuts, so the text box is compared with each clipping ancestor; below 480 px the header wraps
+  for(const w of [400,1280,1920])test(`at ${w} px "Synthetic data." shows whole and the file list stays on screen`,async({page})=>{
+    await open(page,{win:w,h:800});
+    await expect(page.getByText('Synthetic data.',{exact:true})).toBeVisible();
+    const m=await page.evaluate(()=>{
+      const t=[...document.querySelectorAll('.head *')].find(e=>e.textContent==='Synthetic data.')!,g=document.createRange();g.selectNodeContents(t);const r=g.getBoundingClientRect();
+      let cut=false;for(let p=t.parentElement;p;p=p.parentElement){const q=p.getBoundingClientRect();if(getComputedStyle(p).overflowX!=='visible'&&(r.left<q.left-0.5||r.right>q.right+0.5))cut=true;}
+      const d=document.documentElement,h=document.querySelector('.head')!;
+      return {cut,w:r.width,right:r.right,win:d.clientWidth,head:h.scrollWidth-h.clientWidth,page:d.scrollWidth-d.clientWidth};
+    });
+    expect(m.cut).toBe(false);expect(m.w).toBeGreaterThan(60);expect(m.right).toBeLessThanOrEqual(m.win);expect(m.head).toBeLessThanOrEqual(0);expect(m.page).toBeLessThanOrEqual(0);
+    await page.locator('.files-box summary').click();
+    const f=await box(page.locator('.files'));expect(f.x).toBeGreaterThanOrEqual(0);expect(f.x+f.width).toBeLessThanOrEqual(w);
+  });
+  // large mode gives the legend two lines, so no item is left out at 1280 px
+  for(const [w,h] of [[1920,1080],[1280,720]] as const)test(`at ${w}x${h} every legend item shows`,async({page})=>{
+    await open(page,{win:w,h});
+    const m=await page.locator('.ak-legend').evaluate(e=>{const r=e.getBoundingClientRect();return {n:e.children.length,cut:[...e.children].filter(c=>{const q=c.getBoundingClientRect();return q.bottom>r.bottom+0.5||q.right>r.right+0.5;}).map(c=>c.textContent)};});
+    expect(m.n).toBeGreaterThan(10);expect(m.cut).toEqual([]);
+  });
+  // the pointer position keeps the box of chr1:40,000, so neither a short position, a long one nor pointerleave moves the legend
+  test('the legend keeps its width with the pointer over Sample A at 2 and 4 digit positions and after pointerleave',async({page})=>{
+    await open(page,{win:1920,h:1080});
+    const pos=page.locator('[data-pos]'),w=()=>page.locator('.ak-legend').evaluate(e=>e.getBoundingClientRect().width);
+    const w0=await w(),p0=(await box(pos)).width,b=await box(track(page,'Sample A').locator('.ak-body'));
+    expect(p0).toBeGreaterThan(40);
+    for(const [x,re] of [[b.x+3,/^chr1:\d{1,2}$/],[b.x+b.width-3,/^chr1:5,\d{3}$/]] as const){
+      await page.mouse.move(x,b.y+b.height/2);await expect(pos).toHaveText(re);
+      expect(await w()).toBe(w0);expect((await box(pos)).width).toBe(p0);
+    }
+    await page.mouse.move(b.x+b.width/2,4);await expect(pos).toHaveText('');
+    expect(await w()).toBe(w0);expect((await box(pos)).width).toBe(p0);
   });
 });
 

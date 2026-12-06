@@ -9,7 +9,10 @@ import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from '.
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
-const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40};
+/** Default data heights by type: compact, then large (1.25 times, in whole px). */
+const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40},HEIGHT_LG:Record<TrackType,number>={sequence:30,feature:88,alignment:245,signal:72,variant:50};
+/** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. Coverage alone colors its mismatch columns by base. */
+const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['fwd','rev','bases','mismatch','insertion','deletion','softclip'],['bases']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
 const SWATCH:Record<TrackType,string>={sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
 const FORMAT:Record<Format,string>={bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
 /** What a track holds, for its messages: `Loading reads`, `No features in <locus>`. */
@@ -57,13 +60,15 @@ export class TrackView{
   forced=false;
   /** The view an alignment result came back for with `zoom` set. */
   capped?:string;
-  legend:LegendKey[]=[];
+  /** The legend keys of the footer, from the type and the display mode alone: the drawing in view, the loading and an error leave them as they are. */
+  get legend():LegendKey[]{return this.type?KEYS[this.type][this.options.mode==='density'?1:0]:[];}
   /** The data of the last drawing, for the export figure; absent when the track drew a message or nothing. */
   last?:TrackData;
   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
   private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';private cp?:Copier;
-  constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks){
-    this.options={...options};this.type=t?.type;this.height=clamp(options.height??(t?HEIGHT[t.type]:80));
+  /** `large` picks the default height of `size: 'large'` for a track with no `height`. */
+  constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
+    this.options={...options};this.type=t?.type;this.height=clamp(options.height??(t?(large?HEIGHT_LG:HEIGHT)[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
     // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.
@@ -143,7 +148,7 @@ export class TrackView{
   }
   /** Puts the track in its error state: the row of UI spec section 4 in place of the data. `contig` is the contig in view, for the title of a contig error; `file` the file name, for the title of a format error. */
   setError(e:BrowserTrackError,contig:string,file:string):void{
-    this.clearError();this.err=e;this.setLoading(false);this.setMessage();this.setTruncated();this.setHidden(0);this.legend=[];
+    this.clearError();this.err=e;this.setLoading(false);this.setMessage();this.setTruncated();this.setHidden(0);
     const nl=e.fix.indexOf('\n'),fix=nl<0?e.fix:e.fix.slice(0,nl),cmd=nl<0?'':e.fix.slice(nl+1),status=h('span','ak-sr',{role:'status'});
     const title=TITLE[e.code]+(e.code==='contig'?contig:e.code==='format'?file:'');
     const acts:HTMLElement[]=[];
@@ -173,10 +178,10 @@ export class TrackView{
     this.dispose();if(!this.err)return;this.err=this.errFor=undefined;this.alert?.remove();this.alert=undefined;this.canvas.hidden=false;this.el.style.setProperty('--h',this.height+'px');this.body.removeAttribute('data-auto');
     this.el.setAttribute('aria-label',`${this.name} track`);this.setSub();
   }
-  /** Draws `d` for the window `v`, or clears the canvas without data, and keeps the legend keys and the hidden row count of the drawing. */
+  /** Draws `d` for the window `v`, or clears the canvas without data, and keeps the hits and the hidden row count of the drawing. */
   draw(d:TrackData|undefined,v:ViewWindow,c:Colors):void{
     const ctx=prepareCanvas(this.canvas,v.width,this.height);this.last=d;
-    if(!d){this.legend=[];this.hits=[];this.setHidden(0);return;}
-    const r=drawTrack(new CanvasPainter(ctx),d,v,this.height,{...this.options,selected:this.selected},c);this.legend=r.legend;this.hits=r.hits;this.setHidden(r.hidden);
+    if(!d){this.hits=[];this.setHidden(0);return;}
+    const r=drawTrack(new CanvasPainter(ctx),d,v,this.height,{...this.options,selected:this.selected},c);this.hits=r.hits;this.setHidden(r.hidden);
   }
 }

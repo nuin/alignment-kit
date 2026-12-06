@@ -95,7 +95,7 @@ export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
   const pop={'aria-haspopup':'dialog','aria-expanded':'false'};
   const id=`ak-locus-${++uid}`,input=h('input','',{'aria-label':'Locus or feature name',spellcheck:'false',autocomplete:'off','aria-describedby':id}) as HTMLInputElement,chip=h('span','ak-chip',{title:'Width of the view'});
   const note=h('span','gb:absolute gb:left-0 gb:top-full gb:mt-1 gb:z-10 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-danger gb:whitespace-nowrap',{id,'aria-live':'polite',hidden:true});
-  const field=h('div','gb:relative gb:w-[316px] gb:@max-narrow:w-auto gb:@max-narrow:flex-1',undefined,
+  const field=h('div','gb:relative gb:min-w-0 gb:w-[316px] gb:@max-narrow:w-auto gb:@max-narrow:flex-1',undefined,
     h('label','ak-field gb:w-full',undefined,h('span','gb:text-muted',undefined,icon('search',14)),input,chip,h('span','gb:@max-mid:hidden',undefined,kbd('/'))),note);
   const out=btn('ak-btn','Zoom out','minus',undefined,{'data-icon':true}),inn=btn('ak-btn','Zoom in','plus',undefined,{'data-icon':true});
   const tracks=btn('ak-btn','Tracks','layers','Tracks',pop),exp=btn('ak-btn gb:@max-narrow:hidden','Export','export','Export',pop),share=btn('ak-btn gb:@max-narrow:hidden','Share','link','Share',pop);

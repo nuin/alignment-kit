@@ -69,7 +69,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
       const row=Math.floor(key/65536),X=key-row*65536,one=(m&(m-1))===0;
       if(one){p.rect(X,y(row),1,px,c.base[BASES[31-Math.clz32(m)] as 'A']);used.add('bases');}else{p.rect(X,y(row),1,px,c.mismatch);used.add('mismatch');}
     }
-    const dm=L.del,font=`11px ${c.font}`;
+    const dm=L.del,font=`${c.textXs}px ${c.font}`;
     for(let j=0;j<dm.read.length;j++){
       const k=dm.read[j];if(!show(k))continue;const xa=x(dm.pos[j]),w=dm.len[j]*s;if(xa+w<0||xa>W)continue;
       const yy=y(L.row[k]),lh=Math.min(2,px);
