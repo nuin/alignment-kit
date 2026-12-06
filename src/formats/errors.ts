@@ -8,6 +8,7 @@ export const abortError=():Error=>new DOMException('The operation was aborted.',
 export const FIX={
   cors:'Send these headers from the file host: Access-Control-Allow-Origin, Access-Control-Allow-Headers: Range, Access-Control-Expose-Headers: Content-Range, Content-Length.',
   noRange:'Enable byte ranges on the host (Accept-Ranges: bytes and 206 answers), or serve a file under 64 MiB.',
+  tooLarge:'Request a smaller region or split the read.',
   redirect:'Use the final URL instead of the redirecting one.',
   http:(status:number,url:string)=>`The server answered ${status} for ${url}. Check the URL and the access rights.`
 };

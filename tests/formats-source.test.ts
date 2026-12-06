@@ -122,6 +122,44 @@ describe('byte source',()=>{
     expect(r.key).toBe('https://h.test/a.bin?sig=1');await r.read(0,3);expect(fx.mock.calls[0][0]).toBe('https://h.test/a.bin?sig=1');
   });
 });
+describe('hostile and broken hosts',()=>{
+  it('rejects a 206 whose Content-Range starts at the wrong offset',async()=>{
+    const f=data(3*P);vi.stubGlobal('fetch',vi.fn(async()=>new Response(f.slice(P,2*P) as BodyInit,{status:206,headers:{'Content-Range':`bytes ${P}-${2*P-1}/${3*P}`}})));
+    const r=open('https://h.test/a.bin'),e=await r.read(0,10).catch(x=>x);
+    expect(e).toBeInstanceOf(BrowserTrackError);expect(e.code).toBe('no-range');
+  });
+  it('rejects a 206 body larger than the requested range',async()=>{
+    const cancel=vi.fn();
+    vi.stubGlobal('fetch',vi.fn(async()=>({status:206,ok:true,type:'basic',headers:new Headers({'content-length':String(3*P)}),body:{cancel}})));
+    const a=await open('https://h.test/a.bin').read(0,10).catch(x=>x);expect(a.code).toBe('no-range');expect(cancel).toHaveBeenCalled();
+    const c2=vi.fn();let sent=0;
+    const body=new ReadableStream<Uint8Array>({pull(c){sent++;c.enqueue(new Uint8Array(P));},cancel:c2});
+    vi.stubGlobal('fetch',vi.fn(async()=>new Response(body,{status:206})));
+    const b=await open('https://h.test/b.bin').read(0,10).catch(x=>x);expect(b.code).toBe('no-range');expect(c2).toHaveBeenCalled();expect(sent).toBeLessThanOrEqual(3);
+  });
+  it('rejects a read above the per-query cap before fetching',async()=>{
+    const fx=rangeHost(data(100));vi.stubGlobal('fetch',fx);const r=open('https://h.test/a.bin');
+    const e=await r.read(0,2**40).catch(x=>x);expect(e).toBeInstanceOf(BrowserTrackError);expect(e.code).toBe('too-large');expect(fx).not.toHaveBeenCalled();
+  });
+  it('clamps a long read on an unknown-size source to the file length',async()=>{
+    const f=data(100),fx=rangeHost(f);vi.stubGlobal('fetch',fx);const r=open('https://h.test/a.bin');
+    const out=await r.read(0,200*1048576);
+    expect(out).toEqual(f);expect(out.buffer.byteLength).toBe(100);expect(fx).toHaveBeenCalledTimes(1);
+  });
+  it('does not let cached pages share one buffer',async()=>{
+    const pages=new PageCache(),fx=rangeHost(data(3*P));vi.stubGlobal('fetch',fx);
+    await open('https://h.test/a.bin',{pages}).read(0,3*P);
+    const bs=[0,1,2].map(i=>pages.get('https://h.test/a.bin\0'+i)!.buffer);
+    expect(new Set(bs).size).toBe(3);for(const b of bs)expect(b.byteLength).toBe(P);
+  });
+  it('keeps the first full 200 body when two runs both get a 200',async()=>{
+    const A=data(3*P),B=A.map(v=>v^255);let n=0;
+    vi.stubGlobal('fetch',vi.fn(async()=>new Response((n++?B:A) as BodyInit,{status:200})));
+    const r=open('https://h.test/a.bin');
+    const [x,y]=await Promise.all([r.read(0,1),r.read(2*P,2*P+1)]);
+    expect(x[0]).toBe(A[0]);expect(y[0]).toBe(A[2*P]);
+  });
+});
 describe('caches and limits',()=>{
   it('Lru drops oversize values and tracks bytes',()=>{
     const l=new Lru<Uint8Array>(10,v=>v.length);l.set('a',new Uint8Array(6));l.set('b',new Uint8Array(6));

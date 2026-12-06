@@ -1,6 +1,6 @@
 import {resolveUrl} from '../genome/source';
 import {abortError,BrowserTrackError,FIX,isAbort} from './errors';
-import {BLOCK_CACHE,PAGE,PAGE_CACHE,PLAIN_CAP} from './limits';
+import {BLOCK_CACHE,PAGE,PAGE_CACHE,PLAIN_CAP,QUERY_BYTES} from './limits';
 import {Lru} from './lru';
 export type Input=string|URL|Blob|ArrayBuffer|Uint8Array;
 export interface FetchPolicy{fetchInit?:RequestInit;allowOrigins?:string[];pageOrigin?:string}
@@ -27,12 +27,12 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
   const inflight=new Map<number,Run>();
   const page=(i:number)=>full?full.subarray(i*PAGE,(i+1)*PAGE):undefined;
   const noRange=()=>new BrowserTrackError('no-range',`The server ignored the Range request for ${url} and the file is above 64 MiB.`,FIX.noRange);
-  async function body(r:Response):Promise<Uint8Array>{
+  async function body(r:Response,cap:number):Promise<Uint8Array>{
     const cl=r.headers.get('content-length');
-    if(cl!==null&&+cl>PLAIN_CAP){await r.body?.cancel();throw noRange();}
-    if(!r.body)return new Uint8Array(await r.arrayBuffer());
+    if(cl!==null&&+cl>cap){await r.body?.cancel();throw noRange();}
+    if(!r.body){const a=new Uint8Array(await r.arrayBuffer());if(a.length>cap)throw noRange();return a;}
     const rd=r.body.getReader(),ch:Uint8Array[]=[];let n=0;
-    for(;;){const {done,value}=await rd.read();if(done)break;n+=value.length;if(n>PLAIN_CAP){await rd.cancel();throw noRange();}ch.push(value);}
+    for(;;){const {done,value}=await rd.read();if(done)break;n+=value.length;if(n>cap){await rd.cancel();throw noRange();}ch.push(value);}
     const out=new Uint8Array(n);let p=0;for(const c of ch){out.set(c,p);p+=c.length;}return out;
   }
   async function fetchRun(first:number,last:number,signal:AbortSignal):Promise<Map<number,Uint8Array>>{
@@ -45,13 +45,14 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
     if(r.status===416){total=0;return out;}
     if(!r.ok)throw new BrowserTrackError('http',`Request failed (${r.status}): ${url}`,FIX.http(r.status,url));
     if(r.status===200){
-      full=await body(r);total=full.length;
+      const f=await body(r,PLAIN_CAP);full??=f;total=full.length;
       for(let i=first;i<=last;i++)out.set(i,page(i)!);return out;
     }
-    const b=new Uint8Array(await r.arrayBuffer()),m=/\/(\d+)\s*$/.exec(r.headers.get('content-range')||'');
+    const b=await body(r,(last-first+1)*PAGE),cr=r.headers.get('content-range')||'',st=/bytes\s+(\d+)-/.exec(cr),m=/\/(\d+)\s*$/.exec(cr);
+    if(st&&+st[1]!==first*PAGE)throw noRange();
     if(m)total=+m[1];
     for(let i=first;i<=last;i++){
-      const p=b.subarray((i-first)*PAGE,(i-first+1)*PAGE);out.set(i,p);
+      const p=b.slice((i-first)*PAGE,(i-first+1)*PAGE);out.set(i,p);
       if(p.length)cache.set(ck(i),p);
       if(p.length<PAGE&&total===undefined)total=i*PAGE+p.length;
     }
@@ -67,6 +68,7 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
   async function read(s:number,e:number,signal?:AbortSignal):Promise<Uint8Array>{
     if(signal?.aborted)throw abortError();
     if(total!==undefined)e=Math.min(e,total);
+    if(e-s>QUERY_BYTES)throw new BrowserTrackError('too-large',`A read of ${e-s} bytes exceeds the ${QUERY_BYTES} byte query cap for ${url}.`,FIX.tooLarge);
     if(e<=s)return EMPTY;
     const a=Math.floor(s/PAGE),z=Math.floor((e-1)/PAGE),got=new Map<number,Uint8Array>(),waits=new Set<Run>();
     let miss:number[]=[];
@@ -93,8 +95,10 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
         for(const r of rs){if(--r.waiters===0){for(const i of r.pages)if(inflight.get(i)===r)inflight.delete(i);r.ctrl.abort();}}
       }
     }
-    const out=new Uint8Array(e-s);let n=0;
-    for(let i=a;i<=z;i++){
+    if(total!==undefined)e=Math.min(e,total);
+    if(e<=s)return EMPTY;
+    const out=new Uint8Array(e-s),z2=Math.floor((e-1)/PAGE);let n=0;
+    for(let i=a;i<=z2;i++){
       const p=got.get(i)??page(i)??cache.get(ck(i))??EMPTY,lo=Math.max(s,i*PAGE)-i*PAGE,hi=Math.min(e,(i+1)*PAGE)-i*PAGE;
       const part=p.subarray(Math.min(lo,p.length),Math.min(hi,p.length));out.set(part,i*PAGE+lo-s);n=i*PAGE+lo-s+part.length;
       if(part.length<hi-lo)break;
