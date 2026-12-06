@@ -37,7 +37,8 @@ export class IndexedFasta{
     const z0=await this.gz(o.signal);
     let raw:Uint8Array;
     // The query budget was charged per base above; the byte span is bounded by the check above, so the span gets a budget of exactly its size.
-    if(z0){const e=locate(z0.g,a);raw=await z0.b.span(e.c,a-e.u,z-a,{signal:o.signal,budget:{bytes:z-a,records:0,truncated:false},progress:o.progress});}else{o.progress?.plan(z-a);raw=await this.r.read(a,z,o.signal);o.progress?.got(raw.length);}
+    // The plan of a bgzip read runs from the first block to the start of the block after the last one (the file size after the final block).
+    if(z0){const e=locate(z0.g,a);if(o.progress)o.progress.plan((z0.g[z0.g.indexOf(locate(z0.g,z-1))+1]?.c??await this.r.size(o.signal))-e.c);raw=await z0.b.span(e.c,a-e.u,z-a,{signal:o.signal,budget:{bytes:z-a,records:0,truncated:false},progress:o.progress});}else{o.progress?.plan(z-a);raw=await this.r.read(a,z,o.signal);o.progress?.got(raw.length);}
     const out=new Uint8Array(raw.length);let n=0;for(const x of raw)if(x!==10&&x!==13)out[n++]=x;
     return dec.decode(out.subarray(0,n));
   }

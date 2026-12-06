@@ -43,6 +43,8 @@ export class TrackView{
   shown=true;
   /** No contig of the file is a contig of the assembly. `errFor` is the contig the shown contig error names. */
   nomap=false;errFor?:string;
+  /** The file name of a track that could not be placed, when its input names one. */
+  file?:string;
   /** `Load anyway` was pressed and the view has not been back inside the visibility window. */
   forced=false;
   /** The view an alignment result came back for with `zoom` set. */
@@ -70,7 +72,7 @@ export class TrackView{
     const end=()=>{from=undefined;tag?.remove();tag=undefined;};
     e.addEventListener('pointerdown',ev=>{from={y:ev.clientY,h:this.height};try{e.setPointerCapture?.(ev.pointerId);}catch{/* no capture for a synthetic pointer */}ev.preventDefault();});
     e.addEventListener('pointermove',ev=>{
-      if(!from)return;this.height=clamp(from.h+ev.clientY-from.y);this.el.style.setProperty('--h',this.height+'px');
+      if(!from)return;this.height=clamp(from.h+ev.clientY-from.y);if(!this.err)this.el.style.setProperty('--h',this.height+'px');
       if(!tag)e.append(tag=h('span','gb:absolute gb:right-1 gb:bottom-[7px] gb:bg-accent gb:text-on-accent gb:rounded-sm gb:px-1.5 gb:text-xs'));
       tag.textContent=`${this.height} px`;this.hk.resized(this);
     });
@@ -83,7 +85,7 @@ export class TrackView{
   }
   /** Shows or hides the loading state. The bar is determinate while `total` is known. The skeleton and the pill show only while the track has nothing to draw. */
   setLoading(on:boolean):void{
-    const [read,total]=this.opening?[0,0]:this.progress;
+    const [read,total]=this.progress;
     if(!on){this.bar?.remove();this.bar=undefined;this.skel?.forEach(x=>x.remove());this.skel=undefined;return;}
     if(!this.bar)this.body.append(this.bar=h('div','ak-bar gb:absolute gb:inset-x-0 gb:top-0',{role:'progressbar','aria-valuemin':0,'aria-valuemax':100,'aria-label':`${this.name} loading`},h('i','')));
     const i=this.bar.firstElementChild as HTMLElement,pc=total>0?Math.round(Math.min(1,read/total)*100):-1;
@@ -94,10 +96,10 @@ export class TrackView{
     if(!bare&&this.skel){this.skel.forEach(x=>x.remove());this.skel=undefined;}
     this.setSub();
   }
-  /** A message over the data area: a line in ink, a line of detail and a button. Nothing removes it. */
+  /** A message over the data area: muted text alone, or a line in ink with a line of detail and a button. Nothing removes it. */
   setMessage(text?:string,detail='',button?:[string,()=>void]):void{
     const k=text===undefined?'':[text,detail,button?.[0]].join('\0');if(k===this.msgKey)return;this.msgKey=k;this.msg?.remove();this.msg=undefined;if(text===undefined)return;
-    this.msg=h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),...(detail||button?[h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,detail)]:[]),...(button?[sm(...button)]:[]));
+    this.msg=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,detail),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,text);
     this.body.append(this.msg);
   }
   /** The truncation note for `n` records drawn; `zoomIn` runs from its button. */
@@ -123,10 +125,11 @@ export class TrackView{
       // Each word is a span, so the box wraps between words only.
       const code=h('code','',{tabindex:0}),label=h('span','gb:@max-narrow:hidden',undefined,'Copy'),copy=h('button','ak-btn gb:text-muted',{type:'button','data-size':'sm','aria-label':'Copy command'},icon('copy',12),label);
       cmd.split('\n').forEach((l,i)=>{if(i)code.append('\n');l.split(' ').forEach((w,j)=>{if(j)code.append(' ');code.append(h('span','',undefined,w));});});
+      // `Copied` shows once the write settles; without a clipboard, or when the write is refused, the command is selected for the keyboard.
+      const manual=()=>{getSelection?.()?.selectAllChildren(code);status.textContent='Press Ctrl+C or Cmd+C to copy.';};
       copy.addEventListener('click',()=>{
-        const c=typeof navigator!=='undefined'?navigator.clipboard:undefined;
-        if(!c){getSelection?.()?.selectAllChildren(code);status.textContent='Press Ctrl+C or Cmd+C to copy.';return;}
-        void c.writeText(cmd).catch(()=>{});label.textContent=status.textContent='Copied';setTimeout(()=>{label.textContent='Copy';status.textContent='';},2000);
+        const c=typeof navigator!=='undefined'?navigator.clipboard:undefined;if(!c){manual();return;}
+        c.writeText(cmd).then(()=>{label.textContent=status.textContent='Copied';setTimeout(()=>{label.textContent='Copy';status.textContent='';},2000);},manual);
       });
       acts.push(h('div','ak-cmd gb:flex-1',undefined,code,copy));
     }
@@ -137,11 +140,12 @@ export class TrackView{
         h('p','gb:flex gb:flex-wrap gb:items-center gb:gap-x-2 gb:gap-y-0.5 gb:min-h-[20px]',undefined,h('span','gb:semibold',{'data-title':true},title),h('span','ak-chip',{'data-tone':'danger'},e.code),h('span','gb:min-w-0',{'data-message':true},e.message)),
         h('p','gb:text-muted',{'data-fix':true},fix),
         ...(acts.length?[h('div','gb:flex gb:items-start gb:gap-2 gb:min-w-0 gb:@max-narrow:flex-col gb:@max-narrow:items-stretch',undefined,...acts)]:[]),status));
-    this.canvas.hidden=true;this.body.setAttribute('data-auto','');this.body.append(this.alert);
+    // The error body is 80 px and grows when its text wraps (UI spec section 4).
+    this.canvas.hidden=true;this.el.style.setProperty('--h','80px');this.body.setAttribute('data-auto','');this.body.append(this.alert);
     this.el.setAttribute('aria-label',`${this.name} track, error ${e.code}`);this.setSub();
   }
   clearError():void{
-    if(!this.err)return;this.err=this.errFor=undefined;this.alert?.remove();this.alert=undefined;this.canvas.hidden=false;this.body.removeAttribute('data-auto');
+    if(!this.err)return;this.err=this.errFor=undefined;this.alert?.remove();this.alert=undefined;this.canvas.hidden=false;this.el.style.setProperty('--h',this.height+'px');this.body.removeAttribute('data-auto');
     this.el.setAttribute('aria-label',`${this.name} track`);this.setSub();
   }
   /** Draws `d` for the window `v`, or clears the canvas without data, and keeps the legend keys and the hidden row count of the drawing. */

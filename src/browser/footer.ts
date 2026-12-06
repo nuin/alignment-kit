@@ -2,11 +2,13 @@ import {prepareCanvas} from '../canvas';
 import type {Colors} from './colors';
 import {h} from './dom';
 import {CanvasPainter,drawGlyph,type LegendKey} from './painter';
-const LABEL:Record<LegendKey,string>={cds:'CDS',utr:'UTR',density:'per bin',fwd:'forward',rev:'reverse',bases:'mismatch by base',mismatch:'mismatch',insertion:'insertion',deletion:'deletion',softclip:'soft clip','signal-pos':'signal','signal-neg':'below zero',snv:'SNV',mnv:'MNV',ins:'insertion',del:'deletion',sv:'SV',bnd:'BND'};
+const LABEL:Record<LegendKey,string>={cds:'CDS',utr:'UTR',density:'per bin',fwd:'forward',rev:'reverse',bases:'mismatch by base',mismatch:'mismatch',insertion:'insertion',deletion:'deletion',softclip:'soft clip','signal-pos':'mean signal','signal-neg':'below zero',snv:'SNV',mnv:'MNV',ins:'insertion',del:'deletion',sv:'SV',bnd:'BND'};
 /** The legend keys of one track, under its name. */
 export interface LegendGroup{name:string;keys:LegendKey[];
   /** What the density of this track counts: `features` or `records`. */
-  unit?:string}
+  unit?:string;
+  /** The summary a signal track draws: `mean`, `max` or `min`. */
+  how?:string}
 export interface Footer{el:HTMLElement;
   /** Shows the groups in order. A key is listed once, under the first track that drew it. */
   legend(groups:LegendGroup[],c:Colors):void;
@@ -22,7 +24,7 @@ export function footer():Footer{
   return {el,pos:t=>{pos.textContent=t;},scale:t=>{scale.textContent=t;},
     legend(groups,c){
       const seen=new Set<LegendKey>(),items:[LegendKey,string,string][]=[];
-      for(const g of groups){let first=true;for(const k of g.keys){if(seen.has(k))continue;seen.add(k);items.push([k,first?g.name:'',k==='density'?`${g.unit??'items'} per bin`:LABEL[k]]);first=false;}}
+      for(const g of groups){let first=true;for(const k of g.keys){if(seen.has(k))continue;seen.add(k);items.push([k,first?g.name:'',k==='density'?`${g.unit??'items'} per bin`:k==='signal-pos'&&g.how?`${g.how} signal`:LABEL[k]]);first=false;}}
       const sig=JSON.stringify([items,c]);if(sig===last)return;last=sig;
       leg.replaceChildren(...items.map(([k,name,label])=>{
         const cv=h('canvas','',{'aria-hidden':'true'}) as HTMLCanvasElement,ctx=prepareCanvas(cv,16,16);

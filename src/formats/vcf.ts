@@ -1,6 +1,6 @@
 import {vcfSpan} from '../genome/tabix';
 import {once} from './once';
-import {TabixFile} from './tabix-file';
+import {TabixFile,type TabixOptions} from './tabix-file';
 import type {Input,OpenOptions} from './source';
 import type {Contig,QueryOptions} from './types';
 export type VariantClass='snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
@@ -32,7 +32,7 @@ function head(ls:string[]):VcfHeader{
 /** VCF reader over a bgzip file with a .tbi or .csi index, or a whole plain or gzip file. Values show as given; nothing is classified beyond the variant shape. */
 export class VcfReader{
   private f:TabixFile;readonly header:(sig?:AbortSignal)=>Promise<VcfHeader>;
-  constructor(data:Input,index?:Input,o:OpenOptions={}){this.f=new TabixFile(data,index,{...o,format:'vcf'});this.header=once(()=>this.f.meta().then(head));}
+  constructor(data:Input,index?:Input,o:Omit<TabixOptions,'format'>={}){this.f=new TabixFile(data,index,{...o,format:'vcf'});this.header=once(()=>this.f.meta().then(head));}
   /** `##contig` lines that carry a length, in header order. A contig without a length, or a file without `##contig` lines, is left out: see `names`. */
   async contigs(sig?:AbortSignal):Promise<Contig[]>{return (await this.header(sig)).contigs.filter((c):c is Contig=>c.length!==undefined);}
   /** Contig names from the index, or in file order from an unindexed file. */

@@ -603,8 +603,12 @@ it('a fetch reports the bytes read against the bytes its index chunks span',asyn
   expect(last[1]).toBeGreaterThan(100000);expect(last[0]).toBe(last[1]);expect(a.p.some(([r,n])=>r>0&&r<n)).toBe(true);
   // A warm window counts cache hits, so it reaches the same total.
   const b=await run(bam,job(bam.id,'chr1',0,40000));expect(b.p[b.p.length-1]).toEqual(last);
-  // A whole file held in memory plans nothing: the total stays unknown (0).
-  const bed=local('bed3.bed'),c=await run(bed,job(bed.id,'chr1',0,1000));expect(c.p.every(([,n])=>n===0)).toBe(true);
+  // A text file without an index loads whole during open: the total is the file size. A fetch after it reports the file as read.
+  const bed=local('bed3.bed'),size=raw('bed3.bed').length,op:number[][]=[];await h.open(bed,{},(r,n)=>op.push([r,n]));expect(op).toEqual([[0,size],[size,size]]);
+  const c:number[][]=[];await h.fetch(job(bed.id,'chr1',0,1000),sig(),(r,n)=>c.push([r,n]));expect(c.length).toBeGreaterThan(0);expect(c[c.length-1]).toEqual([size,size]);expect(c.every(([,n])=>n===size)).toBe(true);
+  // A bgzip FASTA plans the compressed blocks of its window.
+  const fz=local('ref.fa.gz','ref.fa.gz.fai',{gzi:file('ref.fa.gz.gzi')}),z=await run(fz,job(fz.id,'chr1',100,5000));expect(z.p.length).toBeGreaterThan(1);expect(z.p.every(([,n])=>n>0)).toBe(true);expect(z.p[z.p.length-1][0]).toBeGreaterThan(0);
+  const o2:number[][]=[],w2=new BrowserWorker(undefined,false);await w2.open(local('bed3.bed'),(r,n)=>o2.push([r,n]));expect(o2[o2.length-1]).toEqual([size,size]);w2.destroy();
   const w=new BrowserWorker(undefined,false);await w.open(bam);const seen:number[][]=[];await w.fetch(job(bam.id,'chr1',0,40000),(r,n)=>seen.push([r,n]));expect(seen[seen.length-1]).toEqual(last);w.destroy();
 });
 it('a progress message reaches the callback and leaves the fetch pending',async()=>{
@@ -626,4 +630,14 @@ it('the worker script posts progress for a fetch that asks for it',async()=>{
   const pr=out.filter(m=>m.kind==='progress');expect(pr.length).toBeGreaterThan(1);expect(pr.length).toBeLessThan(120);expect(pr.every(m=>m.id===2)).toBe(true);
   const l=pr[pr.length-1];expect(l.read).toBe(l.total);expect(out[out.length-1]).toMatchObject({id:2});expect(out[out.length-1].result.batch.n).toBeGreaterThan(0);
   out.length=0;await me.onmessage({data:{id:3,kind:'fetch',job:job(t.id,'chr1',0,40000)}});expect(out.filter(m=>m.kind==='progress')).toHaveLength(0);
+  // An open that asks for progress gets the whole-file load of a text file.
+  out.length=0;const bed=local('bed3.bed'),size=raw('bed3.bed').length;await me.onmessage({data:{id:4,kind:'open',track:bed,progress:true}});
+  expect(out.filter(m=>m.kind==='progress').map(m=>[m.id,m.read,m.total])).toEqual([[4,0,size],[4,size,size]]);expect(out[out.length-1]).toMatchObject({id:4,result:{contigs:['chr1','chr2']}});
+});
+it('the worker script posts once per 1 MiB while the total is unknown',async()=>{
+  const out:any[]=[],me:any={postMessage:(m:any)=>out.push(m)};
+  vi.stubGlobal('self',me);vi.resetModules();const {TrackHost:TH}=await import('../src/browser/host');
+  vi.spyOn(TH.prototype,'fetch').mockImplementation(async(_j,_s,p)=>{for(let i=1;i<=3072;i++)p!(i*1024,0);return seqData('x');});
+  await import('../src/browser-worker.js');await me.onmessage({data:{id:1,kind:'fetch',job:job('t','chr1',0,10),progress:true}});
+  expect(out.filter(m=>m.kind==='progress').map(m=>m.read)).toEqual([1024,1049600,2098176]);
 });

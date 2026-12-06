@@ -1,5 +1,5 @@
 import {prepareCanvas} from '../canvas';
-import {BrowserTrackError,FIX,isAbort,startsWith} from '../formats/errors';
+import {BrowserTrackError,fileName,FIX,isAbort,startsWith} from '../formats/errors';
 import {Assembly,sequenceTrack} from './assembly';
 import {readColors,type Colors} from './colors';
 import {fileOf,resolveTrack,resolveTracks} from './config';
@@ -22,12 +22,15 @@ const WINDOW:Partial<Record<TrackType,number>>={feature:5_000_000,variant:1_000_
 const SEQ_BP_PER_PX=2;
 /** The center line is one base wide from this many pixels per base. */
 const COL_PX=7;
-/** The single keys of UI spec section 7 that this module handles. They act while focus is inside the root, outside a text field, with no panel open. */
-const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'>={ArrowLeft:'left',ArrowRight:'right','+':'in','=':'in','-':'out',_:'out','/':'locus','?':'keys'};
+/** The single keys of UI spec section 7 that this module handles. They act while focus is inside the root, outside a text field, with no panel open. Left and Right stay with a command box, which they scroll. */
+const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys'};
 const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?matchMedia(q):undefined;
 const todo=():never=>{throw new Error('not implemented');};
+type OnProgress=(read:number,total:number)=>void;
+/** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
+interface Opening{p:Promise<TrackInfo>;at?:[number,number];on?:OnProgress}
 /** What `createBrowser` loads before the view exists. */
-interface Boot{worker:BrowserWorker;asm:Assembly;taken:Set<string>;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Promise<TrackInfo>}[]}
+interface Boot{worker:BrowserWorker;asm:Assembly;taken:Set<string>;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
 type Fn=(v:never)=>void;
 /** A linear genome browser in one element. Make it with `createBrowser`. */
 export class GenomeBrowser{
@@ -80,7 +83,7 @@ export class GenomeBrowser{
     this.listen(root,'keydown',(e:KeyboardEvent)=>{
       if(e.key==='Escape'){if(this.panels.close())e.preventDefault();return;}
       const t=e.target as HTMLElement,k=KEYS[e.key];
-      if(!k||e.ctrlKey||e.metaKey||e.altKey||this.panels.has()||t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)return;
+      if(!k||e.ctrlKey||e.metaKey||e.altKey||this.panels.has()||t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable||(k==='left'||k==='right')&&t.closest('.ak-cmd'))return;
       e.preventDefault();const s=this.view.end-this.view.start;
       if(k==='left'||k==='right')this.setView(pan(this.view,(k==='left'?-0.1:0.1)*s,this.length(),this.width()));
       else if(k==='in'||k==='out')this.zoomBy(k==='in'?2:0.5);
@@ -107,7 +110,7 @@ export class GenomeBrowser{
     this.listen(lane,'wheel',(e:WheelEvent)=>{
       const W=this.width(),s=this.view.end-this.view.start;
       if(e.ctrlKey||e.metaKey){e.preventDefault();this.zoomBy(Math.exp(-e.deltaY*0.002),Math.max(0,Math.min(1,this.x(e)/W)));}
-      else if(Math.abs(e.deltaX)>Math.abs(e.deltaY)){e.preventDefault();this.setView(pan(this.view,e.deltaX*s/W,this.length(),W));}
+      else if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&!(e.target as Element).closest('.ak-cmd')){e.preventDefault();this.setView(pan(this.view,e.deltaX*s/W,this.length(),W));}
     },{passive:false});
     // A drag on the ruler zooms to the region under it.
     let from:number|undefined,sel:HTMLElement|undefined;const end=()=>{from=undefined;sel?.remove();sel=undefined;};
@@ -158,7 +161,7 @@ export class GenomeBrowser{
     const v=this.view,len=this.length(),win={contig:v.contig,start:v.start,end:v.end,width:W};
     drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len});
     const groups:LegendGroup[]=[];
-    for(const t of this.tracks){if(!t.shown)continue;this.update(t,W,len);if(t.legend.length)groups.push({name:t.name,keys:t.legend,unit:t.type==='variant'?'records':'features'});}
+    for(const t of this.tracks){if(!t.shown)continue;this.update(t,W,len);if(t.legend.length)groups.push({name:t.name,keys:t.legend,unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean'});}
     this.ft.legend(groups,this.colors);
   }
   private count(d:TrackData):number{
@@ -196,14 +199,15 @@ export class GenomeBrowser{
     if(!d){tv.setMessage();tv.setTruncated();tv.draw(undefined,win,this.colors);return;}
     const dens=d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density,n=this.count(d),counted=type==='feature'||type==='variant'||type==='alignment';
     tv.setMessage(counted&&!dens&&!n?`No ${what} in ${locus}`:undefined);
-    tv.setTruncated(d.truncated?(d.type==='feature'?d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2));
+    tv.setTruncated(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2));
     tv.draw(d,win,this.colors);
     let more:string|undefined;
     if(dens)more='density';
     else if(d.type==='feature')more=`${num(n)} in view`;
-    else if(d.type==='variant')more=`${num(n)} records`;
+    else if(d.type==='variant')more=`${num(n)} record${n===1?'':'s'}`;
     else if(d.type==='alignment'){let m=this.depth.get(d);if(m===undefined)this.depth.set(d,m=d.cov.depth.reduce((a,b)=>Math.max(a,b),0));more=tv.options.sortBy?`sorted by ${tv.options.sortBy}`:`depth ${num(m)}`;}
     else if(d.type==='signal')more=d.how;
+    else more='both strands';
     if(!tv.loading)tv.setSub(more);
   }
   private load(tv:TrackView,contig:string,W:number,len:number):void{
@@ -219,23 +223,26 @@ export class GenomeBrowser{
   }
   private fail(tv:TrackView,e:unknown):void{
     const err=e instanceof BrowserTrackError?e:new BrowserTrackError('format',(e as Error)?.message||String(e),FIX.format,tv.id);err.trackId??=tv.id;
-    tv.setError(err,this.view.contig,tv.t?fileOf(tv.t):tv.name);this.emit('error',err);this.refresh();
+    tv.setError(err,this.view.contig,tv.t?fileOf(tv.t):tv.file??tv.name);this.emit('error',err);this.refresh();
   }
   /** Makes the view of a track and lists it. A track that could not be placed shows its error in place; one with `visible: false` is kept without a view in the page. */
   private place(t:ResolvedTrack|BrowserTrackError,input?:TrackInput):TrackView{
     const hooks={retry:(v:TrackView)=>this.retry(v),resized:()=>this.refresh(),menu:()=>{}};
     if(t instanceof BrowserTrackError){
-      const c=typeof input==='object'?input:{},tv=new TrackView(t.trackId!,c.name??'Track',undefined,c,hooks);this.tracks.push(tv);this.list.append(tv.el);this.fail(tv,t);return tv;
+      // An unplaced track is named, and its format error titled, by its file.
+      const c=typeof input==='object'?input:{url:input},f=fileName(c.url??c.file),file=f==='<file>'?undefined:f,tv=new TrackView(t.trackId!,c.name??file??'Track',undefined,c,hooks);tv.file=file;this.tracks.push(tv);this.list.append(tv.el);this.fail(tv,t);return tv;
     }
     const tv=new TrackView(t.id,t.name,t,t.options,hooks);this.tracks.push(tv);tv.shown=t.options.visible!==false;
     if(tv.shown)this.list.append(tv.el);return tv;
   }
-  private open(tv:TrackView,p=this.worker.open(tv.t!)):Promise<void>{
-    const n=++tv.job;tv.opening=true;tv.info=undefined;tv.data=tv.held=tv.pending=undefined;this.refresh();
-    return p.then(info=>{
-      if(this.dead||tv.job!==n)return;tv.opening=false;tv.info=info;this.asm.bind(tv.id,info.contigs);
+  private open(tv:TrackView,o?:Opening):Promise<void>{
+    const n=++tv.job,on:OnProgress=(r,t)=>{if(tv.job===n&&tv.opening&&!this.dead){tv.progress=[r,t];tv.setLoading(true);}};
+    tv.opening=true;tv.progress=o?.at??[0,0];tv.info=undefined;tv.data=tv.held=tv.pending=undefined;this.refresh();
+    if(o)o.on=on;
+    return (o?o.p:this.worker.open(tv.t!,on)).then(info=>{
+      if(this.dead||tv.job!==n)return;tv.opening=false;tv.progress=[0,0];tv.info=info;this.asm.bind(tv.id,info.contigs);
       tv.nomap=info.contigs.length>0&&!info.contigs.some(c=>this.asm.canonical(c)!==undefined);this.refresh();
-    },e=>{if(this.dead||tv.job!==n||isAbort(e))return;tv.opening=false;this.fail(tv,e);});
+    },e=>{if(this.dead||tv.job!==n||isAbort(e))return;tv.opening=false;tv.progress=[0,0];this.fail(tv,e);});
   }
   private retry(tv:TrackView):void{tv.clearError();if(tv.info&&!tv.nomap){tv.held=tv.pending=undefined;this.refresh();}else void this.open(tv);}
   /** Adds a track and resolves with its ID once the file is open or its error shows. */
@@ -281,9 +288,9 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
   try{
     const s=config.assembly?.sequence,seq=s===undefined?undefined:sequenceTrack(s,taken);
     if(seq&&!(typeof s==='object'&&!(s instanceof Blob)&&s.name))seq.name='Sequence';
-    const inputs=config.tracks??[],open=(t:ResolvedTrack)=>{const p=worker.open(t);p.catch(()=>{});return p;};
+    const inputs=config.tracks??[],open=(t:ResolvedTrack):Opening=>{const o={} as Opening;o.p=worker.open(t,(r,n)=>{o.at=[r,n];o.on?.(r,n);});o.p.catch(()=>{});return o;};
     const tracks:Boot['tracks']=[...(seq?[{t:seq,open:open(seq)}]:[]),...resolveTracks(inputs,taken).map((t,i)=>({t,input:inputs[i],...(t instanceof BrowserTrackError||t.options.visible===false?{}:{open:open(t)})}))];
-    const lengths=(p:Promise<TrackInfo>)=>({contigs:async()=>(await p).lengths??[]});
+    const lengths=(o:Opening)=>({contigs:async()=>(await o.p).lengths??[]});
     const asm=await Assembly.load(config.assembly,tracks.slice(seq?1:0).flatMap(x=>x.open?[lengths(x.open)]:[]),{policy,...(seq?{sequence:lengths(tracks[0].open!)}:{})});
     if(!asm.contigs.length)throw new BrowserTrackError('contig','Neither the assembly nor a track lists contig lengths.','Give assembly.sequence or assembly.chromSizes, or add a track whose file lists contig lengths (BAM, BigWig, BigBed, 2bit, indexed FASTA).');
     worker.assembly({...(seq?{ref:seq.id}:{}),aliases:asm.aliases});

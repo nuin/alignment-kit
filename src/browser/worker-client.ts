@@ -58,7 +58,8 @@ export class BrowserWorker{
       }catch(e){done(()=>reject(e));}
     });
   }
-  open(t:ResolvedTrack):Promise<TrackInfo>{return this.job('open',t.id,{track:{...t,options:lean(t.options)}},h=>h.open(t,this.policy));}
+  /** `progress` gets the bytes read and the file size while a text file without an index loads whole. */
+  open(t:ResolvedTrack,progress?:OnProgress):Promise<TrackInfo>{return this.job('open',t.id,{track:{...t,options:lean(t.options)},progress:!!progress},(h,_s,p)=>h.open(t,this.policy,p),progress);}
   /** `j` is 0-based half-open and already padded (`padWindow`). `progress` gets the bytes read and the bytes planned (0 while unknown) until the job settles or is cancelled; see `TrackHost.fetch`. */
   fetch(j:FetchJob,progress?:OnProgress):Promise<TrackData>{return this.job('fetch',j.track,{job:{...j,options:lean(j.options)},progress:!!progress},(h,s,p)=>h.fetch(j,s,p),progress);}
   detail(track:string,item:DetailItem):Promise<Record<string,unknown>>{return this.job('detail',track,{track,item},(h,s)=>h.detail(track,item,s));}

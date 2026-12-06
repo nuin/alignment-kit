@@ -40,5 +40,6 @@ export const FIX={
 export const startsWith=(file:string,names:Iterable<string>):string=>{const f:string[]=[];for(const n of names){if(f.length>=5)break;f.push(n);}return `${file} starts with contigs ${f.join(', ')}.`;};
 /** The error of a query for a contig the file lacks. `data` is the reader's input. */
 export const noContig=(name:string,data:unknown,names:Iterable<string>):BrowserTrackError=>{const f=fileName(data);return new BrowserTrackError('contig',`No contig named ${name}. ${startsWith(f,names)}`,FIX.contig(name,f));};
-/** A byte count in MiB or GiB with one decimal, KiB or bytes below 1 MiB. */
-export const sizeText=(n:number):string=>n>=1073741824?`${(n/1073741824).toFixed(1)} GiB`:n>=1048576?`${(n/1048576).toFixed(1)} MiB`:n>=1024?`${(n/1024).toFixed(1)} KiB`:`${n} bytes`;
+const sig=(n:number)=>String(+n.toPrecision(3));
+/** A byte count with 3 significant digits in GiB, MiB or KiB (`212 MiB`, `4.1 GiB`), in bytes below 1 KiB. */
+export const sizeText=(n:number):string=>n>=1073741824?`${sig(n/1073741824)} GiB`:n>=1048576?`${sig(n/1048576)} MiB`:n>=1024?`${sig(n/1024)} KiB`:`${n} bytes`;

@@ -14,8 +14,8 @@ export interface ReadLayout{idx:Uint32Array;row:Int32Array;rows:number;mm:{read:
 interface Span{start:number;end:number;truncated:boolean}
 /** `batch` holds the reads that overlap the window; `cov` counts every one that passes the filter; `layout` holds the ones left after downsampling. `zoom` is set when the window is wider than `READS_MAX` (1 Mb): the result then holds no reads and no coverage, and the view shows "Zoom in to see reads". */
 export interface AlignmentData extends Span{type:'alignment';cov:Coverage;layout:ReadLayout;batch:ReadBatch;zoom?:boolean}
-/** `rows` has one row per feature; `density` is always set. Above 5,000 features `features` and `rows` are empty and only `density` is sent. */
-export interface FeatureData extends Span{type:'feature';mode:'expanded'|'collapsed'|'density';features:Feature[]|BedRecord[];rows:Int32Array;density?:Float32Array}
+/** `rows` has one row per feature; `density` is always set. Above 5,000 features `features` and `rows` are empty and only `density` is sent. `count` is the number of features the query returned, which `features` no longer tells then. */
+export interface FeatureData extends Span{type:'feature';mode:'expanded'|'collapsed'|'density';count?:number;features:Feature[]|BedRecord[];rows:Int32Array;density?:Float32Array}
 /** `at` holds `variantArrays` of the window's records; `density` is set in density mode (above 5,000 records, or when the track asks for it). Above 5,000 records `records` is empty and only `at` and `density` are sent. */
 export interface VariantData extends Span{type:'variant';records:VcfRecord[];at:{start:Int32Array;end:Int32Array;cls:Uint8Array};density?:Float32Array}
 /** One value per pixel from `summarize`, NaN where the file has no data. */

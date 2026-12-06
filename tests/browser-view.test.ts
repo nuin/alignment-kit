@@ -9,6 +9,7 @@ import {createBrowser,GenomeBrowser,type BrowserConfig,type BrowserEvents,type B
 import {BrowserWorker} from '../src/browser/worker-client';
 import {TrackHost} from '../src/browser/host';
 import {BrowserTrackError,FIX,type ErrorCode} from '../src/formats/errors';
+import {budget,type Budget} from '../src/formats/limits';
 import {bytesText,clampView,pan,scaleText,spanText,toLocus,zoom} from '../src/browser/nav';
 import {h,icon} from '../src/browser/dom';
 import type {TrackData} from '../src/browser/data/types';
@@ -95,7 +96,9 @@ describe('navigation',()=>{
     expect(inp.value).toBe('chr1:1-40,000');
     inp.value='chr1:1,001-25,000';key(inp,'Enter');
     expect(b.getLocus()).toEqual({contig:'chr1',start:1001,end:25000});expect(seen).toEqual([{contig:'chr1',start:1001,end:25000}]);expect($('.ak-field .ak-chip')!.textContent).toBe('24 kb');
-    inp.value='chr2';key(inp,'Enter');expect(b.getLocus()).toEqual({contig:'chr2',start:1,end:12000});await until(()=>inp.value==='chr2:1-12,000');
+    // Enter leaves the field with the formatted locus, also when the view does not move.
+    inp.focus();expect(document.activeElement).toBe(inp);inp.value='chr2';key(inp,'Enter');expect(b.getLocus()).toEqual({contig:'chr2',start:1,end:12000});expect(inp.value).toBe('chr2:1-12,000');expect(document.activeElement).not.toBe(inp);
+    inp.focus();inp.value='chr2';key(inp,'Enter');expect(inp.value).toBe('chr2:1-12,000');expect(seen).toHaveLength(2);
     // Invalid input keeps its text and says so under the field.
     inp.value='nothing here';key(inp,'Enter');expect(inp.value).toBe('nothing here');expect(inp.getAttribute('aria-invalid')).toBe('true');
     const note=document.getElementById(inp.getAttribute('aria-describedby')!)!;expect(note.textContent).toBe('No contig or feature named nothing here');expect(b.getLocus().contig).toBe('chr2');
@@ -124,7 +127,8 @@ describe('navigation',()=>{
     const {b,root,btn}=await mk({locus:'chr1:10001-20000'});
     key(root,'+');expect(b.getLocus()).toEqual({contig:'chr1',start:12501,end:17500});
     key(root,'-');expect(b.getLocus()).toEqual({contig:'chr1',start:10001,end:20000});
-    key(root,'=');expect(span(b.getLocus())).toBe(5000);
+    // UI spec section 7 lists + and - only.
+    key(root,'=');key(root,'_');expect(span(b.getLocus())).toBe(10000);key(root,'+');expect(span(b.getLocus())).toBe(5000);
     btn('Zoom out').click();expect(span(b.getLocus())).toBe(10000);btn('Zoom in').click();expect(b.getLocus()).toEqual({contig:'chr1',start:12501,end:17500});
     expect(key(root,'+',{ctrlKey:true}).defaultPrevented).toBe(false);expect(span(b.getLocus())).toBe(5000);
   });
@@ -201,6 +205,10 @@ describe('tracks',()=>{
     expect(track('Odd').getAttribute('aria-label')).toBe('Odd track, error format');expect(track('Odd').querySelector('[role=alert]')!.textContent).toContain('Cannot tell the format of what.xyz');
     expect([...track('Odd').querySelectorAll('button')].map(x=>x.textContent)).not.toContain('Retry');expect(track('Odd').querySelector('.ak-cmd')).toBeNull();
     b.removeTrack(bad);expect(track('Odd')).toBeUndefined();
+    // An unplaced track is named by its file, and a format error is titled with the file.
+    files['odd.bam']=te.encode('not a bam');const o=await b.addTrack(H+'what.xyz?sig=1');expect(track('what.xyz').getAttribute('aria-label')).toBe('what.xyz track, error format');b.removeTrack(o);
+    failOpen('Named',()=>new BrowserTrackError('format','m','f'));await b.addTrack({url:H+'odd.bam',name:'Named'});expect(track('Named').querySelector('[data-title]')!.textContent).toBe('Cannot read odd.bam');
+    const none=await b.addTrack({name:'Bare'});expect(track('Bare').getAttribute('aria-label')).toBe('Bare track, error format');b.removeTrack(none);
   });
   it('a hidden track is kept and not drawn',async()=>{
     const fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),{$$}=await mk({tracks:[{...genes,visible:false},bw],locus:'chr1:1-1000'});await until(()=>fetch.mock.calls.length>=2);
@@ -236,11 +244,26 @@ describe('tracks',()=>{
     j.progress!(0,0);expect(bar().hasAttribute('aria-valuenow')).toBe(false);expect(sub('Sample A')).toBe('Loading');
     j.go();await until(()=>!body.querySelector('[role=progressbar]'));expect(body.querySelector('.ak-skel')).toBeNull();expect(sub('Sample A')).toMatch(/^BAM, depth \d+$/);expect(t.style.getPropertyValue('--h')).toBe('64px');
   });
+  it('a file that loads whole shows its bytes while it opens',async()=>{
+    // The open of Peaks is held: it reported once before the view existed and reports again after.
+    const real=BrowserWorker.prototype.open;let say:((r:number,n:number)=>void)|undefined,go=()=>{};
+    vi.spyOn(BrowserWorker.prototype,'open').mockImplementation(function(this:BrowserWorker,t,p){if(t.name!=='Peaks')return real.call(this,t,p);say=p;p?.(1048576,2*1048576);return new Promise((ok,no)=>{go=()=>real.call(this,t).then(ok,no);});});
+    const {track,sub}=await mk({tracks:[{url:H+'bed3.bed',name:'Peaks'}],locus:'chr1:1-1000'}),bar=()=>track('Peaks').querySelector('[role=progressbar]')!;
+    await until(()=>bar());expect(bar().getAttribute('aria-valuenow')).toBe('50');expect(sub('Peaks')).toBe('Loading 1.0 of 2.0 MiB');
+    say!(1.5*1048576,2*1048576);expect(bar().getAttribute('aria-valuenow')).toBe('75');expect(sub('Peaks')).toBe('Loading 1.5 of 2.0 MiB');
+    go();await until(()=>/^BED, \d+ in view$/.test(sub('Peaks')!));say!(1,2);expect(track('Peaks').querySelector('[role=progressbar]')).toBeNull();
+  });
+  it('sub lines read 1 record and both strands at base zoom',async()=>{
+    const {sub}=await mk({tracks:[vcf],locus:'chr1:1901-2100'});await until(()=>/record/.test(sub('Variants')!)&&/strands/.test(sub('Sequence')!));
+    expect(sub('Variants')).toBe('VCF, 1 record');expect(sub('Sequence')).toBe('2bit, both strands');
+  });
   it('an empty window shows No features in <locus>',async()=>{
     // big.bam holds one read on chr2, at 500.
     files['sparse.bam']='big.bam';files['sparse.bam.csi']='big.bam.csi';
     const {track,sub,b}=await mk({tracks:[genes,vcf,{url:H+'sparse.bam',name:'Sample A'},{url:H+'bed3.bed',name:'Peaks'}],locus:'chr2:11001-11100'});
     await until(()=>track('Genes').querySelector('.ak-msg'));expect(track('Genes').querySelector('.ak-msg')!.textContent).toBe('No features in chr2:11,001-11,100');expect(sub('Genes')).toBe('GFF3, 0 in view');
+    // A message alone is plain muted text.
+    expect(track('Genes').querySelector('.ak-msg')!.children).toHaveLength(0);expect(track('Genes').querySelector('.ak-msg')!.className).toBe('ak-msg gb:text-muted');
     await until(()=>track('Variants').querySelector('.ak-msg')&&track('Sample A').querySelector('.ak-msg'));
     expect(track('Variants').querySelector('.ak-msg')!.textContent).toBe('No variants in chr2:11,001-11,100');expect(track('Sample A').querySelector('.ak-msg')!.textContent).toBe('No reads in chr2:11,001-11,100');
     b.setLocus('chr1:1-40000');await until(()=>/^GFF3, [1-9]\d* in view$/.test(sub('Genes')!));expect(track('Genes').querySelector('.ak-msg')).toBeNull();
@@ -249,6 +272,7 @@ describe('tracks',()=>{
     const fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),{track,b,sub}=await mk({tracks:[bam,{...vcf,visibilityWindow:1000},{...genes,visibilityWindow:500}]});
     const m=(n:string)=>track(n).querySelector('.ak-msg')!;await until(()=>m('Sample A')&&m('Variants')&&m('Genes'));
     expect(m('Sample A').textContent).toBe('Zoom in to see readsThis view is 40 kb. Reads show at 30 kb or less.Zoom to 30 kb');
+    expect(m('Variants').firstElementChild!.className).toContain('gb:text-ink');
     expect(m('Variants').textContent).toBe('Zoom in to see variantsThis view is 40 kb. Variants show at 1 kb or less. Load anyway reads up to 256 MiB.Load anyway');
     expect(m('Genes').textContent).toBe('Zoom in to see featuresThis view is 40 kb. Features show at 500 bp or less. Load anyway reads up to 256 MiB.Load anyway');
     expect(m('Sequence').textContent).toBe('Zoom in to see basesBlocks show at 2 bp per px or closer, letters at 7 px per base.');expect(sub('Sample A')).toBe('BAM');
@@ -266,12 +290,16 @@ describe('tracks',()=>{
     b.setLocus('big:1000001-1800000');await until(()=>fetch.mock.calls.length>0);const j=fetch.mock.calls[0][0];expect(j.end-j.start).toBeLessThanOrEqual(1e6);expect(j.contig).toBe('chr1');expect(j.center).toBe(1400000);
   });
   it('a truncated result shows the truncation note in the track',async()=>{
-    // The host stops at a budget of 10 records.
-    const real=TrackHost.prototype.fetch;vi.spyOn(TrackHost.prototype,'fetch').mockImplementation(async function(this:TrackHost,j,s,p){const d=await real.call(this,j,s,p);return d.type==='variant'?{...d,truncated:true,records:d.records.slice(0,10),at:{start:d.at.start.slice(0,10),end:d.at.end.slice(0,10),cls:d.at.cls.slice(0,10)}}:d;});
+    // The host stops each query at a budget of 10 records.
+    let records=10;vi.spyOn(TrackHost.prototype as unknown as {quota():Budget},'quota').mockImplementation(()=>({...budget(),records}));
     const {track,b,sub}=await mk({tracks:[vcf]});await until(()=>track('Variants').querySelector('.ak-chip[data-tone=warn]'));expect(sub('Variants')).toBe('VCF, 10 records');
     const t=track('Variants'),n=t.querySelector('.ak-chip[data-tone=warn]')!.parentElement!;expect(t.querySelector('.ak-chip[data-tone=warn]')!.textContent).toBe('truncated');
     expect(n.textContent).toContain('10 records drawn. One query stops at 1,000,000 records or 256 MiB.');
     const z=[...n.querySelectorAll('button')].find(x=>x.textContent==='Zoom in')!;z.click();expect(b.getLocus()).toEqual({contig:'chr1',start:10001,end:30000});
+    // A feature query cut above 5,000 records sends no features; the note counts what the query returned.
+    records=5500;files['many.bed']=te.encode(Array.from({length:6000},(_,i)=>`chr1\t${i*6}\t${i*6+5}\n`).join(''));
+    const m=await mk({tracks:[{url:H+'many.bed',name:'Many'}]});await until(()=>m.track('Many').querySelector('.ak-chip[data-tone=warn]'));
+    expect(m.track('Many').querySelector('.ak-chip[data-tone=warn]')!.parentElement!.textContent).toContain('5,500 records drawn.');expect(m.sub('Many')).toBe('BED, density');
   });
   it('rows that do not fit are counted in a pill',async()=>{
     const {track}=await mk({tracks:[{...bam,height:40}],locus:'chr1:5001-6000'});
@@ -312,12 +340,28 @@ describe('errors',()=>{
     expect(row.querySelector('[data-message]')!.textContent).toBe('Tried a.bam.bai, a.bai and a.bam.csi.');expect(row.querySelector('[data-fix]')!.textContent).toBe('Create one next to the file:');
     const code=row.querySelector('.ak-cmd code')!;expect(code.textContent).toBe("samtools index 'a.bam'");expect(code.getAttribute('tabindex')).toBe('0');expect([...code.querySelectorAll('span')].map(s=>s.textContent)).toEqual(['samtools','index',"'a.bam'"]);
     expect(t.querySelector('[data-sub]')!.textContent).toBe('BAM, not loaded');expect(t.getAttribute('aria-label')).toBe('Sample C track, error no-index');expect(t.querySelector('.ak-body')!.hasAttribute('data-auto')).toBe(true);
+    // The error body is 80 px, whatever the track's height.
+    expect(t.style.getPropertyValue('--h')).toBe('80px');ptr(t.querySelector('.ak-edge')!,'pointerdown',{y:0});ptr(t.querySelector('.ak-edge')!,'pointermove',{y:4});ptr(t.querySelector('.ak-edge')!,'pointerup',{y:4});expect(t.style.getPropertyValue('--h')).toBe('80px');
     expect(row.textContent).not.toContain('secret');
     const copy=row.querySelector<HTMLElement>('button[aria-label="Copy command"]')!;vi.useFakeTimers();
-    try{copy.click();expect(write).toHaveBeenCalledWith("samtools index 'a.bam'");expect(copy.textContent).toBe('Copied');expect(row.querySelector('[role=status]')!.textContent).toBe('Copied');vi.advanceTimersByTime(2000);expect(copy.textContent).toBe('Copy');}finally{vi.useRealTimers();}
+    try{
+      // Copied shows once the write settles.
+      copy.click();expect(write).toHaveBeenCalledWith("samtools index 'a.bam'");expect(copy.textContent).toBe('Copy');await vi.advanceTimersByTimeAsync(0);expect(copy.textContent).toBe('Copied');expect(row.querySelector('[role=status]')!.textContent).toBe('Copied');vi.advanceTimersByTime(2000);expect(copy.textContent).toBe('Copy');
+      // A refused write never says Copied.
+      write.mockRejectedValueOnce(new Error('denied'));copy.click();await vi.advanceTimersByTimeAsync(0);expect(copy.textContent).toBe('Copy');expect(row.querySelector('[role=status]')!.textContent).toBe('Press Ctrl+C or Cmd+C to copy.');
+    }finally{vi.useRealTimers();}
     // Retry opens the track again and fetches.
     files['a.bam.bai']='reads.bam.bai';const retry=[...row.querySelectorAll('button')].find(x=>x.textContent==='Retry')!;retry.click();
-    await until(()=>!t.querySelector('[role=alert]')&&/^BAM, depth/.test(t.querySelector('[data-sub]')!.textContent!));expect(t.getAttribute('aria-label')).toBe('Sample C track');expect(t.querySelector('.ak-body')!.hasAttribute('data-auto')).toBe(false);expect(errs).toHaveLength(1);
+    await until(()=>!t.querySelector('[role=alert]')&&/^BAM, depth/.test(t.querySelector('[data-sub]')!.textContent!));expect(t.getAttribute('aria-label')).toBe('Sample C track');expect(t.querySelector('.ak-body')!.hasAttribute('data-auto')).toBe(false);expect(errs).toHaveLength(1);expect(t.style.getPropertyValue('--h')).toBe('200px');
+  });
+  it('Left, Right and a horizontal wheel over a command box scroll the box',async()=>{
+    const u=H+'long.bam?X-Amz-Signature='+'a'.repeat(300);failOpen('T',()=>new BrowserTrackError('http','m',FIX.http(u)));
+    const {b,track}=await mk({locus:'chr1:10001-20000'});await b.addTrack({url:u,name:'T',format:'bam'});
+    const code=track('T').querySelector<HTMLElement>('.ak-cmd code')!,word=code.querySelector('span:last-child')!,at=b.getLocus();
+    for(const el of [code,word]){expect(key(el,'ArrowRight').defaultPrevented).toBe(false);expect(key(el,'ArrowLeft').defaultPrevented).toBe(false);expect(wheel(el,{deltaX:50,deltaY:0}).defaultPrevented).toBe(false);}
+    expect(b.getLocus()).toEqual(at);
+    // The other keys and the rest of the track still act.
+    expect(key(track('T'),'ArrowRight').defaultPrevented).toBe(true);expect(b.getLocus().start).toBe(at.start+1000);key(code,'+');expect(span(b.getLocus())).toBe(5000);
   });
   it('each error code has its title',async()=>{
     const want:[ErrorCode,string][]=[['cors','Request blocked'],['no-range','Byte ranges are off'],['redirect','Redirect not followed'],['no-index','No index found'],['too-large','File too large to load whole'],['contig','No contig named chr1'],['format','Cannot read reads.bam'],['http','Request failed']];
@@ -446,10 +490,12 @@ describe('chrome',()=>{
     const leg=$('.ak-legend')!;expect(leg.getAttribute('role')).toBe('group');expect(leg.getAttribute('aria-label')).toBe('Legend');
     // A group name sits inside the first item of its track.
     expect(leg.querySelector('[data-key=cds] b')!.textContent).toBe('Genes');expect(leg.querySelector('[data-key=cds]')!.textContent).toBe('GenesCDS');expect(leg.querySelector('[data-key=fwd] b')!.textContent).toBe('Sample A');expect(leg.querySelector('[data-key=rev] b')).toBeNull();
+    expect(leg.querySelector('[data-key=signal-pos]')!.textContent).toBe('ATACmean signal');
     expect(leg.querySelector('[data-key=snv]')!.textContent).toBe('VariantsSNV');for(const s of $$('.ak-legend [data-key]'))expect(s.querySelector('canvas')!.getAttribute('aria-hidden')).toBe('true');
     expect(leg.nextElementSibling!.hasAttribute('data-pos')).toBe(true);expect($('[data-scale]')!.textContent).toBe('27.6 bp/px');expect($('[data-scale]')!.previousElementSibling!.hasAttribute('data-pos')).toBe(true);
     W=1208;b.setLocus('chr1:1001-1080');await until(()=>$('[data-scale]')!.textContent==='15.1 px/bp');
     b.removeTrack(track('Genes').dataset.id!);await until(()=>!$('.ak-legend [data-key=cds]'));
+    const mx=await mk({tracks:[{...bw,summary:'max'}],locus:'chr1:1001-25000'});await until(()=>mx.$('.ak-legend [data-key=signal-pos]'));expect(mx.$('.ak-legend [data-key=signal-pos]')!.textContent).toBe('ATACmax signal');
   });
   it('destroy removes the root, the listeners and the worker',async()=>{
     const off=vi.spyOn(window,'removeEventListener'),kill=vi.spyOn(BrowserWorker.prototype,'destroy'),{b,el,root}=await mk({tracks:[genes]});

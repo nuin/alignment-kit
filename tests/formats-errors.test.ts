@@ -49,7 +49,7 @@ describe('fix texts',()=>{
   it('names inputs',()=>{
     expect(fileName('https://h.test/a/b%20c.bam?x=1#y')).toBe('b c.bam');expect(fileName(new URL('https://h.test/d/'))).toBe('d');expect(fileName('%E0%A4%A.bam')).toBe('%E0%A4%A.bam');
     expect(fileName(new File([],'x.bed'))).toBe('x.bed');expect(fileName(new Uint8Array(1))).toBe('<file>');expect(fileName(null)).toBe('<file>');
-    expect([5,2048,1.4*1048576,4.1*1073741824].map(sizeText)).toEqual(['5 bytes','2.0 KiB','1.4 MiB','4.1 GiB']);
+    expect([5,2048,1.4*1048576,212*1048576,4.1*1073741824].map(sizeText)).toEqual(['5 bytes','2 KiB','1.4 MiB','212 MiB','4.1 GiB']);
   });
   it('a long line of a plain file gets the sed command',async()=>{
     const big='x'.repeat(16*1048576+1),mk=(n:string)=>new TabixFile(new File(['chr1\t0\t1\n'+big+'\n'],n),undefined,{format:'bed'}).names().catch(e=>e);

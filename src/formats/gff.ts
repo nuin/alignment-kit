@@ -1,4 +1,4 @@
-import {TabixFile} from './tabix-file';
+import {TabixFile,type TabixOptions} from './tabix-file';
 import type {Input,OpenOptions} from './source';
 import {TREE_DEPTH} from './limits';
 import type {QueryOptions} from './types';
@@ -94,7 +94,7 @@ function gtf(ls:Ln[]):Feature[]{
 /** GFF3 and GTF reader: lines become features nested gene, transcript, exon and CDS. A query returns every feature that overlaps the range, complete with children that lie outside it. */
 export class GffReader{
   private f:TabixFile;private fmt?:'gff3'|'gtf';
-  constructor(data:Input,index?:Input,o:OpenOptions&{format?:'gff3'|'gtf'}={}){this.f=new TabixFile(data,index,{...o,format:'gff'});this.fmt=o.format;}
+  constructor(data:Input,index?:Input,o:Omit<TabixOptions,'format'>&{format?:'gff3'|'gtf'}={}){this.f=new TabixFile(data,index,{...o,format:'gff'});this.fmt=o.format;}
   /** Contig names from the index, or in file order from an unindexed file. Neither gives lengths, so GffReader has no `contigs()`. */
   names(sig?:AbortSignal):Promise<string[]>{return this.f.names(sig);}
   async features(contig:string,start:number,end:number,o:QueryOptions={}):Promise<Feature[]>{

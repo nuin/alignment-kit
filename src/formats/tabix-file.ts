@@ -8,11 +8,13 @@ import {LINE_MAX,PLAIN_CAP} from './limits';
 import {once} from './once';
 import {count,quota,take} from './quota';
 import {BlockCache,open,type Input,type OpenOptions,type Reader} from './source';
-import type {QueryOptions} from './types';
-export interface TabixOptions extends OpenOptions{format?:'vcf'|'bed'|'gff'}
+import type {Progress,QueryOptions} from './types';
+export interface TabixOptions extends OpenOptions{format?:'vcf'|'bed'|'gff';
+  /** Gets the file bytes of the whole-file load of a file without an index: the file size as the plan, then the bytes read. */
+  progress?:Progress}
 /** Column layout: contig, start and end column (end -1 when absent), 0-based starts, VCF spans. */
 interface Cols{c:number;b:number;e:number;zero:boolean;vcf:boolean}
-interface Mem{meta:string[];names:string[];by:Map<string,{rows:Row[];mx:number[]}>;norm:Map<string,string>}
+interface Mem{size:number;meta:string[];names:string[];by:Map<string,{rows:Row[];mx:number[]}>;norm:Map<string,string>}
 interface Row{s:number;e:number;line:string}
 const dec=new TextDecoder();
 const COLS:Record<string,Cols>={vcf:{c:0,b:1,e:-1,zero:false,vcf:true},bed:{c:0,b:1,e:2,zero:true,vcf:false},gff:{c:0,b:3,e:4,zero:false,vcf:false}};
@@ -28,8 +30,8 @@ const spanOf=(f:string[],k:Cols):[number,number]|undefined=>{
 const tooLong=(n:number,rel=false,data?:Input)=>{const f=data===undefined?'':fileName(data);return new BrowserTrackError('format',`Line ${n}${rel?' of the indexed read (counted from the start of the chunk)':''} is longer than ${LINE_MAX} characters.`,f&&f!=='<file>'&&!/\.b?gz$/i.test(f)?FIX.line(f,n):FIX.format);};
 /** Reads tab-separated text with a contig and a range column: bgzip files through a .tbi or .csi, or a whole plain or gzip file held in memory (up to 64 MiB inflated). */
 export class TabixFile{
-  private src:Input;private fmt?:string;private big=(n?:number)=>plain(this.src,this.fmt,n);private r:Reader;private bg:BgzfReader;private ixIn?:Input;private k?:Cols;private idx:(sig?:AbortSignal)=>Promise<TabixIndex>;private load:(sig?:AbortSignal)=>Promise<Mem>;
-  constructor(data:Input,index?:Input,o:TabixOptions={}){this.src=data;this.fmt=o.format;
+  private src:Input;private fmt?:string;private big=(n?:number)=>plain(this.src,this.fmt,n);private r:Reader;private bg:BgzfReader;private ixIn?:Input;private k?:Cols;private pr?:Progress;private idx:(sig?:AbortSignal)=>Promise<TabixIndex>;private load:(sig?:AbortSignal)=>Promise<Mem>;
+  constructor(data:Input,index?:Input,o:TabixOptions={}){this.src=data;this.fmt=o.format;this.pr=o.progress;
     this.r=open(data,o);this.bg=new BgzfReader(this.r,o.blocks??new BlockCache());this.ixIn=index;if(o.format)this.k=COLS[o.format];
     this.idx=once(async()=>{
       const b=await indexBytes(open(index!,o));let x:TabixIndex;
@@ -42,7 +44,7 @@ export class TabixFile{
   }
   private async mem():Promise<Mem>{
     const n=await this.r.size();if(n>PLAIN_CAP)throw this.big(n);
-    const gz=await this.r.read(0,n);let d:Uint8Array;
+    this.pr?.plan(n);const gz=await this.r.read(0,n);this.pr?.got(gz.length);let d:Uint8Array;
     try{d=await inflate(gz,PLAIN_CAP);}catch(e){throw e instanceof InflateCapError?this.big():new BrowserTrackError('format',`Not a readable gzip file: ${(e as Error).message}.`,FIX.format);}
     if(d.length>PLAIN_CAP)throw this.big();
     const ls=dec.decode(d).split('\n'),meta:string[]=[],raw:string[]=[];let lead=true;
@@ -61,7 +63,7 @@ export class TabixFile{
       g.rows.push({s:sp[0],e:sp[1],line});
     }
     for(const g of by.values()){g.rows.sort((a,b)=>a.s-b.s);let m=-1;for(const r of g.rows)g.mx.push(m=Math.max(m,r.e));}
-    return {meta,names,by,norm};
+    return {size:n,meta,names,by,norm};
   }
   private sniff(meta:string[],raw:string[]):Cols{
     if(meta.some(l=>l.startsWith('##fileformat=VCF')||l.startsWith('#CHROM')))return COLS.vcf;
@@ -116,7 +118,10 @@ export class TabixFile{
     return out;
   }
   private async fromMemory(contig:string,start:number,end:number,o:QueryOptions):Promise<string[]>{
-    const m=await this.load(o.signal),g=m.by.get(contig)??m.by.get(m.norm.get(normContig(contig))??'');
+    const m=await this.load(o.signal);
+    // The file is in memory: the plan is its size, and all of it counts as read.
+    o.progress?.plan(m.size);o.progress?.got(m.size);
+    const g=m.by.get(contig)??m.by.get(m.norm.get(normContig(contig))??'');
     if(!g){if(!m.names.length)return [];throw noContig(contig,this.src,m.names);}
     let lo=0,hi=g.rows.length;while(lo<hi){const mid=(lo+hi)>>1;if(g.mx[mid]>start)hi=mid;else lo=mid+1;}
     const out:string[]=[],bd=quota(o.budget);

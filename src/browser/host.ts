@@ -9,7 +9,7 @@ import {IndexedFasta} from '../formats/fasta';
 import {GffReader,type Feature} from '../formats/gff';
 import {budget,type Budget} from '../formats/limits';
 import {BlockCache,open,PageCache,type FetchPolicy,type Input,type OpenOptions} from '../formats/source';
-import {TabixFile} from '../formats/tabix-file';
+import {TabixFile,type TabixOptions} from '../formats/tabix-file';
 import {TwoBit} from '../formats/twobit';
 import type {Contig,Progress,QueryOptions} from '../formats/types';
 import {VcfReader,type VcfRecord} from '../formats/vcf';
@@ -67,8 +67,8 @@ const wide=(i:DetailItem):[number,number]=>[i.start,Math.max(i.end,i.start+1)];
 /** Above DENSITY_ABOVE items a result carries density and typed arrays only: no record objects to clone. */
 function featureData(list:Feature[]|BedRecord[],j:FetchJob,c:Ctx):FeatureData{
   const f:(Feature|BedRecord)[]=list,mode=chooseMode(f.length,0,Infinity,j.options.mode??'expanded'),d=density(Int32Array.from(f,x=>x.start),Int32Array.from(f,x=>x.end),j.start,j.end,px(j));
-  if(f.length>DENSITY_ABOVE)return {type:'feature',...span(j,c),mode,features:[],rows:new Int32Array(0),density:d};
-  return {type:'feature',...span(j,c),mode,features:list,rows:layoutFeatures(list,c.rows,mode==='collapsed'?'collapsed':'expanded'),density:d};
+  if(f.length>DENSITY_ABOVE)return {type:'feature',...span(j,c),mode,count:f.length,features:[],rows:new Int32Array(0),density:d};
+  return {type:'feature',...span(j,c),mode,count:f.length,features:list,rows:layoutFeatures(list,c.rows,mode==='collapsed'?'collapsed':'expanded'),density:d};
 }
 function variantData(r:VcfRecord[],j:FetchJob,c:Ctx):VariantData{
   const at=variantArrays(r);for(const x of r)x.samples='';
@@ -154,7 +154,7 @@ async function tabixed<T extends {names():Promise<string[]>}>(t:ResolvedTrack,mk
 const found=(list:(Feature|BedRecord)[],it:DetailItem):Detail|undefined=>{
   const f=list.find(x=>featureKey(x)===it.key)??list.find(x=>'id' in x&&x.start===it.start&&x.end===it.end);return f&&{kind:'feature',feature:f};
 };
-async function make(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
+async function make(t:ResolvedTrack,o:Omit<TabixOptions,'format'>):Promise<Rd>{
   const fm=t.format;
   if(fm==='bam')return bam(t,o);
   if(fm==='vcf'){
@@ -199,6 +199,12 @@ async function make(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
 const until=<T>(p:Promise<T>,sig:AbortSignal):Promise<T>=>new Promise((ok,no)=>{const f=()=>no(abortError());if(sig.aborted)f();sig.addEventListener('abort',f,{once:true});p.then(ok,no).finally(()=>sig.removeEventListener('abort',f));});
 /** A copy of a track error that carries the track ID. The original may belong to a load shared with other tracks. */
 const tag=(e:unknown,id:string):unknown=>e instanceof BrowserTrackError?new BrowserTrackError(e.code,e.message,e.fix,id):e;
+type OnProgress=(read:number,total:number)=>void;
+/** A `Progress` that reports to `f`: `read` never falls and never passes `total`, and `total` is 0 while nothing is planned. Silent once `off` is true. */
+const meter=(f:OnProgress|undefined,off?:()=>boolean):Progress|undefined=>{
+  if(!f)return undefined;let plan=0,got=0,last=0;const say=()=>{if(off?.())return;last=Math.max(last,plan?Math.min(got,plan):got);f(last,plan&&Math.max(plan,last));};
+  return {plan:n=>{plan+=n;say();},got:n=>{got+=n;say();}};
+};
 interface Shared{p:Promise<Rd>;n:number}
 /** `contig` is the contig the row cache belongs to; `shown` is the contig of the last fetch whose result was delivered. */
 interface Slot{t:ResolvedTrack;key:string;sh:Shared;rows:Map<string,number>;contig?:string;shown?:string;bad?:unknown}
@@ -220,11 +226,12 @@ export class TrackHost{
     if(x===undefined)return '';if(typeof x==='string'||x instanceof URL)return String(x);
     let i=this.ids.get(x as object);if(!i)this.ids.set(x as object,i=++this.nid);return '#'+i;
   }
-  async open(t:ResolvedTrack,policy:FetchPolicy):Promise<TrackInfo>{
+  /** Opens the track's file. `progress` gets the bytes read and the file size while a text file without an index loads whole; a track that joins a reader another track opened gets none. */
+  async open(t:ResolvedTrack,policy:FetchPolicy,progress?:OnProgress):Promise<TrackInfo>{
     this.close(t.id);
     const key=[t.format,t.data,t.index,t.gzi,policy].map(x=>this.idOf(x)).join('\0');
     let sh=this.shared.get(key);
-    if(!sh){const n:Shared=sh={p:make(t,{policy,pages:this.pages,blocks:this.blocks}),n:0};this.shared.set(key,n);n.p.catch(()=>{if(this.shared.get(key)===n)this.shared.delete(key);});}
+    if(!sh){const n:Shared=sh={p:make(t,{policy,pages:this.pages,blocks:this.blocks,progress:meter(progress)}),n:0};this.shared.set(key,n);n.p.catch(()=>{if(this.shared.get(key)===n)this.shared.delete(key);});}
     sh.n++;const s:Slot={t,key,sh,rows:new Map()};this.tracks.set(t.id,s);
     try{const i=(await sh.p).info;return {contigs:[...i.contigs],...(i.lengths?{lengths:i.lengths.map(c=>({...c}))}:{})};}
     catch(e){const x=tag(e,t.id);if(this.tracks.get(t.id)===s){if(coded(e,'too-large'))s.bad=x;else this.close(t.id);}throw x;}
@@ -235,13 +242,15 @@ export class TrackHost{
     if(!s)throw new BrowserTrackError('format',`Track ${track} is not open.`,'Open the track before querying it.',track);
     if(s.bad)throw s.bad;
     if(signal.aborted)throw abortError();
-    const c:Ctx={signal,budget:budget(),progress,rows:s.rows,ref:(n,a,z)=>this.ref(n,a,z,signal)};
+    const c:Ctx={signal,budget:this.quota(),progress,rows:s.rows,ref:(n,a,z)=>this.ref(n,a,z,signal)};
     try{
       const r=await until(s.sh.p.then(rd=>f(rd,s,c)),signal);
       if(signal.aborted||this.tracks.get(track)!==s)throw abortError();
       ok?.(s);return r;
     }catch(e){throw isAbort(e)?e:tag(e,track);}
   }
+  /** The budget of one query. Tests lower it. */
+  protected quota():Budget{return budget();}
   /** Sets the reference track and the alias rows. Later alignment fetches read reference bases from that track only. */
   assembly(a:HostAssembly):void{this.refId=a.ref;this.alias=new Map();this.look=new WeakMap();for(const r of a.aliases??[])for(const n of r)this.alias.set(n,r);}
   /** Reference bases of [start,end) from the assembly's reference track. The file's contig name matches exactly, then through its alias row, then by the chr prefix rule, as in `Assembly.canonical`. Undefined without a reference track, when it is closed, failed or not a sequence, or when the read fails. */
@@ -256,9 +265,9 @@ export class TrackHost{
       return n===undefined||!rd.seq?undefined:await rd.seq(n,start,end,{signal,budget:budget()});
     }catch(e){if(isAbort(e))throw e;return undefined;}
   }
-  /** The data of a window. A contig the file lacks gives the same result as a window without records. `progress` gets the file bytes read so far and the bytes the job plans to read, from the main query of the track's reader: `read` never falls and never passes `total`, and `total` is 0 while the plan is unknown (a file held whole in memory, a bgzip FASTA). */
-  fetch(job:FetchJob,signal:AbortSignal,progress?:(read:number,total:number)=>void):Promise<TrackData>{
-    let plan=0,got=0,last=0;const say=()=>{if(signal.aborted)return;last=Math.max(last,plan?Math.min(got,plan):got);progress!(last,plan&&Math.max(plan,last));},pr:Progress|undefined=progress&&{plan:n=>{plan+=n;say();},got:n=>{got+=n;say();}};
+  /** The data of a window. A contig the file lacks gives the same result as a window without records. `progress` gets the file bytes read so far and the bytes the job plans to read, from the main query of the track's reader: `read` never falls and never passes `total`, and `total` is 0 while the plan is unknown. The plan is the span of the index chunks or data blocks, or the file size for a text file held whole in memory. */
+  fetch(job:FetchJob,signal:AbortSignal,progress?:OnProgress):Promise<TrackData>{
+    const pr=meter(progress,()=>signal.aborted);
     const j:FetchJob={...job,start:Math.floor(job.start),end:Math.ceil(job.end),...(job.center!==undefined?{center:Math.floor(job.center)}:{})};
     return this.run(j.track,signal,async(rd,s,c)=>{
       // A job cancelled before its reader was ready leaves the row cache alone.

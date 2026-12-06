@@ -103,14 +103,14 @@ export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
   const el=h('div','gb:flex gb:items-center gb:gap-1 gb:px-2 gb:py-1.5',{role:'toolbar','aria-label':'Genome browser'},field,
     h('div','gb:flex gb:items-center',{role:'group','aria-label':'Zoom'},out,inn),h('span','gb:flex-1 gb:@max-narrow:hidden'),tracks,exp,share,
     h('span','gb:w-px gb:h-4 gb:bg-line gb:mx-1 gb:@max-narrow:hidden'),th,keys,more);
-  let now=theme,bad=false;
+  let now=theme,bad=false,cur='';
   const invalid=(t?:string)=>{bad=t!==undefined;if(bad)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');note.textContent=bad?`No contig or feature named ${t}`:'';note.hidden=!bad;};
   const showKeys=()=>panels.show('keys',keysSheet(()=>panels.close()),keys,true);
   const nextTheme=()=>{api.theme(hk.theme());};
   const api:Toolbar={el,input,keys:showKeys,
-    locus:(text,span)=>{chip.textContent=span;if(!bad&&document.activeElement!==input)input.value=text;},
+    locus:(text,span)=>{chip.textContent=span;cur=text;if(!bad&&document.activeElement!==input)input.value=text;},
     theme:t=>{now=t;th.setAttribute('aria-label','Theme: '+t);}};
-  input.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=input.value.trim();if(hk.go(t)){invalid();input.blur();}else invalid(t);});
+  input.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=input.value.trim();if(hk.go(t)){invalid();input.blur();input.value=cur;}else invalid(t);});
   input.addEventListener('input',()=>{if(bad)invalid();});
   out.addEventListener('click',()=>hk.zoom(0.5));inn.addEventListener('click',()=>hk.zoom(2));
   tracks.addEventListener('click',()=>hk.panel('tracks',tracks));exp.addEventListener('click',()=>hk.panel('export',exp));share.addEventListener('click',()=>hk.panel('share',share));
