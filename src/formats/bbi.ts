@@ -1,5 +1,5 @@
 import {run} from '../genome/bgzf';
-import {abortError,BrowserTrackError,FIX} from './errors';
+import {abortError,BrowserTrackError,FIX,noContig} from './errors';
 import {TREE_DEPTH,TREE_NODES,QUERY_BYTES,type Budget} from './limits';
 import {once} from './once';
 import {take} from './quota';
@@ -17,7 +17,7 @@ const inflateZ=async(b:Uint8Array,cap:number)=>{try{return await run('deflate',b
 /** Shared bigWig and bigBed reader core: header, zoom headers, chromosome B+ tree, R-tree search and block inflation. Byte order comes from the magic. */
 export class Bbi{
   protected r:Reader;private blocks:BlockCache;readonly head:(sig?:AbortSignal)=>Promise<Head>;
-  constructor(input:Input,private magic:number,o:OpenOptions={}){this.r=open(input,o);this.blocks=o.blocks??new BlockCache();this.head=once(()=>this.load());}
+  constructor(private src:Input,private magic:number,o:OpenOptions={}){const input=src;this.r=open(input,o);this.blocks=o.blocks??new BlockCache();this.head=once(()=>this.load());}
   private async rd(a:number,b:number,sig?:AbortSignal){if(sig?.aborted)throw abortError();return this.r.read(a,b,sig);}
   /** Header, zoom headers and chromosome tree; runs once per file without a signal (see `once`). */
   private async load():Promise<Head>{
@@ -62,7 +62,7 @@ export class Bbi{
   async contigs(sig?:AbortSignal):Promise<Contig[]>{return [...(await this.head(sig)).byId].sort((a,b)=>a[0]-b[0]).map(([,c])=>({...c}));}
   async chrom(name:string,sig?:AbortSignal){
     const h=await this.head(sig),c=h.chroms.get(name);
-    if(!c)throw new BrowserTrackError('contig',`The file has no contig named ${name}.`,FIX.contig([...h.chroms.keys()]));
+    if(!c)throw noContig(name,this.src,h.chroms.keys());
     return c;
   }
   /** Offsets and sizes of the data blocks whose R-tree boxes overlap [start,end) on chromosome id `cid`. */

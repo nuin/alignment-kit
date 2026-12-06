@@ -82,7 +82,7 @@ describe('byte source',()=>{
     expect(c.fix).toContain('Access-Control-Allow-Origin');expect(c.fix).toContain('Access-Control-Allow-Headers: Range');expect(c.fix).toContain('Access-Control-Expose-Headers: Content-Range, Content-Length');
     expect((await code(()=>({type:'opaqueredirect',status:0,ok:false,headers:new Headers()}))).code).toBe('redirect');
     expect((await code(()=>({type:'basic',status:302,ok:false,headers:new Headers()}))).code).toBe('redirect');
-    const h=await code(()=>new Response('no',{status:404}));expect(h.code).toBe('http');expect(h.fix).toContain('404');
+    const h=await code(()=>new Response('no',{status:404}));expect(h.code).toBe('http');expect(h.message).toContain('404');expect(h.fix).toMatch(/^Check that the URL is public and that its signature has not expired\. This must print 206:\ncurl -s -o \/dev\/null -w '%\{http_code\}\\n' -r 0-99 'https:\/\/h\.test\/0\.\d+'$/);
     vi.stubGlobal('fetch',vi.fn(async()=>new Response(null,{status:416})));
     const r=open('https://h.test/empty');expect(await r.size()).toBe(0);expect((await r.read(0,5)).length).toBe(0);
   });

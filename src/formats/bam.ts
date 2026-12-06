@@ -2,7 +2,7 @@ import {concat,type VirtualOffset} from '../genome/bgzf';
 import {parseCsi} from '../genome/tabix';
 import {parseBai} from './bai';
 import {BgzfReader} from './bgzf-reader';
-import {BrowserTrackError,FIX} from './errors';
+import {BrowserTrackError,FIX,noContig} from './errors';
 import {badIndex,indexBytes,magic} from './hts-index';
 import {BAM_RECORD,CIGAR_OPS,REFS,type Budget} from './limits';
 import {once} from './once';
@@ -56,8 +56,8 @@ class Stream{
 }
 /** BAM reader (SAMv1 4.2) over a BAI or CSI index, chosen by the index magic. Positions are 0-based half-open. */
 export class BamFile{
-  private z:BgzfReader;private head:(sig?:AbortSignal)=>Promise<Head>;private index:(sig?:AbortSignal)=>Promise<Chunks>;
-  constructor(bam:Input,index:Input,o:OpenOptions={}){
+  private src:Input;private z:BgzfReader;private head:(sig?:AbortSignal)=>Promise<Head>;private index:(sig?:AbortSignal)=>Promise<Chunks>;
+  constructor(bam:Input,index:Input,o:OpenOptions={}){this.src=bam;
     this.z=new BgzfReader(open(bam,o),o.blocks??new BlockCache());const ir=open(index,o);
     this.head=once(()=>this.loadHead());this.index=once(()=>loadIndex(ir));
   }
@@ -68,7 +68,7 @@ export class BamFile{
     const lt=i32(s.b,p+4);if(lt<0)throw bad('negative header text length');
     p=await get(lt+4);let e=p;while(e<p+lt&&s.b[e])e++;
     const text=dec.decode(s.b.subarray(p,e)),n=i32(s.b,p+lt),refs:Contig[]=[],ids=new Map<string,number>();if(n<0)throw bad('negative reference count');
-    if(n>REFS)throw new BrowserTrackError('too-large',`The BAM header lists ${n} references, above the ${REFS} cap.`,FIX.tooLarge);
+    if(n>REFS)throw new BrowserTrackError('too-large',`The BAM header lists ${n} references, above the ${REFS} cap.`,FIX.query);
     for(let i=0;i<n;i++){
       p=await get(4);const ln=i32(s.b,p);if(ln<1)throw bad(`reference ${i} has no name`);
       p=await get(ln+4);const name=dec.decode(s.b.subarray(p,p+ln-1)),length=i32(s.b,p+ln);if(length<0)throw bad(`reference ${name} has a negative length`);
@@ -83,7 +83,7 @@ export class BamFile{
   /** Reads on `contig` that overlap [start,end), in file order. A caller's budget that runs out stops the read and sets `truncated`; without a budget, passing the query cap throws too-large. */
   async read(contig:string,start:number,end:number,o:QueryOptions={}):Promise<ReadBatch>{
     const [h,ix]=await Promise.all([this.head(o.signal),this.index(o.signal)]),tid=h.ids.get(contig);
-    if(tid===undefined)throw new BrowserTrackError('contig',`The BAM file has no contig named ${contig}.`,FIX.contig(h.refs.map(c=>c.name)));
+    if(tid===undefined)throw noContig(contig,this.src,h.refs.map(c=>c.name));
     start=Math.max(0,Math.floor(start));end=Math.min(h.refs[tid].length,Math.ceil(end));
     const bd=quota(o.budget);let n=0,cap=64,nc=0,ns=0,nn=0,nt=0;
     let S=new Int32Array(cap),E=new Int32Array(cap),F=new Uint16Array(cap),Q=new Uint8Array(cap),MR=new Int32Array(cap),MP=new Int32Array(cap),TL=new Int32Array(cap),CO=new Uint32Array(cap+1),SO=new Uint32Array(cap+1),NO=new Uint32Array(cap+1),TO=new Uint32Array(cap+1);

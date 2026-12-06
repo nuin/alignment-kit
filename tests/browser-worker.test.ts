@@ -280,7 +280,7 @@ it('tries each index name and names them when none answers',async()=>{
   const fa=tr({url:'https://x/ref.fa.gz'});expect((await h.open(fa,{})).contigs).toEqual(['chr1','chr2']);
   expect(((await h.fetch(job(fa.id,'chr2',99,400),sig())) as SequenceData).seq).toBe(readFileSync(dir+'expected/ref.gz.chr2_100-400.txt','utf8').replace(/^>.*\n/,'').replace(/\s/g,''));
   const e=await h.open(tr({url:'https://x/lone.bam?token=secret'}),{}).catch(x=>x) as BrowserTrackError;
-  expect(e.code).toBe('no-index');expect(e.message).toContain('lone.bam.bai, lone.bai, lone.bam.csi');expect(e.message+e.fix).not.toContain('secret');
+  expect(e.code).toBe('no-index');expect(e.message).toBe('Tried lone.bam.bai, lone.bai and lone.bam.csi.');expect(e.fix).toBe("Create one next to the file:\nsamtools index 'lone.bam'");expect(e.message+e.fix).not.toContain('secret');
   await expect(h.open(tr({url:'https://x/lone.fa'}),{})).rejects.toMatchObject({code:'no-index'});
   await expect(h.open(tr({url:'https://x/bad.bam'}),{})).rejects.toMatchObject({code:'no-index'});
   // An index given by the caller is the only one tried, and the data file's own error is reported as it is.

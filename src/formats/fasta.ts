@@ -1,5 +1,5 @@
 import {BgzfReader} from './bgzf-reader';
-import {BrowserTrackError,FIX} from './errors';
+import {BrowserTrackError,fileName,FIX,noContig} from './errors';
 import {locate,parseGzi,type GziEntry} from './gzi';
 import {QUERY_BYTES} from './limits';
 import {once} from './once';
@@ -11,8 +11,8 @@ const dec=new TextDecoder();
 const slurp=async(r:Reader)=>r.read(0,await r.size());
 /** Random-access FASTA through a .fai, plain or bgzip-compressed with a .gzi. Ranges are 0-based half-open. */
 export class IndexedFasta{
-  private r:Reader;private fai:(sig?:AbortSignal)=>Promise<Map<string,Fai>>;private gz:(sig?:AbortSignal)=>Promise<{b:BgzfReader;g:GziEntry[]}|undefined>;
-  constructor(fa:Input,fai:Input,gzi?:Input,o:OpenOptions={}){
+  private src:Input;private r:Reader;private fai:(sig?:AbortSignal)=>Promise<Map<string,Fai>>;private gz:(sig?:AbortSignal)=>Promise<{b:BgzfReader;g:GziEntry[]}|undefined>;
+  constructor(fa:Input,fai:Input,gzi?:Input,o:OpenOptions={}){this.src=fa;
     this.r=open(fa,o);const fr=open(fai,o);
     this.fai=once(async()=>{
       const m=new Map<string,Fai>();
@@ -22,18 +22,18 @@ export class IndexedFasta{
     });
     this.gz=once(async()=>{
       const h=await this.r.read(0,2);if(h[0]!==0x1f||h[1]!==0x8b)return undefined;
-      if(!gzi)throw new BrowserTrackError('no-index','This FASTA is bgzip-compressed and no .gzi index was given.',FIX.noIndex('the .gzi file (samtools faidx writes it for bgzip FASTA)'));
+      if(!gzi)throw new BrowserTrackError('no-index','This FASTA is bgzip-compressed and no .gzi index was given.',FIX.noIndex(fileName(this.src),'fasta'));
       return {b:new BgzfReader(this.r,o.blocks??new BlockCache()),g:parseGzi(await slurp(open(gzi,o)))};
     });
   }
   async contigs(sig?:AbortSignal):Promise<Contig[]>{return [...(await this.fai(sig)).values()].map(c=>({name:c.name,length:c.length}));}
   async seq(contig:string,start:number,end:number,o:QueryOptions={}):Promise<string>{
     const m=await this.fai(o.signal),c=m.get(contig);
-    if(!c)throw new BrowserTrackError('contig',`No contig ${contig} in the FASTA index.`,FIX.contig([...m.keys()]));
+    if(!c)throw noContig(contig,this.src,m.keys());
     start=Math.max(0,start);end=Math.min(c.length,end);if(end<=start)return '';
     end=start+take(quota(o.budget),end-start);if(end<=start)return '';
     const at=(p:number)=>c.off+Math.floor(p/c.lb)*c.lw+p%c.lb,a=at(start),z=at(end-1)+1;
-    if(z-a>QUERY_BYTES)throw new BrowserTrackError('too-large',`${contig}:${start}-${end} spans ${z-a} bytes of FASTA, above the ${QUERY_BYTES} byte query cap.`,FIX.tooLarge);
+    if(z-a>QUERY_BYTES)throw new BrowserTrackError('too-large',`${contig}:${start}-${end} spans ${z-a} bytes of FASTA, above the ${QUERY_BYTES} byte query cap.`,FIX.query);
     const z0=await this.gz(o.signal);
     let raw:Uint8Array;
     // The query budget was charged per base above; the byte span is bounded by the check above, so the span gets a budget of exactly its size.

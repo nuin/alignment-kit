@@ -54,7 +54,7 @@ describe('TabixFile',()=>{
   it('rejects a file above 64 MiB decompressed with too-large',async()=>{
     const over=64*1048576+1;
     const e=await new TabixFile(new Uint8Array(gzipSync(new Uint8Array(over)))).lines('c',0,1).then(()=>{throw new Error('resolved');},x=>x as BrowserTrackError);
-    expect(e).toMatchObject({code:'too-large'});expect(e.fix).toContain('bgzip');expect(e.fix).toContain('tabix -p');
+    expect(e).toMatchObject({code:'too-large',fix:'Compress and index it:'});expect(e.message).toBe('<file> is above 64 MiB inflated. Files without an index load up to 64 MiB.');
     await expect(new TabixFile(new Uint8Array(over)).lines('c',0,1)).rejects.toMatchObject({code:'too-large'});
     await expect(new TabixFile(new Uint8Array(over)).names()).rejects.toMatchObject({code:'too-large'});
   });

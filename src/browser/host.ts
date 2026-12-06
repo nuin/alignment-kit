@@ -19,7 +19,7 @@ import {chooseMode,density,DENSITY_ABOVE,featureKey,layoutFeatures} from './data
 import {summarize} from './data/signal';
 import type {AlignmentData,FeatureData,SignalData,TrackData,VariantData} from './data/types';
 import {variantArrays} from './data/variants';
-import {isGzi,leaf} from './config';
+import {fileOf,isGzi,leaf} from './config';
 import type {ResolvedTrack,TrackConfig,TrackType} from './types';
 export {featureKey};
 /** A window to load, 0-based half-open and already padded. `contig` is the name the track's file uses. `center` is the position alignment rows sort at (the middle of the window when absent). The host works in whole bases: it floors `start` and `center` and ceils `end`. */
@@ -103,7 +103,8 @@ async function whole(bf:BamFile,b:ReadBatch,a:number,j:FetchJob,c:Ctx):Promise<R
 }
 // SAMv1 1.4, the FLAG bits from 0x1 up.
 const FLAGS=['paired','proper pair','unmapped','mate unmapped','reverse strand','mate reverse strand','first in pair','second in pair','secondary','QC fail','duplicate','supplementary'];
-const noIndex=(t:ResolvedTrack,what:string)=>new BrowserTrackError('no-index',`No index found for ${t.name}${t.indexTried.length?` (tried ${t.indexTried.map(leaf).join(', ')})`:''}.`,FIX.noIndex(what));
+const and=(a:string[])=>a.length>1?`${a.slice(0,-1).join(', ')} and ${a[a.length-1]}`:a.join('');
+const noIndex=(t:ResolvedTrack)=>new BrowserTrackError('no-index',t.indexTried.length?`Tried ${and(t.indexTried.map(leaf))}.`:`${fileOf(t)} came without an index.`,FIX.noIndex(fileOf(t),t.format));
 const coded=(e:unknown,code:string)=>e instanceof BrowserTrackError&&e.code===code;
 /** An error that ends the search for an index: a cancelled load, a too-large file, or any failure of an index the caller named. */
 const final=(e:unknown,t:ResolvedTrack)=>isAbort(e)||coded(e,'too-large')||t.index!==undefined;
@@ -121,7 +122,7 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
     catch(e){if(final(e,t))throw e;}
   }
   // With no index, an unreachable BAM reports its own error.
-  if(ix===undefined){await open(t.data,o).read(0,4);throw noIndex(t,'the .bai or .csi index (samtools index writes it)');}
+  if(ix===undefined){await open(t.data,o).read(0,4);throw noIndex(t);}
   const bf=new BamFile(t.data,ix,o),refs=await bf.contigs();
   // An empty range loads the index and reads no records.
   try{await bf.read(refs[0]?.name??'',0,0);}catch(e){if(!coded(e,'contig'))throw e;}
@@ -189,7 +190,7 @@ async function make(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
   if(fm==='twobit')f=new TwoBit(t.data,o);
   else{
     f=await pick(t,cands(t).filter(x=>!isGzi(x)),ix=>new IndexedFasta(t.data,ix,t.gzi??t.indexTried.find(isGzi),o),x=>x.contigs());
-    if(!f)throw noIndex(t,'the .fai index (samtools faidx writes it)');
+    if(!f)throw noIndex(t);
   }
   const s=f,lengths=await s.contigs();
   return {info:{contigs:lengths.map(c=>c.name),lengths},get:async(j,c)=>{const seq=await s.seq(j.contig,j.start,j.end,q(c));return {type:'sequence',...span(j,c),seq};},none:(j,c)=>({type:'sequence',...span(j,c),seq:''}),one:async()=>undefined,seq:(n,a,z,qo)=>s.seq(n,a,z,qo)};

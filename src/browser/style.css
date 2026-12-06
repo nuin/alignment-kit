@@ -1,0 +1,294 @@
+/* @nuin/genome-browser. Tailwind v4 input, compiled by scripts/build-packages.mjs into packages/genome-browser/dist/style.css.
+   No Preflight and no default theme. The theme below is the whole theme, in reference mode,
+   so the compiler writes nothing to :root. Utilities carry the gb: prefix and compile inside .ak-browser.
+   Utilities that register global @property --tw-* rules (border width, shadow, ring, outline, transition,
+   translate, font weight, tabular-nums, text-sm) are not used. The @utility rules below replace them. */
+
+@theme inline reference prefix(gb) {
+  --spacing: 4px;
+  --color-bg: var(--ak-bg);
+  --color-panel: var(--ak-panel);
+  --color-ink: var(--ak-ink);
+  --color-muted: var(--ak-muted);
+  --color-line: var(--ak-line);
+  --color-line-strong: var(--ak-line-strong);
+  --color-control: var(--ak-control-line);
+  --color-hover: var(--ak-hover);
+  --color-accent: var(--ak-accent);
+  --color-accent-soft: var(--ak-accent-soft);
+  --color-on-accent: var(--ak-on-accent);
+  --color-danger: var(--ak-danger);
+  --color-danger-bg: var(--ak-danger-bg);
+  --color-warn: var(--ak-warn);
+  --color-warn-bg: var(--ak-warn-bg);
+  --color-scrim: var(--ak-scrim);
+  --font-sans: var(--ak-font);
+  --font-mono: var(--ak-mono);
+  --radius-sm: var(--ak-radius-sm);
+  --radius-md: var(--ak-radius);
+  --radius-lg: var(--ak-radius-lg);
+  --container-narrow: 560px;
+  --container-mid: 768px;
+  --container-wide: 1280px;
+}
+
+@source "./*.ts";
+@custom-variant coarse (&:where([data-pointer=coarse] *));
+
+@utility bd { border: 1px solid var(--ak-line); }
+@utility bd-t { border-top: 1px solid var(--ak-line); }
+@utility bd-b { border-bottom: 1px solid var(--ak-line); }
+@utility bd-l { border-left: 1px solid var(--ak-line); }
+@utility bd-r { border-right: 1px solid var(--ak-line); }
+@utility text-xs { font-size: var(--ak-text-xs); line-height: 14px; }
+@utility text-sm { font-size: var(--ak-text-sm); line-height: 16px; }
+@utility text-md { font-size: var(--ak-text-md); line-height: 18px; }
+@utility text-lg { font-size: var(--ak-text-lg); line-height: 22px; letter-spacing: -.01em; }
+@utility semibold { font-weight: 600; }
+@utility pop { box-shadow: var(--ak-shadow); }
+@utility h-control { height: var(--ak-control); }
+@utility min-h-control { min-height: var(--ak-control); }
+@utility w-gutter { width: var(--ak-gutter); }
+
+.ak-browser {
+  /* Same names and values as msa-canvas, genome-canvas and synteny-canvas. Light --ak-warn is darker (4.5:1 as text). */
+  --ak-bg:#fff;--ak-panel:#f6f8fb;--ak-ink:#243447;--ak-muted:#586b80;--ak-line:#d7e0e7;--ak-line-strong:#bfd0e0;
+  --ak-accent:#2463a6;--ak-accent-soft:#2463a61a;--ak-hover:#eaf1f8;--ak-danger:#9b2843;--ak-danger-bg:#fff0f1;--ak-warn:#8a5200;
+  --ak-shadow:0 8px 28px #17273733;--ak-shadow-sm:0 1px 3px #17273714;
+  /* Added by the browser: chrome. */
+  --ak-control-line:#8091a3;--ak-on-accent:#fff;--ak-warn-bg:#fff6e5;--ak-scrim:#17273752;
+  /* Added by the browser: data. */
+  --ak-base-a:#098474;--ak-base-c:#1e35c5;--ak-base-g:#b05a00;--ak-base-t:#9d001a;--ak-base-n:#445060;
+  --ak-strand-fwd:#d0ddf5;--ak-strand-rev:#e3d1ba;--ak-strand-fwd-edge:#6583b4;--ak-strand-rev-edge:#b0764f;
+  --ak-coverage:#7f8ea0;--ak-allele:#6d1ebb;--ak-mismatch:#101a24;--ak-insertion:#6d1ebb;--ak-deletion:#243447;--ak-softclip:#8794a5;
+  --ak-signal-pos:#167f8c;--ak-signal-neg:#b05e18;
+  --ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;
+  --ak-gene:#a63d59;--ak-cds:#a63d59;--ak-utr:#c27489;--ak-selection:#2463a6;--ak-highlight:#ffe9a8;
+  /* Type, shape and size. */
+  --ak-font:"Alignment Sans","Source Sans 3",system-ui,sans-serif;
+  --ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --ak-text-xs:11px;--ak-text-sm:12px;--ak-text-md:13px;--ak-text-lg:17px;
+  --ak-radius-sm:3px;--ak-radius:5px;--ak-radius-lg:10px;--ak-control:28px;--ak-gutter:152px;--ak-detail:296px;
+
+  position: relative; container-type: inline-size; isolation: isolate; color-scheme: light;
+  font: 400 var(--ak-text-sm)/16px var(--ak-font); font-variant-numeric: tabular-nums;
+  color: var(--ak-ink); background: var(--ak-bg); border: 1px solid var(--ak-line-strong);
+  border-radius: var(--ak-radius-lg); text-align: left; -webkit-text-size-adjust: 100%;
+
+  &[data-theme=dark] {
+    --ak-bg:#172333;--ak-panel:#1d2b3c;--ak-ink:#e3ecf5;--ak-muted:#a5b7c8;--ak-line:#354356;--ak-line-strong:#4d6078;
+    --ak-accent:#82b5ef;--ak-accent-soft:#82b5ef2e;--ak-hover:#293e55;--ak-danger:#ff9fb2;--ak-danger-bg:#3a1f2a;--ak-warn:#f0b04a;
+    --ak-shadow:0 8px 28px #0009;--ak-shadow-sm:0 1px 3px #0006;
+    --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
+    --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
+    --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;
+    --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
+    --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
+    --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
+    --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    &[data-theme=auto] {
+      --ak-bg:#172333;--ak-panel:#1d2b3c;--ak-ink:#e3ecf5;--ak-muted:#a5b7c8;--ak-line:#354356;--ak-line-strong:#4d6078;
+      --ak-accent:#82b5ef;--ak-accent-soft:#82b5ef2e;--ak-hover:#293e55;--ak-danger:#ff9fb2;--ak-danger-bg:#3a1f2a;--ak-warn:#f0b04a;
+      --ak-shadow:0 8px 28px #0009;--ak-shadow-sm:0 1px 3px #0006;
+      --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
+      --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
+      --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;
+      --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
+      --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
+      --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
+      --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
+      color-scheme: dark;
+    }
+  }
+  /* Container steps: under 560 px the label is a strip above its track; 560 to 767 px the label column is 120 px;
+     1280 px and wider the detail panel is 336 px. */
+  @container (max-width: 559.98px) { & > * { --ak-gutter: 0px; } }
+  @container (min-width: 560px) and (max-width: 767.98px) { & > * { --ak-gutter: 120px; } }
+  @container (min-width: 1280px) { & > * { --ak-detail: 336px; } }
+  &[data-pointer=coarse] { --ak-control: 44px; }
+
+  /* Reset inside the root. :where keeps it below every class rule. */
+  :where(*, ::before, ::after) { box-sizing: border-box; }
+  :where(button, input) { font: inherit; color: inherit; margin: 0; letter-spacing: inherit; }
+  :where(label) { margin: 0; font: inherit; }
+  :where(button) { background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
+  :where(input) { background: none; border: 0; padding: 0; min-width: 0; text-overflow: ellipsis; }
+  :where(p, dl, dt, dd, ul, li, h2, h3, pre, figure) { margin: 0; padding: 0; font: inherit; }
+  :where(ul) { list-style: none; }
+  :where(svg) { display: block; }
+  :where(a) { color: var(--ak-accent); text-decoration: underline; text-underline-offset: 2px; }
+  :where(code, kbd, pre) { font-family: var(--ak-mono); font-size: var(--ak-text-xs); color: inherit; background: none; padding: 0; }
+
+  /* Focus: one ring for every control. data-focus forces it for documentation and tests. */
+  :where(button, input, a, [tabindex]):focus-visible, [data-focus] { outline: 2px solid var(--ak-accent); outline-offset: 1px; }
+  :where(.ak-field):focus-within, .ak-field[data-focus] { outline: 2px solid var(--ak-accent); outline-offset: 1px; }
+  .ak-field :where(input):focus-visible { outline: 0; }
+  :where(.ak-track)[data-focus], :where(.ak-track):focus-visible { outline-offset: -2px; }
+
+  /* Controls. */
+  .ak-btn {
+    @apply gb:inline-flex gb:items-center gb:justify-center gb:gap-1.5 gb:shrink-0 gb:whitespace-nowrap gb:rounded-md gb:px-2;
+    height: var(--ak-control); min-width: var(--ak-control); color: var(--ak-ink);
+    transition: background-color .1s, color .1s;
+    &:hover, &[data-hover] { background: var(--ak-hover); }
+    &[aria-pressed=true], &[aria-expanded=true] { background: var(--ak-accent-soft); color: var(--ak-accent); }
+    &[data-variant=outline] { border: 1px solid var(--ak-control-line); background: var(--ak-bg); }
+    &[data-variant=outline]:hover { background: var(--ak-hover); }
+    &[data-variant=primary] { background: var(--ak-accent); color: var(--ak-on-accent); font-weight: 600; padding-inline: 10px; }
+    &[data-variant=primary]:hover { filter: brightness(.92); }
+    &[data-size=sm] { height: 24px; min-width: 24px; padding-inline: 6px; font-size: var(--ak-text-xs); }
+    &[data-icon] { padding-inline: 0; }
+    &:disabled { color: var(--ak-muted); cursor: default; }
+  }
+  &[data-pointer=coarse] .ak-btn[data-size=sm] { height: 44px; min-width: 44px; }
+  .ak-field {
+    @apply gb:flex gb:items-center gb:gap-1.5 gb:rounded-md gb:px-2 gb:min-w-0;
+    height: var(--ak-control); border: 1px solid var(--ak-control-line); background: var(--ak-bg);
+    & input { flex: 1; height: 100%; }
+    &[data-size=sm] { height: 24px; padding-inline: 6px; }
+    & input::placeholder { color: var(--ak-muted); opacity: 1; }
+  }
+  .ak-kbd {
+    @apply gb:inline-flex gb:items-center gb:justify-center gb:rounded-sm gb:px-1 gb:text-xs gb:text-muted;
+    min-width: 20px; height: 20px; border: 1px solid var(--ak-line-strong); border-bottom-width: 2px; background: var(--ak-bg);
+  }
+  .ak-chip {
+    @apply gb:inline-flex gb:items-center gb:rounded-sm gb:px-1.5 gb:text-xs gb:shrink-0 gb:whitespace-nowrap;
+    height: 18px; background: var(--ak-panel); box-shadow: inset 0 0 0 1px var(--ak-line); color: var(--ak-muted);
+    &[data-tone=danger] { color: var(--ak-danger); background: var(--ak-danger-bg); box-shadow: none; font-family: var(--ak-mono); }
+    &[data-tone=warn] { color: var(--ak-warn); background: var(--ak-warn-bg); box-shadow: none; }
+    &[data-tone=accent] { color: var(--ak-accent); background: var(--ak-accent-soft); box-shadow: none; }
+  }
+  .ak-seg {
+    @apply gb:inline-flex gb:rounded-md;
+    box-shadow: inset 0 0 0 1px var(--ak-control-line); background: var(--ak-bg);
+    & > button { @apply gb:rounded-md gb:px-2.5 gb:inline-flex gb:items-center gb:justify-center; height: calc(var(--ak-control) - 4px); min-width: calc(var(--ak-control) - 4px); color: var(--ak-muted); transition: background-color .1s; }
+    & > button:hover { background: var(--ak-hover); color: var(--ak-ink); }
+    & > button[aria-checked=true] { background: var(--ak-accent-soft); color: var(--ak-accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--ak-accent); }
+  }
+  &[data-pointer=coarse] .ak-seg > button { height: 44px; min-width: 44px; }
+  .ak-check {
+    @apply gb:inline-grid gb:place-items-center gb:shrink-0 gb:rounded-sm gb:relative;
+    width: 16px; height: 16px; border: 1px solid var(--ak-control-line); background: var(--ak-bg); color: var(--ak-on-accent);
+    &[aria-checked=true] { background: var(--ak-accent); border-color: var(--ak-accent); }
+    &[aria-checked=false] > svg { visibility: hidden; }
+  }
+  /* Inside a button that carries the role and the state, the box takes its state from the parent. */
+  [aria-checked=true] > .ak-check { background: var(--ak-accent); border-color: var(--ak-accent); }
+  [aria-checked=false] > .ak-check > svg { visibility: hidden; }
+  &[data-pointer=coarse] {
+    .ak-check::after { position: absolute; inset: -15px; content: ""; }
+    .ak-field[data-size=sm] { height: 44px; }
+    .ak-edge, .ak-grip { display: none; }
+  }
+  .ak-pop { background: var(--ak-bg); border: 1px solid var(--ak-line-strong); border-radius: var(--ak-radius-lg); box-shadow: var(--ak-shadow); }
+  /* A sheet is a popover or a dialog at 560 px and wider, and a bottom sheet under 560 px.
+     --ak-vt, --ak-vb and --ak-vh are set on the root by script while a sheet is open: the px of the root hidden above
+     and below the visual viewport, and the px of it in view. Unset, a sheet uses the whole root. */
+  .ak-sheet { position: absolute; z-index: 30; display: flex; flex-direction: column; min-height: 0; max-height: calc(var(--ak-vh, 100%) - 16px); overflow: auto; }
+  .ak-sheet > .ak-grab { display: none; }
+  .ak-modal { top: calc(var(--ak-vt, 0px) + 40px); left: 0; right: 0; margin-inline: auto; max-height: calc(var(--ak-vh, 100%) - 56px); }
+  .ak-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @container (max-width: 559.98px) {
+    .ak-sheet { inset: auto 0 var(--ak-vb, 0px) 0; margin: 0; width: auto; max-width: none; max-height: calc(var(--ak-vh, 100%) - 40px); border-width: 1px 0 0; border-radius: var(--ak-radius-lg) var(--ak-radius-lg) calc(var(--ak-radius-lg) - 1px) calc(var(--ak-radius-lg) - 1px); box-shadow: var(--ak-shadow); }
+    .ak-sheet > .ak-grab { display: block; flex: none; width: 32px; height: 4px; margin: 6px auto 0; border-radius: 2px; background: var(--ak-line-strong); }
+  }
+  .ak-item {
+    @apply gb:flex gb:items-center gb:gap-2 gb:w-full gb:rounded-sm gb:px-2;
+    min-height: var(--ak-control);
+    &:hover, &[data-hover] { background: var(--ak-hover); }
+    &[data-tone=danger] { color: var(--ak-danger); }
+  }
+  .ak-cmd {
+    @apply gb:flex gb:items-center gb:gap-2 gb:rounded-sm gb:min-w-0 gb:text-xs;
+    font-family: var(--ak-mono); background: var(--ak-panel); border: 1px solid var(--ak-line); padding: 1px 2px 1px 6px; min-height: 24px;
+    & > code { @apply gb:min-w-0 gb:flex-1; overflow-x: auto; white-space: pre-wrap; scrollbar-width: none; line-height: 16px; padding-block: 2px; }
+    & > code > span { white-space: nowrap; }
+    & > button { align-self: flex-start; }
+  }
+  /* A command wraps between its words, which are spans. A word wider than the box scrolls. */
+
+  /* Tracks. --h is the height of the data area. */
+  .ak-track {
+    @apply gb:relative gb:grid;
+    grid-template-columns: var(--ak-gutter) minmax(0, 1fr); margin: 0; border-top: 1px solid var(--ak-line);
+    &[data-drag] { z-index: 8; background: var(--ak-bg); box-shadow: var(--ak-shadow); outline: 2px solid var(--ak-accent); outline-offset: -2px; transform: translateY(var(--ak-dy, 0px)); }
+    &[data-drag] .ak-grip { opacity: 1; cursor: grabbing; }
+  }
+  .ak-body { position: relative; min-width: 0; overflow: hidden; height: var(--h); touch-action: pan-y; &[data-auto] { height: auto; min-height: var(--h); } }
+  .ak-label {
+    @apply gb:relative gb:flex gb:flex-col gb:min-w-0 gb:overflow-hidden gb:pr-1 gb:pl-3;
+    padding-top: 3px; background: var(--ak-panel); border-right: 1px solid var(--ak-line);
+    &::before { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--ak-swatch, transparent); content: ""; }
+    & .ak-grip { opacity: 0; transition: opacity .1s; cursor: grab; touch-action: none; }
+    &:hover .ak-grip, &[data-hover] .ak-grip, &:focus-within .ak-grip { opacity: 1; }
+  }
+  @container (max-width: 559.98px) {
+    .ak-track { grid-template-columns: minmax(0, 1fr); }
+    .ak-label { flex-direction: row; align-items: center; gap: 8px; height: 24px; padding-top: 0; border-right: 0; border-bottom: 1px solid var(--ak-line); z-index: 6;
+      & .ak-more::after { position: absolute; inset: 0; content: ""; } }
+    .ak-grip, .ak-edge { display: none; }
+  }
+  &[data-pointer=coarse] .ak-label .ak-more { height: 24px; min-width: 24px; &::after { position: absolute; inset: 0; content: ""; } }
+  @container (max-width: 559.98px) { &[data-pointer=coarse] .ak-label { height: 32px; overflow: visible; & .ak-more::after { inset: -7px 0; } } }
+  .ak-edge {
+    @apply gb:absolute gb:left-0 gb:right-0 gb:z-10;
+    bottom: -4px; height: 7px; cursor: row-resize; touch-action: none;
+    &::after { position: absolute; left: 0; right: 0; top: 2px; height: 2px; content: ""; transition: background-color .1s; }
+    &:hover::after, &[data-hover]::after { background: var(--ak-accent); }
+  }
+  .ak-ruler { touch-action: none; }
+  .ak-dropline { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; z-index: 9; background: var(--ak-accent); pointer-events: none;
+    &::before { position: absolute; left: 0; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--ak-accent); content: ""; } }
+  .ak-bar { height: 2px; background: var(--ak-line); & > i { display: block; height: 100%; background: var(--ak-accent); transition: width .12s linear; } }
+  .ak-skel { background: repeating-linear-gradient(180deg, var(--ak-line) 0 4px, transparent 4px 6px); opacity: .45; }
+  .ak-drop { border: 1px dashed var(--ak-control-line); border-radius: var(--ak-radius); transition: background-color .1s, border-color .1s;
+    &[data-over] { border: 1px solid var(--ak-accent); box-shadow: inset 0 0 0 1px var(--ak-accent); background: var(--ak-accent-soft); }
+  }
+  .ak-center { position: absolute; top: 0; bottom: 0; z-index: 5; pointer-events: none; border-left: 1px dashed var(--ak-control-line);
+    left: calc(var(--ak-gutter) + (100% - var(--ak-gutter)) * var(--ak-at, .5));
+    &[data-col] { width: calc((100% - var(--ak-gutter)) / var(--ak-cols)); border-right: 1px dashed var(--ak-control-line); }
+  }
+  .ak-cursor { position: absolute; top: 0; bottom: 0; z-index: 5; pointer-events: none; border-left: 1px solid var(--ak-muted);
+    left: calc(var(--ak-gutter) + (100% - var(--ak-gutter)) * var(--ak-at, .5)); }
+  .ak-tip { @apply gb:absolute gb:z-10 gb:flex gb:flex-col gb:rounded-md gb:px-2 gb:py-1 gb:text-xs; pointer-events: none; white-space: nowrap;
+    left: calc(var(--ak-gutter) + (100% - var(--ak-gutter)) * var(--ak-at, .5) + 8px);
+    background: var(--ak-bg); border: 1px solid var(--ak-line-strong); box-shadow: var(--ak-shadow-sm);
+    & > b { font-weight: 600; } & i { display: inline-block; width: 8px; height: 8px; border-radius: 1px; margin-right: 5px; } }
+  .ak-tag { position: absolute; z-index: 7; bottom: 0; left: var(--ak-at, 50%); transform: translateX(-50%); white-space: nowrap;
+    font-size: var(--ak-text-xs); line-height: 16px; padding: 0 6px; border-radius: var(--ak-radius-sm) var(--ak-radius-sm) 0 0; background: var(--ak-ink); color: var(--ak-bg); }
+  .ak-detail { display: flex; flex-direction: column; flex: none; width: var(--ak-detail); min-height: 0; contain: size; background: var(--ak-bg); border-left: 1px solid var(--ak-line); }
+  @container (min-width: 560px) and (max-width: 767.98px) {
+    .ak-detail { position: absolute; inset: 0 0 0 auto; z-index: 20; box-shadow: var(--ak-shadow); border-left-color: var(--ak-line-strong); }
+  }
+  .ak-detail > .ak-grab { display: none; }
+  @container (max-width: 559.98px) {
+    .ak-detail { position: absolute; inset: auto 0 0 0; z-index: 20; width: auto; contain: none; bottom: var(--ak-vb, 0px); max-height: calc(var(--ak-vh, 100%) * .5); border-left: 0; border-top: 1px solid var(--ak-line-strong);
+      border-radius: var(--ak-radius-lg) var(--ak-radius-lg) calc(var(--ak-radius-lg) - 1px) calc(var(--ak-radius-lg) - 1px); box-shadow: var(--ak-shadow); }
+    .ak-detail > .ak-grab { display: block; flex: none; width: 32px; height: 4px; margin: 6px auto 0; border-radius: 2px; background: var(--ak-line-strong); }
+  }
+  .ak-dl { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 8px; & > dt { color: var(--ak-muted); } & > dd { min-width: 0; overflow-wrap: anywhere; } }
+  .ak-table { width: 100%; border-collapse: collapse; font-size: var(--ak-text-xs); line-height: 16px;
+    & th { font-weight: 400; color: var(--ak-muted); text-align: right; padding: 0 0 3px 8px; border-bottom: 1px solid var(--ak-line); }
+    & td { text-align: right; padding: 2px 0 2px 8px; }
+    & :where(th, td):first-child { text-align: left; padding-left: 0; }
+    & tr:first-child > td { padding-top: 4px; }
+  }
+  .ak-msg { @apply gb:absolute gb:inset-0 gb:flex gb:items-center gb:gap-2 gb:px-2 gb:min-w-0; }
+  /* The legend wraps and shows one line, so an item that does not fit is left out whole. A group name sits inside its first item. */
+  .ak-legend { @apply gb:flex gb:flex-wrap gb:items-center gb:min-w-0 gb:flex-1 gb:text-xs gb:text-muted; gap: 0 12px; height: 16px; overflow: hidden; white-space: nowrap;
+    & > span { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 16px; }
+    & b { font-weight: 400; color: var(--ak-ink); margin-right: 4px; }
+    & i { display: inline-block; width: 10px; height: 8px; border-radius: 1px; } }
+  .ak-svg text { font: 400 11px var(--ak-font); fill: var(--ak-muted); font-variant-numeric: tabular-nums; }
+  .ak-svg text.ak-ink { fill: var(--ak-ink); }
+
+  @container (max-width: 559.98px) { .ak-legend { height: 32px; } }
+
+  @media (prefers-reduced-motion: reduce) { &, & * { transition: none !important; animation: none !important; } }
+
+  @tailwind utilities source(none);
+}

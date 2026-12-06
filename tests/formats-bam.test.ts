@@ -113,7 +113,7 @@ describe('BamFile on the fixtures',()=>{
   });
   it('rejects an unknown contig and honors abort',async()=>{
     const f=open('bai');
-    await expect(f.read('chrZ',0,10)).rejects.toMatchObject({code:'contig',fix:expect.stringContaining('chr1, chr2')});
+    await expect(f.read('chrZ',0,10)).rejects.toMatchObject({code:'contig',message:expect.stringContaining('starts with contigs chr1, chr2'),fix:expect.stringContaining("aliases: { chrZ: ['<contig name in ")});
     const ac=new AbortController();ac.abort();await expect(f.read('chr1',0,10,{signal:ac.signal})).rejects.toMatchObject({name:'AbortError'});
     const g=open('bai'),c2=new AbortController(),p=g.read('chr1',5000,6000,{signal:c2.signal}),q=g.read('chr1',5000,6000);
     c2.abort();await expect(p).rejects.toMatchObject({name:'AbortError'});expect((await q).n).toBe(133);

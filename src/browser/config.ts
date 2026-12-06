@@ -1,4 +1,4 @@
-import {BrowserTrackError} from '../formats/errors';
+import {BrowserTrackError,fileName} from '../formats/errors';
 import type {Input} from '../formats/source';
 import type {Format,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
 const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
@@ -34,6 +34,8 @@ function place(c:TrackConfig,id:string):ResolvedTrack{
   const index=ext(c.index),gzi=ext(c.gzi);
   return {id,type:c.type??TYPE[format],format,name:c.name??label,data,index,gzi,indexTried:url&&index===undefined?indexCandidates(url,format):[],options:c};
 }
+/** The file name of a track for messages and commands: the URL's last path part, the File's name, else the track name. */
+export const fileOf=(t:ResolvedTrack):string=>{const f=fileName(t.data);return f==='<file>'?t.name:f;};
 /** One track. `taken` holds the IDs in use: a repeated ID gets `-2`, `-3` and so on, the first one free, and the ID joins `taken`. A track that cannot be placed throws a BrowserTrackError whose `trackId` is that ID. */
 export function resolveTrack(t:TrackInput,taken=new Set<string>()):ResolvedTrack{
   const c:TrackConfig=typeof t==='string'?{url:t}:t,b=c.id??fnv8(keyOf(c));let id=b;for(let k=2;taken.has(id);k++)id=`${b}-${k}`;taken.add(id);

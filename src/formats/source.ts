@@ -30,7 +30,7 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
   let full:Uint8Array|undefined,total:number|undefined;
   const inflight=new Map<number,Run>();
   const page=(i:number)=>full?full.subarray(i*PAGE,(i+1)*PAGE):undefined;
-  const noRange=()=>new BrowserTrackError('no-range',`The server ignored the Range request for ${url} and the file is above 64 MiB.`,FIX.noRange);
+  const noRange=()=>new BrowserTrackError('no-range',`The server ignored the Range request for ${url} and the file is above 64 MiB.`,FIX.noRange(url));
   async function body(r:Response,cap:number):Promise<Uint8Array>{
     const cl=r.headers.get('content-length');
     if(cl!==null&&+cl>cap){await r.body?.cancel();throw noRange();}
@@ -44,10 +44,10 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
     let r:Response;
     try{r=await fetch(url,{...init,headers:h,redirect:'manual',signal});}
     catch(e){if(isAbort(e))throw e;throw new BrowserTrackError('cors',`Could not fetch ${url}. The host blocked the request or the network failed.`,FIX.cors);}
-    if(r.type==='opaqueredirect'||(r.status>=300&&r.status<400))throw new BrowserTrackError('redirect',`${url} answered with a redirect.`,FIX.redirect);
+    if(r.type==='opaqueredirect'||(r.status>=300&&r.status<400))throw new BrowserTrackError('redirect',`${url} answered with a redirect.`,FIX.redirect(url));
     const out=new Map<number,Uint8Array>();
     if(r.status===416){total=0;return out;}
-    if(!r.ok)throw new BrowserTrackError('http',`Request failed (${r.status}): ${url}`,FIX.http(r.status,url));
+    if(!r.ok)throw new BrowserTrackError('http',`Request failed (${r.status}): ${url}`,FIX.http(url));
     if(r.status===200){
       const f=await body(r,PLAIN_CAP);full??=f;total=full.length;
       for(let i=first;i<=last;i++)out.set(i,page(i)!);return out;
@@ -72,7 +72,7 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
   async function read(s:number,e:number,signal?:AbortSignal):Promise<Uint8Array>{
     if(signal?.aborted)throw abortError();
     if(total!==undefined)e=Math.min(e,total);
-    if(e-s>QUERY_BYTES)throw new BrowserTrackError('too-large',`A read of ${e-s} bytes exceeds the ${QUERY_BYTES} byte query cap for ${url}.`,FIX.tooLarge);
+    if(e-s>QUERY_BYTES)throw new BrowserTrackError('too-large',`A read of ${e-s} bytes exceeds the ${QUERY_BYTES} byte query cap for ${url}.`,FIX.query);
     if(e<=s)return EMPTY;
     const a=Math.floor(s/PAGE),z=Math.floor((e-1)/PAGE),got=new Map<number,Uint8Array>(),waits=new Set<Run>();
     let miss:number[]=[];

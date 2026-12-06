@@ -25,3 +25,6 @@ __pycache__/
 
 # Genome browser fixtures: the SAM inputs are hashed in expected/sam.sha256, not committed
 tests/fixtures/browser/*.sam
+
+# Genome browser demo CSS: compiled from src/browser/style.css by npm run build:browser-css
+examples/browser/style.gen.css

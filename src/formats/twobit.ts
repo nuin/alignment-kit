@@ -1,4 +1,4 @@
-import {BrowserTrackError,FIX} from './errors';
+import {BrowserTrackError,FIX,noContig} from './errors';
 import {once,onceBy} from './once';
 import {quota,take} from './quota';
 import {open,type Input,type OpenOptions,type Reader} from './source';
@@ -10,8 +10,8 @@ const SIG=0x1A412743,BASES=[84,67,65,71],dec=new TextDecoder();
 const bad=(why:string)=>new BrowserTrackError('format',`Not a valid 2bit file: ${why}.`,FIX.format);
 /** UCSC 2bit reader, version 0 or 1, either byte order. Ranges are 0-based half-open; masked bases come back lowercase, N blocks as N. */
 export class TwoBit{
-  private r:Reader;private index:(sig?:AbortSignal)=>Promise<Idx>;private head:(name:string,sig?:AbortSignal)=>Promise<Rec>;private len:(name:string,sig?:AbortSignal)=>Promise<number>;
-  constructor(input:Input,o:OpenOptions={}){
+  private src:Input;private r:Reader;private index:(sig?:AbortSignal)=>Promise<Idx>;private head:(name:string,sig?:AbortSignal)=>Promise<Rec>;private len:(name:string,sig?:AbortSignal)=>Promise<number>;
+  constructor(input:Input,o:OpenOptions={}){this.src=input;
     this.r=open(input,o);this.index=once(()=>this.load());
     this.head=onceBy(async k=>{const {recs,le}=await this.index();return this.parse(recs.get(k)!,le);});
     this.len=onceBy(async k=>{const {recs,le}=await this.index();return (await this.u32(recs.get(k)!.off,1,le))[0];});
@@ -49,7 +49,7 @@ export class TwoBit{
   }
   async seq(contig:string,start:number,end:number,o:QueryOptions={}):Promise<string>{
     const {recs}=await this.index(o.signal);
-    if(!recs.has(contig))throw new BrowserTrackError('contig',`No contig ${contig} in the 2bit file.`,FIX.contig([...recs.keys()]));
+    if(!recs.has(contig))throw noContig(contig,this.src,recs.keys());
     const r=await this.head(contig,o.signal);start=Math.max(0,start);end=Math.min(r.len,end);if(end<=start)return '';
     end=start+take(quota(o.budget),end-start);if(end<=start)return '';
     const a=start>>2,z=(end+3)>>2,pk=await this.r.read(r.dna+a,r.dna+z,o.signal);

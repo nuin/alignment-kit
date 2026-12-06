@@ -2,7 +2,7 @@ import {InflateCapError,inflate} from '../genome/bgzf';
 import {normContig} from '../genome/contigs';
 import {parseCsi,parseTbi,vcfSpan,type TabixIndex} from '../genome/tabix';
 import {BgzfReader} from './bgzf-reader';
-import {abortError,BrowserTrackError,FIX} from './errors';
+import {abortError,BrowserTrackError,fileName,FIX,noContig,sizeText} from './errors';
 import {badIndex,indexBytes,magic} from './hts-index';
 import {LINE_MAX,PLAIN_CAP} from './limits';
 import {once} from './once';
@@ -16,19 +16,20 @@ interface Mem{meta:string[];names:string[];by:Map<string,{rows:Row[];mx:number[]
 interface Row{s:number;e:number;line:string}
 const dec=new TextDecoder();
 const COLS:Record<string,Cols>={vcf:{c:0,b:1,e:-1,zero:false,vcf:true},bed:{c:0,b:1,e:2,zero:true,vcf:false},gff:{c:0,b:3,e:4,zero:false,vcf:false}};
-const plain=()=>new BrowserTrackError('too-large',`The file is above the ${PLAIN_CAP} byte cap for files without an index.`,'Compress the file with bgzip and index it with tabix -p vcf (or gff, bed), then pass the .tbi or .csi file as the index.');
+/** `n` is the file's size in bytes when it is the size that passed the cap; without it the inflated text did. */
+const plain=(data:Input,format?:string,n?:number)=>{const f=fileName(data);return new BrowserTrackError('too-large',`${f} is ${n===undefined?'above 64 MiB inflated':sizeText(n)}. Files without an index load up to 64 MiB.`,FIX.tooLarge(f,format));};
 const isMeta=(l:string)=>l.charCodeAt(0)===35||l.startsWith('track')||l.startsWith('browser');
 const spanOf=(f:string[],k:Cols):[number,number]|undefined=>{
   if(k.vcf){return f[1]!==''&&+f[1]>=1&&f.length>=8?vcfSpan(f):undefined;}
   const s=+f[k.b]-(k.zero?0:1),e=k.e>=0?+f[k.e]:s+1;
   return Number.isFinite(s)&&Number.isFinite(e)&&f[k.b]!==''&&f.length>k.b?[s,Math.max(e,s+1)]:undefined;
 };
-const tooLong=(n:number,rel=false)=>new BrowserTrackError('format',`Line ${n}${rel?' of the indexed read (counted from the start of the chunk)':''} is longer than ${LINE_MAX} characters.`,FIX.format);
-const noContig=(names:string[])=>new BrowserTrackError('contig','The file has no such contig.',FIX.contig(names));
+/** `data` is given for a line number counted in the whole file; a plain file then gets the command that prints the line. */
+const tooLong=(n:number,rel=false,data?:Input)=>{const f=data===undefined?'':fileName(data);return new BrowserTrackError('format',`Line ${n}${rel?' of the indexed read (counted from the start of the chunk)':''} is longer than ${LINE_MAX} characters.`,f&&f!=='<file>'&&!/\.b?gz$/i.test(f)?FIX.line(f,n):FIX.format);};
 /** Reads tab-separated text with a contig and a range column: bgzip files through a .tbi or .csi, or a whole plain or gzip file held in memory (up to 64 MiB inflated). */
 export class TabixFile{
-  private r:Reader;private bg:BgzfReader;private ixIn?:Input;private k?:Cols;private idx:(sig?:AbortSignal)=>Promise<TabixIndex>;private load:(sig?:AbortSignal)=>Promise<Mem>;
-  constructor(data:Input,index?:Input,o:TabixOptions={}){
+  private src:Input;private fmt?:string;private big=(n?:number)=>plain(this.src,this.fmt,n);private r:Reader;private bg:BgzfReader;private ixIn?:Input;private k?:Cols;private idx:(sig?:AbortSignal)=>Promise<TabixIndex>;private load:(sig?:AbortSignal)=>Promise<Mem>;
+  constructor(data:Input,index?:Input,o:TabixOptions={}){this.src=data;this.fmt=o.format;
     this.r=open(data,o);this.bg=new BgzfReader(this.r,o.blocks??new BlockCache());this.ixIn=index;if(o.format)this.k=COLS[o.format];
     this.idx=once(async()=>{
       const b=await indexBytes(open(index!,o));let x:TabixIndex;
@@ -40,14 +41,14 @@ export class TabixFile{
     this.load=once(()=>this.mem());
   }
   private async mem():Promise<Mem>{
-    const n=await this.r.size();if(n>PLAIN_CAP)throw plain();
+    const n=await this.r.size();if(n>PLAIN_CAP)throw this.big(n);
     const gz=await this.r.read(0,n);let d:Uint8Array;
-    try{d=await inflate(gz,PLAIN_CAP);}catch(e){throw e instanceof InflateCapError?plain():new BrowserTrackError('format',`Not a readable gzip file: ${(e as Error).message}.`,FIX.format);}
-    if(d.length>PLAIN_CAP)throw plain();
+    try{d=await inflate(gz,PLAIN_CAP);}catch(e){throw e instanceof InflateCapError?this.big():new BrowserTrackError('format',`Not a readable gzip file: ${(e as Error).message}.`,FIX.format);}
+    if(d.length>PLAIN_CAP)throw this.big();
     const ls=dec.decode(d).split('\n'),meta:string[]=[],raw:string[]=[];let lead=true;
     for(let i=0;i<ls.length;i++){
       let l=ls[i];if(l.endsWith('\r'))l=l.slice(0,-1);
-      if(l.length>LINE_MAX)throw tooLong(i+1);
+      if(l.length>LINE_MAX)throw tooLong(i+1,false,this.src);
       if(l==='##FASTA')break;if(!l)continue;
       if(isMeta(l)){if(lead)meta.push(l);continue;}
       lead=false;raw.push(l);
@@ -96,7 +97,7 @@ export class TabixFile{
   private async fromIndex(contig:string,start:number,end:number,o:QueryOptions):Promise<string[]>{
     const ix=await this.idx(o.signal),k=this.k??{c:ix.cols[0]-1,b:ix.cols[1]-1,e:ix.cols[2]-1,zero:ix.zero,vcf:ix.format==='vcf'};
     const exact=ix.contigs.includes(contig),want=normContig(contig);
-    if(!exact&&!ix.contigs.some(c=>normContig(c)===want))throw noContig(ix.contigs);
+    if(!exact&&!ix.contigs.some(c=>normContig(c)===want))throw noContig(contig,this.src,ix.contigs);
     const out:string[]=[],bd=quota(o.budget);
     scan:for(const c of ix.chunks(contig,start,end)){
       const b=await this.bg.read(c.start,c.end,{signal:o.signal,budget:bd});
@@ -115,7 +116,7 @@ export class TabixFile{
   }
   private async fromMemory(contig:string,start:number,end:number,o:QueryOptions):Promise<string[]>{
     const m=await this.load(o.signal),g=m.by.get(contig)??m.by.get(m.norm.get(normContig(contig))??'');
-    if(!g){if(!m.names.length)return [];throw noContig(m.names);}
+    if(!g){if(!m.names.length)return [];throw noContig(contig,this.src,m.names);}
     let lo=0,hi=g.rows.length;while(lo<hi){const mid=(lo+hi)>>1;if(g.mx[mid]>start)hi=mid;else lo=mid+1;}
     const out:string[]=[],bd=quota(o.budget);
     for(let i=lo;i<g.rows.length&&g.rows[i].s<end;i++){
