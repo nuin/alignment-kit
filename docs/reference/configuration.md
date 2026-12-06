@@ -203,7 +203,7 @@ Sizes, radii and fonts are shared by both themes:
 | `--ak-mono` | `ui-monospace, "SF Mono", Menlo, Consolas, monospace` | Residue badges, legends, text view |
 | `--ak-font` | `"Alignment Sans", "Source Sans 3", system-ui, sans-serif`. `Alignment Sans` is the bundled IBM Plex Sans (OFL) | Interface text |
 
-The stylesheet sets every property above on `.ak-viewer` itself, `--ak-font` included, so a value set on an ancestor such as `body` does not reach the viewer. Set it on `.ak-viewer` in a rule that comes after the package stylesheet, for example `.ak-viewer { --ak-font: Inter, sans-serif; }`. The genome browser reads the same properties from `.ak-browser`.
+The stylesheet sets every property above except `--ak-font` on `.ak-viewer` itself, so a value set on an ancestor such as `body` does not reach the viewer. Set those on `.ak-viewer` in a rule that comes after the package stylesheet, for example `.ak-viewer { --ak-accent: #0b6e4f; }`. `--ak-font` is only read, with the default above as its fallback, so it works on `.ak-viewer` or on any ancestor, for example `body { --ak-font: Inter, sans-serif; }`. The genome browser carries the properties of `src/tokens.json` on `.ak-browser`, with `--ak-control` at 28 px, and has no `--ak-feature`, `--ak-scrollbar` or `--ak-text-xl`; see [Appearance](genome-browser.md#appearance).
 
 A host that sets a color property in its own rule must set it for the dark theme as well, for example under `.ak-viewer[data-theme=dark]`.
 

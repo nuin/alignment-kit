@@ -32,6 +32,13 @@ const frames=(page:Page,n=3)=>page.evaluate(k=>new Promise<void>(r=>{const f=()=
 const more=(page:Page,n:number)=>page.evaluate(async k=>{for(let i=0;i<k;i++)await window.browserDemo.browser!.addTrack({url:'/browser/signal.bw',name:`Extra ${i+1}`});},n);
 
 test.describe('the demo page',()=>{
+  test('takes --ak-font from an ancestor and falls back to Alignment Sans',async({page})=>{
+    await open(page);
+    const font=()=>root(page).evaluate(e=>getComputedStyle(e).fontFamily);
+    expect(await font()).toContain('Alignment Sans');
+    await page.evaluate(()=>document.body.style.setProperty('--ak-font','"Courier New",monospace'));
+    expect(await font()).toBe('"Courier New", monospace');
+  });
   test('loads five tracks and no error',async({page})=>{
     await open(page);
     expect(await page.evaluate(()=>window.browserDemo.error)).toBeUndefined();

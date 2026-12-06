@@ -206,6 +206,8 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 
 The package takes its look from `--ak-*` custom properties on `.ak-browser`. `src/tokens.json` in the repository is the one source of the family tokens. `npm run sync:tokens` writes it into `src/style.css` and `src/browser/style.css`, and `--check` fails when either file differs. Every package therefore shows one design, and each installs alone: no package imports another at runtime, and shared code is bundled into each.
 
+`--ak-font` is only read, never set, so a value on `.ak-browser` or on any ancestor such as `body` changes the interface font. The other properties are set on `.ak-browser` itself; override them there, in a rule after the package stylesheet.
+
 The root carries `data-theme` (`auto`, `light`, `dark`) and `data-pointer` (`fine`, `coarse`). Controls are 28 px high, and 44 px when the pointer is coarse. The smallest text is 11 px. Every CSS rule starts with `.ak-browser`, so the stylesheet does not restyle the host page.
 
 ## Browser support

@@ -22,7 +22,7 @@
   --color-warn: var(--ak-warn);
   --color-warn-bg: var(--ak-warn-bg);
   --color-scrim: var(--ak-scrim);
-  --font-sans: var(--ak-font);
+  --font-sans: var(--ak-font,"Alignment Sans","Source Sans 3",system-ui,sans-serif);
   --font-mono: var(--ak-mono);
   --radius-sm: var(--ak-radius-sm);
   --radius-md: var(--ak-radius);
@@ -56,7 +56,7 @@
   --ak-bg:#fff;--ak-panel:#f6f8fb;--ak-ink:#243447;--ak-muted:#586b80;--ak-line:#d7e0e7;--ak-line-strong:#bfd0e0;
   --ak-accent:#2463a6;--ak-accent-soft:#2463a61a;--ak-hover:#eaf1f8;--ak-danger:#9b2843;--ak-danger-bg:#fff0f1;--ak-warn:#8a5200;
   --ak-shadow:0 8px 28px #17273733;--ak-shadow-sm:0 1px 3px #17273714;--ak-text-xs:11px;--ak-text-sm:12px;--ak-text-md:13px;--ak-text-lg:17px;
-  --ak-radius-sm:3px;--ak-radius:5px;--ak-radius-lg:10px;--ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--ak-font:"Alignment Sans","Source Sans 3",system-ui,sans-serif;
+  --ak-radius-sm:3px;--ak-radius:5px;--ak-radius-lg:10px;--ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   /* tokens:end */
   /* Added by the browser: chrome. */
   --ak-control-line:#8091a3;--ak-on-accent:#fff;--ak-warn-bg:#fff6e5;--ak-scrim:#17273752;
@@ -71,7 +71,7 @@
   --ak-control:28px;--ak-gutter:152px;--ak-detail:296px;
 
   position: relative; container-type: inline-size; isolation: isolate; color-scheme: light;
-  font: 400 var(--ak-text-sm)/16px var(--ak-font); font-variant-numeric: tabular-nums;
+  font: 400 var(--ak-text-sm)/16px var(--ak-font,"Alignment Sans","Source Sans 3",system-ui,sans-serif); font-variant-numeric: tabular-nums;
   color: var(--ak-ink); background: var(--ak-bg); border: 1px solid var(--ak-line-strong);
   border-radius: var(--ak-radius-lg); text-align: left; -webkit-text-size-adjust: 100%;
 
@@ -288,7 +288,7 @@
     & > span { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 16px; }
     & b { font-weight: 400; color: var(--ak-ink); margin-right: 4px; }
     & i { display: inline-block; width: 10px; height: 8px; border-radius: 1px; } }
-  .ak-svg text { font: 400 11px var(--ak-font); fill: var(--ak-muted); font-variant-numeric: tabular-nums; }
+  .ak-svg text { font: 400 11px var(--ak-font,"Alignment Sans","Source Sans 3",system-ui,sans-serif); fill: var(--ak-muted); font-variant-numeric: tabular-nums; }
   .ak-svg text.ak-ink { fill: var(--ak-ink); }
 
   @container (max-width: 559.98px) { .ak-legend { height: 32px; } }

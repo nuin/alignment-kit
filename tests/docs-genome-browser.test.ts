@@ -18,15 +18,15 @@ describe('genome browser docs',()=>{
     const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0')),v7=log.slice(log.indexOf('## 0.7.0'),log.indexOf('## 0.6.0'));
     expect(un).toContain('### Added: `@nuin/genome-browser`');
     expect(un).toContain('### Changed: `@nuin/msa-canvas`, `@nuin/genome-canvas` and `@nuin/synteny-canvas`');
-    for(const t of ['`#8a5200`','`#b96f00`','`--ak-font` is now set on `.ak-viewer`'])expect(un).toContain(t);
+    for(const t of ['`#8a5200`','`#b96f00`'])expect(un).toContain(t);expect(un).not.toContain('`--ak-font` is now set');
     expect(un).not.toContain('0.7.0');
     expect(v7).toContain('Three packages now release together');expect(v7).not.toContain('genome-browser');
   });
-  it('gives the --ak-font and --ak-warn defaults of src/tokens.json and says where to set --ak-font',()=>{
-    const c=read('docs/reference/configuration.md'),tok=JSON.parse(read('src/tokens.json')).light,row=(k:string)=>c.split('\n').find(l=>l.startsWith('| `'+k+'`'))??'';
+  it('gives the --ak-font and --ak-warn defaults of src/tokens.json and says --ak-font works on an ancestor',()=>{
+    const c=read('docs/reference/configuration.md'),all=JSON.parse(read('src/tokens.json')),tok={...all.light,...all.fallback},row=(k:string)=>c.split('\n').find(l=>l.startsWith('| `'+k+'`'))??'';
     expect(row('--ak-font').replace(/, /g,',')).toContain(tok['--ak-font']);
     expect(row('--ak-warn')).toContain('`'+tok['--ak-warn']+'`');
-    expect(c).toContain('Set it on `.ak-viewer` in a rule that comes after the package stylesheet');
+    expect(c).toContain('`--ak-font` is only read, with the default above as its fallback');expect(c).toContain('`body { --ak-font: Inter, sans-serif; }`');
   });
   it('states the support floor with the container query row',()=>{
     const ref=read('docs/reference/genome-browser.md');

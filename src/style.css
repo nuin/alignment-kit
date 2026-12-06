@@ -6,7 +6,7 @@
   --ak-bg:#fff;--ak-panel:#f6f8fb;--ak-ink:#243447;--ak-muted:#586b80;--ak-line:#d7e0e7;--ak-line-strong:#bfd0e0;
   --ak-accent:#2463a6;--ak-accent-soft:#2463a61a;--ak-hover:#eaf1f8;--ak-danger:#9b2843;--ak-danger-bg:#fff0f1;--ak-warn:#8a5200;
   --ak-shadow:0 8px 28px #17273733;--ak-shadow-sm:0 1px 3px #17273714;--ak-text-xs:11px;--ak-text-sm:12px;--ak-text-md:13px;--ak-text-lg:17px;
-  --ak-radius-sm:3px;--ak-radius:5px;--ak-radius-lg:10px;--ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--ak-font:"Alignment Sans","Source Sans 3",system-ui,sans-serif;
+  --ak-radius-sm:3px;--ak-radius:5px;--ak-radius-lg:10px;--ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   /* tokens:end */
   --ak-feature:#a63d59;--ak-scrollbar:#aebfce;
   --ak-text-xl:26px;

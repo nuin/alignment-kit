@@ -42,7 +42,6 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 ### Changed: `@nuin/msa-canvas`, `@nuin/genome-canvas` and `@nuin/synteny-canvas`
 
 - The light theme `--ak-warn` is `#8a5200`, darker than the earlier `#b96f00`. The dark theme value `#f0b04a` is unchanged.
-- `--ak-font` is now set on `.ak-viewer` itself. A value that a host sets on an ancestor of `.ak-viewer` is no longer inherited, so set `--ak-font` on `.ak-viewer` in a rule after the package stylesheet.
 
 ### Changed: `@nuin/genome-canvas` and the deprecated `@nuin/msa-canvas/genome`
 

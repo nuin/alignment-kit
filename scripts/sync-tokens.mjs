@@ -1,4 +1,4 @@
-// Writes src/tokens.json, the family design tokens, into src/style.css and src/browser/style.css between /* tokens:start */ and /* tokens:end */. `--check` writes nothing and exits 1 when a file differs.
+// Writes src/tokens.json, the family design tokens, into src/style.css and src/browser/style.css between /* tokens:start */ and /* tokens:end */. A `fallback` token is never declared, so a value set on an ancestor still reaches the viewer: every var() that reads it gets the JSON value as its fallback. `--check` writes nothing and exits 1 when a file differs.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 export const files=['src/style.css','src/browser/style.css'];
@@ -15,7 +15,10 @@ export function sync(text,tokens) {
     return `${indent}/* tokens:start */\n${chunk(set,indent)}\n${indent}/* tokens:end */`;
   });
   if(n!==3)throw new Error(`expected 3 token blocks, found ${n}`);
-  return out;
+  return Object.entries(tokens.fallback??{}).reduce((t,[k,v])=>{
+    const re=new RegExp(`var\\(${k}(?:,[^)]*)?\\)`,'g');if(!re.test(t))throw new Error(`no var(${k}) to give a fallback`);
+    return t.replace(re,`var(${k},${v})`);
+  },out);
 }
 export function run(check) {
   const tokens=JSON.parse(readFileSync('src/tokens.json','utf8')),stale=[];
