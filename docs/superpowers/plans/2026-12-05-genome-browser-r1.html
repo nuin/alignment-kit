@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Genome browser release 1: build plan</title>
+<style>
+/* VOICE a build plan for one reviewer: what gets built, in what order, how each part is proven
+   PICTURE the release 1 screen with each part tagged by the task that builds it
+   COLOUR the package tokens: ink #243447, accent #2463a6; Fable tasks in the feature colour #a63d59
+   LAYOUT title and ask, tagged screen, then ruled sections; tasks fold open one at a time */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#172333);--panel:light-dark(#f6f8fb,#1d2b3c);--ink:light-dark(#243447,#e3ecf5);--muted:light-dark(#586b80,#a5b7c8);--line:light-dark(#d7e0e7,#354356);--line2:light-dark(#bfd0e0,#4d6078);--accent:light-dark(#2463a6,#82b5ef);--soft:light-dark(#2463a614,#82b5ef1f);--feat:light-dark(#a63d59,#e58aa3);--featsoft:light-dark(#a63d5914,#e58aa31f);--fwd:light-dark(#bcd3ec,#36577a);--rev:light-dark(#ecc7cf,#6e4250);--cov:light-dark(#a9b8c8,#5b6d82);--sig:light-dark(#1f9d74,#4fd1a5);--A:light-dark(#2e9e4f,#5fd47f);--C:light-dark(#2463a6,#82b5ef);--G:light-dark(#c98a00,#f0b45a);--T:light-dark(#c0392b,#ff8a7a);--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,4vw)}
+header{padding-top:clamp(24px,4vw,48px)}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-size:clamp(22px,2.4vw,28px);line-height:1.15;letter-spacing:-.01em;margin:0 0 14px;text-wrap:balance}
+h3{font-size:17px;line-height:1.3;margin:24px 0 8px}
+p,li{max-width:74ch}
+ul,ol{padding-left:1.2em}
+li{margin:3px 0}
+a{color:var(--accent)}
+.ask{font-size:18px;margin:0 0 6px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:10px 24px;margin:18px 0;padding:14px 0;border-block:1px solid var(--line)}
+.facts b{display:block;font-size:clamp(22px,2.6vw,28px);line-height:1.1;white-space:nowrap}
+.facts span{color:var(--muted);font-size:14px}
+nav.scroll{display:flex;gap:2px 20px;overflow-x:auto;padding:4px max(16px,4vw);border-bottom:1px solid var(--line);background:var(--bg);font-size:15px;white-space:nowrap}
+nav.scroll a{flex:none;text-decoration:none;padding:10px 0}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+section{padding:clamp(26px,3.6vw,46px) 0;border-bottom:1px solid var(--line)}
+.muted{color:var(--muted)}
+.note{font-size:14px;color:var(--muted);margin:8px 0 0}
+code{font-family:var(--mono);font-size:.88em;overflow-wrap:anywhere}
+pre{font:13.5px/1.55 var(--mono);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:12px 14px;overflow-x:auto;margin:0}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:8px 14px 8px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);font-size:14px}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:22px;align-items:start}
+/* tagged screen */
+.gb{border:1px solid var(--line2);border-radius:8px;overflow:hidden;background:var(--bg);box-shadow:0 1px 3px #17273714}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px;background:var(--panel);border-bottom:1px solid var(--line)}
+.loc{font:14px var(--mono);padding:7px 10px;border:1px solid var(--line2);border-radius:5px;background:var(--bg);white-space:nowrap;overflow:hidden}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:34px;padding:0 10px;border:1px solid var(--line2);border-radius:5px;background:var(--bg);font-size:14px}
+.screen{display:grid;grid-template-columns:minmax(0,1fr) 250px}
+@media(max-width:820px){.screen{grid-template-columns:minmax(0,1fr)}}
+.strip{display:grid;grid-template-columns:132px minmax(0,1fr);border-bottom:1px solid var(--line)}
+.lab{background:var(--panel);padding:8px 10px;border-right:1px solid var(--line);font-size:14px}
+.lab b{display:block}
+.area{position:relative}
+.area svg{display:block;width:100%}
+.tags{position:absolute;right:6px;top:4px;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.tk{display:inline-flex;align-items:center;height:22px;padding:0 7px;border-radius:11px;background:var(--accent);color:var(--bg);font:600 12px/1 -apple-system,system-ui,sans-serif;font-style:normal;white-space:nowrap}
+.tk.f{background:var(--feat)}
+.tk.o{background:var(--bg);color:var(--accent);border:1.5px solid var(--accent)}
+.rule{display:flex;justify-content:space-between;padding:4px 48px 0 10px;font:12px var(--mono);color:var(--muted)}
+.side{border-left:1px solid var(--line);background:var(--bg)}
+@media(max-width:820px){.side{border-left:0;border-top:1px solid var(--line)}}
+.panel-h{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;background:var(--panel);border-bottom:1px solid var(--line);font-weight:600}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0;padding:12px;font-size:14px}
+dt{color:var(--muted)}
+dd{margin:0;overflow-wrap:anywhere}
+.under{display:flex;flex-wrap:wrap;gap:8px 18px;padding:10px 12px;background:var(--panel);border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+.under span{display:inline-flex;gap:6px;align-items:center}
+@media(max-width:600px){.strip{grid-template-columns:86px minmax(0,1fr)}}
+/* order */
+.wf{border:1px solid var(--line);border-radius:8px;padding:14px;margin:0 0 14px;background:var(--bg)}
+.wf-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;align-items:baseline;margin-bottom:10px}
+.wf-h b{font-size:17px}
+.wf-h span{color:var(--muted);font-size:14px}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px}
+.stage{display:flex;flex-direction:column;gap:6px}
+.arrow{align-self:center;color:var(--muted);font-size:18px}
+.card{display:block;min-width:130px;max-width:185px;padding:8px 10px;border:1.5px solid var(--line2);border-radius:6px;background:var(--panel);text-decoration:none;color:var(--ink);font-size:14px;line-height:1.3}
+.card b{display:block;font-size:13px;color:var(--accent)}
+.card.f{border-color:var(--feat);background:var(--featsoft)}
+.card.f b{color:var(--feat)}
+.card:hover,.card:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--muted);margin:0 0 14px}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+.sw{width:14px;height:14px;border-radius:3px;border:1.5px solid var(--line2);background:var(--panel)}
+.sw.f{border-color:var(--feat);background:var(--featsoft)}
+/* tasks */
+details.task{border:1px solid var(--line);border-radius:8px;margin:0 0 10px;background:var(--bg)}
+details.task[open]{border-color:var(--line2)}
+details.task summary{display:grid;grid-template-columns:3.2em minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 14px;cursor:pointer;list-style:none}
+details.task summary::-webkit-details-marker{display:none}
+details.task summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
+.num{font:600 15px var(--mono);color:var(--accent)}
+.task.fb .num{color:var(--feat)}
+.ttl{font-weight:600}
+.ttl small{display:block;font-weight:400;color:var(--muted);font-size:14px}
+.meta{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.chip{display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:12px;border:1px solid var(--line2);font-size:12.5px;color:var(--muted);white-space:nowrap}
+.chip.f{border-color:var(--feat);color:var(--feat)}
+.body{padding:0 14px 14px 14px;border-top:1px solid var(--line)}
+.body h4{font-size:14px;color:var(--muted);font-weight:600;margin:14px 0 4px;text-transform:none}
+.body ul{margin:0}
+.body li{font-size:15px}
+.done{margin-top:12px;padding:8px 10px;border-left:3px solid var(--sig);background:var(--panel);font-size:14px}
+.tools{display:flex;gap:8px;margin:0 0 12px}
+.copyrow{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+.copy,.tool{font:14px inherit;color:var(--ink);min-height:44px;padding:0 16px;border:1px solid var(--line2);border-radius:5px;background:var(--panel);cursor:pointer}
+.copy:hover,.tool:hover{background:var(--soft)}
+.copy:focus-visible,.tool:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* run */
+.opt{border:1.5px solid var(--line2);border-radius:8px;padding:14px 16px}
+.opt.rec{border-color:var(--accent);background:var(--soft)}
+.opt b{display:block;font-size:17px;margin-bottom:4px}
+@media(max-width:600px){table{font-size:14px}th,td{padding:6px 8px 6px 0}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--muted)}.stack td:empty{display:none}details.task summary{grid-template-columns:2.6em minmax(0,1fr)}.meta{grid-column:2;justify-content:flex-start}}
+</style>
+</head>
+<body>
+<header class="wrap">
+<h1>Genome browser release 1: build plan</h1>
+<p class="ask">Approve the plan, then pick how it runs: 4 workflows (recommended) or one run with the agent cap raised.</p>
+<p class="muted">Plan: <code>docs/superpowers/plans/2026-12-05-genome-browser-r1.md</code> on PR #48. Spec: <code>docs/superpowers/specs/2026-12-05-genome-browser-design.md</code>. Every test file and demo file is synthetic.</p>
+<div class="facts">
+<div><b>18</b><span>tasks, each with its own tests</span></div>
+<div><b>4</b><span>tasks on Fable 5.2</span></div>
+<div><b>8</b><span>format readers in <code>./formats</code></span></div>
+<div><b>6</b><span>outside tools check reader output</span></div>
+<div><b>5</b><span>acceptance gates block the merge</span></div>
+<div><b>37</b><span>agents minimum, before fix rounds</span></div>
+</div>
+
+<figure>
+<div class="gb" role="img" aria-label="Release 1 screen. Each part carries the numbers of the tasks that build it.">
+<div class="bar">
+<span class="loc">chr17:43,044,295-43,125,483</span><i class="tk">T8</i><i class="tk f">T12</i>
+<span class="btn">-</span><span class="btn">+</span>
+<span class="btn">Tracks</span><i class="tk">T13</i>
+<span class="btn">Export</span><i class="tk">T14</i>
+</div>
+<div class="screen">
+<div>
+<div class="strip"><div class="lab"><b>Ruler</b></div><div class="area"><div class="rule"><span>43.05 Mb</span><span>43.07 Mb</span><span>43.09 Mb</span><span>43.11 Mb</span></div><svg data-k="ruler" viewBox="0 0 1000 18" preserveAspectRatio="none" height="18"></svg><div class="tags"><i class="tk">T11</i></div></div></div>
+<div class="strip"><div class="lab"><b>Sequence</b>2bit</div><div class="area"><svg data-k="seq" viewBox="0 0 1000 34" preserveAspectRatio="none" height="34"></svg><div class="tags"><i class="tk">T3</i><i class="tk">T11</i></div></div></div>
+<div class="strip"><div class="lab"><b>Genes</b>GFF3</div><div class="area"><svg data-k="gene" viewBox="0 0 1000 44" preserveAspectRatio="none" height="44"></svg><div class="tags"><i class="tk">T6</i><i class="tk f">T9</i><i class="tk">T11</i></div></div></div>
+<div class="strip"><div class="lab"><b>Sample A</b>BAM</div><div class="area"><svg data-k="reads" viewBox="0 0 1000 120" preserveAspectRatio="none" height="120"></svg><div class="tags"><i class="tk f">T5</i><i class="tk f">T9</i><i class="tk">T11</i></div></div></div>
+<div class="strip"><div class="lab"><b>ATAC</b>BigWig</div><div class="area"><svg data-k="sig" viewBox="0 0 1000 50" preserveAspectRatio="none" height="50"></svg><div class="tags"><i class="tk">T4</i><i class="tk f">T9</i><i class="tk">T11</i></div></div></div>
+<div class="strip" style="border-bottom:0"><div class="lab"><b>Variants</b>VCF</div><div class="area"><svg data-k="var" viewBox="0 0 1000 34" preserveAspectRatio="none" height="34"></svg><div class="tags"><i class="tk">T6</i><i class="tk">T11</i></div></div></div>
+</div>
+<aside class="side">
+<div class="panel-h">Feature detail <i class="tk">T13</i></div>
+<dl><dt>Name</dt><dd>GENE7 (synthetic)</dd><dt>Type</dt><dd>gene</dd><dt>Position</dt><dd><code>chr17:43,052,100-43,101,930</code></dd><dt>Children</dt><dd>2 mRNA, 23 exons</dd><dt>Source</dt><dd>genes.gff3.gz</dd></dl>
+</aside>
+</div>
+<div class="under">
+<span><i class="tk">T2</i> paged byte cache</span>
+<span><i class="tk f">T10</i> worker and jobs</span>
+<span><i class="tk">T7</i> <code>./formats</code> entry</span>
+<span><i class="tk">T15</i> wrappers and package</span>
+<span><i class="tk">T16</i> demo and browser tests</span>
+<span><i class="tk">T17</i> gates</span>
+</div>
+</div>
+<figcaption>The release 1 screen at a gene locus, drawn from synthetic data. Pink tags mark the 4 Fable 5.2 tasks.</figcaption>
+</figure>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#order">Order</a><a href="#tasks">Tasks</a><a href="#gates">Gates</a><a href="#risks">Risks</a><a href="#rules">Constraints</a><a href="#types">Shared types</a><a href="#rulings">Plan rulings</a><a href="#run">How it runs</a>
+</nav>
+
+<main class="wrap">
+
+<section id="order">
+<h2>Order: 4 workflows, 14 steps</h2>
+<p>Each workflow ends at a point where its results can be checked. Tasks in one column run at the same time, each in its own git worktree.</p>
+<div class="legend"><span><i class="sw"></i>default implementer model</span><span><i class="sw f"></i>Fable 5.2</span><span>Click a task to open it below.</span></div>
+
+<div class="wf"><div class="wf-h"><b>1. Readers</b><span>T1 to T7 · 14 agents · ends when every reader matches samtools, bcftools and the UCSC tools</span></div>
+<div class="flow">
+<div class="stage"><a class="card" href="#t1"><b>T1</b>Test files and expected outputs</a></div><span class="arrow" aria-hidden="true">→</span>
+<div class="stage"><a class="card" href="#t2"><b>T2</b>Errors, caps, byte cache</a></div><span class="arrow" aria-hidden="true">→</span>
+<div class="stage"><a class="card" href="#t3"><b>T3</b>BGZF cache, tabix, FASTA, 2bit</a><a class="card" href="#t4"><b>T4</b>BigWig, BigBed</a></div><span class="arrow" aria-hidden="true">→</span>
+<div class="stage"><a class="card f" href="#t5"><b>T5</b>BAI, BAM</a><a class="card" href="#t6"><b>T6</b>Tabix text, VCF, GFF</a></div><span class="arrow" aria-hidden="true">→</span>
+<div class="stage"><a class="card" href="#t7"><b>T7</b><code>./formats</code> entry, corrupted-file test</a></div>
+</div></div>
+
+<div class="wf"><div class="wf-h"><b>2. Data and worker</b><span>T8 to T11 · 8 agents · ends when coverage equals <code>samtools depth</code> and stale jobs never draw</span></div>
+<div class="flow">
+<div class="stage"><a class="card" href="#t8"><b>T8</b>Config, inference, locus</a><a class="card f" href="#t9"><b>T9</b>Track data: coverage, rows, summaries</a></div><span class="arrow" aria-hidden="true">→</span>
+<div class="stage"><a class="card f" href="#t10"><b>T10</b>Worker host and client</a><a class="card" href="#t11"><b>T11</b>Painter and track drawing</a></div>
+</div></div>
+
+<div class="wf"><div class="wf-h"><b>3. Screen</b><span>T12 to T14 · 6 agents · ends with a working browser under jsdom</span></div>
+<div class="flow">
+<div class="stage"><a class="card f" href="#t12"><b>T12</b>View, navigation, API</a></div><span class="arrow" aria-hidden="true">→</span>
+<div class="stage"><a class="card" href="#t13"><b>T13</b>Menu, selector, files, detail</a></div><span class="arrow" aria-hidden="true">→</span>
+<div class="stage"><a class="card" href="#t14"><b>T14</b>Session, hash, export</a></div>
+</div></div>
+
+<div class="wf"><div class="wf-h"><b>4. Ship</b><span>T15 to T18 · 9 agents with the whole-branch review · ends at <code>release:check</code></span></div>
+<div class="flow">
+<div class="stage"><a class="card" href="#t15"><b>T15</b>Wrappers and package</a></div><span class="arrow" aria-hidden="true">→</span>
+<div class="stage"><a class="card" href="#t16"><b>T16</b>Demo page, browser tests</a></div><span class="arrow" aria-hidden="true">→</span>
+<div class="stage"><a class="card" href="#t17"><b>T17</b>Benchmark and gates</a></div><span class="arrow" aria-hidden="true">→</span>
+<div class="stage"><a class="card" href="#t18"><b>T18</b>Docs and similarity audit</a></div>
+</div></div>
+<p class="note">T8 needs only T2, so it could start in workflow 1. It sits in workflow 2 to keep workflow 1 at 14 agents. T13, T14 and T15 run one after another: T13 and T14 both edit <code>src/browser/browser.ts</code>, and T15 sets size budgets from the finished code.</p>
+</section>
+
+<section id="tasks">
+<h2>Tasks</h2>
+<div class="tools"><button class="tool" type="button" data-all="1">Open all</button><button class="tool" type="button" data-all="0">Close all</button></div>
+
+<details class="task" id="t1"><summary><span class="num">T1</span><span class="ttl">Test files and expected outputs<small>scripts/browser-fixtures.mjs, scripts/browser-fixtures.sh, tests/fixtures/browser/</small></span><span class="meta"><span class="chip">workflow 1</span></span></summary><div class="body">
+<h4>Builds</h4><ul>
+<li>A seeded generator (seed 20261205) writes contigs <code>chr1</code> 40,000 bp and <code>chr2</code> 12,000 bp, with lowercase and N runs.</li>
+<li>GFF3 with 3 levels, an exon with two parents, a CDS split over 3 lines, and a Parent cycle.</li>
+<li>VCF with contigs named <code>1</code> and <code>2</code>, every variant class, <code>&lt;DEL&gt;</code> with END, <code>&lt;DUP&gt;</code> with SVLEN only, and a BND pair.</li>
+<li>BAM at 20x with flags 0x4, 0x100, 0x200, 0x400 and 0x800; an amplicon at 1,000x over 2 kb; CRLF copies of BED, GFF3 and VCF.</li>
+<li>Expected text from <code>samtools view</code>, <code>samtools depth -a -g SECONDARY</code>, <code>bcftools query</code>, <code>tabix</code>, <code>bigWigToBedGraph</code>, <code>bigBedToBed</code>, <code>twoBitToFa</code> and <code>samtools faidx</code>.</li>
+<li>The two SAM files are not committed. Their SHA-256 goes in <code>expected/sam.sha256</code>.</li></ul>
+<h4>Tests</h4><ul><li>regenerates byte-identical text inputs</li><li>keeps the fixture set under 3 MB</li></ul>
+</div></details>
+
+<details class="task" id="t2"><summary><span class="num">T2</span><span class="ttl">Errors, caps and the paged byte source<small>src/formats/errors.ts, limits.ts, lru.ts, source.ts, types.ts</small></span><span class="meta"><span class="chip">workflow 1</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li><code>BrowserTrackError</code>, <code>Budget</code>, <code>Reader</code>, <code>open(input)</code>, <code>PageCache</code> (64 MiB), <code>Contig</code>, <code>QueryOptions</code>.</li></ul>
+<h4>Tests</h4><ul>
+<li>adjacent missing pages go out as one Range request (<code>bytes=0-196607</code>)</li>
+<li>a page in flight is shared; a cached page needs no fetch</li>
+<li>an aborted read rejects; the fetch aborts only when every waiting read aborted</li>
+<li>a 200 answer under 64 MiB loads once (a host without Range support)</li>
+<li>a 200 answer above the cap gives <code>no-range</code> and cancels the body</li>
+<li>TypeError gives <code>cors</code>; 302 and opaque redirects give <code>redirect</code>; 404 gives <code>http</code>; 416 gives size 0</li>
+<li>every fetch sends <code>redirect: 'manual'</code>; <code>fetchInit</code> goes only to allowed origins</li>
+<li>least recently used pages go first; Blob, ArrayBuffer and Uint8Array read the same way</li></ul>
+</div></details>
+
+<details class="task" id="t3"><summary><span class="num">T3</span><span class="ttl">BGZF block cache, tabix changes, .gzi, FASTA and 2bit<small>src/formats/bgzf-reader.ts, gzi.ts, fasta.ts, twobit.ts; edits src/genome/tabix.ts</small></span><span class="meta"><span class="chip">workflow 1</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li><code>BlockCache</code> (32 MiB), <code>BgzfReader</code>, <code>TabixIndex.chunksAt(tid,…)</code>, <code>IndexedFasta</code>, <code>TwoBit</code>.</li>
+<li>Tabix lookups try the exact contig name first. CSI accepts an empty aux field. Symbolic records without END end at SVLEN.</li></ul>
+<h4>Tests</h4><ul>
+<li>the block reader returns the same bytes as <code>readBgzfRange</code>; a second read inflates nothing</li>
+<li>BAM <code>.csi</code> parses with an empty aux field</li>
+<li><code>&lt;DUP&gt;</code> with SVLEN=500 overlaps 400 bp past POS; <code>&lt;INS&gt;</code> keeps 1 bp</li>
+<li>plain and bgzip FASTA match <code>samtools faidx</code>; 2bit v0 and v1 match <code>twoBitToFa</code></li>
+<li>a 2bit count of <code>0xffffffff</code> gives <code>format</code></li></ul>
+<div class="done">Done when the genome-canvas tests still pass and <code>genome-worker.js</code> stays under 12,288 bytes.</div>
+</div></details>
+
+<details class="task" id="t4"><summary><span class="num">T4</span><span class="ttl">BigWig and BigBed<small>src/formats/bbi.ts, bigwig.ts, bigbed.ts, bed.ts</small></span><span class="meta"><span class="chip">workflow 1</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li><code>SignalBins</code>, <code>BigWig.values(contig,start,end,bpPerPx)</code>, <code>BigBed.features</code>, <code>parseBedFields</code>.</li>
+<li>Compressed bbi blocks are zlib streams, read with <code>DecompressionStream('deflate')</code>.</li></ul>
+<h4>Tests</h4><ul>
+<li>raw values match <code>bigWigToBedGraph</code></li>
+<li>the coarsest zoom level no wider than one pixel is chosen; below the finest level, raw data is read</li>
+<li>BigBed matches <code>bigBedToBed</code>, with 2 extra autoSql fields</li>
+<li>an R-tree pointing at itself, or deeper than 64, gives <code>format</code></li>
+<li>byte order comes from the magic number</li></ul>
+</div></details>
+
+<details class="task fb" id="t5"><summary><span class="num">T5</span><span class="ttl">BAI and BAM<small>src/formats/bai.ts, bam.ts</small></span><span class="meta"><span class="chip f">Fable 5.2</span><span class="chip">workflow 1</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li><code>ReadBatch</code>: one typed array per field (start, end, flag, MAPQ, CIGAR, sequence, names, mate, tags).</li><li><code>BamFile.header()</code>, <code>read(contig,start,end)</code>, <code>tagsText</code>. BAI or CSI is detected from the first bytes.</li></ul>
+<h4>Tests</h4><ul>
+<li><code>@SQ</code> names and lengths match <code>samtools view -H</code></li>
+<li>records in <code>chr1:5001-6000</code> match <code>samtools view</code>, with BAI and with CSI</li>
+<li>a record above 16 MiB, or above 1,000,000 CIGAR ops, gives <code>format</code> with the byte offset</li>
+<li>a budget of 10 records stops at 10 and sets <code>truncated</code></li></ul>
+</div></details>
+
+<details class="task" id="t6"><summary><span class="num">T6</span><span class="ttl">Tabix text, VCF and GFF<small>src/formats/tabix-file.ts, vcf.ts, gff.ts, bedgraph.ts</small></span><span class="meta"><span class="chip">workflow 1</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li><code>TabixFile</code>, <code>VcfReader</code> with <code>VcfRecord</code> and its variant class, <code>GffReader</code> with nested <code>Feature</code>, bedGraph and BED line parsers.</li></ul>
+<h4>Tests</h4><ul>
+<li>lines match <code>tabix</code>; files without an index load whole up to 64 MiB, then <code>too-large</code> with the bgzip and tabix commands</li>
+<li>CRLF files give the same records as LF files</li>
+<li>a line above 16 MiB gives <code>format</code> with its line number</li>
+<li>VCF matches <code>bcftools query</code>; classes snv, mnv, ins, del, sv and bnd; the BND mate locus is parsed</li>
+<li>GFF3 builds 3 levels, places a two-parent exon under both, joins a split CDS, and breaks a Parent cycle</li>
+<li>GTF groups by <code>transcript_id</code>, then builds genes by <code>gene_id</code></li></ul>
+</div></details>
+
+<details class="task" id="t7"><summary><span class="num">T7</span><span class="ttl">The <code>./formats</code> entry and the corrupted-file test<small>src/formats.ts</small></span><span class="meta"><span class="chip">workflow 1</span></span></summary><div class="body">
+<h4>Tests</h4><ul>
+<li>each of the 8 classes opens a test file through <code>fs.openAsBlob</code> in Node and matches its expected output</li>
+<li>200 seeded corruptions per binary file (flipped bytes, cut files, counts set to <code>0xffffffff</code>): each read ends within 1 s and fails only with <code>BrowserTrackError</code></li></ul>
+<div class="done">Done when <code>npm run test:coverage</code> meets 90 / 85 / 90 / 95.</div>
+</div></details>
+
+<details class="task" id="t8"><summary><span class="num">T8</span><span class="ttl">Config, inference, assembly and locus<small>src/browser/types.ts, config.ts, assembly.ts, locus.ts</small></span><span class="meta"><span class="chip">workflow 2</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li><code>TrackConfig</code>, <code>BrowserConfig</code>, <code>BrowserState</code>, <code>resolveTracks</code>, <code>pairFiles</code>, <code>fnv8</code>, <code>Assembly</code>, <code>parseLocus</code>, <code>formatLocus</code>.</li></ul>
+<h4>Tests</h4><ul>
+<li>every row of the suffix table: <code>a.bam</code> tries <code>a.bam.bai</code>, <code>a.bai</code>, <code>a.bam.csi</code></li>
+<li>index URLs keep the query string; track IDs ignore it; <code>fnv8('a')</code> is <code>e40c292c</code>; a repeated ID gets <code>-2</code></li>
+<li>dropped files pair with their indexes in any order</li>
+<li>contig names map by exact name, then aliases, then the <code>chr</code> rule</li>
+<li>locus forms: <code>chr1:1.5M-1.6M</code>, <code>chr1:12345</code> gives 12,295 to 12,394, <code>chr1</code> gives the whole contig</li>
+<li>edges clamp: <code>chr1:10</code> gives 1 to 100, <code>chr1:0-50</code> gives 1 to 50</li></ul>
+</div></details>
+
+<details class="task fb" id="t9"><summary><span class="num">T9</span><span class="ttl">Track data<small>src/browser/data/types.ts, alignment.ts, features.ts, variants.ts, signal.ts</small></span><span class="meta"><span class="chip f">Fable 5.2</span><span class="chip">workflow 2</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li><code>keepReads</code>, <code>coverage</code>, <code>downsample</code>, <code>layoutReads</code>, <code>rowFit</code>, <code>layoutFeatures</code>, <code>density</code>, <code>summarize</code>, and the <code>TrackData</code> union.</li></ul>
+<h4>Tests</h4><ul>
+<li>coverage equals <code>samtools depth -a -g SECONDARY</code> at every position, on the 20x BAM and the amplicon</li>
+<li>the default filter drops 0x4, 0x200 and 0x400 and keeps 0x100 and 0x800</li>
+<li>allele color at fraction 0.2 and not at 0.19</li>
+<li>at most 100 reads per 100 bp bucket, the same reads in overlapping windows, coverage counted before downsampling</li>
+<li><code>rowFit(10,200)</code> 10 px; <code>(40,200)</code> 4 px; <code>(150,200)</code> 1 px; <code>(300,200)</code> 1 px with 100 hidden</li>
+<li>read <code>5S10M2I10M3D10M</code> puts its clip, insertion and deletion at the right reference positions</li></ul>
+</div></details>
+
+<details class="task fb" id="t10"><summary><span class="num">T10</span><span class="ttl">Worker host and client<small>src/browser/host.ts, worker-client.ts, src/browser-worker.js</small></span><span class="meta"><span class="chip f">Fable 5.2</span><span class="chip">workflow 2</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li><code>TrackHost</code>, <code>BrowserWorker</code>, <code>spawnBrowserWorker</code>, <code>padWindow</code>, <code>needsFetch</code>.</li></ul>
+<h4>Tests</h4><ul>
+<li>a new fetch for a track aborts the previous one</li>
+<li>an older result never arrives after a newer one</li>
+<li>jobs for different tracks run at the same time</li>
+<li><code>padWindow(0,1000,1500)</code> gives <code>[0,1500]</code></li>
+<li>pans inside the fetched range need no fetch; signal refetches when the scale changes more than 2x</li>
+<li>an empty region gives empty data, with no error</li></ul>
+</div></details>
+
+<details class="task" id="t11"><summary><span class="num">T11</span><span class="ttl">Painter and track drawing<small>src/browser/painter.ts, draw/*.ts, colors.ts</small></span><span class="meta"><span class="chip">workflow 2</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li>A <code>Painter</code> interface with <code>CanvasPainter</code> and <code>SvgPainter</code>; <code>drawTrack</code> and <code>drawRuler</code> run on either.</li></ul>
+<h4>Tests</h4><ul>
+<li>canvas and SVG draws issue the same calls for every track type; SVG text is escaped</li>
+<li>sequence letters at 7 px per base, blocks at 0.5, nothing at 0.4</li>
+<li>signal: zero line below 0, scale range at the top left, bars, line and points, autoscale or fixed range</li>
+<li>reads: mismatch colors at 1 px per base, deletion lengths, "+N rows hidden", soft clips hidden by default</li>
+<li>ruler labels such as <code>43.05 Mb</code></li></ul>
+</div></details>
+
+<details class="task fb" id="t12"><summary><span class="num">T12</span><span class="ttl">View, navigation and runtime API<small>src/browser/browser.ts, nav.ts, track-view.ts, src/genome-browser.ts, src/style.css</small></span><span class="meta"><span class="chip f">Fable 5.2</span><span class="chip">workflow 3</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li><code>createBrowser(el,config)</code> and <code>GenomeBrowser</code>: <code>addTrack</code>, <code>removeTrack</code>, <code>setLocus</code>, <code>getLocus</code>, <code>on</code> for <code>locus</code>, <code>select</code>, <code>error</code> and <code>state</code>.</li></ul>
+<h4>Tests</h4><ul>
+<li>the promise resolves after the contig list loads, and rejects with no contig lengths</li>
+<li>drag, Left and Right, horizontal wheel pan; Ctrl or Cmd plus wheel, double-click, + and - zoom; a plain vertical wheel scrolls the page</li>
+<li>zoom stops at 20 px per base and at the whole contig</li>
+<li>a missing index shows <code>no-index</code> in the track with the URLs tried; <code>on('error')</code> gets the same object</li>
+<li>wide views show "Zoom in"; "Load anyway" fetches; truncated results say so</li></ul>
+</div></details>
+
+<details class="task" id="t13"><summary><span class="num">T13</span><span class="ttl">Track menu, selector, local files and detail panel<small>src/browser/menu.ts, selector.ts, detail.ts</small></span><span class="meta"><span class="chip">workflow 3</span></span></summary><div class="body">
+<h4>Tests</h4><ul>
+<li>the menu sets height, mode, color, sort and filters, and removes the track</li>
+<li>bottom-edge drag resizes; label drag and Alt+Up or Alt+Down reorder</li>
+<li>the selector shows and hides tracks, adds a URL and adds local files; a dropped FASTA or 2bit becomes the sequence</li>
+<li>a feature named <code>&lt;img src=x onerror=…&gt;</code> creates no image element</li>
+<li>gene detail lists every child; variant detail lists INFO descriptions; a BND link moves the view; the read flag shows in words</li></ul>
+</div></details>
+
+<details class="task" id="t14"><summary><span class="num">T14</span><span class="ttl">Session, URL hash and export<small>src/browser/session.ts, export.ts</small></span><span class="meta"><span class="chip">workflow 3</span></span></summary><div class="body">
+<h4>Tests</h4><ul>
+<li><code>getState()</code> returns <code>{v:1,locus,tracks}</code>; <code>setState</code> applies it</li>
+<li>with a track URL holding <code>secret-NA12878</code>, the hash holds neither word</li>
+<li>the hash keeps other keys and ignores unknown track IDs</li>
+<li><code>exportSession()</code> holds URLs and gives files as <code>{local:name}</code>; it restores through <code>createBrowser</code></li>
+<li>SVG export parses with one group per track; PNG at ratio 2 is twice as wide</li></ul>
+</div></details>
+
+<details class="task" id="t15"><summary><span class="num">T15</span><span class="ttl">Wrappers and the package<small>8 wrapper files, packages/genome-browser/, build and check scripts</small></span><span class="meta"><span class="chip">workflow 4</span></span></summary><div class="body">
+<h4>Makes</h4><ul><li><code>mountBrowser</code>; React, Svelte 5, Vue, <code>&lt;msa-browser&gt;</code> and the <code>MsaBrowser</code> global.</li>
+<li><code>@nuin/genome-browser</code> with 10 exports, a size budget, and rows in Knip, <code>deno.json</code>, the version test and the tag check. The publish loop leaves it out.</li></ul>
+<h4>Tests</h4><ul>
+<li><code>onReady</code> runs after the promise resolves; a new config object recreates the browser; a browser that resolves after destroy is destroyed</li>
+<li>the packed tarball installs alone, builds React, Svelte and Vue apps, imports under SSR, loads the global file and holds no <code>eval(</code> or <code>new Function</code></li></ul>
+<div class="done">Done when the global file is at most 204,800 bytes gzip and <code>npm run test:coverage</code>, <code>check</code>, <code>check:size</code>, <code>check:package</code> and <code>check:quality</code> pass.</div>
+</div></details>
+
+<details class="task" id="t16"><summary><span class="num">T16</span><span class="ttl">Demo page and browser tests<small>examples/browser/, demo/public/browser/, tests/genome-browser.spec.ts</small></span><span class="meta"><span class="chip">workflow 4</span></span></summary><div class="body">
+<h4>Tests</h4><ul>
+<li>Chromium and WebKit: load, locus entry, pan, zoom, menu, selector, detail, hash round trip, SVG and PNG downloads</li>
+<li>axe reports 0 violations at WCAG 2.0 A and AA and 2.1 A and AA</li>
+<li>the ESM worker loads under <code>worker-src 'self'</code>; the global file loads under <code>worker-src blob:</code></li></ul>
+<div class="done">Demo data: 2 synthetic contigs with GFF3, VCF, BAM, BigWig and 2bit, under 10 MB, labelled synthetic.</div>
+</div></details>
+
+<details class="task" id="t17"><summary><span class="num">T17</span><span class="ttl">Benchmark and acceptance gates<small>scripts/genome-browser-benchmark.mjs, docs/performance.md</small></span><span class="meta"><span class="chip">workflow 4</span></span></summary><div class="body">
+<p>Headed Chromium on the build Mac. The report records the Mac model and the display refresh rate. Headless numbers are recorded and not gated. The gate list is in <a href="#gates">Gates</a>.</p>
+</div></details>
+
+<details class="task" id="t18"><summary><span class="num">T18</span><span class="ttl">Docs and the similarity audit<small>docs/reference/genome-browser.md, README, CHANGELOG, CLAUDE.md, RELEASE.md</small></span><span class="meta"><span class="chip">workflow 4</span></span></summary><div class="body">
+<ul>
+<li>The reference page covers setup, the suffix table, formats, options, errors with fixes, CSP headers, the session rule and which package to pick.</li>
+<li>The audit compares the new code with igv.js, jbrowse-components and 7 <code>@gmod</code> readers: no identical files, no long matches.</li>
+<li>The Firefox floor is checked against MDN compatibility data for module workers and <code>deflate-raw</code>.</li>
+<li><code>RELEASE.md</code> describes the first manual publish, then trusted publishing, then adding the package to the publish loop.</li></ul>
+<div class="done">Done when <code>npm run release:check</code> and <code>npm run test:coverage</code> pass.</div>
+</div></details>
+</section>
+
+<section id="gates">
+<h2>Gates</h2>
+<p>All 5 block the release 1 merge. The size gate also runs in CI.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Gate</th><th>Input</th><th>Pass</th></tr></thead>
+<tbody>
+<tr><td data-l="Gate">Size</td><td data-l="Input"><code>genome-browser.global.js</code>, all formats, worker inlined</td><td data-l="Pass">at most 200 KB gzip (igv.js: 434 KB)</td></tr>
+<tr><td data-l="Gate">BAM at depth</td><td data-l="Input">100x paired 150 bp over 30 kb, about 20,000 reads</td><td data-l="Pass">decode and layout at most 1 s after fetch; pan p95 at most 16 ms</td></tr>
+<tr><td data-l="Gate">Amplicon</td><td data-l="Input">10,000x over 2 kb</td><td data-l="Pass">coverage equals <code>samtools depth -a -g SECONDARY</code>; pan p95 at most 16 ms</td></tr>
+<tr><td data-l="Gate">Many tracks</td><td data-l="Input">20 mixed tracks at one locus</td><td data-l="Pass">pan p95 at most 16 ms</td></tr>
+<tr><td data-l="Gate">Large contig</td><td data-l="Input">250 Mb contig with a BigWig</td><td data-l="Pass">first draw at most 200 ms after the zoom-level fetch</td></tr>
+</tbody></table></div>
+<p class="note">A failed frame gate stops the build and returns to the spec's open question on a worker pool or WebGL.</p>
+</section>
+
+<section id="risks">
+<h2>Risks the spec does not name</h2>
+<p>Each one now has a test in the task that owns the code.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Case</th><th>Expected behavior</th><th>Test in</th></tr></thead>
+<tbody>
+<tr><td data-l="Case">A host without Range support, such as <code>python3 -m http.server</code></td><td data-l="Expected">Files under 64 MiB load once; later reads come from memory</td><td data-l="Test in"><a href="#t2">T2</a></td></tr>
+<tr><td data-l="Case">Signed URLs, <code>a.bam?X-Amz-Signature=…</code></td><td data-l="Expected">Index URLs keep the query; the track ID ignores it, so a new signature keeps the ID</td><td data-l="Test in"><a href="#t8">T8</a></td></tr>
+<tr><td data-l="Case">Fast pans start a job per frame</td><td data-l="Expected">An older result never draws over a newer one</td><td data-l="Test in"><a href="#t10">T10</a></td></tr>
+<tr><td data-l="Case">Loci at contig edges</td><td data-l="Expected">Loci and fetch padding clamp to 0 and the contig length</td><td data-l="Test in"><a href="#t8">T8</a>, <a href="#t10">T10</a></td></tr>
+<tr><td data-l="Case">CRLF line endings</td><td data-l="Expected">Same records as LF, plain or gzip</td><td data-l="Test in"><a href="#t6">T6</a></td></tr>
+</tbody></table></div>
+</section>
+
+<section id="rules">
+<h2>Constraints every task follows</h2>
+<div class="two">
+<ul>
+<li>Zero runtime dependencies, no WASM. Node 22 or later. npm only.</li>
+<li>Browser floor: Chrome 103, Firefox 114, Safari 16.4.</li>
+<li>Coverage floors: statements 90, branches 85, functions 90, lines 95.</li>
+<li>Nothing leaves the browser except fetches of caller URLs and their index URLs.</li>
+<li>No pathogenicity, ACMG, pass/fail or reportable status. Thresholds only choose colors.</li>
+<li>Readers come from the hts-specs, the UCSC 2bit FAQ, Kent et al. 2010 and the bgzip manual. Nobody opens igv.js, JBrowse 2, <code>@gmod</code> or htslib source.</li>
+<li>No <code>eval</code> or <code>new Function</code>. File text reaches the page only through <code>textContent</code>.</li>
+<li>The URL hash never holds URLs or file names.</li>
+</ul>
+<div class="scroll"><table>
+<thead><tr><th>Cap or default</th><th class="n">Value</th></tr></thead>
+<tbody>
+<tr><td>Page, page cache</td><td class="n">64 KiB, 64 MiB</td></tr>
+<tr><td>BGZF block cache</td><td class="n">32 MiB</td></tr>
+<tr><td>Plain file, text line</td><td class="n">64 MiB, 16 MiB</td></tr>
+<tr><td>BAM record, CIGAR ops</td><td class="n">16 MiB, 1,000,000</td></tr>
+<tr><td>Per query</td><td class="n">256 MiB, 1,000,000 records</td></tr>
+<tr><td>Tree depth, tree nodes</td><td class="n">64, 1,000,000</td></tr>
+<tr><td>Visibility: features, variants, reads</td><td class="n">5 Mb, 1 Mb, 30 kb</td></tr>
+<tr><td>Density above</td><td class="n">5,000 items</td></tr>
+<tr><td>Downsampling</td><td class="n">100 reads per 100 bp</td></tr>
+<tr><td>Read rows</td><td class="n">10, 4, 1 px</td></tr>
+<tr><td>Max zoom</td><td class="n">20 px per base</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section id="types">
+<h2>Shared types</h2>
+<p>Tasks quote these names. T2 creates all of them.</p>
+<div class="copyrow"><span class="muted">TypeScript</span><button class="copy" type="button" data-copy="types">Copy</button></div>
+<pre id="types-code">// src/formats/errors.ts
+export type ErrorCode='cors'|'no-range'|'redirect'|'no-index'|'too-large'|'contig'|'format'|'http';
+export class BrowserTrackError extends Error{readonly code:ErrorCode;readonly fix:string;trackId?:string}
+export const isAbort:(e:unknown)=&gt;boolean;
+// src/formats/limits.ts
+export interface Budget{bytes:number;records:number;truncated:boolean}
+export const budget:()=&gt;Budget; // 256 MiB, 1,000,000 records
+// src/formats/source.ts
+export type Input=string|URL|Blob|ArrayBuffer|Uint8Array;
+export interface FetchPolicy{fetchInit?:RequestInit;allowOrigins?:string[];pageOrigin?:string}
+export interface Reader{readonly key:string;size(signal?:AbortSignal):Promise&lt;number&gt;;read(start:number,end:number,signal?:AbortSignal):Promise&lt;Uint8Array&gt;}
+export function open(input:Input,o?:OpenOptions):Reader;
+// src/formats/types.ts
+export interface Contig{name:string;length:number}
+export interface QueryOptions{signal?:AbortSignal;budget?:Budget}</pre>
+</section>
+
+<section id="rulings">
+<h2>Plan rulings</h2>
+<p>The spec left these open. Each can change at review.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Ruling</th><th>Reason</th><th>Cost if wrong</th></tr></thead>
+<tbody>
+<tr><td data-l="Ruling">A new error code, <code>http</code>, for 404 and 500 answers</td><td data-l="Reason">The spec's 7 codes have no row for a missing data file</td><td data-l="Cost">One code renamed</td></tr>
+<tr><td data-l="Ruling"><code>&lt;INS&gt;</code> spans 1 bp; SVLEN sets the end only for DEL, DUP, INV and CNV</td><td data-l="Reason">In VCF 4.4, SVLEN of an insertion is the inserted length</td><td data-l="Cost">One overlap rule</td></tr>
+<tr><td data-l="Ruling">The release publish loop skips <code>@nuin/genome-browser</code> until its first manual publish</td><td data-l="Reason">The v0.7.0 tag may be pushed after release 1 merges</td><td data-l="Cost">One line in <code>release.yml</code></td></tr>
+<tr><td data-l="Ruling">A new BED parser in <code>src/formats/bed.ts</code>; <code>synteny/bed.ts</code> stays as it is</td><td data-l="Reason">Keeps synteny-canvas unchanged</td><td data-l="Cost">About 40 duplicated lines</td></tr>
+<tr><td data-l="Ruling">Index URLs keep the data URL's query string</td><td data-l="Reason">Cache-busting queries keep working; signed URLs need an explicit index either way</td><td data-l="Cost">One inference rule</td></tr>
+<tr><td data-l="Ruling">The public <code>Locus</code> is 1-based inclusive</td><td data-l="Reason">Matches the locus box and the msa-canvas coordinate rule</td><td data-l="Cost">An API change before first publish</td></tr>
+<tr><td data-l="Ruling">The hash key is <code>gb</code>, holding base64url JSON of <code>getState()</code></td><td data-l="Reason">One key, other hash keys kept</td><td data-l="Cost">Old links stop working</td></tr>
+<tr><td data-l="Ruling">PNG export redraws every track at the chosen ratio</td><td data-l="Reason">Sharp output at ratio 2 or 3 from the same draw code</td><td data-l="Cost">Slower export</td></tr>
+<tr><td data-l="Ruling">A new <code>config</code> object in a wrapper recreates the browser</td><td data-l="Reason">The assembly cannot change after creation</td><td data-l="Cost">Wrapper update rule</td></tr>
+<tr><td data-l="Ruling">The two SAM files are hashed, not committed; the test-file limit is 3 MB</td><td data-l="Reason">The SAM text alone runs to several MB</td><td data-l="Cost">Raise the limit</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="run" style="border-bottom:0">
+<h2>How it runs</h2>
+<p>Each task gets a builder and a reviewer, so 18 tasks need 37 agents including the final review. Fix rounds add more. Your cap is 40 agents per run.</p>
+<div class="two">
+<div class="opt rec"><b>4 workflows (recommended)</b>14, 8, 6 and 9 agents. Each workflow stops at a checkpoint, and its results come back before the next starts. Branch <code>feat/genome-browser</code>.</div>
+<div class="opt"><b>One run, cap raised</b>All 18 tasks in one run, about 45 to 60 agents with fix rounds. Fewer stops, and no look at the readers before the view is built on them.</div>
+</div>
+<p class="note">Models: Fable 5.2 for T5, T9, T10 and T12, the default model for the rest. Merging stays with you.</p>
+</section>
+</main>
+
+<script>
+(()=>{
+let s=20261205;const R=()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const NS='http://www.w3.org/2000/svg';
+const el=(p,n,a)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e};
+const v=k=>`var(--${k})`;
+const draw={
+ruler(g){el(g,'line',{x1:0,y1:17,x2:1000,y2:17,stroke:v('line2')});for(let x=0;x<=1000;x+=25)el(g,'line',{x1:x,y1:x%250?11:4,x2:x,y2:17,stroke:v('line2')})},
+seq(g){const b='ACGT';for(let i=0;i<200;i++){const c=b[Math.floor(R()*4)];el(g,'rect',{x:i*5,y:3,width:5,height:12,fill:v(c)});el(g,'rect',{x:i*5,y:19,width:5,height:12,fill:v(b[3-b.indexOf(c)]),opacity:.55})}},
+gene(g){el(g,'line',{x1:120,y1:22,x2:860,y2:22,stroke:v('feat'),'stroke-width':2});let x=120;while(x<850){const w=8+R()*30;el(g,'rect',{x,y:x>300&&x<760?10:14,width:w,height:x>300&&x<760?24:16,fill:v('feat')});x+=w+20+R()*50}for(let a=180;a<840;a+=70)el(g,'path',{d:`M${a} 18 l6 4 l-6 4`,fill:'none',stroke:v('feat'),'stroke-width':1.5})},
+reads(g){let d=0;for(let i=0;i<250;i++){d+=(R()-.5)*6;d=Math.max(-14,Math.min(14,d));const h=20+d+(i>140&&i<150?-10:0);el(g,'rect',{x:i*4,y:40-h,width:3.4,height:h,fill:i===145?v('T'):v('cov')})}
+const rows=[];for(let n=0;n<70;n++){const x=R()*930,w=55+R()*20;let r=rows.findIndex(e=>e<x);if(r<0){if(rows.length>=8)continue;rows.push(0);r=rows.length-1}rows[r]=x+w+4;const y=46+r*9,f=R()<.5;el(g,'rect',{x,y,width:w,height:7,fill:v(f?'fwd':'rev')});if(x<580&&x+w>580)el(g,'rect',{x:579,y,width:3,height:7,fill:v('T')});if(R()<.25)el(g,'rect',{x:x+R()*w,y,width:2.5,height:7,fill:v(['A','C','G'][Math.floor(R()*3)])})}},
+sig(g){let p='M0 50',y=40;for(let x=0;x<=1000;x+=5){y+=(R()-.5)*8;if(x>380&&x<470)y-=2.2;if(x>470&&x<560)y+=2.2;y=Math.max(6,Math.min(46,y));p+=` L${x} ${y.toFixed(1)}`}el(g,'path',{d:p+' L1000 50 Z',fill:v('sig'),opacity:.85})},
+var(g){for(let i=0;i<14;i++){const x=40+R()*920;el(g,'rect',{x,y:6,width:3,height:22,fill:v(['A','C','G','T','accent'][i%5])})}el(g,'rect',{x:610,y:12,width:120,height:10,fill:v('feat'),opacity:.8})}
+};
+document.querySelectorAll('svg[data-k]').forEach(sv=>draw[sv.dataset.k](sv));
+document.querySelectorAll('.tool').forEach(b=>b.addEventListener('click',()=>document.querySelectorAll('details.task').forEach(d=>d.open=b.dataset.all==='1')));
+document.querySelectorAll('a.card,#risks a').forEach(a=>a.addEventListener('click',()=>{const d=document.querySelector(a.getAttribute('href'));if(d&&d.tagName==='DETAILS')d.open=true}));
+if(location.hash){const d=document.querySelector(location.hash);if(d&&d.tagName==='DETAILS')d.open=true}
+document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy+'-code').textContent;try{await navigator.clipboard.writeText(t);b.textContent='Copied'}catch{b.textContent='Select and copy'}setTimeout(()=>b.textContent='Copy',1600)}));
+})();
+</script>
+</body>
+</html>
