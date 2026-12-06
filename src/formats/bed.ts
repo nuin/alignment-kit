@@ -6,8 +6,9 @@ function blocksOf(f:string[],start:number,end:number):[number,number][]|undefine
   if(sz.length!==n||st.length!==n||!sz.every(v=>v>0)||!st.every(v=>v>=0)||st[0]!==0||st.some((v,i)=>i>0&&v<st[i-1]+sz[i-1])||start+st[n-1]+sz[n-1]>end)return undefined;
   return st.map((v,i)=>[start+v,start+v+sz[i]]);
 }
-/** BED3 to BED12 fields (f[0] is the contig); fields from index nStd (default min(length,12)) go to `extra` under extraNames, or field<N>. */
-export function parseBedFields(f:string[],extraNames:string[]=[],nStd=Math.min(f.length,12)):BedRecord{
+/** BED3 to BED12 fields (f[0] is the contig); fields from index 12 go to `extra` under extraNames, or field<N>. */
+export function parseBedFields(f:string[],extraNames:string[]=[]):BedRecord{
+  const nStd=Math.min(f.length,12);
   const start=+f[1],end=+f[2],r:BedRecord={contig:f[0],start,end,strand:0,extra:{}};
   if(nStd>3&&f[3]!==undefined)r.name=f[3];
   if(nStd>4&&f[4]!==undefined&&f[4]!==''&&Number.isFinite(+f[4]))r.score=+f[4];

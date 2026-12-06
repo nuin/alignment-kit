@@ -1,4 +1,4 @@
-import {describe,expect,it} from 'vitest';
+import {describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {deflateSync} from 'node:zlib';
 import {BigWig} from '../src/formats/bigwig';
@@ -39,6 +39,8 @@ describe('BigWig',()=>{
     expect((await bw.values('chr1',0,40000,z[0])).zoom).toBe(z[0]);
     expect((await bw.values('chr1',0,40000,(z[0]+z[1])/2)).zoom).toBe(z[0]);
     expect((await bw.values('chr1',0,40000,z[1])).zoom).toBe(z[1]);
+    expect((await bw.values('chr1',0,40000,(z[1]+z[2])/2)).zoom).toBe(z[1]);
+    expect((await bw.values('chr1',0,40000,z[2])).zoom).toBe(z[2]);
     expect((await bw.values('chr1',0,40000,1e9)).zoom).toBe(z[z.length-1]);
   });
   it('zoom bins bound the raw data they cover',async()=>{
@@ -86,6 +88,15 @@ describe('bbi structure',()=>{
     await expect(new BigWig(tiny(false,'deep')).values('chr1',0,1000,1)).rejects.toMatchObject({code:'format'});
     expect((await new BigWig(tiny(false,'depthok')).values('chr1',0,1000,1)).start.length).toBe(1);
   });
+  it('keeps a live query alive when the first caller aborts mid-load',async()=>{
+    const w=new BigWig(tiny(false)),c=new AbortController(),p1=w.values('chr1',0,1000,1,{signal:c.signal}),p2=w.values('chr1',0,1000,1);
+    c.abort();await expect(p1).rejects.toMatchObject({name:'AbortError'});expect((await p2).start.length).toBe(1);
+    await expect(w.values('chr1',0,1000,1,{signal:c.signal})).rejects.toMatchObject({name:'AbortError'});
+  });
+  it('rejects node counts that exceed the file before reading them',async()=>{
+    const b=tiny(false);new DataView(b.buffer).setUint16(64+32+2,65535,true);await expect(new BigWig(b).contigs()).rejects.toMatchObject({code:'format'});
+    const r=tiny(false);new DataView(r.buffer).setUint16(64+32+4+12+8+48+2,65535,true);await expect(new BigWig(r).values('chr1',0,1000,1)).rejects.toMatchObject({code:'format'});
+  });
   it('rejects a bad R-tree magic',async()=>{await expect(new BigWig(tiny(false,'magic')).values('chr1',0,1000,1)).rejects.toMatchObject({code:'format'});});
   it('rejects offsets past the end and a chromosome count larger than the file',async()=>{
     const b=tiny(false);new DataView(b.buffer).setUint32(8,1e6,true);await expect(new BigWig(b).contigs()).rejects.toMatchObject({code:'format'});
@@ -117,7 +128,8 @@ describe('BigBed',()=>{
       expect(r.color).toBe(`rgb(${l[8]})`);
     });
     const rest=want.filter(l=>l[0]!=='chr1');
-    if(rest.length)expect((await bb.features('chr2',0,12000)).map(r=>r.name)).toEqual(rest.map(l=>l[3]));
+    expect(rest.length).toBeGreaterThan(0);
+    expect((await bb.features('chr2',0,12000)).map(r=>r.name)).toEqual(rest.map(l=>l[3]));
   });
   it('reads the autoSql and contigs',async()=>{expect(await bb.autoSql()).toContain('table extraBed');expect((await bb.contigs()).map(c=>c.name)).toEqual(['chr1','chr2']);});
   it('limits to the window',async()=>{
@@ -129,6 +141,31 @@ describe('BigBed',()=>{
   });
   it('returns undefined autoSql when absent',async()=>{const t=new BigBed(tiny(false,'ok','bb'));expect(await t.autoSql()).toBeUndefined();});
 });
+describe('BigBed hand-built blocks',()=>{
+  /** A bigBed with `defined` BED columns whose single block holds one record per entry of `recs` (the text after the 12 header bytes). */
+  const mk=(recs:string[],defined=4,as?:string)=>{
+    const b=tiny(false,'ok','bb'),v=new DataView(b.buffer),d=64+32+4+12+8,te=new TextEncoder();let p=d;
+    for(const r of recs){v.setUint32(p,0,true);v.setUint32(p+4,10,true);v.setUint32(p+8,20,true);const t=te.encode(r);b.set(t,p+12);p+=12+t.length+1;}
+    v.setUint32(d+48+48+4+24,p-d,true);v.setUint16(34,defined,true);
+    if(!as)return b;
+    const t=new Uint8Array(b.length+as.length);t.set(b);t.set(te.encode(as),b.length);new DataView(t.buffer).setUint32(36,b.length,true);return t;
+  };
+  it('keeps the last record of a block when it is shorter than 16 bytes',async()=>{
+    for(const rs of [[''],['a'],['abc','x'],['','','q'],['xy','']]){
+      const got=await new BigBed(mk(rs)).features('chr1',0,1000);expect(got.map(r=>r.name)).toEqual(rs.map(r=>r||undefined));
+    }
+    expect((await new BigBed(mk([''],3)).features('chr1',0,1000)).length).toBe(1);
+  });
+  it('reads field names after the description and caches them',async()=>{
+    const as='table x "desc (a)"\n(\n  string chrom; "c"\n  uint chromStart; "s"\n  uint chromEnd; "e"\n  string name; "n"\n  string geneName; "g"\n  string note; "t"\n)';
+    const bb=new BigBed(mk(['n\tg\tz'],4,as)),spy=vi.spyOn(bb,'autoSql');
+    expect((await bb.features('chr1',0,1000))[0].extra).toEqual({geneName:'g',note:'z'});await bb.features('chr1',0,1000);expect(spy).toHaveBeenCalledTimes(1);
+    expect((await new BigBed(mk(['n\tg\tz'],4,'table x\n(\n  string a; "q"\n)')).features('chr1',0,1000))[0].extra).toEqual({field5:'g',field6:'z'});
+  });
+  it('splits defined columns from extra fields',async()=>{
+    const r=(await new BigBed(mk(['n\t5\t+\tx'],6)).features('chr1',0,1000))[0];expect([r.name,r.score,r.strand,r.extra]).toEqual(['n',5,1,{field7:'x'}]);
+  });
+});
 describe('parseBedFields',()=>{
   it('reads BED3 and BED12 with thick fields',()=>{
     expect(parseBedFields(['chr1','10','20'])).toEqual({contig:'chr1',start:10,end:20,strand:0,extra:{}});
@@ -138,6 +175,5 @@ describe('parseBedFields',()=>{
   it('puts extra fields under their names and ignores bad colors and blocks',()=>{
     const r=parseBedFields(['c','0','9','n','1','+','0','9','0','2','5,5,','0,2,','x','y'],['a']);
     expect(r.extra).toEqual({a:'x',field14:'y'});expect(r.color).toBeUndefined();expect(r.blocks).toBeUndefined();
-    const s=parseBedFields(['c','0','9','n','1','+','e1','e2'],['p','q'],6);expect(s.extra).toEqual({p:'e1',q:'e2'});expect(s.thick).toBeUndefined();
   });
 });

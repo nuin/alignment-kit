@@ -1,14 +1,14 @@
-import {abortError,BrowserTrackError,FIX,isAbort} from './errors';
+import {abortError,BrowserTrackError,FIX} from './errors';
 import {take,TREE_DEPTH,TREE_NODES,QUERY_BYTES,type Budget} from './limits';
 import {BlockCache,open,type Input,type OpenOptions,type Reader} from './source';
 import type {Contig,QueryOptions} from './types';
 export interface SignalBins{start:Int32Array;end:Int32Array;mean:Float32Array;min:Float32Array;max:Float32Array;zoom:number}
-export interface Zoom{level:number;indexOff:number}
-export interface Head{le:boolean;size:number;ctOff:number;dataOff:number;indexOff:number;fields:number;defined:number;asOff:number;buf:number;zooms:Zoom[];chroms:Map<string,{id:number;length:number}>;byId:Contig[]}
+interface Zoom{level:number;indexOff:number}
+interface Head{le:boolean;size:number;ctOff:number;dataOff:number;indexOff:number;fields:number;defined:number;asOff:number;buf:number;zooms:Zoom[];chroms:Map<string,{id:number;length:number}>;byId:Contig[]}
 export const BW_MAGIC=0x888FFC26,BB_MAGIC=0x8789F2EB;
 const CT_MAGIC=0x78CA8C91,R_MAGIC=0x2468ACE0,dec=new TextDecoder();
 export const bad=(why:string)=>new BrowserTrackError('format',`Not a valid bigWig or bigBed file: ${why}.`,FIX.format);
-export const u64=(d:DataView,p:number,le:boolean)=>le?d.getUint32(p,true)+d.getUint32(p+4,true)*4294967296:d.getUint32(p,false)*4294967296+d.getUint32(p+4,false);
+const u64=(d:DataView,p:number,le:boolean)=>le?d.getUint32(p,true)+d.getUint32(p+4,true)*4294967296:d.getUint32(p,false)*4294967296+d.getUint32(p+4,false);
 const dv=(b:Uint8Array)=>new DataView(b.buffer,b.byteOffset,b.length);
 async function inflateZ(b:Uint8Array,cap:number):Promise<Uint8Array>{
   try{
@@ -23,7 +23,10 @@ export class Bbi{
   constructor(input:Input,private magic:number,o:OpenOptions={}){this.r=open(input,o);this.blocks=o.blocks??new BlockCache();}
   private async rd(a:number,b:number,sig?:AbortSignal){if(sig?.aborted)throw abortError();return this.r.read(a,b,sig);}
   head(sig?:AbortSignal):Promise<Head>{
-    const p=this.h??=this.load(sig);p.catch(e=>{if(this.h===p&&isAbort(e))this.h=undefined;});return p;
+    if(sig?.aborted)return Promise.reject(abortError());
+    const p=this.h??=this.load();p.catch(e=>{if(this.h===p&&!(e instanceof BrowserTrackError&&e.code==='format'))this.h=undefined;});
+    if(!sig)return p;
+    return new Promise((ok,no)=>{const f=()=>no(abortError());sig.addEventListener('abort',f,{once:true});p.then(ok,no).finally(()=>sig.removeEventListener('abort',f));});
   }
   private async load(sig?:AbortSignal):Promise<Head>{
     const size=await this.r.size(sig),b=await this.rd(0,64,sig);
@@ -51,7 +54,7 @@ export class Bbi{
       if(depth>TREE_DEPTH||++nodes>TREE_NODES)throw bad('chromosome tree is too deep or too large');
       if(off<0||off+4>h.size)throw bad('chromosome tree node past the end of the file');
       const hd=await this.rd(off,off+4,sig);if(hd.length<4)throw bad('chromosome tree node cut short');
-      const leaf=hd[0]===1,c=dv(hd).getUint16(2,h.le),isz=key+8,body=await this.rd(off+4,off+4+c*isz,sig);
+      const leaf=hd[0]===1,c=dv(hd).getUint16(2,h.le),isz=key+8;if(off+4+c*isz>h.size)throw bad('chromosome tree node past the end of the file');const body=await this.rd(off+4,off+4+c*isz,sig);
       if(body.length<c*isz)throw bad('chromosome tree node cut short');
       const bv=dv(body),kids:number[]=[];
       for(let i=0;i<c;i++){
@@ -78,7 +81,7 @@ export class Bbi{
       if(depth>TREE_DEPTH||++nodes>TREE_NODES)throw bad('R-tree is deeper than 64 levels or has too many nodes');
       if(off<0||off+4>h.size)throw bad('R-tree node past the end of the file');
       const nh=await this.rd(off,off+4,sig);if(nh.length<4)throw bad('R-tree node cut short');
-      const leaf=nh[0]===1,c=dv(nh).getUint16(2,h.le),isz=leaf?32:24,body=await this.rd(off+4,off+4+c*isz,sig);
+      const leaf=nh[0]===1,c=dv(nh).getUint16(2,h.le),isz=leaf?32:24;if(off+4+c*isz>h.size)throw bad('R-tree node past the end of the file');const body=await this.rd(off+4,off+4+c*isz,sig);
       if(body.length<c*isz)throw bad('R-tree node cut short');
       const v=dv(body),kids:number[]=[];
       for(let i=0;i<c;i++){
