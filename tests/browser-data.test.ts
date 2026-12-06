@@ -1,4 +1,4 @@
-import {describe,expect,it} from 'vitest';
+import {describe,expect,expectTypeOf,it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {BamFile,type ReadBatch} from '../src/formats/bam';
 import type {BedRecord} from '../src/formats/bed';
@@ -9,7 +9,7 @@ import type {VcfRecord} from '../src/formats/vcf';
 import {coverage,downsample,keepReads,layoutReads,rowFit} from '../src/browser/data/alignment';
 import {chooseMode,density,layoutFeatures} from '../src/browser/data/features';
 import {summarize} from '../src/browser/data/signal';
-import type {ReadFilter,TrackData} from '../src/browser/data/types';
+import type {ReadFilter,SequenceData,TrackData} from '../src/browser/data/types';
 import {VARIANT_CLASSES,variantArrays} from '../src/browser/data/variants';
 const fx='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(fx+n));
 const want=(f:string)=>readFileSync(fx+'expected/'+f,'utf8').trim().split('\n').map(l=>+l.split('\t')[2]);
@@ -56,6 +56,17 @@ describe('coverage',()=>{
     const a=await bam('amp').read('chr1',10000,12000,{budget:budget()}),d=coverage(a,all(a),10000,12000);
     expect([...d.depth]).toEqual(want('depth.amp.txt'));
     expect(Math.max(...d.depth)).toBeGreaterThan(500);
+  });
+  it('coverage equals samtools depth where reads carry 0x4, 0x100, 0x200, 0x400 and 0x800',async()=>{
+    const r=await bam('reads').read('chr1',6000,7200,{budget:budget()}),w=want('depth.reads.flagged.txt'),every=Uint32Array.from({length:r.n},(_,i)=>i);
+    // Mapped reads of each flag, so a wrong filter changes the depth.
+    for(const f of [0x100,0x200,0x400,0x800])expect(r.flag.some(x=>x&f&&!(x&4)),'0x'+f.toString(16)).toBe(true);
+    expect(r.flag.some(x=>x&4)).toBe(true);
+    expect([...coverage(r,all(r),6000,7200).depth]).toEqual(w);
+    expect([...coverage(r,every,6000,7200).depth]).not.toEqual(w);
+    expect([...coverage(r,keepReads(r,{...ALL,hideSecondary:true}),6000,7200).depth]).not.toEqual(w);
+    expect([...coverage(r,every.filter(i=>!(r.flag[i]&0x604)||(r.flag[i]&0x604)===0x200),6000,7200).depth]).not.toEqual(w);
+    expect([...coverage(r,every.filter(i=>!(r.flag[i]&0x604)||(r.flag[i]&0x604)===0x400),6000,7200).depth]).not.toEqual(w);
   });
   it('counts M, = and X only, both mates, and clips to the window',()=>{
     const b=mk([{start:10,cigar:'2S3M1I2M2D2=1X3N2M2H',seq:'TTACGTAACCGAC',name:'p'},{start:12,cigar:'4M',seq:'gGNA',name:'p'},{start:0,cigar:'5M',seq:''}]);
@@ -214,6 +225,18 @@ describe('features',()=>{
     expect(density(Int32Array.of(1),Int32Array.of(2),0,0,0).length).toBe(0);
     expect([...density(Int32Array.of(3),Int32Array.of(4),0,4,8)]).toEqual([0,0,0,0,0,0,1,1]);
   });
+  it('density keeps an item that ends or starts on a bin boundary out of the next bin',()=>{
+    const hit=(v:Float32Array)=>[...v].flatMap((y,x)=>y?[[x,y]]:[]);
+    // 110 bins over [0,1000): bin 11 starts at 100. 122 bins: bin 61 starts at 500.
+    expect(hit(density(Int32Array.of(100),Int32Array.of(110),0,1000,110))).toEqual([[11,1],[12,1]]);
+    expect(hit(density(Int32Array.of(495),Int32Array.of(500),0,1000,122))).toEqual([[60,1]]);
+    expect(hit(density(Int32Array.of(495,500),Int32Array.of(500,505),0,1000,122))).toEqual([[60,1],[61,1]]);
+  });
+  it('lays out nothing above 5,000 features',()=>{
+    const many=(n:number)=>Array.from({length:n},(_,i)=>F('f'+i,i,i+5)),c=new Map<string,number>();
+    expect(Math.max(...layoutFeatures(many(5001),c,'expanded'))).toBe(0);expect(c.size).toBe(0);
+    expect(Math.max(...layoutFeatures(many(5000),c,'expanded'))).toBe(4);expect(c.size).toBe(5000);
+  });
 });
 
 describe('variants',()=>{
@@ -242,11 +265,23 @@ describe('signal',()=>{
     // A weighted mean: 2.5 bp per pixel over [0,5).
     const w=summarize(bins([[0,2,2],[2,5,6]]),0,5,2,'mean');expect(w[0]).toBeCloseTo((2*2+0.5*6)/2.5,5);expect(w[1]).toBe(6);
   });
+  it('summarize keeps a bin that ends or starts on a pixel boundary out of the next pixel',()=>{
+    const hit=(v:Float32Array)=>[...v].flatMap((y,x)=>y===y?[[x,y]]:[]);
+    for(const how of ['mean','max','min'] as const){
+      // 110 px over [0,1000): pixel 11 starts at 100, so [100,110) fills pixels 11 and 12 and leaves 10 empty.
+      expect(hit(summarize(bins([[100,110,50]]),0,1000,110,how))).toEqual([[11,50],[12,50]]);
+      // 122 px: pixel 61 starts at 500, so [495,500) fills pixel 60 only.
+      expect(hit(summarize(bins([[495,500,9]]),0,1000,122,how))).toEqual([[60,9]]);
+    }
+    // The mean weights by overlap: pixel 12 of 110 holds 10/11 bp of [100,110) and 100/11 bp of [110,120).
+    const m=summarize(bins([[100,110,50],[110,120,6]]),0,1000,110,'mean');expect(m[10]).toBeNaN();expect(m[11]).toBe(50);expect(m[12]).toBeCloseTo((10*50+90*6)/100,4);expect(m[13]).toBe(6);
+  });
 });
 
 describe('track data types',()=>{
   it('narrows by type',()=>{
-    const d:TrackData={type:'sequence',start:0,end:4,truncated:false,seq:'ACGT'};
-    expect(d.type==='sequence'&&d.seq).toBe('ACGT');
+    expectTypeOf<Extract<TrackData,{type:'sequence'}>>().toEqualTypeOf<SequenceData>();
+    expectTypeOf<TrackData['type']>().toEqualTypeOf<'alignment'|'feature'|'variant'|'signal'|'sequence'>();
+    expectTypeOf<TrackData['truncated']>().toEqualTypeOf<boolean>();
   });
 });

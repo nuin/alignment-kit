@@ -31,6 +31,8 @@ if [ "$mode" = test ]; then
   samtools view --no-PG -H reads.bam > expected/reads.header.txt
   samtools view reads.bam chr1:5001-6000 > expected/reads.chr1_5001-6000.txt
   samtools depth -a -g SECONDARY -r chr1:5001-6000 reads.bam > expected/depth.reads.txt
+  # this window holds reads with 0x4, 0x100, 0x200, 0x400 and 0x800
+  samtools depth -a -g SECONDARY -r chr1:6001-7200 reads.bam > expected/depth.reads.flagged.txt
   samtools depth -a -g SECONDARY -r chr1:10001-12000 amp.bam > expected/depth.amp.txt
   bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\t%QUAL\t%FILTER\t%INFO/END\n' variants.vcf.gz > expected/vcf.query.txt
   tabix variants.vcf.gz 1:1-6000 > expected/variants.1_1-6000.txt
