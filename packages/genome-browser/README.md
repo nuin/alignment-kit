@@ -1,6 +1,6 @@
 # @nuin/genome-browser
 
-A linear genome browser in one call: ruler, locus box, pan and zoom, stacked tracks and a detail panel for FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph and BAM files. Track types and index files are inferred from file names. Files are read by byte range in the browser, so there is no server component. It shows values as given in the input files and makes no clinical interpretation. No runtime dependencies. Version 0.7.0, MIT.
+A linear genome browser in one call: ruler, locus box, pan and zoom, stacked tracks and a detail panel for FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph and BAM files. Track types and index files are inferred from file names. Files are read by byte range in the browser, so there is no server component. It shows values as given in the input files and makes no clinical interpretation. No runtime dependencies. MIT.
 
 ```sh
 npm install @nuin/genome-browser

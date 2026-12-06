@@ -15,7 +15,7 @@ npx vitest run tests/core.test.ts -t "name"   # single file / single test
 npm run check             # tsc --noEmit + svelte-check
 npm run check:quality     # Knip public-entry analysis + Aislop CI gate
 npm run build             # scripts/build.mjs (esbuild bundle + tsc declarations into dist/), then build:packages
-npm run build:packages    # scripts/build-packages.mjs: packages/genome-canvas/dist and packages/synteny-canvas/dist
+npm run build:packages    # scripts/build-packages.mjs: packages/genome-canvas/dist, packages/synteny-canvas/dist and packages/genome-browser/dist
 npm run build:demo        # Vite build of the 6 demo pages (index.html and 5 under examples/) into demo-dist/
 npm run test:browser      # builds library, then Playwright chromium + webkit; starts `npm run dev`
 npx playwright test tests/viewer.spec.ts --project=chromium   # single browser spec

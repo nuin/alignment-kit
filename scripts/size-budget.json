@@ -16,7 +16,7 @@
   "genome-svelte.js": 55296,
   "genome-vue.js": 55296,
   "genome-element.js": 55296,
-  "genome-worker.js": 12288,
+  "genome-worker.js": 13312,
   "msa-genome.global.js": 28672,
   "synteny-prep.js": 9216,
   "synteny.js": 70656,

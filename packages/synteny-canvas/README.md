@@ -1,6 +1,6 @@
 # @nuin/synteny-canvas
 
-A canvas-rendered synteny atlas: ribbons between a target contig and the query contigs that align to it, a dot plot, BED tracks and block detail, over minimap2 or wfmash PAF or a `.syn` file. The package never runs an aligner. No runtime dependencies. Version 0.7.0, MIT.
+A canvas-rendered synteny atlas: ribbons between a target contig and the query contigs that align to it, a dot plot, BED tracks and block detail, over minimap2 or wfmash PAF or a `.syn` file. The package never runs an aligner. No runtime dependencies. MIT.
 
 ```sh
 npm install @nuin/synteny-canvas

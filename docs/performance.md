@@ -42,7 +42,7 @@ Targets and results:
 
 The load cap is 50,000,000 cells, so the 40,000,000-cell fixture is the largest size measured.
 
-Memory was not sampled for the genome view. Gzip sizes of the genome entries are enforced by `npm run check:size` against `scripts/size-budget.json` (`genome.js` 54,272 bytes, `genome-worker.js` 12,288, `msa-genome.global.js` 28,672). After `npm run build` on 2026-12-01 they measured 50,967, 10,841 and 27,657 bytes. Input generation is excluded from the load timer. These are results on the recorded machine and fixtures, not guarantees for other browsers, devices or input shapes.
+Memory was not sampled for the genome view. Gzip sizes of the genome entries are enforced by `npm run check:size` against `scripts/size-budget.json` (`genome.js` 54,272 bytes, `genome-worker.js` 13,312, `msa-genome.global.js` 28,672). After `npm run build` on 2026-12-01 they measured 50,967, 10,841 and 27,657 bytes. On 2026-12-06 `genome-worker.js` measured 12,309 bytes under Node 22, the version CI uses, after the bounds added for the genome browser to `src/genome/bgzf.ts` and `src/genome/tabix.ts` (capped BGZF inflation, bounded index walks, depth-6 CSI). Its limit was raised from 12,288 to 13,312 by the maintainer's decision; the entry is deprecated and is removed in 0.8.0. Gzip sizes differ by Node version, because Node 26 compresses smaller than Node 22, so budgets are checked under Node 22. Input generation is excluded from the load timer. These are results on the recorded machine and fixtures, not guarantees for other browsers, devices or input shapes.
 
 ## Genome browser
 
