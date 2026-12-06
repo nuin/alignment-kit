@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
+import {gzipSync} from 'node:zlib';
 import {inflate} from '../src/genome/bgzf';
 import {parseTbi,parseCsi,readIndex,queryLines} from '../src/genome/tabix';
 import {open} from '../src/formats/source';
@@ -26,7 +27,12 @@ describe('tabix index changes',()=>{
     expect(await ids(9050,9051)).not.toContain('ins2');expect(await ids(8999,9000)).toContain('ins2');
   });
   it('queryLines matches an exact contig name before the normalized one',async()=>{
-    const b=raw('variants.vcf.gz'),idx=await parseTbi(await inflate(raw('variants.vcf.gz.tbi')));
-    expect((await queryLines(src(b),idx,'1',0,100000)).length).toBeGreaterThan(5);expect((await queryLines(src(b),idx,'chr1',0,100000)).length).toBeGreaterThan(5);
+    const bgz=(t:string)=>{const g=gzipSync(Buffer.from(t)),d=g.subarray(10,g.length-8),h=Buffer.from([31,139,8,4,0,0,0,0,0,255,6,0,66,67,2,0,0,0]);h.writeUInt16LE(h.length+d.length+8-1,16);return Buffer.concat([h,d,g.subarray(g.length-8)]);};
+    const A=bgz('chr1\t10\t.\tA\tC\t.\t.\t.\n'),B=bgz('1\t10\t.\tG\tT\t.\t.\t.\n'),data=new Uint8Array(Buffer.concat([A,B]));
+    const names=new TextEncoder().encode('chr1\x001\x00'),n=names.length,t=new Uint8Array(36+n+2*40),v=new DataView(t.buffer);
+    t.set([84,66,73,1]);v.setInt32(4,2,true);v.setInt32(8,2,true);v.setInt32(12,1,true);v.setInt32(16,2,true);v.setInt32(24,35,true);v.setInt32(32,n,true);t.set(names,36);
+    let p=36+n;for(const [a,z] of [[0,A.length],[A.length,A.length+B.length]]){v.setInt32(p,1,true);v.setUint32(p+4,4681,true);v.setInt32(p+8,1,true);v.setBigUint64(p+12,BigInt(a)<<16n,true);v.setBigUint64(p+20,BigInt(z)<<16n,true);v.setInt32(p+28,1,true);v.setBigUint64(p+32,0n,true);p+=40;}
+    const idx=parseTbi(t),s=src(data),ref=async(c:string)=>(await queryLines(s,idx,c,0,100)).map(l=>l.split('\t')[3]);
+    expect(await ref('1')).toEqual(['G']);expect(await ref('chr1')).toEqual(['A']);expect(await ref('Chr1')).toEqual(['A']);
   });
 });

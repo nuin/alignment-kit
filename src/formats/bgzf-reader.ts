@@ -43,4 +43,5 @@ export class BgzfReader{
   }
 }
 const fail=():never=>{throw new Error('Bad BGZF block header');};
+/** The result may share memory with the block cache: callers must not modify it. */
 const cat=(p:Uint8Array[]):Uint8Array=>{if(p.length===1)return p[0];const o=new Uint8Array(p.reduce((n,x)=>n+x.length,0));let i=0;for(const x of p){o.set(x,i);i+=x.length;}return o;};

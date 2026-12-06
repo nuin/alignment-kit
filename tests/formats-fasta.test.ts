@@ -21,6 +21,16 @@ describe('IndexedFasta',()=>{
     await expect(a.seq('chrZ',0,10)).rejects.toMatchObject({code:'contig'});
     const tr={...budget(),bytes:7},t=await a.seq('chr1',0,100,{budget:tr});expect(t).toHaveLength(7);expect(tr.truncated).toBe(true);
   });
+  it('charges the budget once for bgzip FASTA',async()=>{
+    const b=new IndexedFasta(raw('ref.fa.gz'),raw('ref.fa.gz.fai'),raw('ref.fa.gz.gzi')),bd=budget(),t=await b.seq('chr2',99,400,{budget:bd});
+    expect(t).toHaveLength(301);expect(bd.bytes).toBe(256*1048576-301);expect(bd.truncated).toBe(false);
+    const tight={...budget(),bytes:301},u=await b.seq('chr2',99,400,{budget:tight});expect(u).toHaveLength(301);expect(tight.bytes).toBe(0);expect(tight.truncated).toBe(false);
+  });
+  it('rejects out-of-range .fai fields without an unhandled rejection',async()=>{
+    const e=(l:string)=>new TextEncoder().encode(l+'\n');
+    for(const l of ['c\t-5\t0\t60\t61','c\t10\t-1\t60\t61','c\t10.5\t0\t60\t61','c\t10\t0.5\t60\t61'])await expect(new IndexedFasta(raw('ref.fa'),e(l)).seq('c',0,5)).rejects.toMatchObject({code:'format'});
+    new IndexedFasta(raw('ref.fa'),e('c\t-5\t0\t60\t61'));await new Promise(r=>setTimeout(r,10));
+  });
   it('needs a gzi for bgzip FASTA',async()=>{
     await expect(new IndexedFasta(raw('ref.fa.gz'),raw('ref.fa.gz.fai')).seq('chr1',0,10)).rejects.toMatchObject({code:'no-index'});
   });
@@ -34,7 +44,11 @@ describe('parseGzi',()=>{
   it('reads entries and rejects short files',()=>{
     expect(parseGzi(raw('ref.fa.gz.gzi'))).toEqual([{c:0,u:0}]);
     const b=new Uint8Array(24),v=new DataView(b.buffer);v.setBigUint64(0,1n,true);v.setBigUint64(8,100n,true);v.setBigUint64(16,200n,true);
-    expect(parseGzi(b)).toEqual([{c:0,u:0},{c:100,u:200}]);b[0]=5;expect(()=>parseGzi(b)).toThrow(/gzi/);expect(()=>parseGzi(new Uint8Array(3))).toThrow(/gzi/);
+    expect(parseGzi(b)).toEqual([{c:0,u:0},{c:100,u:200}]);b[0]=5;expect(()=>parseGzi(b)).toThrow(/gzi/);b[0]=1;
+    const big=b.slice(),bv=new DataView(big.buffer);bv.setUint32(12,2097152,true);expect(()=>parseGzi(big)).toThrow(/2\^53/);
+    const ok=b.slice(),ov=new DataView(ok.buffer);ov.setUint32(12,2097151,true);expect(parseGzi(ok)[1].c).toBe(2097151*4294967296+100);
+    const two=new Uint8Array(40),tv=new DataView(two.buffer);tv.setBigUint64(0,2n,true);tv.setBigUint64(8,100n,true);tv.setBigUint64(16,200n,true);tv.setBigUint64(24,100n,true);tv.setBigUint64(32,300n,true);
+    expect(()=>parseGzi(two)).toThrow(/ascending/);tv.setBigUint64(24,150n,true);tv.setBigUint64(32,200n,true);expect(()=>parseGzi(two)).toThrow(/ascending/);tv.setBigUint64(8,0n,true);tv.setBigUint64(24,150n,true);tv.setBigUint64(32,300n,true);expect(()=>parseGzi(two)).toThrow(/ascending/);expect(()=>parseGzi(new Uint8Array(3))).toThrow(/gzi/);
   });
 });
 function build(be:boolean,v1:boolean,seqs:{name:string;bases:string;n?:[number,number][];m?:[number,number][]}[]){
@@ -47,6 +61,11 @@ function build(be:boolean,v1:boolean,seqs:{name:string;bases:string;n?:[number,n
   for(const r of recs)out.push(...r);return new Uint8Array(out);
 }
 describe('TwoBit',()=>{
+  it('contigs reads only record lengths; blocks are parsed in seq',async()=>{
+    const b=build(false,false,[{name:'a',bases:'ACGTACGTAC'}]),off=16+1+1+4;new DataView(b.buffer).setUint32(off+4,0xffffffff,true);
+    const t=new TwoBit(b);expect(await t.contigs()).toEqual([{name:'a',length:10}]);await expect(t.seq('a',0,5)).rejects.toMatchObject({code:'format'});
+    const ac=new AbortController();ac.abort();await expect(new TwoBit(build(false,false,[{name:'a',bases:'ACGT'}])).contigs(ac.signal)).rejects.toBeTruthy();
+  });
   it('v0 and v1 match twoBitToFa',async()=>{
     const want=exp('ref.v0.chr1_1000-1300.txt');expect(want).toBe(exp('ref.v1.chr1_1000-1300.txt'));
     for(const n of ['ref.2bit','ref.long.2bit']){const t=new TwoBit(raw(n));expect(await t.seq('chr1',1000,1300)).toBe(want);expect(await t.contigs()).toEqual(fai);}

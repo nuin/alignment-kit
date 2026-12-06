@@ -15,9 +15,10 @@ export class IndexedFasta{
     this.fai=slurp(fr).then(b=>{
       const m=new Map<string,Fai>();
       for(const l of dec.decode(b).split('\n')){const f=l.replace(/\r$/,'').split('\t');if(f.length<5)continue;const [n,len,off,lb,lw]=[f[0],+f[1],+f[2],+f[3],+f[4]];
-        if(![len,off,lb,lw].every(Number.isFinite)||lb<=0||lw<lb)throw new BrowserTrackError('format',`Bad .fai line for ${n}.`,FIX.format);m.set(n,{name:n,length:len,off,lb,lw});}
+        if(![len,off,lb,lw].every(Number.isSafeInteger)||len<0||off<0||lb<=0||lw<lb)throw new BrowserTrackError('format',`Bad .fai line for ${n}.`,FIX.format);m.set(n,{name:n,length:len,off,lb,lw});}
       return m;
     });
+    this.fai.catch(()=>{});
   }
   async contigs():Promise<Contig[]>{return [...(await this.fai).values()].map(c=>({name:c.name,length:c.length}));}
   private async z(){
@@ -34,7 +35,7 @@ export class IndexedFasta{
     end=start+take(o.budget??budget(),end-start);if(end<=start)return '';
     const at=(p:number)=>c.off+Math.floor(p/c.lb)*c.lw+p%c.lb,a=at(start),z=at(end-1)+1,z0=await this.z();
     let raw:Uint8Array;
-    if(z0){const e=locate(z0.g,a);raw=await z0.b.span(e.c,a-e.u,z-a,o);}else raw=await this.r.read(a,z,o.signal);
+    if(z0){const e=locate(z0.g,a);raw=await z0.b.span(e.c,a-e.u,z-a,{signal:o.signal});}else raw=await this.r.read(a,z,o.signal);
     const out=new Uint8Array(raw.length);let n=0;for(const x of raw)if(x!==10&&x!==13)out[n++]=x;
     return dec.decode(out.subarray(0,n));
   }
