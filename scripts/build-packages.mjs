@@ -1,4 +1,4 @@
-// Builds packages/genome-canvas and packages/synteny-canvas into packages/*/dist from the shared src/ tree. Each package bundles the shared helpers it uses, so it has no runtime dependencies.
+// Builds packages/genome-canvas, packages/synteny-canvas and packages/genome-browser into packages/*/dist from the shared src/ tree. Each package bundles the shared helpers it uses, so it has no runtime dependencies.
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { mkdir, cp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
@@ -19,8 +19,37 @@ export const packages={
     dts:{index:'synteny',react:'synteny-react',svelte:'synteny-svelte',vue:'synteny-vue',element:'synteny-element',msa:'synteny-msa'},
     worker:'src/synteny-worker.js',define:'__MSA_SYNTENY_WORKER__',global:{src:'src/synteny-global.ts',out:'synteny-canvas.global.js',name:'MsaSynteny'},
     component:null,css:'synteny',prep:true
+  },
+  'genome-browser':{
+    entries:{index:'src/genome-browser.ts',react:'src/genome-browser-react.tsx',svelte:'src/genome-browser-svelte.ts',vue:'src/genome-browser-vue.ts',element:'src/genome-browser-element.ts',formats:'src/formats.ts','browser-worker':'src/browser-worker.js'},
+    dts:{index:'genome-browser',react:'genome-browser-react',svelte:'genome-browser-svelte',vue:'genome-browser-vue',element:'genome-browser-element'},
+    worker:'src/browser-worker.js',define:'__MSA_BROWSER_WORKER__',global:{src:'src/genome-browser-global.ts',out:'genome-browser.global.js',name:'MsaBrowser'},
+    component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind'
   }
 };
+const topCommas=head=>{const out=[];let d=0,at=0;for(let i=0;i<head.length;i++){const c=head[i];if(c==='('||c==='[')d++;else if(c===')'||c===']')d--;else if(c===','&&d===0){out.push(head.slice(at,i));at=i+1;}}out.push(head.slice(at));return out;};
+const inRoot=head=>topCommas(head).every(sel=>sel.trim().startsWith('.ak-browser'));
+/** Throws when the compiled Tailwind output could reach outside `.ak-browser`: an at-rule that is global (`@property`, `@layer`), a `:root` or `--tw-` rule, `color-mix`, an unflattened `&`, or a selector that does not start with `.ak-browser`. */
+export function assertInRoot(css) {
+  for(const bad of ['@property','@layer',':root','--tw-','color-mix'])if(css.includes(bad))throw new Error(`Compiled CSS holds ${bad}.`);
+  if(css.includes('&'))throw new Error('Compiled CSS holds an unflattened &.');
+  const rules=css.replace(/\/\*[^]*?\*\//g,'');let depth=0,start=0;
+  for(let i=0;i<rules.length;i++){
+    const c=rules[i];
+    if(c==='{'){
+      const head=rules.slice(start,i).trim();
+      if(depth===0&&!head.startsWith('@')&&!inRoot(head))throw new Error(`Compiled CSS holds a selector outside .ak-browser: ${head.slice(0,80)}`);
+      if(depth===1&&!head.startsWith('@')&&!/^(?:from|to|\d)/.test(head)&&!inRoot(head))throw new Error(`Compiled CSS holds a selector outside .ak-browser: ${head.slice(0,80)}`);
+      depth++;start=i+1;
+    }else if(c==='}'){depth--;start=i+1;}
+    else if(c===';'&&depth===0)start=i+1;
+  }
+}
+/** The Tailwind CLI output for src/browser/style.css without its license comment, checked by assertInRoot. */
+function tailwindCss(out) {
+  execFileSync('npx',['--no-install','@tailwindcss/cli','-i','src/browser/style.css','-o',`${out}/style.tw.css`,'--minify'],{stdio:['ignore','ignore','inherit']});
+  return readFile(`${out}/style.tw.css`,'utf8').then(text=>{const css=text.replace(/^\/\*![^*]*\*\/\n?/,'');assertInRoot(css);return css;});
+}
 /** Shared tokens, base controls and the themed select, then that view's own rules, taken line by line from src/style.css. */
 export function viewCss(style,view) {
   const lines=style.split('\n'),at=text=>lines.findIndex(l=>l.startsWith(text));
@@ -56,7 +85,10 @@ export async function buildPackage(name) {
     if(next!==text)await writeFile(`${out}/${rel}`,next);
   }
   await cp('src/fonts',`${out}/fonts`,{recursive:true});
-  await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'+viewCss(await readFile('src/style.css','utf8'),p.css)+'\n');
+  if(p.css==='tailwind'){
+    const tw=await tailwindCss(out);
+    await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'+tw+'\n');await rm(`${out}/style.tw.css`);
+  }else await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'+viewCss(await readFile('src/style.css','utf8'),p.css)+'\n');
   console.log(`Built ${name}.`);
   console.log(sizeTable(sizeRows(JSON.parse(await readFile(`${root}/size-budget.json`,'utf8')),path=>readFileSync(`${out}/${path}`))));
 }

@@ -5,7 +5,7 @@
     "skipLibCheck": true, "esModuleInterop": true, "jsx": "react-jsx",
     "allowJs": true, "resolveJsonModule": true,
     "types": ["node", "vite/client"], "noEmit": true,
-    "paths": { "@nuin/genome-canvas": ["./src/genome.ts"], "@nuin/synteny-canvas": ["./src/synteny.ts"], "@nuin/synteny-canvas/msa": ["./src/synteny-msa.ts"], "@nuin/genome-canvas/style.css": ["./src/style.css"], "@nuin/synteny-canvas/style.css": ["./src/style.css"], "@nuin/msa-canvas": ["./src/index.ts"] }
+    "paths": { "@nuin/genome-browser": ["./src/genome-browser.ts"], "@nuin/genome-canvas": ["./src/genome.ts"], "@nuin/synteny-canvas": ["./src/synteny.ts"], "@nuin/synteny-canvas/msa": ["./src/synteny-msa.ts"], "@nuin/genome-canvas/style.css": ["./src/style.css"], "@nuin/synteny-canvas/style.css": ["./src/style.css"], "@nuin/msa-canvas": ["./src/index.ts"] }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.svelte", "demo/**/*.ts", "examples/**/*", "tests/**/*.ts", "*.config.ts"],
   "exclude": ["dist", "node_modules", "demo-dist", "python", "r"]
