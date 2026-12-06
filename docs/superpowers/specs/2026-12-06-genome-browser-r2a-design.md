@@ -13,6 +13,7 @@ Release 2a adds a Node CLI that prepares and checks data, a gene-name search tha
 
 - Stage 2 is split: 2a is `prep`, `check`, name search, JBrowse 2 `config.json` import, highlights and translation; 2b is the ideogram and the multi-region view ("split, ultracode").
 - The gene-name index is our own sorted, bgzipped name file with a small block index (option 1 below).
+- Approving this design, the user set 4 requirements: it must be simple for people to use, informative on issues, with clear configs and a very detailed guide with no filler. The section "Usability rules" turns them into checks.
 - Release 1 decisions stand: zero runtime dependencies, clean-room readers, nothing leaves the browser except fetches of caller URLs, one unified design across the four packages with each installable alone.
 
 Every other decision below is marked "(my call)" and is open to correction at review.
@@ -297,6 +298,50 @@ genome-browser import <config.json|url> [--assembly <name>] [--base <url>] [-o <
 - The 2 new tokens get light and dark values in `src/browser/style.css`, `LIGHT` and `readColors` in `colors.ts`, with ink on each fill at least 4.5:1 (UI spec contrast rule).
 - Each frame row shows its label (`+1` to `-3`) at the lane's left edge in muted text on a background chip.
 - Footer legend: `LegendKey`, `LABEL`, `drawGlyph` and the fixed key lists gain `start` and `stop`. The legend getter in `track-view.ts` reads the track's `frames`: `seq` with frames off, `seq, start, stop` with frames on. Each sequence track's legend follows its own `frames`, and it changes only when `frames` changes, keeping the fixed-legend rule of PR #51.
+
+### Usability rules
+
+These rules apply to every part of 2a. Each one has a test.
+
+Messages (informative on issues):
+
+- Every error and warning, in the browser and the CLI, has 3 parts: what failed, naming the file, URL, config key or line; the cause; the fix as a command or a config line to copy. A message never says only "failed", "invalid" or "error".
+- CLI input errors name the file and line number: `genes.gff3 line 1,204: column 4 is "abc"; GFF3 start must be a whole number.`
+- The CLI prints no stack trace. `--debug` adds one (my call).
+- New config values are checked when the browser starts. A bad value names its key path and the accepted values, for example `highlights[2]: "chr1:abc" is not a locus. Use contig:start-end, such as chr1:1,000-2,000.` It is reported through `on('error')` with code `format`, and the rest of the config still loads (my call).
+- A test lists every message the 2a code can produce and checks each for the 3 parts and for a fix that is a command, a config line or a header line.
+
+Simple to use:
+
+- `prep` ends by printing what to do next: the config snippet, the upload step in one line, and the `check` command for the uploaded files.
+- `check` prints a fix under every failed or warned line, with the exact header, command or config change.
+- `genome-browser` with no command, `-h` or `--help` prints a usage text with one runnable example per command.
+- Defaults need no flags: `genome-browser prep -o out genes.gff3 variants.vcf` writes everything a browser needs.
+
+Clear configs:
+
+- Every new option is one level deep, has a default, and has a row in the reference table with type, default, an example and the error it gives when wrong.
+- `import` writes JSON with 2-space indent and keys in one fixed order (`assembly`, `names`, `locus`, `tracks`; in a track `id`, `name`, `type`, `format`, `url`, `index`, then display options), so a diff of 2 imports is readable. URLs keep the form they had in the JBrowse config after resolution.
+- The `prep` config snippet uses the same order.
+
+The guide (very detailed, no filler):
+
+- New page `docs/reference/genome-browser-guide.md`, "From files to a shared browser", with a README table row; `scripts/build-guide.mjs` renders it into the demo guide. Sections, in order:
+  1. What you need: Node 22, the files, a static host.
+  2. Install.
+  3. Prepare files with `prep`: input formats, every flag, the real output of a run.
+  4. Host the files: what the host must send (byte ranges, 3 CORS headers, no `Content-Encoding`), then header settings for nginx, Caddy, Apache and an S3 bucket CORS rule.
+  5. Check the host with `check`: a real report with one failure and its fix.
+  6. Write the config: the smallest config, then each option with an example.
+  7. Gene-name search.
+  8. Highlights.
+  9. Translation.
+  10. Share a view: the hash, `exportSession`, what links never contain.
+  11. Move from JBrowse 2 with `import`: what maps, what is skipped and why.
+  12. Troubleshooting: one row per error code and per `check` failure, with what the user sees, the cause and the fix.
+- No filler: the repository writing rules apply (short sentences, numbers and names, no dashes, no "X, not Y" contrasts). `tests/docs-genome-browser-guide.test.ts` fails on an em or en dash and on the words significant, robust, comprehensive, leverage, scoped, precisely, buildable, seamless, simply, just, easy and powerful.
+- Every command block runs in that test against fixtures in a temporary folder, and every output block in the guide matches the real output, with byte counts and paths normalized. Every config block loads through `createBrowser` in jsdom with no error event.
+- Each host header block (nginx, Caddy, Apache, S3) cites that server's own documentation. A block for a server installed on the build Mac is also checked with `genome-browser check` against that server before it goes in; the PR lists which blocks were run and which were cited only.
 
 ### UI spec and docs
 
