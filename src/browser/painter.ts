@@ -21,7 +21,7 @@ export interface Painter{
 }
 /** A window in CSS pixels: `start` and `end` are 0-based half-open positions on `contig`, `width` the pixels they span. */
 export interface ViewWindow{contig:string;start:number;end:number;width:number}
-/** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. @public */
+/** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. */
 export interface Hit{x:number;y:number;w:number;h:number;key:string}
 export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
 export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[]}

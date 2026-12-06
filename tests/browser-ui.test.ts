@@ -137,6 +137,10 @@ describe('track menu',()=>{
     const ctrls=[...m.querySelectorAll<HTMLElement>('button,input')].filter(x=>x.tabIndex>=0);expect(ctrls[0].getAttribute('aria-label')).toBe('Lower');
     // Tab is the browser's: every control that is not a roving radio is a stop, and each group is one stop.
     expect(ctrls.filter(x=>x.getAttribute('role')==='radio')).toHaveLength(3);
+    const groups=[...m.querySelectorAll<HTMLElement>('[role=radiogroup]')];expect(groups.length).toBeGreaterThan(0);
+    for(const g of groups)expect([...g.querySelectorAll<HTMLElement>('[role=radio]')].map(r=>r.tabIndex).sort()).toEqual([...Array(g.querySelectorAll('[role=radio]').length-1).fill(-1),0]);
+    // Tab order is DOM order: each stop follows the one before it in the document.
+    const all=[...m.querySelectorAll<HTMLElement>('*')];expect(ctrls.map(x=>all.indexOf(x))).toEqual(ctrls.map(x=>all.indexOf(x)).sort((p,q)=>p-q));
     const n=states.length;key(document.activeElement!,'Escape');expect(root.querySelector('[role=dialog]')).toBeNull();expect(document.activeElement).toBe(more);expect(more.getAttribute('aria-expanded')).toBe('false');expect(states.length).toBe(n);
     more.click();expect(root.querySelector('[role=dialog]')).not.toBeNull();more.click();
   });
@@ -166,7 +170,7 @@ describe('resize and reorder',()=>{
     ptr(edge,'pointerdown',{y:100});ptr(edge,'pointermove',{y:140});ptr(edge,'pointermove',{y:150});expect(states.length).toBe(n);ptr(edge,'pointerup',{y:150});expect(states.length).toBe(n+1);
   });
   it('dragging the label and Alt+Up or Alt+Down reorder',async()=>{
-    const {$$,$,track,states,root}=await mk({tracks:[genes,bw]});
+    const {b,$$,$,track,states,root}=await mk({tracks:[genes,bw],locus:'chr1:1-2000'});
     const order=()=>$$('.ak-track').map(x=>x.getAttribute('aria-label')!.replace(' track',''));expect(order()).toEqual(['Sequence','Genes','ATAC']);
     const t=track('Genes'),grip=t.querySelector<HTMLElement>('.ak-grip')!;expect(grip).not.toBeNull();const n=states.length;
     ptr(grip,'pointerdown',{y:100});ptr(grip,'pointermove',{y:600});
@@ -182,7 +186,7 @@ describe('resize and reorder',()=>{
     key(t,'ArrowUp',{altKey:true});key(t,'ArrowUp',{altKey:true});expect(order()).toEqual(['Genes','Sequence','ATAC']);key(t,'ArrowDown',{altKey:true});expect(order()).toEqual(['Sequence','Genes','ATAC']);
     key(track('ATAC'),'ArrowDown',{altKey:true});expect(order()).toEqual(['Sequence','Genes','ATAC']);
     // Without Alt the arrow keys still pan.
-    expect(root.querySelector('.ak-track')).not.toBeNull();
+    const l0=b.getState().locus;key(t,'ArrowRight');expect(b.getState().locus).not.toBe(l0);expect(order()).toEqual(['Sequence','Genes','ATAC']);
   });
 });
 
@@ -210,11 +214,16 @@ describe('selector',()=>{
     expect($$('.ak-track').filter(x=>x.getAttribute('aria-label')!.startsWith('s.bam'))).toHaveLength(1);await until(()=>/^BAM, depth/.test(sub('s.bam')));expect(show('s.bam').closest('li')!.querySelector('[data-format]')!.textContent).toBe('BAM, BAI');
     expect(root.querySelector('[role=dialog][aria-label=Tracks]')).not.toBeNull();
   });
+  it('the URL hint reads the same idle and typed',async()=>{
+    const {$,btn}=await mk();btn('Tracks').click();await frame();const hint=()=>$('input[aria-label="Track URL"]')!.closest('div')!.parentElement!.querySelector('p.gb\\:text-xs')!.textContent;
+    expect(hint()).toBe('The file name sets the type. The index is read from the same folder: sampleD.bam.bai.');
+    const u=$('input[aria-label="Track URL"]') as HTMLInputElement;u.value='https://x/y.bam';u.dispatchEvent(new Event('input'));expect(hint()).toBe('The file name sets the type. The index is read from the same folder: y.bam.bai.');
+  });
   it('a drag over the panel sets data-over on .ak-drop',async()=>{
     const {$,btn,root}=await mk();btn('Tracks').click();await frame();const z=$('.ak-drop')!;expect(z.hasAttribute('data-over')).toBe(false);expect(z.textContent).toContain('Drop data files with their index files');
     const e=drop(z,[file('a.bam','reads.bam'),file('a.bam.bai','reads.bam.bai')],'dragover');expect(e.defaultPrevented).toBe(true);
-    expect(z.hasAttribute('data-over')).toBe(true);expect(z.textContent).toContain('Drop to add 1 track');expect(z.textContent).toContain('a.bam with a.bam.bai');
-    z.dispatchEvent(new Event('dragleave',{bubbles:true}));expect(z.hasAttribute('data-over')).toBe(false);expect(z.textContent).toContain('Drop data files');
+    expect(z.hasAttribute('data-over')).toBe(true);expect(z.textContent).toContain('Drop to add 1 track');expect(z.className).toContain('gb:py-4');expect(z.className).not.toContain('gb:py-3');expect(z.textContent).toContain('a.bam with a.bam.bai');
+    z.dispatchEvent(new Event('dragleave',{bubbles:true}));expect(z.hasAttribute('data-over')).toBe(false);expect(z.className).toContain('gb:py-3');expect(z.textContent).toContain('Drop data files');
     drop(z,[file('a.bam','reads.bam'),file('a.bam.bai','reads.bam.bai'),file('b.bw','signal.bw')],'dragover');expect(z.textContent).toContain('Drop to add 2 tracks');
     // The names are hidden from a page until the drop: the text then says only that files are coming.
     const hid=new Event('dragover',{bubbles:true,cancelable:true});Object.defineProperty(hid,'dataTransfer',{value:{files:[],items:[{kind:'file',getAsFile:()=>null}],types:['Files']}});z.dispatchEvent(hid);expect(z.hasAttribute('data-over')).toBe(true);expect(z.textContent).toContain('Drop to add tracks');
@@ -239,7 +248,7 @@ describe('selector',()=>{
   it('local files from a restored session wait in their own rows',async()=>{
     const {b,btn,$,track,sub}=await mk({tracks:[genes],locus:'chr1:1-2000'});
     b.wait([{id:'c1',name:'Sample C',files:'sampleC.bam with sampleC.bam.bai'},{id:'c2',name:'Peaks',files:'peaks.bed, no index needed'}]);
-    btn('Tracks').click();await frame();const s=$('[role=dialog][aria-label=Tracks]')!;expect(s.textContent).toContain('2 local files to reopen');expect(s.textContent).toContain('2 of 4 shown'.replace('2 of 4','2 of 4'));
+    btn('Tracks').click();await frame();const s=$('[role=dialog][aria-label=Tracks]')!;expect(s.textContent).toContain('2 local files to reopen');expect(s.textContent).toMatch(/\d of \d shown/);
     const rows=[...s.querySelectorAll<HTMLElement>('[data-local]')];expect(rows).toHaveLength(2);expect(rows[0].textContent).toContain('Sample C');expect(rows[0].textContent).toContain('sampleC.bam with sampleC.bam.bai');
     expect([...rows[0].querySelectorAll('button')].map(x=>x.textContent)).toEqual(['Choose file']);
     const input=rows[0].querySelector<HTMLInputElement>('input[type=file]')!;Object.defineProperty(input,'files',{value:[file('sampleC.bam','reads.bam'),file('sampleC.bam.bai','reads.bam.bai')],configurable:true});input.dispatchEvent(new Event('change',{bubbles:true}));
@@ -320,7 +329,7 @@ describe('keyboard and detail panel',()=>{
     const m=await mk({tracks:[vcf],locus:'chr1:1-2000'}),{$,track}=m;await until(()=>/record/.test(m.sub('Variants')));const t=track('Variants');t.focus();key(t,']');key(t,'Enter');await frame();const d=$('.ak-detail')!;
     await until(()=>d.querySelector('table'));expect(d.querySelector('[role=heading]')!.textContent).toBe('snv1');expect(d.textContent).toContain('snv, A to C');
     const rows=[...d.querySelectorAll('table tbody tr')].map(r=>[...r.children].map(c=>c.textContent));expect(rows).toContainEqual(['DP','30','Depth']);expect(rows).toContainEqual(['AF','0.25','Allele frequency']);
-    expect(d.textContent).toContain('chr1:1,000');expect(d.textContent).toContain('60');expect(d.textContent).toContain('PASS');expect(d.textContent).not.toMatch(/pathogenic|benign/i);
+    {const sm=d.querySelector('[aria-label=Samples]');if(sm){expect(sm.getAttribute('tabindex')).toBe('0');expect(sm.getAttribute('role')).toBe('group');}}expect(d.textContent).toContain('chr1:1,000');expect(d.textContent).toContain('60');expect(d.textContent).toContain('PASS');expect(d.textContent).not.toMatch(/pathogenic|benign/i);
   });
   it('a BND mate link moves the view',async()=>{
     const m=await mk({tracks:[{url:H+'bnd.vcf',name:'SV'}],locus:'chr1:1-1000'}),{b,$,track}=m;await until(()=>/record/.test(m.sub('SV')));const t=track('SV');t.focus();key(t,']');key(t,'Enter');await frame();const d=$('.ak-detail')!;

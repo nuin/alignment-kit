@@ -85,7 +85,7 @@ export class DetailPanel{
     if(r.mate)rows.push(['Mate',this.link(f,r.mate.contig,r.mate.pos)]);
     const out:Node[]=[dl(rows)],keys=Object.keys(r.info);
     if(keys.length)out.push(section(`INFO, as given in ${f.file}`,table(['Key','Value','Description'],keys.map(k=>[mono(k),r.info[k]===true?'true':String(r.info[k]),info?.[k]??'']))));
-    if(r.samples)out.push(section('Samples, as given',h('p','gb:font-mono gb:text-xs gb:whitespace-pre gb:overflow-x-auto',undefined,r.samples.replace(/\t/g,'  '))));
+    if(r.samples)out.push(section('Samples, as given',h('p','gb:font-mono gb:text-xs gb:whitespace-pre gb:overflow-x-auto',{tabindex:0,role:'group','aria-label':'Samples'},r.samples.replace(/\t/g,'  '))));
     this.body.replaceChildren(...out);
   }
   private read(f:DetailFor,r:Res):void{

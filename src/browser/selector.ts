@@ -29,7 +29,7 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
   const hint=h('p','gb:text-xs gb:text-muted'),idle='The file name sets the type. The index is read from the same folder';
   const tell=()=>{
     const u=url.value.trim(),f=u?formatOf(u):undefined,c=f?indexCandidates(u,f)[0]:undefined;
-    hint.replaceChildren(...u&&f&&!c?['This file type needs no index.']:c?[`${idle}: `,h('code','',undefined,leaf(c)),'.']:[`${idle}, for example `,h('code','',undefined,'sampleD.bam.bai'),'.']);
+    hint.replaceChildren(...u&&f&&!c?['This file type needs no index.']:c?[`${idle}: `,h('code','',undefined,leaf(c)),'.']:[`${idle}: `,h('code','',undefined,'sampleD.bam.bai'),'.']);
   };
   const add=()=>{const u=url.value.trim();if(!u)return;url.value='';tell();hk.addUrl(u);};
   const go=h('button','ak-btn',{type:'button','data-variant':'primary'},'Add');go.addEventListener('click',add);
@@ -38,10 +38,11 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
   const input=h('input','',{type:'file',multiple:true,hidden:true,tabindex:-1,'aria-hidden':'true'}) as HTMLInputElement;
   const pick=h('button','ak-btn gb:mt-1',{...sm},'Choose files');pick.addEventListener('click',()=>input.click());
   input.addEventListener('change',()=>{const f=[...input.files??[]];input.value='';if(f.length)hk.addFiles(f);});
-  const zone=h('div','ak-drop gb:px-3 gb:py-3 gb:flex gb:flex-col gb:gap-1 gb:items-center gb:text-center');
-  const rest=()=>{zone.removeAttribute('data-over');zone.replaceChildren(h('p','',undefined,'Drop data files with their index files'),h('p','gb:text-xs gb:text-muted',undefined,'For example ',h('code','',undefined,'sampleC.bam'),' and ',h('code','',undefined,'sampleC.bam.bai'),'. Files stay on this computer.'),pick,input);};
+  const REST='ak-drop gb:px-3 gb:py-3 gb:flex gb:flex-col gb:gap-1 gb:items-center gb:text-center',OVER='ak-drop gb:px-3 gb:py-4 gb:flex gb:flex-col gb:gap-1 gb:items-center gb:text-center';
+  const zone=h('div',REST);
+  const rest=()=>{zone.className=REST;zone.removeAttribute('data-over');zone.replaceChildren(h('p','',undefined,'Drop data files with their index files'),h('p','gb:text-xs gb:text-muted',undefined,'For example ',h('code','',undefined,'sampleC.bam'),' and ',h('code','',undefined,'sampleC.bam.bai'),'. Files stay on this computer.'),pick,input);};
   const over=(fs:File[])=>{
-    const [lines,n]=pairs(fs);zone.setAttribute('data-over','');
+    const [lines,n]=pairs(fs);zone.className=OVER;zone.setAttribute('data-over','');
     zone.replaceChildren(h('p','gb:semibold gb:text-accent',undefined,fs.length?`Drop to add ${n} track${n===1?'':'s'}`:'Drop to add tracks'),...lines);
   };
   rest();

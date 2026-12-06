@@ -3,7 +3,7 @@ import type {VariantData} from '../data/types';
 import type {VcfRecord,VariantClass} from '../../formats/vcf';
 import type {Drawn,DrawOpts,LegendKey,Painter,ViewWindow} from '../painter';
 import {ring} from './util';
-/** The key of a variant in `Hit` and `DrawOpts.selected`. @public */
+/** The key of a variant in `Hit` and `DrawOpts.selected`. */
 export const variantKey=(r:VcfRecord):string=>`${r.contig}:${r.pos}:${r.ref}:${r.alt.join(',')}`;
 const len=(n:number)=>n<1e3?`${n} bp`:n<1e6?`${+(n/1e3).toFixed(1)} kb`:`${+(n/1e6).toFixed(2)} Mb`;
 /** One 14 px glyph per class. `X` is the center of a snv, mnv or insertion and the left edge of a deletion, sv or bnd; `w` is the width of a deletion or sv. */

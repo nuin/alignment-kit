@@ -66,7 +66,7 @@ interface Rd{info:TrackInfo;get(j:FetchJob,c:Ctx):Promise<TrackData>;none(j:Fetc
 /** The index type of the index `ix`, read whole once; undefined when it does not load. */
 const kindOf=async(ix:Input|undefined,o:OpenOptions):Promise<IndexType|undefined>=>{
   if(ix===undefined)return undefined;
-  try{const b=await indexBytes(open(ix,o));return magic(b,'BAI')?'BAI':magic(b,'CSI')?'CSI':'tabix';}catch{return undefined;}
+  try{const b=await indexBytes(open(ix,o));return magic(b,'BAI')?'BAI':magic(b,'CSI')?'CSI':magic(b,'TBI')?'tabix':undefined;}catch{return undefined;}
 };
 const q=(c:Ctx):QueryOptions=>({signal:c.signal,budget:c.budget,progress:c.progress});
 const px=(j:FetchJob)=>j.bpPerPx>0?Math.max(1,Math.min(65536,Math.ceil((j.end-j.start)/j.bpPerPx))):1;
