@@ -360,4 +360,12 @@ describe('state',()=>{
     const s=b.getState();expect(s.v).toBe(1);expect(s.locus).toBe('chr1:101-200');expect(s.tracks).toHaveLength(3);expect(s.tracks[1]).toMatchObject({visible:true,height:150,colorBy:'mapq'});expect(s.tracks[2]).toMatchObject({visible:false});
     expect(JSON.stringify(s)).not.toMatch(/h\.test|reads\.bam|Sample/);btn('Tracks').click();expect($('[role=dialog]')).not.toBeNull();
   });
+  it('a moved view emits one state a moment after the last move, and setState emits one',async()=>{
+    const {b,states}=await mk({tracks:[genes,bw],locus:'chr1:1-2000'}),rest=()=>new Promise(r=>setTimeout(r,300));await rest();const n=states.length;
+    b.setLocus('chr1:101-600');b.setLocus('chr1:201-700');expect(states.length).toBe(n);await rest();
+    expect(states.length).toBe(n+1);expect(states[n].locus).toBe('chr1:201-700');expect(states[n]).toEqual(b.getState());
+    const s=b.getState();b.setState({...s,locus:'chr1:301-900',tracks:s.tracks.map((t,i)=>({...t,height:t.height+10,visible:i!==2,...(i===1?{mode:'collapsed'}:{})}))});
+    expect(states.length).toBe(n+2);expect(states[n+1]).toEqual(b.getState());expect(states[n+1].locus).toBe('chr1:301-900');expect(states[n+1].tracks[2].visible).toBe(false);
+    await rest();expect(states.length).toBe(n+2);
+  });
 });

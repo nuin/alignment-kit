@@ -74,7 +74,7 @@ describe('state',()=>{
 
 describe('hash',()=>{
   it('the hash holds no URL or file name',async()=>{
-    const {b}=await mk({tracks:[{url:H+'secret-NA12878.bam',name:'Sample NA12878'}]});
+    const {b}=await mk({hash:true,tracks:[{url:H+'secret-NA12878.bam',name:'Sample NA12878'}]});
     b.setLocus('chr1:101-600');
     await vi.waitFor(()=>expect(location.hash).toContain('gb='));
     expect(location.hash).not.toMatch(/secret|NA12878/);
@@ -82,6 +82,12 @@ describe('hash',()=>{
   });
   it('hash:false never writes the page address',async()=>{
     const {b}=await mk({hash:false,tracks:[genes]});b.setLocus('chr1:101-600');await new Promise(r=>setTimeout(r,400));expect(location.hash).toBe('');
+  });
+  it('without hash:true two browsers on one page leave the address alone and ignore a link in it',async()=>{
+    const a=await mk({tracks:[genes]}),c=await mk({tracks:[genes]});a.b.setLocus('chr1:101-600');c.b.setLocus('chr1:2001-2600');await new Promise(r=>setTimeout(r,400));expect(location.hash).toBe('');
+    history.replaceState(null,'',writeHash({...a.b.getState(),locus:'chr1:201-800'},''));
+    const d=await mk({tracks:[genes],locus:'chr1:1001-1500'});expect(d.b.getLocus()).toEqual({contig:'chr1',start:1001,end:1500});
+    d.b.setLocus('chr1:3001-3500');await new Promise(r=>setTimeout(r,400));expect(readHash(location.hash)!.locus).toBe('chr1:201-800');expect(d.b.exportSession().hash).toBeUndefined();
   });
   it('the hash keeps other keys and replaces its own',()=>{
     const s:BrowserState={v:1,locus:'chr1:1-10',tracks:[{id:'a',visible:true,height:40}]},h1=writeHash(s,'#x=1&gb=old&y=2');
@@ -100,7 +106,7 @@ describe('hash',()=>{
   it('a link restores the locus, the order and the options',async()=>{
     const a=await mk({tracks:[genes,bam,vcf]}),[s0,g,m,v]=a.b.getState().tracks;
     history.replaceState(null,'',writeHash({v:1,locus:'chr1:201-800',tracks:[v,{...g,height:90,mode:'collapsed'},{...m,visible:false},s0]},''));
-    const c=await mk({tracks:[genes,bam,vcf]});
+    const c=await mk({hash:true,tracks:[genes,bam,vcf]});
     expect(c.b.getLocus()).toEqual({contig:'chr1',start:201,end:800});expect(c.order()).toEqual(['Variants','Genes','Sequence']);
     expect(c.b.getState().tracks.map(t=>t.id)).toEqual([v.id,g.id,m.id,s0.id]);expect(c.b.getState().tracks[1]).toMatchObject({height:90,mode:'collapsed'});expect(c.b.getState().tracks[2].visible).toBe(false);
   });
@@ -108,7 +114,12 @@ describe('hash',()=>{
     const a=await mk({tracks:[genes]}),s=a.b.getState();
     const c=await mk({hash:false,tracks:[genes],state:{...s,locus:'chr1:1001-1500'}});expect(c.b.getLocus().start).toBe(1001);
     history.replaceState(null,'',writeHash({...s,locus:'chr1:2001-2500'},''));
-    const d=await mk({tracks:[genes],state:{...s,locus:'chr1:1001-1500'}});expect(d.b.getLocus().start).toBe(2001);
+    const d=await mk({hash:true,tracks:[genes],state:{...s,locus:'chr1:1001-1500'}});expect(d.b.getLocus().start).toBe(2001);expect(d.b.exportSession().hash).toBe(true);
+  });
+  it('a link whose locus this assembly cannot place falls back to config.locus',async()=>{
+    const a=await mk({tracks:[genes]}),s=a.b.getState();history.replaceState(null,'',writeHash({...s,locus:'chrZ:1-100'},''));
+    const c=await mk({hash:true,tracks:[genes],locus:'chr1:1001-1500'});expect(c.b.getLocus()).toEqual({contig:'chr1',start:1001,end:1500});
+    const d=await mk({hash:true,tracks:[genes]});expect(d.b.getLocus().start).toBe(1);
   });
 });
 
@@ -210,7 +221,7 @@ describe('dialogs',()=>{
     expect(png).toHaveBeenCalledOnce();expect(go.disabled).toBe(true);done(new Blob(['x'],{type:'image/png'}));await until(()=>dl.names.length===1);expect(dl.names).toHaveLength(1);
   });
   it('the Copy link reset timer is cleared when the share panel closes',async()=>{
-    W=514;const {root,btn}=await mk({...five});Object.assign(navigator,{clipboard:{writeText:()=>Promise.resolve()}});
+    W=514;const {root,btn}=await mk({...five,hash:true});Object.assign(navigator,{clipboard:{writeText:()=>Promise.resolve()}});
     btn('Share').click();const p=dialog(root,'Share this view');vi.useFakeTimers();
     try{const n0=vi.getTimerCount();[...p.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!.click();await vi.advanceTimersByTimeAsync(0);
       expect(vi.getTimerCount()).toBe(n0+1);const clr=vi.spyOn(globalThis,'clearTimeout');key(p,'Escape');expect(dialog(root,'Share this view')).toBeNull();expect(clr).toHaveBeenCalled();clr.mockRestore();}
@@ -228,7 +239,7 @@ describe('dialogs',()=>{
     expect(d.querySelector('[role=alert]')!.textContent).toContain('too large');expect(dialog(root,'Export figure')).toBe(d);
   });
   it('the share panel shows the link, what is in it, and the decoded state with hidden tracks',async()=>{
-    const {b,root,btn}=await mk({tracks:[genes,bam]});const s0=b.getState().tracks;b.setState({...b.getState(),tracks:s0.map((t,i)=>i===2?{...t,visible:false}:t)});
+    const {b,root,btn}=await mk({hash:true,tracks:[genes,bam]});const s0=b.getState().tracks;b.setState({...b.getState(),tracks:s0.map((t,i)=>i===2?{...t,visible:false}:t)});
     btn('Share').click();const d=dialog(root,'Share this view');expect(d.getAttribute('aria-modal')).toBeNull();
     const link=d.querySelector<HTMLInputElement>('input[aria-label="Link to this view"]')!;expect(link.readOnly).toBe(true);
     expect(link.value).toBe(location.href.replace(/#.*$/,'')+writeHash(b.getState(),location.hash));expect(readHash(link.value.slice(link.value.indexOf('#')))).toEqual(b.getState());
@@ -239,7 +250,7 @@ describe('dialogs',()=>{
     expect(JSON.parse(pre.textContent!)).toEqual(st);expect(pre.textContent!.split('\n')).toHaveLength(st.tracks.length+1);expect(JSON.parse(pre.textContent!).tracks.some((t:{visible:boolean})=>!t.visible)).toBe(true);
   });
   it('Copy link writes the link to the clipboard and reads Copied for 2 s',async()=>{
-    const {root,btn}=await mk({tracks:[genes]}),writeText=vi.fn(async()=>{});vi.stubGlobal('navigator',{...navigator,clipboard:{writeText}});
+    const {root,btn}=await mk({hash:true,tracks:[genes]}),writeText=vi.fn(async()=>{});vi.stubGlobal('navigator',{...navigator,clipboard:{writeText}});
     btn('Share').click();const d=dialog(root,'Share this view');vi.useFakeTimers({toFake:['setTimeout']});
     const copy=[...d.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!;copy.click();await vi.advanceTimersByTimeAsync(0);
     expect(writeText).toHaveBeenCalledWith(d.querySelector<HTMLInputElement>('input[aria-label="Link to this view"]')!.value);
@@ -247,14 +258,16 @@ describe('dialogs',()=>{
     await vi.advanceTimersByTimeAsync(2000);expect(copy.textContent).toBe('Copy link');expect(d.querySelector('[role=status]')!.textContent).toBe('');
   });
   it('Copy link without a clipboard selects the link and says how to copy',async()=>{
-    const {root,btn}=await mk({tracks:[genes]});vi.stubGlobal('navigator',{...navigator,clipboard:undefined});
+    const {root,btn}=await mk({hash:true,tracks:[genes]});vi.stubGlobal('navigator',{...navigator,clipboard:undefined});
     btn('Share').click();const d=dialog(root,'Share this view');[...d.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!.click();
     expect(d.querySelector('[role=status]')!.textContent).toBe('Press Ctrl+C or Cmd+C to copy.');
   });
-  it('hash:false hides the link and says the page does not show the view in its address',async()=>{
-    const {root,btn}=await mk({hash:false,tracks:[genes]});btn('Share').click();const d=dialog(root,'Share this view');
-    expect(d.querySelector('input')).toBeNull();expect([...d.querySelectorAll('button')].some(x=>x.textContent==='Copy link')).toBe(false);expect(d.querySelector('pre')).toBeNull();
-    expect(d.textContent).toContain('This page does not put the view in its address.');expect([...d.querySelectorAll('button')].some(x=>x.textContent==='Save session.json')).toBe(true);
+  it('without hash:true the share panel hides the link and says the page does not show the view in its address',async()=>{
+    for(const hash of [false,undefined]){
+      const {root,btn}=await mk({hash,tracks:[genes]});btn('Share').click();const d=dialog(root,'Share this view');
+      expect(d.querySelector('input')).toBeNull();expect([...d.querySelectorAll('button')].some(x=>x.textContent==='Copy link')).toBe(false);expect(d.querySelector('pre')).toBeNull();
+      expect(d.textContent).toContain('This page does not put the view in its address.');expect([...d.querySelectorAll('button')].some(x=>x.textContent==='Save session.json')).toBe(true);
+    }
   });
   it('Save session.json downloads exportSession() beside a contains URLs chip',async()=>{
     const {b,root,btn}=await mk({tracks:[genes]}),dl=saves(),spy=vi.spyOn(b,'exportSession');

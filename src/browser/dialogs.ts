@@ -58,7 +58,7 @@ export function exportDialog(hk:ExportHooks):HTMLElement{
     h('div','gb:flex gb:justify-end gb:gap-2 gb:px-3 gb:py-2 gb:bd-t',undefined,cancel,go));
 }
 export interface ShareHooks{
-  /** The link, or undefined when the page keeps its address as it is (`hash: false`). */
+  /** The link, or undefined when the page keeps its address as it is (no `hash: true`). */
   link:string|undefined;
   state:BrowserState;
   /** Downloads the session file. */
