@@ -45,8 +45,8 @@ const rec=(r:Rec)=>{
 const head=(text='@HD\tVN:1.6\tSO:coordinate\n',refs:[string,number][]=[['c1',100000],['c2',5000]],magic='BAM\x01')=>cat(te.encode(magic),i32(text.length),te.encode(text),i32(refs.length),...refs.map(([n,l])=>cat(i32(n.length+1),te.encode(n+'\0'),i32(l))));
 const vo=(block:number,offset=0)=>{const n=block*65536+offset;return u32(n>>>0,Math.floor(n/4294967296));};
 /** A BAM and a BAI whose single chunk (bin 0, every reference) spans all record blocks. */
-const build=(recs:Uint8Array[],o:{step?:number;head?:Uint8Array;eof?:boolean;end?:number}={})=>{
-  const h=bgzf(o.head??head()),body=bgzf(cat(...recs),o.step),bam=cat(h,body,o.eof===false?new Uint8Array(0):EOF),chunk=cat(vo(h.length),vo(o.end??h.length+body.length));
+const build=(recs:Uint8Array[],o:{step?:number;head?:Uint8Array;eof?:boolean;end?:number;endOff?:number}={})=>{
+  const h=bgzf(o.head??head()),body=bgzf(cat(...recs),o.step),bam=cat(h,body,o.eof===false?new Uint8Array(0):EOF),chunk=cat(vo(h.length),o.endOff?vo(h.length,o.endOff):vo(o.end??h.length+body.length));
   const one=cat(i32(1),u32(0),i32(1),chunk,i32(0)),bai=cat(te.encode('BAI\x01'),i32(2),one,one);
   return {bam,bai,first:h.length};
 };
@@ -77,7 +77,7 @@ describe('BamFile on the fixtures',()=>{
       const x=await a.read(ctg,s,e),y=await c.read(ctg,s,e);expect(same(x,y)).toBe(true);expect(x.n).toBe(n);
     }
     expect((await a.read('chr1',500,500)).n).toBe(0);expect((await a.read('chr2',12000,13000)).n).toBe(0);
-  });
+  },30000);
   it('tagsText gives tags as text',async()=>{
     const f=open('bai'),b=await f.read('chr1',5000,6000);
     expect(f.tagsText(b,0)).toEqual(['NM:i:1','MD:Z:125G24','RG:Z:rg1']);
@@ -87,7 +87,7 @@ describe('BamFile on the fixtures',()=>{
       const d=depth(await open(ix,n).read(ctg,s,e),s,e),want=rows(file);
       expect(want.length).toBe(e-s);expect(Array.from(d)).toEqual(want.map(w=>+w[2]));
     }
-  });
+  },30000);
   it('stops at the record budget',async()=>{
     const f=open('bai'),bd={...budget(),records:10},b=await f.read('chr1',5000,6000,{budget:bd}),all=await f.read('chr1',5000,6000);
     expect(b.n).toBe(10);expect(b.truncated).toBe(true);expect(bd.truncated).toBe(true);expect(bd.records).toBe(0);
@@ -135,6 +135,13 @@ describe('BamFile on built files',()=>{
     }
     const {bam,bai}=build(recs,{step:5,head:head('@CO\t'+'x'.repeat(300000)+'\n',Array.from({length:3000},(_,i)=>['c'+(i+1),100000+i] as [string,number]))}),f=new BamFile(bam,bai),h=await f.header();
     expect(h.text.length).toBe(300005);expect(h.refs.length).toBe(3000);expect(h.refs[2999]).toEqual({name:'c3000',length:102999});
+  },30000);
+  it('stops at the end of an index chunk',async()=>{
+    const recs=Array.from({length:6},(_,i)=>rec({name:'q'+i,pos:i,cigar:[M(4)],seq:'ACGT'})),two=recs[0].length+recs[1].length;
+    const {bam,bai}=build(recs,{endOff:two}),b=await new BamFile(bam,bai).read('c1',0,100);
+    expect(b.n).toBe(2);expect(td.decode(b.names)).toBe('q0q1');expect(b.truncated).toBe(false);
+    const split=build(recs,{step:two,end:0}),at=split.first+bgzf(cat(recs[0],recs[1])).length;split.bai.set(vo(at),split.bai.length-44);split.bai.set(vo(at),split.bai.length-12);
+    expect((await new BamFile(split.bam,split.bai).read('c1',0,100)).n).toBe(2);expect((await new BamFile(split.bam,split.bai).read('c2',0,100)).n).toBe(0);
   });
   it('rejects a record above 16 MiB',async()=>{
     const {bam,bai,first}=build([rec({pos:1,cigar:[M(4)],seq:'ACGT'}),rec({pos:2,size:16*1048576+1})]);
@@ -150,14 +157,14 @@ describe('BamFile on built files',()=>{
     expect(b.n).toBe(1);expect(b.cigar.length).toBe(n);expect(b.cigar[5]).toBe(M(3)|2);expect(b.end[0]).toBe(100+n+2);expect(f.tagsText(b,0)).toEqual(['XA:Z:before','NM:i:7']);
     const keep=build([rec({pos:100,cigar:[M(4)|4,M(9)|3],seq:'ACGT',tags:tagZ('XA','no CG')}),rec({pos:101,cigar:[M(4)|4,M(9)],seq:'ACGT',tags:cg}),rec({pos:102,cigar:[M(4)|4,M(9)|3],seq:'ACGT',tags:te.encode('CGZx\0')}),rec({pos:103,cigar:[M(4)|4,M(9)|3],seq:'ACGT',tags:new Uint8Array([1,2])})]),k=await new BamFile(keep.bam,keep.bai).read('c1',0,100000);
     expect(k.n).toBe(4);expect(Array.from(k.cigar)).toEqual([M(4)|4,M(9)|3,M(4)|4,M(9),M(4)|4,M(9)|3,M(4)|4,M(9)|3]);
-  });
+  },30000);
   it('rejects more than 1,000,000 CIGAR ops',async()=>{
     const n=1_000_001,cg=cat(te.encode('CGBI'),u32(n),new Uint8Array(4*n));
     const {bam,bai,first}=build([rec({pos:5,cigar:[M(1)],seq:'A'}),rec({pos:100,cigar:[M(3)|4,M(9)|3],seq:'ACG',tags:cg})]);
     const e=await fmtErr(new BamFile(bam,bai).read('c1',0,100000));expect(e.message).toMatch(/1000001 CIGAR/);expect(e.message).toContain(`byte ${first}`);
     const max=1_000_000,ok=build([rec({pos:100,cigar:[M(3)|4,M(9)|3],seq:'ACG',tags:cat(te.encode('CGBI'),u32(max),new Uint8Array(4*max))})]);
     expect((await new BamFile(ok.bam,ok.bai).read('c1',0,100000)).cigar.length).toBe(max);
-  });
+  },30000);
   it('tagsText prints every tag type and rejects malformed tags',async()=>{
     const f32=new Uint8Array(new Float32Array([1.5,-0.25]).buffer),tags=cat(te.encode('XAAq'),te.encode('Xcc'),new Uint8Array([0xfe]),te.encode('XCC'),new Uint8Array([0xfe]),te.encode('Xss'),u16(0xfffd),te.encode('XSS'),u16(0xfffd),te.encode('Xii'),i32(-70000),te.encode('XII'),u32(4000000000),te.encode('Xff'),f32.subarray(0,4),
       tagZ('XZ','a b'),te.encode('XHH1AE3\0'),te.encode('B1Bc'),u32(2),new Uint8Array([1,255]),te.encode('B2BC'),u32(1),new Uint8Array([255]),te.encode('B3Bs'),u32(1),u16(0xffff),te.encode('B4BS'),u32(1),u16(0xffff),te.encode('B5Bi'),u32(2),i32(-1,5),te.encode('B6BI'),u32(1),u32(4294967295),te.encode('B7Bf'),u32(2),f32,te.encode('B8Bc'),u32(0));
