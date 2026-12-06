@@ -6,7 +6,7 @@ import {parseBai} from '../src/formats/bai';
 import {BrowserTrackError} from '../src/formats/errors';
 import {budget} from '../src/formats/limits';
 import {InflateCapError,inflate} from '../src/genome/bgzf';
-import {readIndex} from '../src/genome/tabix';
+import {parseCsi,readIndex} from '../src/genome/tabix';
 const fx='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(fx+n));
 const rows=(f:string)=>readFileSync(fx+'expected/'+f,'utf8').trim().split('\n').map(l=>l.split('\t'));
 const OPS='MIDNSHP=X',td=new TextDecoder(),te=new TextEncoder();
@@ -78,6 +78,17 @@ describe('BamFile on the fixtures',()=>{
     }
     expect((await a.read('chr1',500,500)).n).toBe(0);expect((await a.read('chr2',12000,13000)).n).toBe(0);
   },30000);
+  it('a depth-6 CSI on a 600 Mb contig gives the samtools view reads',async()=>{
+    // `samtools index -c` writes min_shift 14, depth 6 for a reference above 512 Mb; read c crosses 2^29 and lives in bin 0.
+    const ix=await inflate(raw('big.bam.csi'));expect(Array.from(new Int32Array(ix.slice(4,12).buffer))).toEqual([14,6]);
+    const f=new BamFile(raw('big.bam'),raw('big.bam.csi')),{refs}=await f.header();expect(refs[0]).toEqual({name:'big',length:600000000});
+    for(const r of ['1-600000000','536870900-536870912','536870913-536870920','589999990-590000100','268435456-268435456']){
+      const [s,e]=r.split('-').map(Number),b=await f.read('big',s-1,e),want=rows(`big.big_${r}.txt`);
+      expect(b.n,r).toBe(want.length);want.forEach((w,i)=>{expect(sam(b,i,'big',refs)).toEqual(w.slice(0,10));expect(f.tagsText(b,i)).toEqual(w.slice(11));});
+    }
+    expect(rows('big.big_1-600000000.txt').map(w=>w[0])).toEqual(['a','b','c','d','e']);expect(rows('big.big_536870913-536870920.txt').map(w=>w[0])).toEqual(['c','d']);
+    expect((await f.read('big',536870950,536870960)).n).toBe(1);expect((await f.read('chr2',0,12000)).n).toBe(1);
+  });
   it('tagsText gives tags as text',async()=>{
     const f=open('bai'),b=await f.read('chr1',5000,6000);
     expect(f.tagsText(b,0)).toEqual(['NM:i:1','MD:Z:125G24','RG:Z:rg1']);
@@ -125,6 +136,12 @@ describe('BamFile on built files',()=>{
     expect((await f.read('c1',21,30)).n).toBe(1);expect((await f.read('c1',20,21)).n).toBe(2);expect((await f.read('c1',34,35)).n).toBe(2);expect((await f.read('c1',35,40)).n).toBe(0);expect((await f.read('c1',0,10)).n).toBe(0);
     const c=await f.read('c2',0,5000);expect(c.n).toBe(1);expect(sam(c,0,'c2',refs)[9]).toBe('ACGTN');
   });
+  it('counts a placed unmapped read as one base, whatever its CIGAR',async()=>{
+    // samtools view -c on this pair: 1 read for c1:121-130, 2 reads for c1:101-101.
+    const {bam,bai}=build([rec({name:'m1',pos:100,cigar:[M(50)],seq:'A'.repeat(50)}),rec({name:'u1',pos:100,flag:4,cigar:[M(50)],seq:'A'.repeat(50)})]),f=new BamFile(bam,bai);
+    const out=await f.read('c1',101,102);expect(out.n).toBe(1);expect(td.decode(out.names)).toBe('m1');expect((await f.read('c1',120,130)).n).toBe(1);
+    const at=await f.read('c1',100,101);expect(at.n).toBe(2);expect(td.decode(at.names)).toBe('m1u1');expect(Array.from(at.end)).toEqual([150,101]);expect(Array.from(at.cigar)).toEqual([M(50),M(50)]);
+  });
   it('streams records across BGZF block boundaries',async()=>{
     const recs=Array.from({length:400},(_,i)=>rec({name:'q'+i,pos:i*3,cigar:[M(50)],seq:'ACGTTGCAAC'.repeat(5),tags:tagZ('XA',String(i))}));
     const one=build(recs.slice(0,12),{step:1}),o=await new BamFile(one.bam,one.bai).read('c1',0,100000);expect(o.n).toBe(12);expect(td.decode(o.names.subarray(o.nameOff[11]))).toBe('q11');
@@ -166,10 +183,11 @@ describe('BamFile on built files',()=>{
     expect((await new BamFile(ok.bam,ok.bai).read('c1',0,100000)).cigar.length).toBe(max);
   },30000);
   it('tagsText prints every tag type and rejects malformed tags',async()=>{
-    const f32=new Uint8Array(new Float32Array([1.5,-0.25]).buffer),tags=cat(te.encode('XAAq'),te.encode('Xcc'),new Uint8Array([0xfe]),te.encode('XCC'),new Uint8Array([0xfe]),te.encode('Xss'),u16(0xfffd),te.encode('XSS'),u16(0xfffd),te.encode('Xii'),i32(-70000),te.encode('XII'),u32(4000000000),te.encode('Xff'),f32.subarray(0,4),
-      tagZ('XZ','a b'),te.encode('XHH1AE3\0'),te.encode('B1Bc'),u32(2),new Uint8Array([1,255]),te.encode('B2BC'),u32(1),new Uint8Array([255]),te.encode('B3Bs'),u32(1),u16(0xffff),te.encode('B4BS'),u32(1),u16(0xffff),te.encode('B5Bi'),u32(2),i32(-1,5),te.encode('B6BI'),u32(1),u32(4294967295),te.encode('B7Bf'),u32(2),f32,te.encode('B8Bc'),u32(0));
+    // Floats as samtools view 1.25 prints them (C %g).
+    const G=[1e-7,1e-5,0.0001,1234567,123456,NaN,Infinity,-Infinity,0,-0,3.14159274,1e10,2.5e20,999999.5],f32=new Uint8Array(new Float32Array([1.5,-0.25]).buffer),tags=cat(te.encode('XAAq'),te.encode('Xcc'),new Uint8Array([0xfe]),te.encode('XCC'),new Uint8Array([0xfe]),te.encode('Xss'),u16(0xfffd),te.encode('XSS'),u16(0xfffd),te.encode('Xii'),i32(-70000),te.encode('XII'),u32(4000000000),te.encode('Xff'),f32.subarray(0,4),
+      tagZ('XZ','a b'),te.encode('XHH1AE3\0'),te.encode('B1Bc'),u32(2),new Uint8Array([1,255]),te.encode('B2BC'),u32(1),new Uint8Array([255]),te.encode('B3Bs'),u32(1),u16(0xffff),te.encode('B4BS'),u32(1),u16(0xffff),te.encode('B5Bi'),u32(2),i32(-1,5),te.encode('B6BI'),u32(1),u32(4294967295),te.encode('B7Bf'),u32(2),f32,te.encode('B8Bc'),u32(0),te.encode('B9Bf'),u32(G.length),new Uint8Array(new Float32Array(G).buffer));
     const {bam,bai}=build([rec({pos:1,cigar:[M(1)],seq:'A',tags}),rec({pos:2,cigar:[M(1)],seq:'A'}),...['XYQ1','XZZabc','XBB','XBBc\x09\0\0\0\x01','XBBA\x01\0\0\0a','Xi','XIi\x01'].map(t=>rec({pos:3,cigar:[M(1)],seq:'A',tags:Uint8Array.from(t,c=>c.charCodeAt(0))}))]),f=new BamFile(bam,bai),b=await f.read('c1',0,100);
-    expect(f.tagsText(b,0)).toEqual(['XA:A:q','Xc:i:-2','XC:i:254','Xs:i:-3','XS:i:65533','Xi:i:-70000','XI:i:4000000000','Xf:f:1.5','XZ:Z:a b','XH:H:1AE3','B1:B:c,1,-1','B2:B:C,255','B3:B:s,-1','B4:B:S,65535','B5:B:i,-1,5','B6:B:I,4294967295','B7:B:f,1.5,-0.25','B8:B:c']);
+    expect(f.tagsText(b,0)).toEqual(['XA:A:q','Xc:i:-2','XC:i:254','Xs:i:-3','XS:i:65533','Xi:i:-70000','XI:i:4000000000','Xf:f:1.5','XZ:Z:a b','XH:H:1AE3','B1:B:c,1,-1','B2:B:C,255','B3:B:s,-1','B4:B:S,65535','B5:B:i,-1,5','B6:B:I,4294967295','B7:B:f,1.5,-0.25','B8:B:c','B9:B:f,1e-07,1e-05,0.0001,1.23457e+06,123456,nan,inf,-inf,0,-0,3.14159,1e+10,2.5e+20,1e+06']);
     expect(f.tagsText(b,1)).toEqual([]);expect(b.n).toBe(9);
     for(let i=2;i<9;i++)expect(()=>f.tagsText(b,i)).toThrow(BrowserTrackError);
   });
@@ -192,13 +210,33 @@ describe('BamFile on built files',()=>{
   });
   it('rejects a bad index and caps its size',async()=>{
     const {bam,bai}=build([rec({pos:1,cigar:[M(1)],seq:'A'})]);
-    for(const ix of [te.encode('BAI\x02aaaa'),bai.subarray(0,30),raw('variants.vcf.gz.tbi'),gzipSync(te.encode('CSI\x02 not an index')),new Uint8Array(0),cat(te.encode('BAI\x01'),i32(1e9)),bgzf(te.encode('CSI\x01')),bgzf(cat(te.encode('CSI\x01'),i32(14,6,0,0))),cat(te.encode('CSI\x01'),i32(-1,5,0,0)),cat(te.encode('CSI\x01'),i32(14,-1,0,0)),cat(te.encode('CSI\x01'),i32(14,5,0,3))]){
+    for(const ix of [te.encode('BAI\x02aaaa'),bai.subarray(0,30),raw('variants.vcf.gz.tbi'),gzipSync(te.encode('CSI\x02 not an index')),new Uint8Array(0),cat(te.encode('BAI\x01'),i32(1e9)),bgzf(te.encode('CSI\x01')),bgzf(cat(te.encode('CSI\x01'),i32(14,11,0,0))),cat(te.encode('CSI\x01'),i32(32,5,0,0)),cat(te.encode('CSI\x01'),i32(14,5,-1,0)),cat(te.encode('CSI\x01'),i32(14,5,400,0)),cat(te.encode('CSI\x01'),i32(-1,5,0,0)),cat(te.encode('CSI\x01'),i32(14,-1,0,0)),cat(te.encode('CSI\x01'),i32(14,5,0,3))]){
       await fmtErr(new BamFile(bam,ix).read('c1',0,10));
     }
     expect(()=>parseBai(te.encode('TBI\x01aaaa'))).toThrow(BrowserTrackError);expect(parseBai(bai).refs).toBe(2);expect(parseBai(bai).chunksAt(5,0,10)).toEqual([]);
     expect(parseBai(raw('reads.bam.bai')).chunksAt(0,5000,6000).length).toBeGreaterThan(0);
     expect((await new BamFile(bam,new Blob([bai as BlobPart])).read('c1',0,10)).n).toBe(1);
     expect((await new BamFile(bam,bai).read('c9',0,10).catch(e=>e)).code).toBe('contig');
+  });
+  it('rejects an index that lists 1,000,001 references',async()=>{
+    const {bam,bai}=build([rec({pos:1,cigar:[M(1)],seq:'A'})]),bait=(n:number)=>cat(te.encode("BAI\x01"),i32(n),new Uint8Array(8*n+bai.length)),csi=(n:number)=>cat(te.encode('CSI\x01'),i32(14,5,0,n),new Uint8Array(4*n));
+    const over=bait(1_000_001);over.set(bai.subarray(8),8);
+    expect(()=>parseBai(over)).toThrow(/1000001 references/);
+    await expect(new BamFile(bam,over).read('c1',0,10)).rejects.toMatchObject({code:'too-large',message:expect.stringContaining('1000001 references')});
+    for(const ix of [csi(1_000_001),new Uint8Array(gzipSync(csi(1_000_001)))])await expect(new BamFile(bam,ix).read('c1',0,10)).rejects.toMatchObject({code:'too-large',message:expect.stringContaining('1000001 references')});
+    const max=bait(1_000_000);max.set(bai.subarray(8),8);expect(parseBai(max).refs).toBe(1_000_000);expect((await new BamFile(bam,max).read('c1',0,10)).n).toBe(1);
+    expect((await new BamFile(bam,csi(1_000_000)).read('c1',0,10)).n).toBe(0);
+  },30000);
+  it('a CSI with min_shift 0 answers a 100 Mb query without enumerating every leaf bin',async()=>{
+    const {bam,first}=build([rec({name:'far',pos:50_000_000,cigar:[M(4)],seq:'ACGT'})],{head:head(undefined,[['c1',200_000_000]])}),end=bam.length-EOF.length,leaf=(8**10-1)/7;
+    const bin=(id:number)=>cat(u32(id),vo(first),i32(1),vo(first),vo(end)),csi=cat(te.encode('CSI\x01'),i32(0,10,0,1),i32(3),u32(0),vo(0),i32(0),bin(leaf+50_000_000),bin(leaf+150_000_000));
+    const get=vi.spyOn(Map.prototype,'get');
+    try{
+      const ix=parseCsi(csi);expect(ix.chunksAt(0,0,100_000_000)).toEqual([{start:{block:first,offset:0},end:{block:end,offset:0}}]);
+      expect(ix.chunksAt(0,120_000_000,130_000_000)).toEqual([]);expect(ix.chunksAt(0,140_000_000,160_000_000).length).toBe(1);expect(ix.chunksAt(0,50_000_000,50_000_001).length).toBe(1);
+      const b=await new BamFile(bam,csi).read('c1',0,100_000_000);expect(b.n).toBe(1);expect(td.decode(b.names)).toBe('far');
+      expect(get.mock.calls.length).toBeLessThan(500);
+    }finally{get.mockRestore();}
   });
   it('caps index inflation at the query byte cap',async()=>{
     vi.resetModules();vi.doMock('../src/formats/limits',async o=>({...await o<typeof import('../src/formats/limits')>(),QUERY_BYTES:5000}));

@@ -3,7 +3,7 @@ import {parseCsi} from '../genome/tabix';
 import {parseBai} from './bai';
 import {BgzfReader} from './bgzf-reader';
 import {abortError,BrowserTrackError,FIX} from './errors';
-import {BAM_RECORD,budget,CIGAR_OPS,QUERY_BYTES,QUERY_RECORDS,take,type Budget} from './limits';
+import {BAM_RECORD,budget,CIGAR_OPS,QUERY_BYTES,REFS,take,type Budget} from './limits';
 import {BlockCache,open,type Input,type OpenOptions,type Reader} from './source';
 import type {Contig,QueryOptions} from './types';
 /** Reads of one query as flat arrays. Offsets have n+1 entries; `seq` holds ASCII bases, `cigar` holds len<<4|op, `tags` holds the BAM tag bytes, `start` and `end` are 0-based half-open. */
@@ -16,6 +16,7 @@ const dec=new TextDecoder(),BASES=Uint8Array.from('=ACMGRSVTWYHKDBN',c=>c.charCo
 const W:Record<number,number>={65:1,99:1,67:1,115:2,83:2,105:4,73:4,102:4};
 const i32=(b:Uint8Array,p:number)=>b[p]|b[p+1]<<8|b[p+2]<<16|b[p+3]<<24,u32=(b:Uint8Array,p:number)=>i32(b,p)>>>0,u16=(b:Uint8Array,p:number)=>b[p]|b[p+1]<<8;
 const bad=(why:string,at?:VirtualOffset)=>new BrowserTrackError('format',`Not a valid BAM file: ${why}${at?` at byte ${at.block} (offset ${at.offset} in that BGZF block)`:''}.`,FIX.format);
+const manyRefs=(n:number)=>new BrowserTrackError('too-large',`The BAM index lists ${n} references, above the ${REFS} cap.`,FIX.tooLarge);
 const big=(what:string)=>new BrowserTrackError('too-large',`${what} is above the ${QUERY_BYTES} byte query cap.`,FIX.tooLarge);
 const fit=<T extends Arr>(a:T,n:number):T=>{if(n<=a.length)return a;const b=new (a.constructor as new(n:number)=>T)(Math.max(n,a.length*2));b.set(a);return b;};
 const share=<T>(p:Promise<T>,sig?:AbortSignal):Promise<T>=>!sig?p:new Promise((ok,no)=>{const f=()=>no(abortError());sig.addEventListener('abort',f,{once:true});p.then(ok,no).finally(()=>sig.removeEventListener('abort',f));});
@@ -24,6 +25,11 @@ function memo<T>(f:()=>Promise<T>):(sig?:AbortSignal)=>Promise<T>{
   let c:Promise<T>|undefined;
   return sig=>{if(sig?.aborted)return Promise.reject(abortError());const p=c??=f();p.catch(e=>{if(c===p&&!(e instanceof BrowserTrackError&&e.code==='format'))c=undefined;});return share(p,sig);};
 }
+/** A float as C `%g` prints it, which is what samtools view shows: 6 digits, `1e-07`, `nan`, `inf`. */
+const g=(x:number):string=>{
+  if(!isFinite(x))return x!==x?'nan':x<0?'-inf':'inf';const [m,e]=x.toExponential(5).split('e'),k=+e;
+  return k<-4||k>5?`${+m}e${k<0?'-':'+'}${String(Math.abs(k)).padStart(2,'0')}`:Object.is(x,-0)?'-0':String(+x.toPrecision(6));
+};
 /** End of the tag that starts at `p`, or -1 when it is malformed or passes `e`. */
 function tagEnd(t:Uint8Array,p:number,e:number):number{
   if(p+3>e)return -1;const ty=t[p+2];let q=p+3;
@@ -67,7 +73,7 @@ export class BamFile{
     const lt=i32(s.b,p+4);if(lt<0)throw bad('negative header text length');
     p=await get(lt+4);let e=p;while(e<p+lt&&s.b[e])e++;
     const text=dec.decode(s.b.subarray(p,e)),n=i32(s.b,p+lt),refs:Contig[]=[],ids=new Map<string,number>();if(n<0)throw bad('negative reference count');
-    if(n>QUERY_RECORDS)throw new BrowserTrackError('too-large',`The BAM header lists ${n} references, above the ${QUERY_RECORDS} cap.`,FIX.tooLarge);
+    if(n>REFS)throw new BrowserTrackError('too-large',`The BAM header lists ${n} references, above the ${REFS} cap.`,FIX.tooLarge);
     for(let i=0;i<n;i++){
       p=await get(4);const ln=i32(s.b,p);if(ln<1)throw bad(`reference ${i} has no name`);
       p=await get(ln+4);const name=dec.decode(s.b.subarray(p,p+ln-1)),length=i32(s.b,p+ln);if(length<0)throw bad(`reference ${name} has a negative length`);
@@ -106,7 +112,8 @@ export class BamFile{
           if(cg){ck=u32(b,t+4);co=t+8;g0=t;g1=z;break;}
           t=z;
         }
-        let len=0;for(let i=0;i<ck;i++){const x=u32(b,co+4*i),op=x&15;if(op===0||op===2||op===3||op===7||op===8)len+=x>>>4;}
+        // SAMv1 4.2.1: an unmapped read with a position counts as one base, whatever its CIGAR says.
+        let len=0;if(!(b[p+14]&4))for(let i=0;i<ck;i++){const x=u32(b,co+4*i),op=x&15;if(op===0||op===2||op===3||op===7||op===8)len+=x>>>4;}
         const stop=Math.min(pos+Math.max(len,1),2147483647);if(stop<=start)continue;
         if(bd.records<1){bd.truncated=true;break scan;}bd.records--;
         if(n===cap){cap*=2;S=fit(S,cap);E=fit(E,cap);F=fit(F,cap);Q=fit(Q,cap);MR=fit(MR,cap);MP=fit(MP,cap);TL=fit(TL,cap);CO=fit(CO,cap+1);SO=fit(SO,cap+1);NO=fit(NO,cap+1);TO=fit(TO,cap+1);}
@@ -123,7 +130,7 @@ export class BamFile{
   /** The tags of read `i` as SAM text fields, such as `NM:i:2`. Every integer type prints as `i`. */
   tagsText(b:ReadBatch,i:number):string[]{
     const t=b.tags,e=b.tagOff[i+1],v=new DataView(t.buffer,t.byteOffset,t.byteLength),out:string[]=[];
-    const num=(ty:number,p:number)=>ty===99?v.getInt8(p):ty===67?t[p]:ty===115?v.getInt16(p,true):ty===83?v.getUint16(p,true):ty===105?v.getInt32(p,true):ty===73?v.getUint32(p,true):+v.getFloat32(p,true).toPrecision(6);
+    const num=(ty:number,p:number)=>ty===99?v.getInt8(p):ty===67?t[p]:ty===115?v.getInt16(p,true):ty===83?v.getUint16(p,true):ty===105?v.getInt32(p,true):ty===73?v.getUint32(p,true):g(v.getFloat32(p,true));
     for(let p=b.tagOff[i];p<e;){
       const z=tagEnd(t,p,e),ty=t[p+2];if(z<0)throw new BrowserTrackError('format',`Read ${i} has a malformed tag field.`,FIX.format);
       let s:string;
@@ -143,7 +150,9 @@ async function loadIndex(r:Reader):Promise<Chunks>{
   try{b=await inflate(raw,QUERY_BYTES);}catch(e){throw e instanceof InflateCapError?big('The inflated BAM index'):new BrowserTrackError('format',`Not a valid BAI or CSI index: ${(e as Error).message}.`,FIX.format);}
   const no=(why:string)=>new BrowserTrackError('format',`Not a valid BAI or CSI index: ${why}.`,FIX.format);
   if(b[0]!==67||b[1]!==83||b[2]!==73||b[3]!==1)throw no('bad magic number');
-  // The shared bin walk shifts 32-bit integers, so it is exact only while min_shift+3*depth stays below 32.
-  const sh=i32(b,4),dp=i32(b,8);if(b.length<16||sh<0||dp<0||sh+3*dp>31)throw no(`min_shift ${sh} with depth ${dp} is outside the supported range (min_shift+3*depth at most 31)`);
+  // Bin ids are 32-bit, which holds up to depth 10. samtools index -c writes depth 6 for a reference above 512 Mb.
+  const sh=i32(b,4),dp=i32(b,8),la=i32(b,12);if(b.length<16||sh<0||sh>31||dp<0||dp>10)throw no(`min_shift ${sh} with depth ${dp} is outside the supported range (min_shift 0 to 31, depth 0 to 10)`);
+  if(la<0||20+la>b.length)throw no('the index is cut short');
+  const nr=i32(b,16+la);if(nr>REFS)throw manyRefs(nr);
   try{return parseCsi(b).chunksAt;}catch{throw no('the index is cut short');}
 }

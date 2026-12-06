@@ -26,7 +26,7 @@
 - Imports are SSR-safe: no DOM access at module load.
 - Every fetch uses `redirect: 'manual'`. `fetchInit` goes only to the page origin and `allowOrigins`.
 - The URL hash never holds URLs or file names.
-- Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain-file cap 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 ops, per query 256 MiB decompressed and 1,000,000 records, tree depth 64, tree nodes 1,000,000.
+- Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain-file cap 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 ops, per query 256 MiB decompressed and 1,000,000 records, BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000.
 - Defaults: visibility window 5 Mb features, 1 Mb variants, 30 kb alignments. Density above 5,000 items. Downsampling 100 reads per 100 bp bucket. Allele color at non-reference fraction 0.2 or more. Read rows 10, 4, then 1 px. Max zoom 20 px per base.
 
 ## Review Focus
@@ -186,7 +186,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
 
 - [ ] **Step 1: Write the failing tests.**
   - `header refs match samtools view -H` (`@SQ` names and lengths).
-  - `reads match samtools view` with BAI and with CSI: for `read('chr1',5000,6000)`, the rows QNAME, FLAG, RNAME, POS, MAPQ, CIGAR, RNEXT, PNEXT, TLEN, SEQ equal `expected/view-chr1-5001-6000.sam`.
+  - `reads match samtools view` with BAI and with CSI: for `read('chr1',5000,6000)`, the rows QNAME, FLAG, RNAME, POS, MAPQ, CIGAR, RNEXT, PNEXT, TLEN, SEQ equal `expected/reads.chr1_5001-6000.txt`.
   - `rejects a record above 16 MiB` and `rejects more than 1,000,000 CIGAR ops` with `code==='format'` and the byte offset in the message.
   - `stops at the record budget`: `budget.records=10` gives `n===10` and `truncated===true`.
   - `tagsText gives tags as text` (`NM:i:2`, `MD:Z:...`).

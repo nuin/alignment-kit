@@ -6,19 +6,21 @@ type Bin={loff:number;chunks:[number,number][]};
 const vo=(n:number):VirtualOffset=>({block:Math.floor(n/65536),offset:n%65536});
 const u64=(v:DataView,p:number)=>v.getUint32(p+4,true)*4294967296+v.getUint32(p,true);
 const cmp=(a:number[],b:number[])=>a[0]-b[0]||a[1]-b[1];
+// x>>s without the 32-bit wrap: a CSI for references above 512 Mb has min_shift+3*depth of 32.
+const at=(x:number,s:number)=>Math.floor(x/2**s);
 function names(b:Uint8Array):string[] {const s=new TextDecoder().decode(b).split('\0');if(s[s.length-1]==='')s.pop();return s;}
 interface Raw{contigs:string[];fmt:number;cols:[number,number,number];meta:number;bins:Map<number,Bin>[];lin:number[][]|null;shift:number;depth:number}
 export function makeIndex({contigs,fmt,cols,meta,bins,lin,shift,depth}:Raw):TabixIndex {
   const exact=new Map(contigs.map((c,i)=>[c,i])),ids=new Map<string,number>();
   contigs.forEach((c,i)=>{const k=normContig(c);if(!ids.has(k))ids.set(k,i);});
   const chunksAt=(tid:number,start:number,end:number)=>{
-      const hash=bins[tid];if(!hash||end<=start)return [];const list:number[]=[];end--;
-      for(let l=0,t=0,s=shift+depth*3;l<=depth;s-=3,t+=1<<(l*3),l++)for(let k=t+(start>>s);k<=t+(end>>s);k++)list.push(k);
+      const hash=bins[tid];if(!hash||end<=start)return [];const out:[number,number][]=[];end--;
       let min=0;
-      if(lin){const a=lin[tid];min=a.length?a[Math.min(start>>shift,a.length-1)]:0;}
-      else for(let l=depth;l>=0;l--){const h=hash.get(((1<<(3*l))-1)/7+(start>>(shift+3*(depth-l))));if(h){min=h.loff;break;}}
-      const out:[number,number][]=[];
-      for(const k of list){const h=hash.get(k);if(h)for(const c of h.chunks)if(c[1]>min)out.push(c);}
+      if(lin){const a=lin[tid];min=a.length?a[Math.min(at(start,shift),a.length-1)]:0;}
+      else for(let l=depth;l>=0;l--){const h=hash.get((8**l-1)/7+at(start,shift+3*(depth-l)));if(h){min=h.loff;break;}}
+      const add=(h?:Bin)=>{if(h)for(const c of h.chunks)if(c[1]>min)out.push(c);};
+      // A level with more candidate bins than the index holds is answered from the index keys, so a small min_shift cannot list one bin per base.
+      for(let l=0,t=0,s=shift+depth*3;l<=depth;s-=3,t+=8**l,l++){const a=t+at(start,s),z=t+at(end,s);if(z-a<hash.size)for(let k=a;k<=z;k++)add(hash.get(k));else for(const [k,h] of hash)if(k>=a&&k<=z)add(h);}
       out.sort(cmp);const m:[number,number][]=[];
       for(const c of out){const last=m[m.length-1];if(last&&c[0]<=last[1])last[1]=Math.max(last[1],c[1]);else m.push([c[0],c[1]]);}
       return m.map(c=>({start:vo(c[0]),end:vo(c[1])}));
@@ -55,7 +57,7 @@ export function parseCsi(b:Uint8Array):TabixIndex {
   const v=view(b),shift=v.getInt32(4,true),depth=v.getInt32(8,true),laux=v.getInt32(12,true);
   if(laux!==0&&laux<28)throw new Error('CSI index has no tabix header data');
   const aux=laux>=28,fmt=aux?v.getInt32(16,true):0,cols:[number,number,number]=aux?[v.getInt32(20,true),v.getInt32(24,true),v.getInt32(28,true)]:[0,0,0],meta=aux?v.getInt32(32,true):0,lnm=aux?v.getInt32(40,true):0;
-  const cn=aux?names(b.subarray(44,44+lnm)):[],n=v.getInt32(16+laux,true),bins:Map<number,Bin>[]=[],top=((1<<(3*(depth+1)))-1)/7+1;let p=20+laux;
+  const cn=aux?names(b.subarray(44,44+lnm)):[],n=v.getInt32(16+laux,true),bins:Map<number,Bin>[]=[],top=(8**(depth+1)-1)/7+1;let p=20+laux;
   for(let i=0;i<n;i++){const [h,,q]=readRef(v,p,true,top);bins.push(h);p=q;}
   return makeIndex({contigs:cn,fmt,cols,meta,bins,lin:null,shift,depth});
 }

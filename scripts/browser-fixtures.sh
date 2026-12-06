@@ -44,6 +44,13 @@ if [ "$mode" = test ]; then
   twoBitToFa -seq=chr1 -start=1000 -end=1300 ref.long.2bit expected/ref.v1.chr1_1000-1300.txt
   samtools faidx ref.fa.gz chr2:100-400 > expected/ref.gz.chr2_100-400.txt
   shasum -a 256 reads.sam amp.sam > expected/sam.sha256
+  # a 600 Mb contig: samtools index -c writes a depth-6 CSI (min_shift 14) for it, and one read crosses 2^29
+  s=ACGTTGCAACGGATCCTTAGACGTTGCAACGGATCCTTAGACGTTGCAAC
+  { printf '@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:big\tLN:600000000\n@SQ\tSN:chr2\tLN:12000\n'
+    for r in a:1000 b:268435440 c:536870890 d:536870913 e:590000000; do printf '%s\t0\tbig\t%s\t60\t50M\t*\t0\t0\t%s\t*\tNM:i:0\n' "${r%%:*}" "${r##*:}" "$s"; done
+    printf 'f\t0\tchr2\t500\t60\t50M\t*\t0\t0\t%s\t*\tNM:i:0\n' "$s"; } > big.sam
+  samtools view --no-PG -b -o big.bam big.sam; samtools index -c big.bam; rm big.sam
+  for r in 1-600000000 536870900-536870912 536870913-536870920 589999990-590000100 268435456-268435456; do samtools view big.bam "big:$r" > "expected/big.big_$r.txt"; done
 fi
 # the SAM inputs are large and fully described by their hashes
 rm -f reads.sam amp.sam
