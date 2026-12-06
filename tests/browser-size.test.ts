@@ -8,6 +8,7 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
 import {LIGHT,readColors,type Colors} from '../src/browser/colors';
 import {TrackView} from '../src/browser/track-view';
+import {BrowserWorker} from '../src/browser/worker-client';
 import {drawRuler} from '../src/browser/draw/ruler';
 import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
 import type {AlignmentData,FeatureData,SequenceData,SignalData,VariantData} from '../src/browser/data/types';
@@ -183,5 +184,63 @@ describe('the compiled stylesheet',()=>{
     for(const [k,n] of [['xs',3],['md',5],['lg',5]] as const)expect(rule(`.ak-browser .gb\\:text-${k}`)).toContain(`line-height:calc(var(--ak-text-${k}) + ${n}px)`);
     expect(readFileSync('src/browser/style.css','utf8')).toContain('@utility text-sm { font-size: var(--ak-text-sm); line-height: calc(var(--ak-text-sm) + 4px); }');
     expect(rule('.ak-browser')).toContain('font:400 var(--ak-text-sm)/calc(var(--ak-text-sm) + 4px) ');
+  });
+});
+
+describe('the footer legend',()=>{
+  const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();if(!await f())throw new Error('not yet');},{timeout:4000,interval:5});
+  const keys=(root:HTMLElement)=>[...root.querySelectorAll<HTMLElement>('.ak-legend [data-key]')].map(x=>x.dataset.key);
+  const nodes=(root:HTMLElement)=>[...root.querySelectorAll('.ak-legend *')];
+  const busy=(root:HTMLElement)=>!!root.querySelector('[role=progressbar]');
+  const ALL=['seq','snv','mnv','ins','del','sv','bnd','fwd','rev','bases','mismatch','insertion','deletion','softclip','cds','utr','signal-pos','signal-neg'];
+  /** A painter that draws nothing, for the legend a drawing returns. */
+  const none:Painter={rect(){},line(){},path(){},text(){},clip(_x,_y,_w,_h,fn){fn();},measure:s=>s.length*5};
+  it('is a fixed list per track type, so panning across windows with and without an MNV keeps the same footer nodes',async()=>{
+    const draw=vi.spyOn(TrackView.prototype,'draw'),{b,root}=await mk({tracks:[vcf,bam,genes,bw],locus:'chr1:1101-1900'});
+    await until(()=>!busy(root)&&keys(root).length);await frame();
+    expect(keys(root)).toEqual(ALL);const n0=nodes(root);
+    // What the Variants track drew in each window: SNV alone at 1,101 to 1,900, the MNV at 2,000 in the next window, nothing past 20,000.
+    const drawn:string[][]=[];
+    for(const l of ['chr1:1601-2400','chr1:1101-1900','chr1:20001-20800','chr1:1601-2400']){
+      draw.mockClear();b.setLocus(l);await until(()=>!busy(root)&&draw.mock.instances.some(t=>(t as TrackView).name==='Variants'));await frame();
+      const i=draw.mock.instances.map(t=>(t as TrackView).name).lastIndexOf('Variants'),[d,v,c]=draw.mock.calls[i],tv=draw.mock.instances[i] as TrackView;
+      drawn.push(d?drawTrack(none,d,v,tv.height,{},c).legend:[]);
+      expect(nodes(root)).toHaveLength(n0.length);nodes(root).forEach((x,j)=>expect(x,l).toBe(n0[j]));
+    }
+    expect(drawn).toEqual([['mnv'],['snv'],[],['mnv']]);
+  });
+  it('keeps the keys of a track while it loads, before its first data and on a contig switch',async()=>{
+    const real=BrowserWorker.prototype.fetch,held:(()=>void)[]=[];
+    const hold=vi.spyOn(BrowserWorker.prototype,'fetch').mockImplementation(function(this:BrowserWorker,j,p){return new Promise((ok,no)=>{held.push(()=>{real.call(this,j,p).then(ok,no);});});});
+    const {b,root}=await mk({tracks:[bam],locus:'chr1:1101-1900'}),A=['seq','fwd','rev','bases','mismatch','insertion','deletion','softclip'];
+    await until(()=>busy(root)&&held.length);expect(keys(root)).toEqual(A);
+    held.splice(0).forEach(go=>go());await until(()=>!busy(root));const n0=nodes(root);
+    b.setLocus('chr2:1001-1800');await until(()=>busy(root)&&held.length);await frame();
+    expect(keys(root)).toEqual(A);nodes(root).forEach((x,j)=>expect(x).toBe(n0[j]));
+    hold.mockRestore();held.splice(0).forEach(go=>go());await until(()=>!busy(root));expect(keys(root)).toEqual(A);
+  });
+  it('changes when an alignment track switches to density and back',async()=>{
+    const {b,root}=await mk({tracks:[bam],locus:'chr1:1101-1900'}),A=['seq','fwd','rev','bases','mismatch','insertion','deletion','softclip'];
+    await until(()=>!busy(root)&&keys(root).length>1);expect(keys(root)).toEqual(A);
+    const id=root.querySelector('.ak-track[aria-label^="Sample A"]')!.getAttribute('data-id'),set=(mode:string)=>{const s=b.getState();b.setState({...s,tracks:s.tracks.map(t=>t.id===id?{...t,mode}:t)});};
+    set('density');await until(()=>keys(root).length===2);expect(keys(root)).toEqual(['seq','bases']);
+    set('expanded');await until(()=>keys(root).length>2);expect(keys(root)).toEqual(A);
+  });
+  it('gives feature and variant tracks the density key in density display, under the unit they count',async()=>{
+    for(const [t,text] of [[genes,'Genesfeatures per bin'],[vcf,'Variantsrecords per bin']] as const){
+      const {root}=await mk({tracks:[{...t,mode:'density'}],locus:'chr1:1101-1900'});
+      await until(()=>keys(root).length>1);expect(keys(root)).toEqual(['seq','density']);expect(root.querySelector('.ak-legend [data-key=density]')!.textContent).toBe(text);
+    }
+  });
+  it('keeps the box of the pointer position: tabular numbers and the width of the longest position of the contig',async()=>{
+    const {b,root}=await mk({tracks:[genes],locus:'chr1:10001-18700'}),pos=root.querySelector<HTMLElement>('[data-pos]')!;
+    expect(pos.className).toContain('gb:inline-flex gb:flex-col');expect(pos.dataset.max).toBe('chr1:40,000');
+    b.setLocus('chr2:1-800');await frame();expect(pos.dataset.max).toBe('chr2:12,000');
+    // The sizer is a hidden line of no height under the text; the root gives tabular numbers.
+    const r=CSS.slice(CSS.indexOf('.ak-browser [data-pos]:after{'),CSS.indexOf('}',CSS.indexOf('.ak-browser [data-pos]:after{'))+1);
+    for(const d of ['content:attr(data-max)','height:0','overflow:hidden','visibility:hidden'])expect(r,d).toContain(d);
+    expect(CSS.slice(CSS.indexOf('.ak-browser{'))).toMatch(/^\.ak-browser\{[^}]*font-variant-numeric:tabular-nums/);
+    // The container query that hides it under 768 px comes after the display it overrides.
+    expect(CSS.indexOf('@container not (min-width:768px){.ak-browser .gb\\:\\@max-mid\\:hidden')).toBeGreaterThan(CSS.indexOf('.ak-browser .gb\\:inline-flex{'));
   });
 });

@@ -383,6 +383,19 @@ test.describe('the full-window demo',()=>{
     const m=await page.locator('.ak-legend').evaluate(e=>{const r=e.getBoundingClientRect();return {n:e.children.length,cut:[...e.children].filter(c=>{const q=c.getBoundingClientRect();return q.bottom>r.bottom+0.5||q.right>r.right+0.5;}).map(c=>c.textContent)};});
     expect(m.n).toBeGreaterThan(10);expect(m.cut).toEqual([]);
   });
+  // the pointer position keeps the box of chr1:40,000, so neither a short position, a long one nor pointerleave moves the legend
+  test('the legend keeps its width with the pointer over Sample A at 2 and 4 digit positions and after pointerleave',async({page})=>{
+    await open(page,{win:1920,h:1080});
+    const pos=page.locator('[data-pos]'),w=()=>page.locator('.ak-legend').evaluate(e=>e.getBoundingClientRect().width);
+    const w0=await w(),p0=(await box(pos)).width,b=await box(track(page,'Sample A').locator('.ak-body'));
+    expect(p0).toBeGreaterThan(40);
+    for(const [x,re] of [[b.x+3,/^chr1:\d{1,2}$/],[b.x+b.width-3,/^chr1:5,\d{3}$/]] as const){
+      await page.mouse.move(x,b.y+b.height/2);await expect(pos).toHaveText(re);
+      expect(await w()).toBe(w0);expect((await box(pos)).width).toBe(p0);
+    }
+    await page.mouse.move(b.x+b.width/2,4);await expect(pos).toHaveText('');
+    expect(await w()).toBe(w0);expect((await box(pos)).width).toBe(p0);
+  });
 });
 
 test.describe('a touch context',()=>{

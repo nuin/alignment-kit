@@ -193,7 +193,7 @@ export class GenomeBrowser{
     const col=W>0&&W/s>=COL_PX,st=this.center.style;
     if(col){this.center.setAttribute('data-col','');st.setProperty('--ak-cols',String(+s.toFixed(3)));st.setProperty('--ak-at',String(+((Math.floor(c)-v.start)/s).toFixed(6)));}
     else{this.center.removeAttribute('data-col');st.removeProperty('--ak-cols');st.removeProperty('--ak-at');}
-    this.ft.scale(W>0?scaleText(s,W):'');
+    this.ft.scale(W>0?scaleText(s,W):'');const len=this.length();this.ft.widest(len>0?`${v.contig}:${num(len)}`:'');
   }
   private refresh():void{if(this.queued||this.dead)return;this.queued=true;frame(()=>{this.queued=false;if(!this.dead)this.paint();});}
   /** One frame: the ruler, then each track from the data it holds, with a fetch for each track whose data no longer covers the view. */

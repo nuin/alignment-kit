@@ -225,6 +225,8 @@ The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`,
 
 Canvas text follows `--ak-text-xs` (ruler, feature and value labels) and `--ak-text-sm` (base letters), and the two sequence rows move with the letter size. A track with an explicit `height` keeps it, and heights stay within 24 to 1,000 px. Read rows stay 10 px at a 12 px pitch, then 4, then 1, in both sizes. The export figure keeps its compact sizes. A host that sets `--ak-text-xs` or `--ak-text-sm` gives the canvas that size when it is in px.
 
+The footer legend lists fixed keys for each shown track, from its type and display mode: feature `CDS`, `UTR`; variant `SNV`, `MNV`, insertion, deletion, `SV`, `BND`; alignment forward, reverse, mismatch by base, mismatch, insertion, deletion, soft clip; sequence bases; signal `mean signal` (or `max`, `min` as its summary) and below zero. A feature or variant track with `mode: 'density'` lists one per-bin key, and an alignment track with `mode: 'density'` lists mismatch by base. A key shows once, under the first track that lists it. Panning, loading and errors leave the legend as it is. Adding, removing, hiding or showing a track, or changing its mode or summary, changes it. The pointer position keeps the width of the longest position of the contig in view, so the legend keeps its width when the pointer moves or leaves.
+
 ## Browser support
 
 Chrome 105, Firefox 114 and Safari 16.4 or later. The floor comes from three features, checked in MDN browser-compat-data 8.1.12:

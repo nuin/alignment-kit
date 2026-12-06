@@ -511,7 +511,7 @@ describe('chrome',()=>{
     b.setLocus('chr1:1001-1200');expect(c.hasAttribute('data-col')).toBe(false);expect(c.style.getPropertyValue('--ak-cols')).toBe('');expect(c.style.getPropertyValue('--ak-at')).toBe('');expect($('.ak-tag')!.textContent).toBe('1,101, sorted by base');
     const d=await mk({tracks:[bam],locus:'chr1:1001-1200'});expect(d.$('.ak-tag')!.textContent).toBe('1,101');
   });
-  it('the footer lists the legend keys drawTrack returned, in track order, then the scale',async()=>{
+  it('the footer lists the fixed legend keys of each track type, in track order, then the scale',async()=>{
     const {$,$$,b,track}=await mk({tracks:[genes,bam,bw,vcf],locus:'chr1:1001-25000'});
     await until(()=>$$('.ak-legend [data-key]').length>=5&&!track('Sample A').querySelector('[role=progressbar]')&&!track('Variants').querySelector('[role=progressbar]'));
     const keys=$$('.ak-legend [data-key]').map(x=>x.dataset.key!),at=(k:string)=>keys.indexOf(k);
