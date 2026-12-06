@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genome browser release 1: final UI design</title>
+<style>
+/* Page chrome only. Not part of the package. */
+@font-face{font-family:"Alignment Sans";src:url('../../../src/fonts/IBMPlexSans-Regular.woff2') format('woff2');font-weight:400;font-display:block}
+@font-face{font-family:"Alignment Sans";src:url('../../../src/fonts/IBMPlexSans-SemiBold.woff2') format('woff2');font-weight:600;font-display:block}
+html{--pg:#eceff3;--pi:#1c2a3a;--pm:#4f6177;--pl:#c9d3dd;--pc:#fff;color-scheme:light}
+html[data-theme=dark]{--pg:#0e1621;--pi:#e3ecf5;--pm:#a5b7c8;--pl:#2c3a4d;--pc:#172333;color-scheme:dark}
+@media(prefers-color-scheme:dark){html[data-theme=auto]{--pg:#0e1621;--pi:#e3ecf5;--pm:#a5b7c8;--pl:#2c3a4d;--pc:#172333;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--pg);color:var(--pi);font:400 14px/1.5 "Alignment Sans",system-ui,sans-serif}
+.pg{max-width:1440px;margin:0 auto;padding:28px 40px 80px}
+.pg-head{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between;padding-bottom:20px;border-bottom:1px solid var(--pl)}
+.pg h1{font-size:24px;line-height:1.2;margin:0 0 6px;font-weight:600}
+.pg-head p{margin:0;color:var(--pm);max-width:74ch}
+.pg-theme{display:inline-flex;border:1px solid var(--pm);border-radius:6px;padding:2px;gap:2px;background:var(--pc)}
+.pg-theme button{font:inherit;font-size:13px;color:var(--pi);background:none;border:0;border-radius:4px;padding:4px 12px;min-height:28px;cursor:pointer}
+.pg-theme button[aria-pressed=true]{background:var(--pi);color:var(--pc);font-weight:600}
+.pg-theme button:focus-visible{outline:2px solid var(--pi);outline-offset:2px}
+.pg main>section{margin-top:44px}
+.pg main>section>h2{font-size:16px;line-height:1.3;margin:0;font-weight:600;display:flex;gap:10px;align-items:baseline}
+.pg main>section>h2>span{font:400 13px ui-monospace,"SF Mono",Menlo,monospace;color:var(--pm)}
+.pg .note{margin:4px 0 14px;color:var(--pm);font-size:13px;max-width:92ch}
+.pg .cap{margin:8px 0 0;color:var(--pm);font-size:12px}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
+.row22{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:start}
+.row400{display:grid;grid-template-columns:repeat(3,400px);gap:40px;align-items:start}
+.rowm2{display:flex;flex-direction:column;gap:20px}
+.rowm{display:grid;grid-template-columns:minmax(0,820px) minmax(0,1fr);gap:28px;align-items:start}
+.pg h3{font-size:12px;font-weight:400;color:var(--pm);margin:0 0 6px}
+.row2{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:28px;align-items:start}
+.pg .row3>div>h3{font-size:12px;font-weight:400;color:var(--pm);margin:0 0 6px}
+@media(max-width:1300px){.row400{grid-template-columns:minmax(0,400px)}}
+@media(max-width:900px){.row3,.row2,.row22,.rowm{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.pg{padding:20px 0 60px}.pg-head,.pg main>section>h2,.pg .note,.pg .cap,.pg h3{padding-inline:12px}.pg main>section{margin-top:36px}.pg .ak-browser:not([data-alone]){border-radius:0;border-inline:0}.pg .ak-browser[data-alone]{max-width:none!important;margin-inline:12px}}
+@media(pointer:coarse){.pg-theme button{min-height:44px}}
+.pg-theme button{white-space:nowrap}
+@media(max-width:600px){.pg-wide{display:none}}
+.pg-vpw{position:relative;width:400px;max-width:100%}
+.pg-vp{position:absolute;inset:0 0 auto 0;border:2px dashed var(--pi);pointer-events:none;z-index:40}
+.pg-vp span{position:absolute;right:-2px;top:100%;font-size:12px;line-height:18px;background:var(--pi);color:var(--pc);padding:0 6px}
+.pg-vpo{position:absolute;left:0;right:0;bottom:0;background:var(--pg);opacity:.62;pointer-events:none;z-index:39}
+</style>
+<style>/*! tailwindcss v4.3.5 | MIT License | https://tailwindcss.com */
+.ak-browser{--ak-bg:#fff;--ak-panel:#f6f8fb;--ak-ink:#243447;--ak-muted:#586b80;--ak-line:#d7e0e7;--ak-line-strong:#bfd0e0;--ak-accent:#2463a6;--ak-accent-soft:#2463a61a;--ak-hover:#eaf1f8;--ak-danger:#9b2843;--ak-danger-bg:#fff0f1;--ak-warn:#8a5200;--ak-shadow:0 8px 28px #17273733;--ak-shadow-sm:0 1px 3px #17273714;--ak-control-line:#8091a3;--ak-on-accent:#fff;--ak-warn-bg:#fff6e5;--ak-scrim:#17273752;--ak-base-a:#098474;--ak-base-c:#1e35c5;--ak-base-g:#b05a00;--ak-base-t:#9d001a;--ak-base-n:#445060;--ak-strand-fwd:#d0ddf5;--ak-strand-rev:#e3d1ba;--ak-strand-fwd-edge:#6583b4;--ak-strand-rev-edge:#b0764f;--ak-coverage:#7f8ea0;--ak-allele:#6d1ebb;--ak-mismatch:#101a24;--ak-insertion:#6d1ebb;--ak-deletion:#243447;--ak-softclip:#8794a5;--ak-signal-pos:#167f8c;--ak-signal-neg:#b05e18;--ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;--ak-gene:#a63d59;--ak-cds:#a63d59;--ak-utr:#c27489;--ak-selection:#2463a6;--ak-highlight:#ffe9a8;--ak-font:"Alignment Sans","Source Sans 3",system-ui,sans-serif;--ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--ak-text-xs:11px;--ak-text-sm:12px;--ak-text-md:13px;--ak-text-lg:17px;--ak-radius-sm:3px;--ak-radius:5px;--ak-radius-lg:10px;--ak-control:28px;--ak-gutter:152px;--ak-detail:296px;isolation:isolate;color-scheme:light;font:400 var(--ak-text-sm)/16px var(--ak-font);font-variant-numeric:tabular-nums;color:var(--ak-ink);background:var(--ak-bg);border:1px solid var(--ak-line-strong);border-radius:var(--ak-radius-lg);text-align:left;-webkit-text-size-adjust:100%;position:relative;container-type:inline-size}.ak-browser[data-theme=dark]{--ak-bg:#172333;--ak-panel:#1d2b3c;--ak-ink:#e3ecf5;--ak-muted:#a5b7c8;--ak-line:#354356;--ak-line-strong:#4d6078;--ak-accent:#82b5ef;--ak-accent-soft:#82b5ef2e;--ak-hover:#293e55;--ak-danger:#ff9fb2;--ak-danger-bg:#3a1f2a;--ak-warn:#f0b04a;--ak-shadow:0 8px 28px #0009;--ak-shadow-sm:0 1px 3px #0006;--ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;--ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;--ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#fff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;--ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;--ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;--ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;color-scheme:dark}@media (prefers-color-scheme:dark){.ak-browser[data-theme=auto]{--ak-bg:#172333;--ak-panel:#1d2b3c;--ak-ink:#e3ecf5;--ak-muted:#a5b7c8;--ak-line:#354356;--ak-line-strong:#4d6078;--ak-accent:#82b5ef;--ak-accent-soft:#82b5ef2e;--ak-hover:#293e55;--ak-danger:#ff9fb2;--ak-danger-bg:#3a1f2a;--ak-warn:#f0b04a;--ak-shadow:0 8px 28px #0009;--ak-shadow-sm:0 1px 3px #0006;--ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;--ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;--ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#fff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;--ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;--ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;--ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;color-scheme:dark}}@container (max-width:559.98px){.ak-browser>*{--ak-gutter:0px}}@container (min-width:560px) and (max-width:767.98px){.ak-browser>*{--ak-gutter:120px}}@container (min-width:1280px){.ak-browser>*{--ak-detail:336px}}.ak-browser[data-pointer=coarse]{--ak-control:44px}.ak-browser :where(*){box-sizing:border-box}.ak-browser :where(button,input){font:inherit;color:inherit;letter-spacing:inherit;margin:0}.ak-browser :where(label){font:inherit;margin:0}.ak-browser :where(button){cursor:pointer;text-align:inherit;background:0 0;border:0;padding:0}.ak-browser :where(input){text-overflow:ellipsis;background:0 0;border:0;min-width:0;padding:0}.ak-browser :where(p,dl,dt,dd,ul,li,h2,h3,pre,figure){font:inherit;margin:0;padding:0}.ak-browser :where(ul){list-style:none}.ak-browser :where(svg){display:block}.ak-browser :where(a){color:var(--ak-accent);text-underline-offset:2px;text-decoration:underline}.ak-browser :where(code,kbd,pre){font-family:var(--ak-mono);font-size:var(--ak-text-xs);color:inherit;background:0 0;padding:0}.ak-browser :where(button,input,a,[tabindex]):focus-visible,.ak-browser [data-focus],.ak-browser :where(.ak-field):focus-within,.ak-browser .ak-field[data-focus]{outline:2px solid var(--ak-accent);outline-offset:1px}.ak-browser .ak-field :where(input):focus-visible{outline:0}.ak-browser :where(.ak-track)[data-focus],.ak-browser :where(.ak-track):focus-visible{outline-offset:-2px}.ak-browser .ak-btn{border-radius:var(--ak-radius);white-space:nowrap;height:var(--ak-control);min-width:var(--ak-control);color:var(--ak-ink);flex-shrink:0;justify-content:center;align-items:center;gap:6px;padding-inline:8px;transition:background-color .1s,color .1s;display:inline-flex}.ak-browser .ak-btn:hover,.ak-browser .ak-btn[data-hover]{background:var(--ak-hover)}.ak-browser .ak-btn[aria-pressed=true],.ak-browser .ak-btn[aria-expanded=true]{background:var(--ak-accent-soft);color:var(--ak-accent)}.ak-browser .ak-btn[data-variant=outline]{border:1px solid var(--ak-control-line);background:var(--ak-bg)}.ak-browser .ak-btn[data-variant=outline]:hover{background:var(--ak-hover)}.ak-browser .ak-btn[data-variant=primary]{background:var(--ak-accent);color:var(--ak-on-accent);padding-inline:10px;font-weight:600}.ak-browser .ak-btn[data-variant=primary]:hover{filter:brightness(.92)}.ak-browser .ak-btn[data-size=sm]{min-width:24px;height:24px;font-size:var(--ak-text-xs);padding-inline:6px}.ak-browser .ak-btn[data-icon]{padding-inline:0}.ak-browser .ak-btn:disabled{color:var(--ak-muted);cursor:default}.ak-browser[data-pointer=coarse] .ak-btn[data-size=sm]{min-width:44px;height:44px}.ak-browser .ak-field{border-radius:var(--ak-radius);min-width:0;height:var(--ak-control);border:1px solid var(--ak-control-line);background:var(--ak-bg);align-items:center;gap:6px;padding-inline:8px;display:flex}.ak-browser .ak-field input{flex:1;height:100%}.ak-browser .ak-field[data-size=sm]{height:24px;padding-inline:6px}.ak-browser .ak-field input::placeholder{color:var(--ak-muted);opacity:1}.ak-browser .ak-kbd{border-radius:var(--ak-radius-sm);font-size:var(--ak-text-xs);color:var(--ak-muted);border:1px solid var(--ak-line-strong);background:var(--ak-bg);border-bottom-width:2px;justify-content:center;align-items:center;min-width:20px;height:20px;padding-inline:4px;line-height:14px;display:inline-flex}.ak-browser .ak-chip{border-radius:var(--ak-radius-sm);font-size:var(--ak-text-xs);white-space:nowrap;background:var(--ak-panel);height:18px;box-shadow:inset 0 0 0 1px var(--ak-line);color:var(--ak-muted);flex-shrink:0;align-items:center;padding-inline:6px;line-height:14px;display:inline-flex}.ak-browser .ak-chip[data-tone=danger]{color:var(--ak-danger);background:var(--ak-danger-bg);box-shadow:none;font-family:var(--ak-mono)}.ak-browser .ak-chip[data-tone=warn]{color:var(--ak-warn);background:var(--ak-warn-bg);box-shadow:none}.ak-browser .ak-chip[data-tone=accent]{color:var(--ak-accent);background:var(--ak-accent-soft);box-shadow:none}.ak-browser .ak-seg{border-radius:var(--ak-radius);box-shadow:inset 0 0 0 1px var(--ak-control-line);background:var(--ak-bg);display:inline-flex}.ak-browser .ak-seg>button{border-radius:var(--ak-radius);height:calc(var(--ak-control) - 4px);min-width:calc(var(--ak-control) - 4px);color:var(--ak-muted);justify-content:center;align-items:center;padding-inline:10px;transition:background-color .1s;display:inline-flex}.ak-browser .ak-seg>button:hover{background:var(--ak-hover);color:var(--ak-ink)}.ak-browser .ak-seg>button[aria-checked=true]{background:var(--ak-accent-soft);color:var(--ak-accent);box-shadow:inset 0 0 0 1px var(--ak-accent);font-weight:600}.ak-browser[data-pointer=coarse] .ak-seg>button{min-width:44px;height:44px}.ak-browser .ak-check{border-radius:var(--ak-radius-sm);border:1px solid var(--ak-control-line);background:var(--ak-bg);width:16px;height:16px;color:var(--ak-on-accent);flex-shrink:0;place-items:center;display:inline-grid;position:relative}.ak-browser .ak-check[aria-checked=true]{background:var(--ak-accent);border-color:var(--ak-accent)}.ak-browser .ak-check[aria-checked=false]>svg{visibility:hidden}.ak-browser [aria-checked=true]>.ak-check{background:var(--ak-accent);border-color:var(--ak-accent)}.ak-browser [aria-checked=false]>.ak-check>svg{visibility:hidden}.ak-browser[data-pointer=coarse] .ak-check:after{content:"";position:absolute;inset:-15px}.ak-browser[data-pointer=coarse] .ak-field[data-size=sm]{height:44px}.ak-browser[data-pointer=coarse] .ak-edge,.ak-browser[data-pointer=coarse] .ak-grip{display:none}.ak-browser .ak-pop{background:var(--ak-bg);border:1px solid var(--ak-line-strong);border-radius:var(--ak-radius-lg);box-shadow:var(--ak-shadow)}.ak-browser .ak-sheet{z-index:30;min-height:0;max-height:calc(var(--ak-vh,100%) - 16px);flex-direction:column;display:flex;position:absolute;overflow:auto}.ak-browser .ak-sheet>.ak-grab{display:none}.ak-browser .ak-modal{top:calc(var(--ak-vt,0px) + 40px);max-height:calc(var(--ak-vh,100%) - 56px);margin-inline:auto;left:0;right:0}.ak-browser .ak-sr{clip-path:inset(50%);white-space:nowrap;width:1px;height:1px;position:absolute;overflow:hidden}@container (max-width:559.98px){.ak-browser .ak-sheet{inset:auto 0 var(--ak-vb,0px) 0;width:auto;max-width:none;max-height:calc(var(--ak-vh,100%) - 40px);border-radius:var(--ak-radius-lg) var(--ak-radius-lg) calc(var(--ak-radius-lg) - 1px) calc(var(--ak-radius-lg) - 1px);box-shadow:var(--ak-shadow);border-width:1px 0 0;margin:0}.ak-browser .ak-sheet>.ak-grab{background:var(--ak-line-strong);border-radius:2px;flex:none;width:32px;height:4px;margin:6px auto 0;display:block}}.ak-browser .ak-item{border-radius:var(--ak-radius-sm);width:100%;min-height:var(--ak-control);align-items:center;gap:8px;padding-inline:8px;display:flex}.ak-browser .ak-item:hover,.ak-browser .ak-item[data-hover]{background:var(--ak-hover)}.ak-browser .ak-item[data-tone=danger]{color:var(--ak-danger)}.ak-browser .ak-cmd{border-radius:var(--ak-radius-sm);min-width:0;font-size:var(--ak-text-xs);line-height:14px;font-family:var(--ak-mono);background:var(--ak-panel);border:1px solid var(--ak-line);align-items:center;gap:8px;min-height:24px;padding:1px 2px 1px 6px;display:flex}.ak-browser .ak-cmd>code{white-space:pre-wrap;scrollbar-width:none;flex:1;min-width:0;padding-block:2px;line-height:16px;overflow-x:auto}.ak-browser .ak-cmd>code>span{white-space:nowrap}.ak-browser .ak-cmd>button{align-self:flex-start}.ak-browser .ak-track{grid-template-columns:var(--ak-gutter) minmax(0, 1fr);border-top:1px solid var(--ak-line);margin:0;display:grid;position:relative}.ak-browser .ak-track[data-drag]{z-index:8;background:var(--ak-bg);box-shadow:var(--ak-shadow);outline:2px solid var(--ak-accent);outline-offset:-2px;transform:translateY(var(--ak-dy,0px))}.ak-browser .ak-track[data-drag] .ak-grip{opacity:1;cursor:grabbing}.ak-browser .ak-body{min-width:0;height:var(--h);touch-action:pan-y;position:relative;overflow:hidden}.ak-browser .ak-body[data-auto]{height:auto;min-height:var(--h)}.ak-browser .ak-label{background:var(--ak-panel);border-right:1px solid var(--ak-line);flex-direction:column;min-width:0;padding-top:3px;padding-left:12px;padding-right:4px;display:flex;position:relative;overflow:hidden}.ak-browser .ak-label:before{background:var(--ak-swatch,transparent);content:"";width:3px;position:absolute;top:0;bottom:0;left:0}.ak-browser .ak-label .ak-grip{opacity:0;cursor:grab;touch-action:none;transition:opacity .1s}.ak-browser .ak-label:hover .ak-grip,.ak-browser .ak-label[data-hover] .ak-grip,.ak-browser .ak-label:focus-within .ak-grip{opacity:1}@container (max-width:559.98px){.ak-browser .ak-track{grid-template-columns:minmax(0,1fr)}.ak-browser .ak-label{border-right:0;border-bottom:1px solid var(--ak-line);z-index:6;flex-direction:row;align-items:center;gap:8px;height:24px;padding-top:0}.ak-browser .ak-label .ak-more:after{content:"";position:absolute;inset:0}.ak-browser .ak-grip,.ak-browser .ak-edge{display:none}}.ak-browser[data-pointer=coarse] .ak-label .ak-more{min-width:24px;height:24px}.ak-browser[data-pointer=coarse] .ak-label .ak-more:after{content:"";position:absolute;inset:0}@container (max-width:559.98px){.ak-browser[data-pointer=coarse] .ak-label{height:32px;overflow:visible}.ak-browser[data-pointer=coarse] .ak-label .ak-more:after{inset:-7px 0}}.ak-browser .ak-edge{z-index:10;cursor:row-resize;touch-action:none;height:7px;position:absolute;bottom:-4px;left:0;right:0}.ak-browser .ak-edge:after{content:"";height:2px;transition:background-color .1s;position:absolute;top:2px;left:0;right:0}.ak-browser .ak-edge:hover:after,.ak-browser .ak-edge[data-hover]:after{background:var(--ak-accent)}.ak-browser .ak-ruler{touch-action:none}.ak-browser .ak-dropline{z-index:9;background:var(--ak-accent);pointer-events:none;height:2px;margin-top:-1px;position:absolute;left:0;right:0}.ak-browser .ak-dropline:before{background:var(--ak-accent);content:"";border-radius:50%;width:8px;height:8px;position:absolute;top:-3px;left:0}.ak-browser .ak-bar{background:var(--ak-line);height:2px}.ak-browser .ak-bar>i{background:var(--ak-accent);height:100%;transition:width .12s linear;display:block}.ak-browser .ak-skel{background:repeating-linear-gradient(180deg, var(--ak-line) 0 4px, transparent 4px 6px);opacity:.45}.ak-browser .ak-drop{border:1px dashed var(--ak-control-line);border-radius:var(--ak-radius);transition:background-color .1s,border-color .1s}.ak-browser .ak-drop[data-over]{border:1px solid var(--ak-accent);box-shadow:inset 0 0 0 1px var(--ak-accent);background:var(--ak-accent-soft)}.ak-browser .ak-center{z-index:5;pointer-events:none;border-left:1px dashed var(--ak-control-line);top:0;bottom:0;left:calc(var(--ak-gutter) + (100% - var(--ak-gutter)) * var(--ak-at,.5));position:absolute}.ak-browser .ak-center[data-col]{width:calc((100% - var(--ak-gutter)) / var(--ak-cols));border-right:1px dashed var(--ak-control-line)}.ak-browser .ak-cursor{z-index:5;pointer-events:none;border-left:1px solid var(--ak-muted);top:0;bottom:0;left:calc(var(--ak-gutter) + (100% - var(--ak-gutter)) * var(--ak-at,.5));position:absolute}.ak-browser .ak-tip{z-index:10;border-radius:var(--ak-radius);font-size:var(--ak-text-xs);pointer-events:none;white-space:nowrap;left:calc(var(--ak-gutter) + (100% - var(--ak-gutter)) * var(--ak-at,.5) + 8px);background:var(--ak-bg);border:1px solid var(--ak-line-strong);box-shadow:var(--ak-shadow-sm);flex-direction:column;padding-block:4px;padding-inline:8px;line-height:14px;display:flex;position:absolute}.ak-browser .ak-tip>b{font-weight:600}.ak-browser .ak-tip i{border-radius:1px;width:8px;height:8px;margin-right:5px;display:inline-block}.ak-browser .ak-tag{z-index:7;bottom:0;left:var(--ak-at,50%);white-space:nowrap;font-size:var(--ak-text-xs);border-radius:var(--ak-radius-sm) var(--ak-radius-sm) 0 0;background:var(--ak-ink);color:var(--ak-bg);padding:0 6px;line-height:16px;position:absolute;transform:translate(-50%)}.ak-browser .ak-detail{width:var(--ak-detail);contain:size;background:var(--ak-bg);border-left:1px solid var(--ak-line);flex-direction:column;flex:none;min-height:0;display:flex}@container (min-width:560px) and (max-width:767.98px){.ak-browser .ak-detail{z-index:20;box-shadow:var(--ak-shadow);border-left-color:var(--ak-line-strong);position:absolute;inset:0 0 0 auto}}.ak-browser .ak-detail>.ak-grab{display:none}@container (max-width:559.98px){.ak-browser .ak-detail{z-index:20;contain:none;width:auto;inset:auto 0 0;bottom:var(--ak-vb,0px);max-height:calc(var(--ak-vh,100%) * .5);border-left:0;border-top:1px solid var(--ak-line-strong);border-radius:var(--ak-radius-lg) var(--ak-radius-lg) calc(var(--ak-radius-lg) - 1px) calc(var(--ak-radius-lg) - 1px);box-shadow:var(--ak-shadow);position:absolute}.ak-browser .ak-detail>.ak-grab{background:var(--ak-line-strong);border-radius:2px;flex:none;width:32px;height:4px;margin:6px auto 0;display:block}}.ak-browser .ak-dl{grid-template-columns:64px minmax(0,1fr);gap:4px 8px;display:grid}.ak-browser .ak-dl>dt{color:var(--ak-muted)}.ak-browser .ak-dl>dd{overflow-wrap:anywhere;min-width:0}.ak-browser .ak-table{border-collapse:collapse;width:100%;font-size:var(--ak-text-xs);line-height:16px}.ak-browser .ak-table th{color:var(--ak-muted);text-align:right;border-bottom:1px solid var(--ak-line);padding:0 0 3px 8px;font-weight:400}.ak-browser .ak-table td{text-align:right;padding:2px 0 2px 8px}.ak-browser .ak-table :where(th,td):first-child{text-align:left;padding-left:0}.ak-browser .ak-table tr:first-child>td{padding-top:4px}.ak-browser .ak-msg{align-items:center;gap:8px;min-width:0;padding-inline:8px;display:flex;position:absolute;inset:0}.ak-browser .ak-legend{min-width:0;font-size:var(--ak-text-xs);color:var(--ak-muted);white-space:nowrap;flex-wrap:wrap;flex:1;align-items:center;gap:0 12px;height:16px;line-height:14px;display:flex;overflow:hidden}.ak-browser .ak-legend>span{flex:none;align-items:center;gap:4px;height:16px;display:inline-flex}.ak-browser .ak-legend b{color:var(--ak-ink);margin-right:4px;font-weight:400}.ak-browser .ak-legend i{border-radius:1px;width:10px;height:8px;display:inline-block}.ak-browser .ak-svg text{font:400 11px var(--ak-font);fill:var(--ak-muted);font-variant-numeric:tabular-nums}.ak-browser .ak-svg text.ak-ink{fill:var(--ak-ink)}@container (max-width:559.98px){.ak-browser .ak-legend{height:32px}}@media (prefers-reduced-motion:reduce){.ak-browser,.ak-browser *{transition:none!important;animation:none!important}}.ak-browser .gb\:absolute{position:absolute}.ak-browser .gb\:relative{position:relative}.ak-browser .gb\:inset-0{inset:0}.ak-browser .gb\:inset-x-0{inset-inline:0}.ak-browser .gb\:top-0{top:0}.ak-browser .gb\:top-1{top:4px}.ak-browser .gb\:top-\[10px\]{top:10px}.ak-browser .gb\:right-1{right:4px}.ak-browser .gb\:bottom-1{bottom:4px}.ak-browser .gb\:bottom-\[7px\]{bottom:7px}.ak-browser .gb\:bottom-\[28px\]{bottom:28px}.ak-browser .gb\:left-0{left:0}.ak-browser .gb\:left-1{left:4px}.ak-browser .gb\:z-20{z-index:20}.ak-browser .gb\:mx-1{margin-inline:4px}.ak-browser .gb\:my-1{margin-block:4px}.ak-browser .gb\:mt-1{margin-top:4px}.ak-browser .gb\:-mr-1{margin-right:-4px}.ak-browser .gb\:-ml-2{margin-left:-8px}.ak-browser .gb\:ml-1{margin-left:4px}.ak-browser .gb\:flex{display:flex}.ak-browser .gb\:grid{display:grid}.ak-browser .gb\:inline-flex{display:inline-flex}.ak-browser .gb\:inline-grid{display:inline-grid}.ak-browser .gb\:h-3{height:12px}.ak-browser .gb\:h-4{height:16px}.ak-browser .gb\:h-5{height:20px}.ak-browser .gb\:h-\[2px\]{height:2px}.ak-browser .gb\:h-\[14px\]{height:14px}.ak-browser .gb\:h-\[18px\]{height:18px}.ak-browser .gb\:h-\[20px\]{height:20px}.ak-browser .gb\:h-\[24px\]{height:24px}.ak-browser .gb\:h-full{height:100%}.ak-browser .gb\:min-h-0{min-height:0}.ak-browser .gb\:min-h-\[20px\]{min-height:20px}.ak-browser .gb\:min-h-\[26px\]{min-height:26px}.ak-browser .gb\:min-h-control{min-height:var(--ak-control)}.ak-browser .gb\:w-4{width:16px}.ak-browser .gb\:w-5{width:20px}.ak-browser .gb\:w-\[3px\]{width:3px}.ak-browser .gb\:w-\[5px\]{width:5px}.ak-browser .gb\:w-\[10px\]{width:10px}.ak-browser .gb\:w-\[18px\]{width:18px}.ak-browser .gb\:w-\[180px\]{width:180px}.ak-browser .gb\:w-\[236px\]{width:236px}.ak-browser .gb\:w-\[316px\]{width:316px}.ak-browser .gb\:w-full{width:100%}.ak-browser .gb\:w-px{width:1px}.ak-browser .gb\:max-w-\[250px\]{max-width:250px}.ak-browser .gb\:max-w-\[calc\(100\%-8px\)\]{max-width:calc(100% - 8px)}.ak-browser .gb\:min-w-0{min-width:0}.ak-browser .gb\:flex-1{flex:1}.ak-browser .gb\:shrink-0{flex-shrink:0}.ak-browser .gb\:grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}.ak-browser .gb\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.ak-browser .gb\:flex-col{flex-direction:column}.ak-browser .gb\:flex-wrap{flex-wrap:wrap}.ak-browser .gb\:place-items-center{place-items:center}.ak-browser .gb\:items-baseline{align-items:baseline}.ak-browser .gb\:items-center{align-items:center}.ak-browser .gb\:items-start{align-items:flex-start}.ak-browser .gb\:justify-between{justify-content:space-between}.ak-browser .gb\:justify-center{justify-content:center}.ak-browser .gb\:justify-end{justify-content:flex-end}.ak-browser .gb\:gap-0\.5{gap:2px}.ak-browser .gb\:gap-1{gap:4px}.ak-browser .gb\:gap-1\.5{gap:6px}.ak-browser .gb\:gap-2{gap:8px}.ak-browser .gb\:gap-2\.5{gap:10px}.ak-browser .gb\:gap-3{gap:12px}.ak-browser .gb\:gap-px{gap:1px}.ak-browser .gb\:gap-x-2{column-gap:8px}.ak-browser .gb\:gap-x-3{column-gap:12px}.ak-browser .gb\:gap-x-6{column-gap:24px}.ak-browser .gb\:gap-x-8{column-gap:32px}.ak-browser .gb\:gap-y-0\.5{row-gap:2px}.ak-browser .gb\:gap-y-1\.5{row-gap:6px}.ak-browser .gb\:gap-y-3{row-gap:12px}.ak-browser .gb\:gap-y-4{row-gap:16px}.ak-browser .gb\:truncate{text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.ak-browser .gb\:overflow-auto{overflow:auto}.ak-browser .gb\:overflow-hidden{overflow:hidden}.ak-browser .gb\:overflow-x-auto{overflow-x:auto}.ak-browser .gb\:rounded-full{border-radius:2147483647px}.ak-browser .gb\:rounded-lg{border-radius:var(--ak-radius-lg)}.ak-browser .gb\:rounded-sm{border-radius:var(--ak-radius-sm)}.ak-browser .gb\:rounded-b-lg{border-bottom-right-radius:var(--ak-radius-lg);border-bottom-left-radius:var(--ak-radius-lg)}.ak-browser .gb\:rounded-br-sm{border-bottom-right-radius:var(--ak-radius-sm)}.ak-browser .gb\:bg-accent{background-color:var(--ak-accent)}.ak-browser .gb\:bg-bg{background-color:var(--ak-bg)}.ak-browser .gb\:bg-danger-bg{background-color:var(--ak-danger-bg)}.ak-browser .gb\:bg-line{background-color:var(--ak-line)}.ak-browser .gb\:bg-panel{background-color:var(--ak-panel)}.ak-browser .gb\:bg-scrim{background-color:var(--ak-scrim)}.ak-browser .gb\:bg-warn-bg{background-color:var(--ak-warn-bg)}.ak-browser .gb\:p-1{padding:4px}.ak-browser .gb\:px-1{padding-inline:4px}.ak-browser .gb\:px-1\.5{padding-inline:6px}.ak-browser .gb\:px-2{padding-inline:8px}.ak-browser .gb\:px-3{padding-inline:12px}.ak-browser .gb\:px-4{padding-inline:16px}.ak-browser .gb\:py-0\.5{padding-block:2px}.ak-browser .gb\:py-1{padding-block:4px}.ak-browser .gb\:py-1\.5{padding-block:6px}.ak-browser .gb\:py-2{padding-block:8px}.ak-browser .gb\:py-2\.5{padding-block:10px}.ak-browser .gb\:py-3{padding-block:12px}.ak-browser .gb\:py-4{padding-block:16px}.ak-browser .gb\:py-\[5px\]{padding-block:5px}.ak-browser .gb\:pt-0\.5{padding-top:2px}.ak-browser .gb\:pt-1{padding-top:4px}.ak-browser .gb\:pt-1\.5{padding-top:6px}.ak-browser .gb\:pt-2\.5{padding-top:10px}.ak-browser .gb\:pr-0\.5{padding-right:2px}.ak-browser .gb\:pr-1{padding-right:4px}.ak-browser .gb\:pr-2{padding-right:8px}.ak-browser .gb\:pb-1{padding-bottom:4px}.ak-browser .gb\:pb-1\.5{padding-bottom:6px}.ak-browser .gb\:pb-3{padding-bottom:12px}.ak-browser .gb\:pl-1{padding-left:4px}.ak-browser .gb\:pl-2{padding-left:8px}.ak-browser .gb\:pl-3{padding-left:12px}.ak-browser .gb\:pl-6{padding-left:24px}.ak-browser .gb\:text-center{text-align:center}.ak-browser .gb\:text-right{text-align:right}.ak-browser .gb\:font-mono{font-family:var(--ak-mono)}.ak-browser .gb\:text-lg{font-size:var(--ak-text-lg);letter-spacing:-.01em;line-height:22px}.ak-browser .gb\:text-md{font-size:var(--ak-text-md);line-height:18px}.ak-browser .gb\:text-xs{font-size:var(--ak-text-xs);line-height:14px}.ak-browser .gb\:semibold{font-weight:600}.ak-browser .gb\:whitespace-nowrap{white-space:nowrap}.ak-browser .gb\:whitespace-pre{white-space:pre}.ak-browser .gb\:text-accent{color:var(--ak-accent)}.ak-browser .gb\:text-bg{color:var(--ak-bg)}.ak-browser .gb\:text-danger{color:var(--ak-danger)}.ak-browser .gb\:text-ink{color:var(--ak-ink)}.ak-browser .gb\:text-muted{color:var(--ak-muted)}.ak-browser .gb\:text-on-accent{color:var(--ak-on-accent)}.ak-browser .gb\:text-warn{color:var(--ak-warn)}.ak-browser .gb\:bd{border:1px solid var(--ak-line)}.ak-browser .gb\:bd-b{border-bottom:1px solid var(--ak-line)}.ak-browser .gb\:bd-r{border-right:1px solid var(--ak-line)}.ak-browser .gb\:bd-t{border-top:1px solid var(--ak-line)}@media (hover:hover){.ak-browser .gb\:hover\:bg-hover:hover{background-color:var(--ak-hover)}}@container not (min-width:768px){.ak-browser .gb\:\@max-mid\:hidden{display:none}}@container not (min-width:560px){.ak-browser .gb\:\@max-narrow\:order-1{order:1}.ak-browser .gb\:\@max-narrow\:col-span-2{grid-column:span 2/span 2}.ak-browser .gb\:\@max-narrow\:contents{display:contents}.ak-browser .gb\:\@max-narrow\:hidden{display:none}.ak-browser .gb\:\@max-narrow\:w-auto{width:auto}.ak-browser .gb\:\@max-narrow\:flex-1{flex:1}.ak-browser .gb\:\@max-narrow\:flex-none{flex:none}.ak-browser .gb\:\@max-narrow\:flex-col{flex-direction:column}.ak-browser .gb\:\@max-narrow\:items-stretch{align-items:stretch}.ak-browser .gb\:\@max-narrow\:self-start{align-self:flex-start}.ak-browser .gb\:\@max-narrow\:pl-0{padding-left:0}}@container (min-width:560px){.ak-browser .gb\:\@narrow\:top-\[42px\]{top:42px}.ak-browser .gb\:\@narrow\:top-\[154px\]{top:154px}.ak-browser .gb\:\@narrow\:right-\[8px\]{right:8px}.ak-browser .gb\:\@narrow\:left-\[128px\]{left:128px}.ak-browser .gb\:\@narrow\:hidden{display:none}.ak-browser .gb\:\@narrow\:w-\[324px\]{width:324px}.ak-browser .gb\:\@narrow\:w-\[344px\]{width:344px}.ak-browser .gb\:\@narrow\:w-\[400px\]{width:400px}.ak-browser .gb\:\@narrow\:w-\[440px\]{width:440px}.ak-browser .gb\:\@narrow\:w-\[720px\]{width:720px}.ak-browser .gb\:\@narrow\:max-w-\[calc\(100\%-32px\)\]{max-width:calc(100% - 32px)}}@container (min-width:768px){.ak-browser .gb\:\@mid\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}}</style>
+</head>
+<body>
+<div class="pg">
+<header class="pg-head">
+ <div>
+  <h1>Genome browser release 1: final UI design</h1>
+  <p>Nine screens of <code>@nuin/genome-browser</code> at true pixel size. All data is synthetic: contig synth1, genes SYN4 to SYN6, samples A to F. The product draws tracks on canvas. This prototype draws them as SVG.</p>
+ </div>
+ <div class="pg-theme" role="group" aria-label="Theme">
+  <button type="button" data-set="auto" aria-pressed="true">Auto</button><button type="button" data-set="light" aria-pressed="false">Light</button><button type="button" data-set="dark" aria-pressed="false">Dark</button>
+ </div>
+</header>
+<main id="screens"></main>
+</div>
+<script>
+{
+const R=seed=>{let s=seed%2147483646+1;return()=>(s=s*16807%2147483647)/2147483647};
+const f0=n=>Math.round(n).toLocaleString('en-US');
+const v=n=>`var(--ak-${n})`;
+const n1=x=>x.toFixed(1);
+const tx=(x,y,t,c,ex)=>`<text x="${n1(x)}" y="${n1(y)}"${c?` class="${c}"`:''}${ex?' '+ex:''}>${t}</text>`;
+const ln=(x1,y1,x2,y2,st,ex)=>`<line x1="${n1(x1)}" y1="${n1(y1)}" x2="${n1(x2)}" y2="${n1(y2)}" stroke="${st}"${ex?' '+ex:''}/>`;
+const rc=(x,y,w,h,f,ex)=>`<rect x="${n1(x)}" y="${n1(y)}" width="${n1(Math.max(w,0))}" height="${n1(h)}" fill="${f}"${ex?' '+ex:''}/>`;
+const BC={A:v('base-a'),C:v('base-c'),G:v('base-g'),T:v('base-t'),N:v('base-n')};
+const CMP={A:'T',C:'G',G:'C',T:'A'};
+
+/* Icons: 16 px grid, 1.5 px stroke. */
+const P={
+ search:'<circle cx="7" cy="7" r="4.25"/><path d="M10.2 10.2 14 14"/>',
+ minus:'<path d="M3.5 8h9"/>',plus:'<path d="M3.5 8h9M8 3.5v9"/>',
+ layers:'<path d="M8 2.5 14 5.5 8 8.5 2 5.5z"/><path d="M2.5 8.5 8 11.25l5.5-2.75M2.5 11.25 8 14l5.5-2.75"/>',
+ export:'<path d="M8 2.5v7.5M5 7.25 8 10.25l3-3M3 12.5h10"/>',
+ link:'<path d="M6.75 9.25a2.6 2.6 0 0 0 3.7 0l2.3-2.3a2.6 2.6 0 0 0-3.7-3.7l-.8.8"/><path d="M9.25 6.75a2.6 2.6 0 0 0-3.7 0l-2.3 2.3a2.6 2.6 0 0 0 3.7 3.7l.8-.8"/>',
+ theme:'<circle cx="8" cy="8" r="5.25"/><path d="M8 2.75v10.5A5.25 5.25 0 0 0 8 2.75z" fill="currentColor"/>',
+ keys:'<rect x="1.75" y="4" width="12.5" height="8" rx="1.5"/><path d="M4.5 7h.01M7 7h.01M9.5 7h.01M11.5 7h.01M5 9.5h6"/>',
+ more:'<circle cx="8" cy="3.5" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/><circle cx="8" cy="12.5" r=".9" fill="currentColor"/>',
+ grip:'<circle cx="6" cy="4" r=".9" fill="currentColor"/><circle cx="10" cy="4" r=".9" fill="currentColor"/><circle cx="6" cy="8" r=".9" fill="currentColor"/><circle cx="10" cy="8" r=".9" fill="currentColor"/><circle cx="6" cy="12" r=".9" fill="currentColor"/><circle cx="10" cy="12" r=".9" fill="currentColor"/>',
+ x:'<path d="M4 4l8 8M12 4l-8 8"/>',check:'<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/>',
+ copy:'<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>',
+ alert:'<path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3M8 11.2h.01"/>',
+ file:'<path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/>',
+ retry:'<path d="M12.5 8a4.5 4.5 0 1 1-1.4-3.25"/><path d="M12.5 3v2.5H10"/>',
+ target:'<circle cx="8" cy="8" r="4.5"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3"/>'};
+const ic=(n,s=16)=>`<svg width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="gb:shrink-0">${P[n]}</svg>`;
+const kbd=k=>`<kbd class="ak-kbd">${k}</kbd>`;
+const svg=(k,ex='')=>`<svg class="ak-svg gb:absolute gb:inset-0 gb:w-full gb:h-full" data-k="${k}" ${ex} aria-hidden="true"></svg>`;
+
+/* Variant glyphs: one shape per class. */
+const G={
+ snv:(X,y)=>rc(X-1.5,y-7,3,14,v('var-snv')),
+ mnv:(X,y)=>rc(X-3.5,y-7,3,14,v('var-mnv'))+rc(X+.5,y-7,3,14,v('var-mnv')),
+ ins:(X,y)=>`<path d="M${n1(X-5)} ${y-7}h10l-5 6z" fill="${v('var-ins')}"/>`+rc(X-.75,y-2,1.5,9,v('var-ins')),
+ del:(X,y,w=11)=>rc(X,y+3,w,3,v('var-del'))+rc(X,y-5,2.5,8,v('var-del'))+rc(X+w-2.5,y-5,2.5,8,v('var-del')),
+ sv:(X,y,w=22)=>rc(X,y-5,w,10,v('var-sv'),'rx="2" fill-opacity=".2"')+rc(X+.75,y-4.25,w-1.5,8.5,'none',`rx="1.5" stroke="${v('var-sv')}" stroke-width="1.5"`),
+ bnd:(X,y)=>`<path d="M${n1(X)} ${y+7}V${y-7}h7l-3 3.5 3 3.5h-7" fill="none" stroke="${v('var-bnd')}" stroke-width="2" stroke-linejoin="round"/>`};
+
+/* Legend: lists only the marks the current zoom draws. */
+const lsw=(t,l,op='')=>`<span><i style="background:${v(t)}${op}"></i>${l}</span>`;
+const lread=(k,l)=>`<span><svg width="16" height="8" viewBox="0 0 16 8" aria-hidden="true">${k==='fwd'?`<path d="M0 0h11v8H0z" fill="${v('strand-fwd')}"/><path d="M11 0l5 4-5 4z" fill="${v('strand-fwd-edge')}"/>`:`<path d="M5 0h11v8H5z" fill="${v('strand-rev')}"/><path d="M5 0 0 4l5 4z" fill="${v('strand-rev-edge')}"/>`}</svg>${l}</span>`;
+const lbase=l=>`<span><span class="gb:inline-flex gb:gap-px">${'ACGT'.split('').map(b=>`<i style="background:${BC[b]};width:4px"></i>`).join('')}</span>${l}</span>`;
+const lvar=k=>`<span><svg width="${k==='sv'?16:12}" height="16" viewBox="0 0 ${k==='sv'?16:12} 16" aria-hidden="true">${k==='sv'?G.sv(0,8,16):k==='del'?G.del(.5,8,11):k==='bnd'?G.bnd(2.5,8):G[k](6,8)}</svg>${k==='snv'||k==='mnv'||k==='bnd'?k.toUpperCase():k==='sv'?'SV':k==='ins'?'insertion':'deletion'}</span>`;
+const lh=t=>`<b>${t}</b>`;
+const lg=s=>s.replace(/<b>([^<]+)<\/b><span>/g,'<span><b>$1</b>');
+const LEG={
+ main:lh('Genes')+lsw('cds','CDS')+lsw('utr','UTR')+lh('Reads')+lsw('strand-fwd','forward')+lsw('strand-rev','reverse')+lbase('mismatch by base')+lsw('insertion','insertion')+lh('Variants')+['snv','mnv','ins','del','sv','bnd'].map(lvar).join(''),
+ base:lh('Bases')+'ACGT'.split('').map(b=>`<span><i style="background:${BC[b]}"></i>${b}</span>`).join('')+lh('Reads')+lread('fwd','forward')+lread('rev','reverse')+lsw('insertion','insertion')+lsw('deletion','deletion',';height:2px')+lh('Variants')+lvar('snv'),
+ wide:lh('Genes')+lsw('gene','features per bin')+lh('ATAC')+lsw('signal-pos','mean signal'),
+ state:lh('Reads')+lsw('strand-fwd','forward')+lsw('strand-rev','reverse')+lh('Variants')+lsw('var-snv','records per bin')};
+
+/* ---------- Shell parts ---------- */
+const toolbar=({locus,span,focus,open})=>`
+<div class="gb:flex gb:items-center gb:gap-1 gb:px-2 gb:py-1.5" role="toolbar" aria-label="Genome browser">
+ <label class="ak-field gb:w-[316px] gb:@max-narrow:w-auto gb:@max-narrow:flex-1"${focus==='locus'?' data-focus':''}>
+  <span class="gb:text-muted">${ic('search',14)}</span>
+  <input value="${locus}" aria-label="Locus or feature name" spellcheck="false">
+  <span class="ak-chip" title="Width of the view">${span}</span>
+  <span class="gb:@max-mid:hidden">${kbd('/')}</span>
+ </label>
+ <div class="gb:flex gb:items-center" role="group" aria-label="Zoom">
+  <button class="ak-btn" data-icon aria-label="Zoom out">${ic('minus')}</button><button class="ak-btn" data-icon aria-label="Zoom in"${focus==='zoom'?' data-focus':''}>${ic('plus')}</button>
+ </div>
+ <span class="gb:flex-1 gb:@max-narrow:hidden"></span>
+ <button class="ak-btn" aria-label="Tracks" aria-haspopup="dialog" aria-expanded="${open==='tracks'}">${ic('layers')}<span class="gb:@max-mid:hidden">Tracks</span></button>
+ <button class="ak-btn gb:@max-narrow:hidden" aria-label="Export" aria-haspopup="dialog" aria-expanded="${open==='export'}">${ic('export')}<span class="gb:@max-mid:hidden">Export</span></button>
+ <button class="ak-btn gb:@max-narrow:hidden" aria-label="Share" aria-haspopup="dialog" aria-expanded="${open==='share'}">${ic('link')}<span class="gb:@max-mid:hidden">Share</span></button>
+ <span class="gb:w-px gb:h-4 gb:bg-line gb:mx-1 gb:@max-narrow:hidden"></span>
+ <button class="ak-btn gb:@max-narrow:hidden" data-icon aria-label="Theme: auto">${ic('theme')}</button>
+ <button class="ak-btn gb:@max-narrow:hidden" data-icon aria-label="Keyboard shortcuts">${ic('keys')}</button>
+ <button class="ak-btn gb:@narrow:hidden" data-icon aria-label="More: export, share, theme, shortcuts">${ic('more')}</button>
+</div>`;
+const head=({view,len,tag,at})=>`
+<div class="gb:grid gb:bd-t gb:bg-panel" style="grid-template-columns:var(--ak-gutter) minmax(0,1fr)">
+ <div class="gb:bd-r gb:flex gb:flex-col gb:justify-center gb:gap-0.5 gb:pl-3 gb:pr-1 gb:min-w-0 gb:overflow-hidden gb:@max-narrow:hidden">
+  <span class="gb:flex gb:items-center gb:gap-1.5 gb:min-w-0"><span class="gb:semibold gb:truncate">synth1</span><span class="ak-chip" data-tone="warn">synthetic</span></span>
+  <span class="gb:text-xs gb:text-muted gb:truncate">${len}</span>
+ </div>
+ <div class="gb:min-w-0 gb:@max-narrow:col-span-2">
+  <div class="ak-ruler gb:relative gb:h-[20px]">${svg('ov-'+view)}</div>
+  <div class="ak-ruler gb:relative gb:h-[24px] gb:bg-bg">${svg('ruler-'+view)}${tag?`<span class="ak-tag"${at!=null?` style="--ak-at:${at}%"`:''}>${tag}</span>`:''}</div>
+ </div>
+</div>`;
+const track=({name,sub,h,sw,body,attr='',lab='',auto,edge='',open,st=''})=>`
+<div class="ak-track" role="group" tabindex="0" aria-label="${name} track" ${attr} style="--h:${h}px;${st}">
+ <div class="ak-label" style="--ak-swatch:${v(sw)}" ${lab}>
+  <div class="gb:flex gb:items-center gb:min-w-0 gb:@max-narrow:contents">
+   <span class="ak-grip gb:text-muted gb:-ml-2" title="Drag to reorder">${ic('grip',12)}</span>
+   <span class="gb:semibold gb:truncate gb:flex-1 gb:@max-narrow:flex-none">${name}</span>
+   <button class="ak-btn ak-more gb:text-muted gb:@max-narrow:order-1" data-size="sm" data-icon aria-label="${name} track menu" aria-haspopup="dialog" aria-expanded="${!!open}">${ic('more',14)}</button>
+  </div>
+  <span class="gb:text-xs gb:text-muted gb:truncate gb:pl-1 gb:@max-narrow:pl-0 gb:@max-narrow:flex-1">${sub}</span>
+ </div>
+ <div class="ak-body"${auto?' data-auto':''}>${body}</div>
+ <div class="ak-edge" role="separator" aria-orientation="horizontal" aria-label="Resize ${name}" ${edge}>${edge?`<span class="gb:absolute gb:right-1 gb:bottom-[7px] gb:bg-accent gb:text-on-accent gb:rounded-sm gb:px-1.5 gb:text-xs">${h} px</span>`:''}</div>
+</div>`;
+const note=(t,ex='')=>`<div class="ak-msg gb:text-muted">${t}${ex}</div>`;
+const pill=t=>`<span class="gb:absolute gb:left-1 gb:bottom-1 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-muted gb:max-w-[calc(100%-8px)] gb:truncate">${t}</span>`;
+const scale=t=>`<span class="gb:absolute gb:left-0 gb:top-0 gb:bg-bg gb:px-1.5 gb:rounded-br-sm gb:text-xs gb:text-muted">${t}</span>`;
+const footer=({legend,pos,scale})=>`
+<div class="gb:flex gb:items-center gb:gap-3 gb:bd-t gb:bg-panel gb:px-3 gb:py-[5px] gb:min-h-[26px] gb:rounded-b-lg gb:min-w-0">
+ <span class="ak-chip gb:@narrow:hidden" data-tone="warn">synthetic</span>
+ <div class="ak-legend" role="group" aria-label="Legend">${lg(legend)}</div>
+ ${pos?`<span class="gb:text-xs gb:text-muted gb:whitespace-nowrap gb:@max-mid:hidden">${pos}</span>`:''}
+ <span class="gb:text-xs gb:text-muted gb:whitespace-nowrap">${scale}</span>
+</div>`;
+const browser=({tb,hd,tracks,center='<div class="ak-center"></div>',detail='',overlay='',ft,theme='auto',attr='',cursor=''})=>`
+<div class="ak-browser" data-theme="${theme}" ${attr}>
+ ${tb?toolbar(tb):''}
+ <div class="gb:flex gb:min-w-0">
+  <div class="gb:relative gb:flex-1 gb:min-w-0">${head(hd)}${tracks}${center}${cursor}</div>
+  ${detail}
+ </div>
+ ${ft?footer(ft):''}
+ ${overlay}
+</div>`;
+
+/* ---------- Track sets. Coordinates are 0-based half-open here and 1-based inclusive in every label. ---------- */
+const S=1204000,E=1228000;
+const GN=[
+ {id:'SYN4-201',strand:-1,start:1206500,end:1221000,row:0,sel:1,ex:[[1206500,1207300,1],[1207300,1207420],[1208900,1209051],[1210400,1210610],[1212800,1212930],[1214500,1214700],[1219600,1219800],[1220700,1220850],[1220850,1221000,1]]},
+ {id:'SYN4-202',strand:-1,start:1206900,end:1221000,row:1,ex:[[1206900,1207300,1],[1207300,1207420],[1210400,1210610],[1212800,1212930],[1219600,1219800],[1220700,1220850],[1220850,1221000,1]]},
+ {id:'SYN6-AS1',strand:1,start:1221900,end:1223700,row:2,ex:[[1221900,1222300,1],[1223200,1223700,1]]},
+ {id:'SYN5-201',strand:1,start:1224600,end:1252000,row:0,ex:[[1224600,1224780,1],[1224780,1224900],[1226300,1226480]]}];
+const VR=[{p:1205210,k:'mnv'},{p:1208340,k:'snv',alt:'G',af:.5},{p:1209480,k:'del',e:1209492},{p:1210905,k:'snv',alt:'T',af:.5},{p:1211600,k:'ins'},{p:1213776,k:'snv',alt:'C',af:1},{p:1216200,e:1218000,k:'sv'},{p:1219050,k:'snv',alt:'A',af:.5},{p:1222640,k:'bnd'},{p:1225300,k:'snv',alt:'G',af:.5}];
+const zoomNote=(a,b)=>`<span class="gb:text-ink gb:whitespace-nowrap">${a}</span><span class="gb:truncate gb:flex-1 gb:@max-narrow:hidden">${b}</span>`;
+const mainTracks=(o={})=>
+ track({name:'Sequence',sub:'2bit',h:24,sw:'base-n',body:note(zoomNote('Zoom in to see bases','Blocks show at 2 bp per px or closer, letters at 7 px per base.'))})+
+ (o.drop?'<div class="ak-dropline"></div>':'')+
+ track({name:'Genes',sub:'GFF3, 4 in view',h:70,sw:'gene',body:svg('genes-main'),attr:o.genes||'',lab:o.genesLab||'',edge:o.genesEdge||''})+
+ track({name:'Sample A',sub:'BAM, depth 100',h:o.bamH||196,sw:'strand-fwd-edge',body:svg('bam-main')+scale('0 to 140')+pill(`+${o.hidden||104} rows hidden`),attr:o.bam||'',lab:o.bamLab||'',open:o.bamOpen})+
+ track({name:'ATAC',sub:'BigWig, mean',h:58,sw:'signal-pos',body:svg('sig-main')+scale('0 to 1.25'),attr:o.atac||'',st:o.atacSt||''})+
+ track({name:'Variants',sub:'VCF, 10 records',h:40,sw:'var-snv',body:svg('var-main')});
+const mainHead={view:'main',len:'5,000,000 bp',tag:'1,216,000'};
+const mainTb={locus:'synth1:1,204,001-1,228,000',span:'24 kb'};
+const mainFt={legend:LEG.main,pos:'synth1:1,213,777',scale:'<span data-bpp></span>'};
+const KIDS=g=>g.ex.map(([a,b,u],i)=>[u?(i===0?'three_prime_UTR':'five_prime_UTR'):'CDS',a+1,b,b-a]);
+const detail=()=>{const g=GN[0],k=KIDS(g),cds=k.filter(x=>x[0]==='CDS');return `
+<aside class="ak-detail" aria-label="Feature detail">
+ <span class="ak-grab"></span>
+ <div class="gb:flex gb:flex-col gb:gap-2 gb:px-3 gb:pt-2.5 gb:pb-3 gb:bd-b">
+  <div class="gb:flex gb:items-start gb:gap-2">
+   <div class="gb:flex-1 gb:min-w-0"><div role="heading" aria-level="2" class="gb:semibold gb:text-lg gb:truncate">${g.id}</div><p class="gb:text-muted">mRNA of gene SYN4, minus strand</p></div>
+   <button class="ak-btn gb:-mr-1" data-icon aria-label="Close detail">${ic('x',14)}</button>
+  </div>
+  <div class="gb:relative gb:h-[18px]">${svg('mini')}</div>
+  <div class="gb:flex gb:gap-1.5"><button class="ak-btn" data-variant="outline">${ic('target',14)}Zoom to feature</button><button class="ak-btn" data-variant="outline">${ic('copy',14)}Copy location</button></div>
+ </div>
+ <div class="gb:px-3 gb:py-2.5 gb:overflow-auto gb:min-h-0 gb:flex gb:flex-col gb:gap-3" tabindex="0" role="group" aria-label="Fields of ${g.id}">
+  <dl class="ak-dl">
+   <dt>Location</dt><dd>synth1:${f0(g.start+1)}-${f0(g.end)}</dd>
+   <dt>Length</dt><dd>${f0(g.end-g.start)} bp</dd>
+   <dt>CDS</dt><dd>${cds.length} parts, ${f0(cds.reduce((a,x)=>a+x[3],0))} bp</dd>
+  </dl>
+  <div>
+   <p class="gb:text-muted gb:pb-1">Children, all ${k.length}</p>
+   <table class="ak-table"><thead><tr><th>Type</th><th>Start</th><th>End</th><th>bp</th></tr></thead><tbody>
+    ${k.map(([t,a,b,n])=>`<tr><td>${t}</td><td>${f0(a)}</td><td>${f0(b)}</td><td>${f0(n)}</td></tr>`).join('')}
+   </tbody></table>
+  </div>
+  <div>
+   <p class="gb:text-muted gb:pb-1">Attributes, as given in genes.gff3.gz</p>
+   <dl class="ak-dl">
+    <dt><code>ID</code></dt><dd><code>transcript:SYN4-201</code></dd>
+    <dt><code>Parent</code></dt><dd><code>gene:SYN4</code></dd>
+    <dt><code>biotype</code></dt><dd><code>protein_coding</code></dd>
+   </dl>
+  </div>
+ </div>
+</aside>`};
+
+const B0=1212400,NB=80;
+const baseTracks=()=>
+ track({name:'Sequence',sub:'2bit, both strands',h:42,sw:'base-n',body:svg('seq-base')})+
+ track({name:'Sample A',sub:'BAM, sorted by base',h:218,sw:'strand-fwd-edge',body:svg('bam-base')+scale('0 to 14')})+
+ track({name:'Variants',sub:'VCF, 1 record',h:34,sw:'var-snv',body:svg('var-base')});
+const wideBtn=(t,ex='')=>`<button class="ak-btn" data-variant="outline" data-size="sm" ${ex}>${t}</button>`;
+const wideTracks=()=>
+ track({name:'Sequence',sub:'2bit',h:24,sw:'base-n',body:note(zoomNote('Zoom in to see bases',''))})+
+ track({name:'Genes',sub:'GFF3, density',h:60,sw:'gene',body:svg('genes-wide')+scale('6,412 features, 0 to 38 per bin')})+
+ track({name:'Sample A',sub:'BAM',h:36,sw:'strand-fwd-edge',body:note(zoomNote('Zoom in to see reads','This view is 5 Mb. Reads show at 30 kb or less.'),wideBtn('Zoom to 30 kb'))})+
+ track({name:'ATAC',sub:'BigWig, mean',h:58,sw:'signal-pos',body:svg('sig-wide')+scale('0 to 1.25')})+
+ track({name:'Variants',sub:'VCF',h:36,sw:'var-snv',body:note(zoomNote('Zoom in to see variants','This view is 5 Mb. Variants show at 1 Mb or less. Load anyway reads up to 256 MiB.'),wideBtn('Load anyway'))});
+
+/* ---------- Track menus ---------- */
+const sg=(label,opts,on)=>`<div class="ak-seg" role="radiogroup" aria-label="${label}">${opts.map(o=>`<button role="radio" aria-checked="${o===on}">${o}</button>`).join('')}</div>`;
+const mrow=(label,c)=>`<div class="gb:flex gb:items-center gb:justify-between gb:gap-2 gb:px-2 gb:py-1"><span class="gb:text-muted gb:whitespace-nowrap">${label}</span>${c}</div>`;
+const seg=(label,opts,on)=>mrow(label,sg(label,opts,on));
+const chk=(label,on,ex='')=>`<button class="ak-item" role="checkbox" aria-checked="${on}" ${ex}><span class="ak-check">${ic('check',12)}</span><span class="gb:flex-1">${label}</span></button>`;
+const num=(val,label,unit,w='68px')=>`<label class="ak-field" data-size="sm" style="width:${w}"><input class="gb:text-xs gb:text-right" value="${val}" aria-label="${label}">${unit?`<span class="gb:text-muted gb:text-xs">${unit}</span>`:''}</label>`;
+const mHead=(n,f)=>`<div class="gb:flex gb:items-baseline gb:gap-2 gb:px-2 gb:pt-1.5 gb:pb-1.5"><span class="gb:semibold gb:text-md">${n}</span><span class="gb:text-xs gb:text-muted gb:truncate">${f}</span></div>`;
+const mHeight=h=>mrow('Height',`<div class="gb:flex gb:items-center gb:gap-1"><button class="ak-btn" data-variant="outline" data-size="sm" data-icon aria-label="Lower">${ic('minus',12)}</button>${num(h,'Height in px','px')}<button class="ak-btn" data-variant="outline" data-size="sm" data-icon aria-label="Taller">${ic('plus',12)}</button></div>`);
+const mTail=()=>`<div class="gb:bd-t gb:my-1"></div>
+ <button class="ak-item"><span class="gb:flex-1">Move up</span>${kbd('Alt')}${kbd('&uarr;')}</button>
+ <button class="ak-item"><span class="gb:flex-1">Move down</span>${kbd('Alt')}${kbd('&darr;')}</button>
+ <button class="ak-item" data-tone="danger"><span class="gb:flex-1">Remove track</span></button>`;
+const bamMenuBody=h=>`${mHead('Sample A','sampleA.bam, BAI')}${mHeight(h)}
+ ${seg('Display',['Coverage and reads','Coverage only'],'Coverage and reads')}
+ ${seg('Color by',['Strand','MAPQ'],'Strand')}
+ ${seg('Sort at center',['None','Base','Strand','MAPQ'],'Base')}
+ <div class="gb:bd-t gb:my-1"></div>
+ <p class="gb:px-2 gb:py-1 gb:text-muted">Filters</p>
+ ${chk('Hide secondary reads',false)}
+ ${chk('Hide supplementary reads',true,'data-focus')}
+ ${chk('Show soft clips',false)}
+ ${mrow('<span class="gb:text-ink gb:pl-6">Minimum MAPQ</span>',num(20,'Minimum MAPQ','','52px'))}
+ <p class="gb:px-2 gb:pb-1 gb:text-xs gb:text-muted">Unmapped, QC-fail and duplicate reads are never drawn.</p>
+ ${mTail()}`;
+const featMenuBody=()=>`${mHead('Genes','genes.gff3.gz, tabix')}${mHeight(70)}
+ ${seg('Display',['Expanded','Collapsed','Density'],'Expanded')}
+ <p class="gb:px-2 gb:pb-1 gb:text-xs gb:text-muted">Density replaces the rows above 5,000 features in view.</p>
+ ${mTail()}`;
+const sigMenuBody=()=>`${mHead('ATAC','atac.bw')}${mHeight(58)}
+ ${seg('Summary',['Mean','Max','Min'],'Mean')}
+ ${seg('Style',['Bars','Line','Points'],'Bars')}
+ ${seg('Scale',['Auto','Fixed'],'Fixed')}
+ ${mrow('<span class="gb:pl-2">Range</span>',`<div class="gb:flex gb:items-center gb:gap-1">${num('0','Scale minimum','','56px')}<span class="gb:text-muted">to</span>${num('1.25','Scale maximum','','56px')}</div>`)}
+ ${mTail()}`;
+const trackMenu=(h,pos)=>`<div class="ak-pop ak-sheet gb:p-1 gb:@narrow:w-[324px] ${pos}" role="dialog" aria-label="Sample A track menu"><span class="ak-grab"></span>${bamMenuBody(h)}</div>`;
+const alone=(c,label,w)=>`<div class="ak-browser" data-theme="auto" data-alone role="dialog" aria-label="${label}" style="max-width:${w}px"><div class="gb:p-1">${c}</div></div>`;
+
+/* ---------- Track selector ---------- */
+const TL=[['Sequence','2bit','base-n',1],['Genes','GFF3, tabix','gene',1],['Sample A','BAM, BAI','strand-fwd-edge',1],['Sample B','BAM, CSI','strand-rev-edge',0],['ATAC','BigWig','signal-pos',1],['Variants','VCF, tabix','var-snv',1]];
+const trow=([n,f,sw,on],i,fi)=>`<li class="gb:flex gb:items-center gb:gap-2 gb:px-3 gb:min-h-control gb:hover:bg-hover"><button class="ak-check" role="checkbox" aria-checked="${!!on}" aria-label="Show ${n}"${fi===i?' data-focus':''}>${ic('check',12)}</button><span class="gb:w-[3px] gb:h-4 gb:rounded-full" style="background:${v(sw)}"></span><span class="gb:flex-1 gb:truncate${on?'':' gb:text-muted'}">${n}</span><span class="gb:text-xs gb:text-muted">${f}</span><button class="ak-btn gb:text-muted" data-size="sm" data-icon aria-label="${n} track menu">${ic('more',14)}</button></li>`;
+const lrow=(n,f)=>`<li class="gb:flex gb:items-center gb:gap-2"><div class="gb:flex-1 gb:min-w-0"><p class="gb:truncate">${n}</p><p class="gb:text-xs gb:text-muted gb:truncate">${f}</p></div><button class="ak-btn" data-variant="outline" data-size="sm">Choose file</button></li>`;
+const selBody=({drop,local,fi,typed})=>`
+ <div class="gb:flex gb:items-center gb:gap-2 gb:pl-3 gb:pr-2 gb:py-1.5 gb:bd-b"><div role="heading" aria-level="2" class="gb:semibold gb:text-md gb:flex-1">Tracks</div><span class="gb:text-muted gb:text-xs">${local?'5 of 8 shown':'5 of 6 shown'}</span><button class="ak-btn" data-icon data-size="sm" aria-label="Close tracks">${ic('x',14)}</button></div>
+ <ul class="gb:py-1">${TL.map((t,i)=>trow(t,i,fi)).join('')}</ul>
+ ${local?`<div class="gb:bd-t gb:px-3 gb:py-2.5 gb:flex gb:flex-col gb:gap-2 gb:bg-warn-bg">
+  <div><p class="gb:flex gb:items-center gb:gap-1.5 gb:text-warn gb:semibold">${ic('file',14)}2 local files to reopen</p>
+  <p class="gb:text-xs gb:pt-0.5">A page cannot keep a local file after it closes. Choose each file again to show its track.</p></div>
+  <ul class="gb:flex gb:flex-col gb:gap-1.5">
+   ${lrow('Sample C','sampleC.bam with sampleC.bam.bai')}
+   ${lrow('Peaks','peaks.bed, no index needed')}
+  </ul>
+ </div>`:''}
+ <div class="gb:bd-t gb:px-3 gb:py-2.5 gb:flex gb:flex-col gb:gap-2">
+  <p class="gb:semibold">Add a track</p>
+  <div class="gb:flex gb:gap-1.5"><label class="ak-field gb:flex-1"><input class="gb:font-mono gb:text-xs" ${typed?'value="https://data.example.org/sampleD.bam"':'placeholder="https://"'} aria-label="Track URL" spellcheck="false"></label><button class="ak-btn" data-variant="primary">Add</button></div>
+  <p class="gb:text-xs gb:text-muted">The file name sets the type. The index is read from the same folder: <code>sampleD.bam.bai</code>.</p>
+  ${drop?`<div class="ak-drop gb:px-3 gb:py-4 gb:flex gb:flex-col gb:gap-1 gb:items-center gb:text-center" data-over>
+   <p class="gb:semibold gb:text-accent">Drop to add 1 track</p>
+   <p class="gb:text-xs"><code>sampleC.bam</code> with <code>sampleC.bam.bai</code></p>
+  </div>`:`<div class="ak-drop gb:px-3 gb:py-3 gb:flex gb:flex-col gb:gap-1 gb:items-center gb:text-center">
+   <p>Drop data files with their index files</p>
+   <p class="gb:text-xs gb:text-muted">For example <code>sampleC.bam</code> and <code>sampleC.bam.bai</code>. Files stay on this computer.</p>
+   <button class="ak-btn gb:mt-1" data-variant="outline" data-size="sm">Choose files</button>
+  </div>`}
+ </div>`;
+const selector=(o,pos)=>`<div class="ak-pop ak-sheet gb:@narrow:w-[344px] ${pos}" role="dialog" aria-label="Tracks"><span class="ak-grab"></span>${selBody(o)}</div>`;
+const selAlone=o=>`<div class="ak-browser" data-theme="auto" role="dialog" aria-label="Tracks">${selBody(o)}</div>`;
+
+/* ---------- States ---------- */
+const cmdHtml=c=>c.split('\n').map(l=>l.split(' ').map(t=>`<span>${t}</span>`).join(' ')).join('\n');
+const errBody=({code,title,msg,fix,cmd})=>`
+<div class="gb:flex gb:gap-2 gb:px-2 gb:py-1.5 gb:min-w-0" role="alert">
+ <span class="gb:grid gb:place-items-center gb:w-5 gb:h-5 gb:rounded-sm gb:bg-danger-bg gb:text-danger gb:shrink-0">${ic('alert',12)}</span>
+ <div class="gb:flex gb:flex-col gb:gap-1 gb:min-w-0 gb:flex-1">
+  <p class="gb:flex gb:flex-wrap gb:items-center gb:gap-x-2 gb:gap-y-0.5 gb:min-h-[20px]"><span class="gb:semibold">${title}</span><span class="ak-chip" data-tone="danger">${code}</span><span class="gb:min-w-0">${msg}</span></p>
+  <p class="gb:text-muted">${fix}</p>
+  <div class="gb:flex gb:items-start gb:gap-2 gb:min-w-0 gb:@max-narrow:flex-col gb:@max-narrow:items-stretch">
+   <div class="ak-cmd gb:flex-1"><code tabindex="0">${cmdHtml(cmd)}</code><button class="ak-btn gb:text-muted" data-size="sm" aria-label="Copy command">${ic('copy',12)}<span class="gb:@max-narrow:hidden">Copy</span></button></div>
+   <button class="ak-btn gb:@max-narrow:self-start" data-variant="outline" data-size="sm">${ic('retry',12)}Retry</button>
+  </div>
+ </div>
+</div>`;
+const ERR=[
+ ['Sample B','BAM','strand-fwd-edge',{code:'cors',title:'Request blocked',msg:'data.example.org sent no CORS headers, or the network failed.',fix:'Send these headers from the file host:',cmd:'Access-Control-Allow-Origin: *\nAccess-Control-Allow-Headers: Range\nAccess-Control-Expose-Headers: Content-Range, Content-Length'}],
+ ['Sample E','BAM','strand-fwd-edge',{code:'no-range',title:'Byte ranges are off',msg:'The host answered 200 to a Range request for sampleE.bam (4.1 GiB).',fix:'Turn on byte ranges on the host. This must print 206:',cmd:"curl -s -o /dev/null -w '%{http_code}\\n' -r 0-99 'https://data.example.org/sampleE.bam'"}],
+ ['H3K27ac','BigWig','signal-pos',{code:'redirect',title:'Redirect not followed',msg:'https://data.example.org/k27.bw answered with a redirect.',fix:'Use the final URL. This prints it:',cmd:"curl -s -o /dev/null -L -r 0-99 -w '%{url_effective}\\n' 'https://data.example.org/k27.bw'"}],
+ ['Sample C','BAM','strand-fwd-edge',{code:'no-index',title:'No index found',msg:'Tried sampleC.bam.bai, sampleC.bai and sampleC.bam.csi.',fix:'Create one next to the file:',cmd:"samtools index 'sampleC.bam'"}],
+ ['Annotation','GFF3','gene',{code:'too-large',title:'File too large to load whole',msg:'annotation.gff3 is 212 MiB. Files without an index load up to 64 MiB.',fix:'Compress and index it:',cmd:"(grep '^#' 'annotation.gff3'; grep -v '^#' 'annotation.gff3' | LC_ALL=C sort -t$'\\t' -k1,1 -k4,4n) | bgzip &gt; 'annotation.gff3.gz' &amp;&amp; tabix -p gff 'annotation.gff3.gz'"}],
+ ['Calls','VCF','var-snv',{code:'contig',title:'No contig named synth1',msg:'calls.vcf.gz starts with contigs 1, 2, 3, X, Y.',fix:'Add the name this file uses for synth1 to the assembly aliases:',cmd:"assembly: { aliases: { synth1: ['&lt;contig name in calls.vcf.gz&gt;'] } }"}],
+ ['Peaks','BED','gene',{code:'format',title:'Cannot read peaks.bed',msg:'Line 4,812 has 2 columns. BED needs at least 3.',fix:'Look at the line:',cmd:"sed -n '4812p' 'peaks.bed'"}],
+ ['Sample D','BAM','strand-fwd-edge',{code:'http',title:'Request failed',msg:'https://data.example.org/sampleD.bam answered 403 Forbidden.',fix:'Check that the URL is public and that its signature has not expired. This must print 206:',cmd:"curl -s -o /dev/null -w '%{http_code}\\n' -r 0-99 'https://data.example.org/sampleD.bam'"}]];
+const stateTracks=()=>
+ track({name:'Sample A',sub:'Loading 1.4 of 3.1 MiB',h:64,sw:'strand-fwd-edge',body:`<div class="ak-bar gb:absolute gb:inset-x-0 gb:top-0" role="progressbar" aria-valuenow="45" aria-valuemin="0" aria-valuemax="100" aria-label="Sample A loading"><i style="width:45%"></i></div><div class="ak-skel gb:absolute gb:inset-x-0 gb:top-[10px] gb:bottom-[28px]"></div>${pill('Loading reads')}`})+
+ track({name:'Genes',sub:'GFF3, 0 in view',h:34,sw:'gene',body:note('No features in synth1:1,204,001-1,228,000')})+
+ track({name:'Variants',sub:'VCF, density',h:52,sw:'var-snv',body:svg('trunc')+`<div class="gb:absolute gb:right-1 gb:top-1 gb:flex gb:items-center gb:gap-2 gb:bg-bg gb:bd gb:rounded-sm gb:pl-1 gb:pr-0.5 gb:py-0.5 gb:max-w-[calc(100%-8px)]"><span class="ak-chip" data-tone="warn">truncated</span><span class="gb:truncate gb:@max-narrow:hidden">1,000,000 records drawn. One query stops at 1,000,000 records or 256 MiB.</span>${wideBtn('Zoom in')}</div>`})+
+ track({name:'Sample F',sub:'BAM, depth 1,000',h:104,sw:'strand-fwd-edge',body:svg('rows')+pill('+322 rows hidden<span class="gb:@max-narrow:hidden"> at 1 px per row. Drag the track edge to show more.</span>')})+
+ ERR.map(([n,f,sw,e])=>track({name:n,sub:f+', not loaded',h:80,auto:1,sw,body:errBody(e)})).join('');
+
+/* ---------- Dialogs ---------- */
+const field=(l,c)=>`<div class="gb:flex gb:items-center gb:justify-between gb:gap-3 gb:min-h-control"><span class="gb:text-muted gb:whitespace-nowrap">${l}</span>${c}</div>`;
+const dHead=(t,c)=>`<div class="gb:flex gb:items-center gb:gap-2 gb:pl-3 gb:pr-2 gb:py-1.5 gb:bd-b"><div role="heading" aria-level="2" class="gb:semibold gb:text-md gb:flex-1">${t}</div><button class="ak-btn" data-icon data-size="sm" aria-label="${c}">${ic('x',14)}</button></div>`;
+const scrim=c=>`<div class="gb:absolute gb:inset-0 gb:z-20 gb:bg-scrim gb:rounded-lg">${c}</div>`;
+const scrimN='<div class="gb:absolute gb:inset-0 gb:z-20 gb:bg-scrim gb:rounded-lg gb:@narrow:hidden"></div>';
+const exportDlg=png=>scrim(`
+<div class="ak-pop ak-sheet ak-modal gb:@narrow:w-[400px]" role="dialog" aria-modal="true" aria-label="Export figure"><span class="ak-grab"></span>
+ ${dHead('Export figure','Close export')}
+ <div class="gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-1">
+  ${field('Format',sg('Format',['SVG','PNG'],png?'PNG':'SVG'))}
+  ${png?field('Pixel ratio',sg('Pixel ratio',['1x','2x','3x'],'2x')):''}
+  ${field('File name',`<label class="ak-field gb:flex-1 gb:max-w-[250px]"><input value="synth1_1204001-1228000" aria-label="File name"><span class="gb:text-muted">.${png?'png':'svg'}</span></label>`)}
+  ${field('Region','<span>synth1:1,204,001-1,228,000</span>')}
+  ${field('Size',`<span data-px="${png?2:1}"></span>`)}
+  <p class="gb:text-xs gb:text-muted gb:pt-1">${png?'2x suits slides, 3x suits print. At 3x this figure is <span data-w3></span>.':'Text stays text. The file opens in a vector editor.'} The figure holds the ruler and the 5 tracks on screen at their height, with the track names at the left. The toolbar, the legend and read rows hidden on screen are left out.</p>
+ </div>
+ <div class="gb:flex gb:justify-end gb:gap-2 gb:px-3 gb:py-2 gb:bd-t"><button class="ak-btn" data-variant="outline">Cancel</button><button class="ak-btn" data-variant="primary"${png?' data-focus':''}>${ic('export',14)}Export ${png?'PNG':'SVG'}</button></div>
+</div>`);
+const yes=t=>`<li class="gb:flex gb:gap-1.5"><span class="gb:text-accent">${ic('check',14)}</span><span>${t}</span></li>`;
+const no=t=>`<li class="gb:flex gb:gap-1.5"><span class="gb:text-muted">${ic('x',14)}</span><span>${t}</span></li>`;
+const shareDlg=copied=>`
+<div class="ak-pop ak-sheet gb:@narrow:w-[440px] gb:@narrow:right-[8px] gb:@narrow:top-[42px]" role="dialog" aria-label="Share this view"><span class="ak-grab"></span>
+ ${dHead('Share this view','Close share')}
+ <div class="gb:px-3 gb:py-2.5 gb:flex gb:flex-col gb:gap-2.5">
+  <div class="gb:flex gb:gap-1.5"><label class="ak-field gb:flex-1"><input class="gb:font-mono gb:text-xs" readonly data-hash aria-label="Link to this view"></label><button class="ak-btn" data-variant="primary"${copied?' data-focus':''}>${copied?ic('check',14)+'Copied':ic('copy',14)+'Copy link'}</button></div>
+  ${copied?'<p class="gb:text-xs gb:text-muted" role="status">The link is on the clipboard.</p>':''}
+  <div class="gb:grid gb:grid-cols-2 gb:gap-3">
+   <div><p class="gb:semibold gb:pb-1">In the link</p><ul class="gb:flex gb:flex-col gb:gap-1">${yes('The locus')}${yes('The ID of every track, shown or hidden, in order')}${yes('Height and display options')}</ul></div>
+   <div><p class="gb:semibold gb:pb-1">Never in the link</p><ul class="gb:flex gb:flex-col gb:gap-1">${no('Track URLs')}${no('File names')}${no('Sample names')}</ul></div>
+  </div>
+  <div><p class="gb:text-muted gb:pb-1">The part after <code>#gb=</code>, decoded</p>
+  <pre class="gb:bg-panel gb:bd gb:rounded-sm gb:px-2 gb:py-1.5 gb:overflow-x-auto gb:whitespace-pre" tabindex="0" role="group" aria-label="Decoded link" data-state></pre></div>
+  <p class="gb:text-xs gb:text-muted">The link opens this view on a page whose config has the same track IDs.</p>
+ </div>
+ <div class="gb:px-3 gb:py-2.5 gb:bd-t gb:flex gb:flex-col gb:gap-1.5">
+  <div class="gb:flex gb:items-center gb:gap-2"><span class="gb:flex-1 gb:flex gb:items-center gb:gap-2">Session file<span class="ak-chip" data-tone="warn">contains URLs</span></span><button class="ak-btn" data-variant="outline">${ic('export',14)}Save session.json</button></div>
+  <p class="gb:text-xs gb:text-muted">The file lists every track URL. Local files are listed by name and must be reopened.</p>
+ </div>
+</div>`;
+const KEYS=[['Move',[['Pan','&larr;','&rarr;'],['Zoom in, zoom out','+','-'],['Type a locus or a feature name','/'],['Zoom to a region','drag on the ruler'],['Zoom in 2x at a point','double-click']]],
+ ['Tracks',[['Next control or track','Tab'],['Move the focused track up or down','Alt','&uarr;','&darr;'],['Previous or next item in the focused track','[',']'],['Open the detail of that item','Enter']]],
+ ['Panels',[['Close a menu, a panel or this sheet','Esc'],['Show this sheet','?']]]];
+const keysSheet=()=>scrim(`
+ <div class="ak-pop ak-sheet ak-modal gb:@narrow:w-[720px] gb:@narrow:max-w-[calc(100%-32px)]" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts"><span class="ak-grab"></span>
+  ${dHead('Keyboard shortcuts','Close shortcuts').replace('aria-label="Close shortcuts"','aria-label="Close shortcuts" data-focus')}
+  <div class="gb:grid gb:grid-cols-1 gb:@mid:grid-cols-3 gb:gap-x-6 gb:gap-y-3 gb:px-3 gb:py-3">
+   ${KEYS.map(([h,rows])=>`<div><div role="heading" aria-level="3" class="gb:semibold gb:pb-1.5">${h}</div><ul>${rows.map(([t,...k])=>`<li class="gb:flex gb:items-center gb:gap-1 gb:py-1.5 gb:bd-t"><span class="gb:flex-1">${t}</span>${k.map(x=>/^[a-z -]{6,}$/.test(x)?`<span class="gb:text-muted gb:text-xs gb:whitespace-nowrap">${x}</span>`:kbd(x)).join('')}</li>`).join('')}</ul></div>`).join('')}
+  </div>
+ </div>`);
+const focusStrip=()=>`
+<div class="ak-browser" data-theme="auto">
+ <div class="gb:flex gb:flex-wrap gb:items-center gb:gap-x-6 gb:gap-y-4 gb:px-4 gb:py-4">
+  <button class="ak-btn" data-focus>${ic('layers')}Tracks</button>
+  <button class="ak-btn" data-icon data-focus aria-label="Zoom in">${ic('plus')}</button>
+  <button class="ak-btn" data-variant="outline" data-focus>Load anyway</button>
+  <button class="ak-btn" data-variant="primary" data-focus>Add</button>
+  <label class="ak-field gb:w-[236px]" data-focus><span class="gb:text-muted">${ic('search',14)}</span><input value="synth1:1,204,001-1,228,000" aria-label="Locus"></label>
+  <span class="ak-check" role="checkbox" aria-checked="true" tabindex="0" data-focus aria-label="Show track">${ic('check',12)}</span>
+  <div class="ak-seg" role="radiogroup" aria-label="Sort"><button role="radio" aria-checked="false">None</button><button role="radio" aria-checked="true" data-focus>Base</button><button role="radio" aria-checked="false">Strand</button></div>
+  <div class="gb:w-[180px]"><button class="ak-item" data-focus><span class="gb:flex-1">Remove track</span></button></div>
+  <a href="#s8" data-focus>synth1:1,212,690</a>
+ </div>
+ <div class="gb:relative">${track({name:'Genes',sub:'GFF3, 4 in view',h:70,sw:'gene',body:svg('genes-main'),attr:'data-focus'})}</div>
+ <div class="gb:flex gb:items-center gb:gap-2 gb:bd-t gb:bg-panel gb:px-3 gb:min-h-[26px] gb:rounded-b-lg gb:text-xs gb:text-muted">${kbd('[')}${kbd(']')}<span>step through the items in view</span>${kbd('Enter')}<span class="gb:flex-1">opens the detail panel</span></div>
+ <div class="ak-sr" aria-live="polite">SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4</div>
+</div>`;
+
+/* ---------- Palette ---------- */
+const sw=(t,l)=>`<span class="gb:inline-flex gb:items-center gb:gap-1.5"><span class="gb:w-4 gb:h-3 gb:rounded-sm" style="background:${v(t)}"></span>${l}</span>`;
+const cell=(b,t)=>`<span class="gb:inline-grid gb:place-items-center gb:w-[18px] gb:h-[18px] gb:font-mono gb:semibold gb:text-bg" style="background:${v(t)}">${b}</span>`;
+const lett=(b,t)=>`<span class="gb:font-mono gb:semibold gb:text-md" style="color:${v(t)}">${b}</span>`;
+const onRead=(k,b)=>`<span class="gb:inline-flex gb:items-center gb:h-[14px] gb:px-1 gb:gap-px" style="background:${v(k)}">${'ACGTN'.split('').map(x=>`<span class="gb:w-[5px] gb:h-[14px]" style="background:${BC[x]}"></span>`).join('')}<span class="gb:w-[5px] gb:h-[14px] gb:ml-1" style="background:${v('mismatch')}"></span><span class="gb:w-[5px] gb:h-[14px]" style="background:${v('insertion')}"></span><span class="gb:w-[10px] gb:h-[2px]" style="background:${v('deletion')}"></span></span>`;
+const grp=(h,c)=>`<div class="gb:flex gb:flex-col gb:gap-1.5"><span class="gb:text-muted">${h}</span><div class="gb:flex gb:flex-wrap gb:items-center gb:gap-x-3 gb:gap-y-1.5">${c}</div></div>`;
+const palette=()=>`
+<div class="ak-browser" data-theme="auto">
+ <div class="gb:grid gb:grid-cols-1 gb:@mid:grid-cols-3 gb:gap-x-8 gb:gap-y-4 gb:px-4 gb:py-4">
+  ${grp('Bases, as letters and as tiles',`<span class="gb:inline-flex gb:gap-2">${lett('A','base-a')}${lett('C','base-c')}${lett('G','base-g')}${lett('T','base-t')}${lett('N','base-n')}</span><span class="gb:inline-flex gb:gap-px">${cell('A','base-a')}${cell('C','base-c')}${cell('G','base-g')}${cell('T','base-t')}${cell('N','base-n')}</span>`)}
+  ${grp('Reads: body, 3\' end, and the marks on each body',sw('strand-fwd','forward')+sw('strand-fwd-edge','forward end')+onRead('strand-fwd')+sw('strand-rev','reverse')+sw('strand-rev-edge','reverse end')+onRead('strand-rev'))}
+  ${grp('Read marks and coverage',sw('mismatch','mismatch, mixed bases')+sw('insertion','insertion')+sw('deletion','deletion')+sw('softclip','soft clip')+sw('coverage','coverage')+sw('allele','indel allele'))}
+  ${grp('Variant classes, shape and color',`<svg class="ak-svg" data-k="legend" width="100%" height="36" aria-hidden="true"></svg>`)}
+  ${grp('Features and signal',sw('gene','gene')+sw('cds','CDS')+sw('utr','UTR')+sw('signal-pos','signal above zero')+sw('signal-neg','below zero'))}
+  ${grp('Marks',sw('selection','selection')+sw('highlight','highlight'))}
+ </div>
+</div>`;
+
+/* ---------- Screens ---------- */
+const sec=(n,id,t,nt,body,cap)=>`<section id="${id}"><h2><span>${n}</span>${t}</h2><p class="note">${nt}</p>${body}${cap?`<p class="cap">${cap}</p>`:''}</section>`;
+const pointer=()=>`<div class="ak-cursor gb:@max-narrow:hidden" style="--ak-at:.40738"></div><div class="ak-tip gb:@max-narrow:hidden" role="tooltip" style="--ak-at:.40738;top:148px"><b>1,213,777</b><span class="gb:text-muted">Depth 101</span><span><i style="background:${v('base-c')}"></i>C 101, reference T</span></div>`;
+const baseHead={view:'base',len:'5,000,000 bp',tag:'1,212,441, sorted by base',at:50.625};
+const baseFt={legend:LEG.base,pos:'synth1:1,212,441, reference A, reads A 7, G 6',scale:'<span data-ppb></span>'};
+const H=[];
+H.push(sec(1,'s1','Main locus view, 24 kb','Transcript SYN4-201 is selected. Its row is outlined and the detail panel lists its 9 children from the file. The dashed line is the view center. The solid line is the pointer, with its readout beside it. The footer lists only the marks this zoom draws. Reads here are 5 px long, so strand shows as the body tint only.',
+ browser({tb:mainTb,hd:mainHead,tracks:mainTracks(),detail:detail(),ft:mainFt,cursor:pointer()})));
+H.push(sec(2,'s2','Base level, 80 bp','Letters show at 7 px per base or more. Reads are sorted by the base at the center column. 6 of the 13 reads over it carry G, so its coverage bar splits. Read rows are 10 px.',
+ browser({tb:{locus:'synth1:1,212,401-1,212,480',span:'80 bp'},hd:baseHead,tracks:baseTracks(),center:`<div class="ak-center" data-col style="--ak-at:.5;--ak-cols:${NB}"></div>`,ft:baseFt})));
+H.push(sec(3,'s3','Whole contig, 5 Mb','Features switch to density above 5,000 in view. Reads and variants wait for a closer view and say at what width they show.',
+ browser({tb:{locus:'synth1',span:'5 Mb'},hd:{view:'wide',len:'5,000,000 bp'},tracks:wideTracks(),center:'',ft:{legend:LEG.wide,scale:'<span data-bpp5></span>'}})));
+H.push(sec(4,'s4','Track label column and track menus','Top left: the Sample A menu is open with keyboard focus on a filter, and the Genes resize edge is hovered and shows the height. Bottom left: ATAC is being dragged by its handle. The row follows the pointer, and the line above Genes shows where it lands. Right: the menus of a feature track and a signal track.',
+ `<div class="rowm"><div class="rowm2"><div><h3>Menu open, resize edge hovered</h3>${browser({hd:mainHead,tracks:mainTracks({bamLab:'data-hover',bamOpen:1,genesEdge:'data-hover',bamH:330,hidden:78}),overlay:scrimN+trackMenu(330,'gb:@narrow:left-[128px] gb:@narrow:top-[154px]')})}</div>
+ <div class="pg-wide"><h3>ATAC dragged above Genes</h3>${browser({hd:mainHead,tracks:mainTracks({bamH:110,hidden:121,drop:1,atac:'data-drag',atacSt:'--ak-dy:-156px'})})}</div></div>
+ <div class="rowm2"><div><h3>Feature track menu</h3>${alone(featMenuBody(),'Genes track menu',324)}</div><div><h3>Signal track menu</h3>${alone(sigMenuBody(),'ATAC track menu',324)}</div></div></div>`,
+ 'Left of the name: drag handle, shown on hover and on focus. Right: menu button. Bottom edge of each track: 7 px resize target, drawn as a 2 px line with the height while hovered or dragged.'));
+H.push(sec(5,'s5','Track selector','One list holds every configured track with its format and index type. Tracks are added by URL or by dropping files. Nothing is uploaded.',
+ browser({tb:{...mainTb,open:'tracks'},hd:mainHead,tracks:mainTracks(),ft:mainFt,overlay:scrimN+selector({fi:3,typed:1},'gb:@narrow:right-[8px] gb:@narrow:top-[42px]')})+
+ `<div style="height:20px"></div><div class="row3"><div><h3>Files dragged over the panel</h3>${selAlone({drop:1})}</div><div><h3>Local files waiting to be reopened</h3>${selAlone({local:1})}</div><div></div></div>`));
+H.push(sec(6,'s6','Every track state','Each track reports its own state in place and keeps its height while it loads. An error gives the cause, the fix and a command to copy. The label stripe keeps the color of the track type.',
+ browser({hd:{view:'plain',len:'5,000,000 bp'},tracks:stateTracks(),center:'',ft:{legend:LEG.state,scale:'<span data-bpp></span>'}})));
+H.push(sec(7,'s7','Narrow layout, 400 px','Under 560 px of container width each label is a 24 px strip above its track, so data spans the full width. Panels and menus open as bottom sheets. A tap on a strip opens the track menu. The third frame has <code>data-pointer="coarse"</code>: controls are 44 px and strips are 32 px. In the fourth frame the root is taller than the screen, and the sheet stops at the bottom edge of the screen.',
+ `<div class="row400"><div><h3>Detail panel as a bottom sheet</h3>${browser({tb:mainTb,hd:mainHead,tracks:mainTracks(),detail:detail(),ft:mainFt})}</div>
+ <div><h3>Track menu as a bottom sheet</h3>${browser({tb:mainTb,hd:mainHead,tracks:mainTracks({bamOpen:1}),ft:mainFt,overlay:scrimN+trackMenu(196,'')})}</div>
+ <div><h3>Coarse pointer, track selector as a bottom sheet</h3>${browser({tb:{...mainTb,open:'tracks'},hd:mainHead,tracks:mainTracks(),ft:mainFt,attr:'data-pointer="coarse"',overlay:scrimN+selector({fi:-1},'')})}</div></div>
+ <div style="height:24px"></div><h3>Root of 8 tracks on a 400 by 640 px screen, track menu open</h3>
+ <div class="pg-vpw">${browser({tb:mainTb,hd:mainHead,tracks:mainTracks({bamOpen:1})+track({name:'Sample B',sub:'BAM, depth 100',h:196,sw:'strand-rev-edge',body:svg('bam-main')+scale('0 to 140')+pill('+104 rows hidden')})+track({name:'H3K27ac',sub:'BigWig, mean',h:58,sw:'signal-pos',body:svg('sig-main')+scale('0 to 1.25')})+track({name:'Peaks',sub:'BED, 0 in view',h:34,sw:'gene',body:note('No features in synth1:1,204,001-1,228,000')}),ft:mainFt,attr:'data-vp="640"',overlay:scrimN+trackMenu(196,'')})}<div class="pg-vp" style="height:640px"><span>screen, 400 by 640 px</span></div><div class="pg-vpo" style="top:640px"></div></div>`));
+H.push(sec(8,'s8','Focus states and keyboard shortcuts','Every control uses the same 2 px ring in the accent color, offset by 1 px. A focused track draws the ring inside its edge. On a focused track <kbd>[</kbd> and <kbd>]</kbd> step through the items in view, the current item takes the selection outline, and Enter opens its detail.',
+ focusStrip()+`<div style="height:20px"></div>`+browser({tb:mainTb,hd:mainHead,tracks:mainTracks({bamH:150,hidden:113}),ft:mainFt,overlay:keysSheet()})));
+const smallTracks=()=>mainTracks({bamH:150,hidden:113});
+H.push(sec(9,'s9','Export and share','Export writes the tracks on screen. The figure is the ruler and the tracks, without the toolbar and the footer. The share link holds the locus, track IDs and display options. It never holds URLs or file names, and the panel shows the decoded link so the user can check.',
+ `<div class="row22"><div><h3>Export, SVG</h3>${browser({tb:{...mainTb,open:'export'},hd:mainHead,tracks:smallTracks(),ft:mainFt,overlay:exportDlg(0)})}</div>
+ <div><h3>Export, PNG with pixel ratio</h3>${browser({tb:{...mainTb,open:'export'},hd:mainHead,tracks:smallTracks(),ft:mainFt,overlay:exportDlg(1)})}</div>
+ <div><h3>Share</h3>${browser({tb:{...mainTb,open:'share'},hd:mainHead,tracks:mainTracks({bamH:210,hidden:101}),ft:mainFt,overlay:shareDlg(0)})}</div>
+ <div><h3>Share, after Copy link</h3>${browser({tb:{...mainTb,open:'share'},hd:mainHead,tracks:mainTracks({bamH:210,hidden:101}),ft:mainFt,overlay:shareDlg(1)})}</div></div>`));
+H.push(sec('A','sa','Data palette','Tokens for track data. Read bodies are pale so that every mark on a read reaches 3:1. Variant colors mark the class only, and each class also has its own shape.',palette()));
+document.getElementById('screens').innerHTML=H.join('');
+
+/* Share link: the real encoding of the state shown. Track IDs are fnv8 hashes of the URL without its query. */
+const STATE={v:1,locus:'synth1:1204001-1228000',tracks:[{id:'5d0c9a17',visible:true,height:24},{id:'a31f6e02',visible:true,height:70,mode:'expanded'},{id:'3fa9c2e1',visible:true,height:210,colorBy:'strand',sortBy:'base'},{id:'9b7e44d0',visible:false,height:150},{id:'c8125fb6',visible:true,height:58,summary:'mean',style:'bars'},{id:'07d3ab9c',visible:true,height:40}]};
+const b64=btoa(JSON.stringify(STATE)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+for(const n of document.querySelectorAll('[data-hash]'))n.value='https://lab.example.org/view#gb='+b64;
+for(const n of document.querySelectorAll('[data-state]'))n.textContent=`{"v":1,"locus":"${STATE.locus}","tracks":[\n`+STATE.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']}';
+
+/* ---------- Drawing (SVG here, canvas in the product) ---------- */
+const D={};
+const ruler=(W,a,b,fmt,skip=0)=>{const sp=b-a,tg=Math.max(2,Math.floor(W/124));let st=1;for(const m of [1,2,5,10,20,50,100,200,500,1e3,2e3,5e3,1e4,2e4,5e4,1e5,2e5,5e5,1e6,2e6,5e6]){st=m;if(sp/m<=tg)break}
+ const x=p=>(p-a)/sp*W,mn=st/(String(st)[0]==='2'?4:5);let o='';
+ for(let p=Math.ceil(a/mn)*mn;p<=b;p+=mn){const X=Math.round(x(p))+.5;o+=ln(X,20,X,24,v('line-strong'))}
+ for(let p=Math.ceil(a/st)*st;p<=b;p+=st){const X=Math.round(x(p))+.5;o+=ln(X,9,X,24,v('control-line'));if(X<W-58&&!(skip&&X+62>W/2-skip&&X<W/2+skip))o+=tx(X+5,17,fmt(p,st))}
+ return o};
+const full=p=>f0(p),mb=p=>p===0?'0':`${p/1e6} Mb`;
+D['ruler-main']=W=>ruler(W,S,E,full,34)+(()=>{const x=p=>(p-S)/(E-S)*W;return rc(x(GN[0].start),0,x(GN[0].end)-x(GN[0].start),2,v('selection'))})();
+D['ruler-plain']=W=>ruler(W,S,E,full);D['ov-plain']=W=>ov(W,S,E);
+D['ruler-base']=W=>ruler(W,B0,B0+NB,full,84);
+D['ruler-wide']=W=>ruler(W,0,5e6,mb);
+/* Overview: the contig as a bar, the view as a lens, and two lines from the lens to the ends of the ruler. */
+const ov=(W,a,b)=>{const x=p=>p/5e6*(W-16)+8,xa=x(a),w=Math.max(x(b)-xa,7),l=Math.max(Math.min(xa-(w===7?3.5:0),W-w-1),1),r=l+w;
+ return `<path d="M${n1(l)} 13.5L0 20V20.5H${W}V20L${n1(r)} 13.5z" fill="${v('accent-soft')}"/><path d="M${n1(l)} 13.5L.5 20M${n1(r)} 13.5L${W-.5} 20" fill="none" stroke="${v('selection')}" stroke-opacity=".45"/>`+
+  rc(8,6,W-16,5,v('line-strong'),'rx="2.5"')+rc(l,3.5,w,10,v('bg'),`stroke="${v('selection')}" stroke-width="1.5" rx="2"`)+rc(l+1.5,6,Math.max(w-3,0),5,v('selection'),'fill-opacity=".35"')};
+D['ov-main']=W=>ov(W,S,E);D['ov-base']=W=>ov(W,B0,B0+NB);D['ov-wide']=W=>ov(W,0,5e6);
+const geneRow=(g,x,cx,yc,W,lab)=>{let o='';const a=cx(g.start),b=cx(g.end),dx=g.strand<0?3:-3;
+  o+=ln(a,yc,b,yc,v('gene'));
+  let ch='';for(let X=a+18;X<b-8;X+=36)ch+=`M${n1(X+dx)} ${yc-3}L${n1(X)} ${yc}L${n1(X+dx)} ${yc+3}`;
+  o+=`<path d="${ch}" fill="none" stroke="${v('gene')}"/>`;
+  for(const [s0,e0,u] of g.ex){if(x(e0)<0||x(s0)>W)continue;const h=u?5:11;o+=rc(cx(s0),yc-h/2,Math.max(cx(e0)-cx(s0),1.5),h,u?v('utr'):v('cds'))}
+  return o};
+D['genes-main']=(W)=>{const x=p=>(p-S)/(E-S)*W,cx=p=>Math.min(Math.max(x(p),0),W),put=[];let o='';
+ for(const g of GN){const yc=24+g.row*18,a=cx(g.start),b=cx(g.end);
+  if(g.sel)o+=rc(a-4,yc-9,b-a+8,18,v('accent-soft'),`rx="3" stroke="${v('selection')}" stroke-width="1.5"`);
+  o+=geneRow(g,x,cx,yc,W);
+  const lw=g.id.length*6.3,pad=g.sel?10:6,ok=(l,r)=>l>=0&&r<=W&&GN.every(h=>h===g||h.row!==g.row||cx(h.end)<l-4||cx(h.start)>r+4)&&put.every(([w,pl,pr])=>w!==g.row||pr<l-4||pl>r+4);
+  if(ok(a-pad-lw,a-pad)){o+=tx(a-pad,yc+4,g.id,'ak-ink','text-anchor="end"');put.push([g.row,a-pad-lw,a-pad])}
+  else if(ok(b+pad,b+pad+lw)){o+=tx(b+pad,yc+4,g.id,'ak-ink');put.push([g.row,b+pad,b+pad+lw])}
+  else if(g.sel)o+=tx(a+4,yc-12,g.id,'ak-ink')}
+ return o};
+D.mini=(W)=>{const g=GN[0],x=p=>(p-g.start)/(g.end-g.start)*(W-2)+1;return geneRow(g,x,x,9,W)};
+const dep=p=>(100+14*Math.sin(p/1300)+9*Math.sin(p/310))*(p>=1216200&&p<1218000?.52:1);
+D['bam-main']=(W,H)=>{const x=p=>(p-S)/(E-S)*W,cx=p=>Math.min(Math.max(x(p),0),W),step=(E-S)/W,r=R(11),cy=42,CH=34;
+ let cp=`M0 ${cy}`;for(let X=0;X<=W;X+=1.5){const d=dep(S+X*step)+r()*8-4;cp+=`L${n1(X)} ${n1(cy-d/140*CH)}`}
+ let o=`<path d="${cp}L${W} ${cy}z" fill="${v('coverage')}" fill-opacity=".3"/><path d="${cp.slice(cp.indexOf('L')).replace('L','M')}" fill="none" stroke="${v('coverage')}" stroke-width="1.25"/>`;
+ for(const q of VR)if(q.k==='snv'){const X=x(q.p),h=dep(q.p)/140*CH;o+=rc(X-1.5,cy-h*q.af,3,h*q.af,BC[q.alt])}
+ o+=ln(0,cy+.5,W,cy+.5,v('line'));
+ const py=48,rh=4,gp=1,nr=Math.floor((H-py-22)/(rh+gp));let fw='',rv='',fe='',re='',mm='';
+ for(let i=0;i<nr;i++){let p=S-150+r()*190;const ry=py+i*(rh+gp);
+  while(p<E){const e=p+150,inDel=e>1216200&&p<1218000;
+   if(!(inDel&&r()<.5)){const a=cx(p),b=cx(e),sg=`M${n1(a)} ${ry}h${n1(b-a)}v${rh}h${n1(a-b)}z`;
+    if(r()<.5){fw+=sg;if(b-a>=12&&e<=E)fe+=`M${n1(b-2)} ${ry}h2v${rh}h-2z`}else{rv+=sg;if(b-a>=12&&p>=S)re+=`M${n1(a)} ${ry}h2v${rh}h-2z`}
+    for(const q of VR){if(q.k==='snv'&&q.p>=p&&q.p<e&&r()<q.af)mm+=rc(x(q.p)-.75,ry,1.5,rh,BC[q.alt]);if(q.k==='ins'&&q.p>=p&&q.p<e&&r()<.5)mm+=rc(x(q.p)-.75,ry-.5,1.5,rh+1,v('insertion'))}
+    if(r()<.035){const q=p+r()*150;if(q>S&&q<E)mm+=rc(x(q)-.5,ry,1,rh,BC['ACGT'[Math.floor(r()*4)]])}}
+   p=e+Math.max(r()*70,step*1.5)}}
+ return o+`<path d="${fw}" fill="${v('strand-fwd')}"/><path d="${rv}" fill="${v('strand-rev')}"/><path d="${fe}" fill="${v('strand-fwd-edge')}"/><path d="${re}" fill="${v('strand-rev-edge')}"/>`+mm};
+const sig=p=>.07+.05*Math.abs(Math.sin(p/97))+Math.exp(-(((p-1221000)/380)**2))+.8*Math.exp(-(((p-1224600)/300)**2))+.32*Math.exp(-(((p-1212800)/260)**2));
+D['sig-main']=(W,H)=>{const r=R(4),step=(E-S)/W,by=H-6,sh=H-24;let d=`M0 ${by}`;
+ for(let X=0;X<=W;X+=2){const q=Math.min(1.25,sig(S+X*step)*(.85+r()*.3));d+=`V${n1(by-q/1.25*sh)}h2`}
+ return `<path d="${d}V${by}z" fill="${v('signal-pos')}"/>`+ln(0,by+.5,W,by+.5,v('line'))};
+D['var-main']=(W,H)=>{const x=p=>(p-S)/(E-S)*W,y=H/2;let o='';
+ for(const q of VR){const X=x(q.p);if(q.k==='sv'){const w=x(q.e)-X;o+=G.sv(X,y,w)+(w>70?tx(X+w/2,y+4,'DEL 1.8 kb','ak-ink','text-anchor="middle"'):'')}else if(q.k==='del')o+=G.del(X-5,y,11);else o+=G[q.k](X,y)}
+ return o};
+D.legend=W=>{const y=10,ks=['snv','mnv','ins','del','sv','bnd'],st=Math.min(64,W/6);return ks.map((k,i)=>{const X=i*st+(k==='sv'?0:k==='del'?4:8);return G[k](X,y)+tx(i*st,33,k.toUpperCase())}).join('')};
+const SEQ=(()=>{const r=R(5),s=Array.from({length:NB},()=>'ACGT'[Math.floor(r()*4)]);s[40]='A';return s})();
+D['seq-base']=(W)=>{const pb=W/NB,lt=pb>=7;const row=(arr,y,op)=>arr.map((b,i)=>lt?tx(i*pb+pb/2,y+13,b,'',`text-anchor="middle" style="fill:${BC[b]};font:${op?400:600} 12px ${v('mono')}"`):rc(i*pb,y+3,Math.max(pb-.5,.6),12,BC[b],op?'opacity=".55"':'')).join('');
+ return row(SEQ,2)+row(SEQ.map(b=>CMP[b]),21,1)};
+D['bam-base']=(W,H)=>{const pb=W/NB,lt=pb>=7,x=i=>i*pb,r=R(9),rd=[];
+ for(let i=0;i<14;i++){const alt=i<6,miss=i===13;const s=-150+41+Math.floor(r()*100);rd.push({row:i,s:miss?47:Math.min(s,38),e:(miss?47:Math.min(s,38))+150,f:r()<.5,alt,del:i===2||i===7||i===8||i===11,ins:i===1||i===4||i===9,err:r()<.3?Math.floor(r()*NB):-1});
+  const q0=rd[rd.length-1];if(!miss&&q0.e<NB-6)rd.push({row:i,s:q0.e+4+Math.floor(r()*8),e:400,f:r()<.5,nc:1})}
+ const cov=Array(NB).fill(0),al=Array(NB).fill(0);
+ for(const q of rd)for(let i=Math.max(q.s,0);i<Math.min(q.e,NB);i++){if(q.del&&(i===57||i===58))continue;cov[i]++;if(i===40&&q.alt)al[i]++}
+ const cb=36;let o='',mm='';
+ cov.forEach((c,i)=>{const h=c/14*28;if(al[i]){const ha=h*al[i]/c;o+=rc(x(i)+.5,cb-h,pb-1,h-ha,v('coverage'),'fill-opacity=".3"')+rc(x(i)+.5,cb-h,pb-1,1.5,v('coverage'))+rc(x(i)+.5,cb-ha,pb-1,ha,BC.G)}else o+=rc(x(i)+.5,cb-h,pb-1,h,v('coverage'),'fill-opacity=".3"')+rc(x(i)+.5,cb-h,pb-1,1.5,v('coverage'))});
+ o+=ln(0,cb+.5,W,cb+.5,v('line'));
+ const y0=44,RH=10,L=(i,ry,b)=>lt?rc(x(i)+.5,ry,pb-1,RH,BC[b])+tx(x(i)+pb/2,ry+RH-1.8,b,'',`text-anchor="middle" style="fill:${v('bg')};font:600 9px ${v('mono')}"`):rc(x(i),ry,Math.max(pb,1.5),RH,BC[b]);
+ for(const q of rd){const ry=y0+q.row*12,a=Math.max(q.s,0),b=Math.min(q.e,NB);if(b<=a)continue;const xa=x(a),xb=x(b),hh=RH/2,pf=q.f&&q.e<=NB,pr=!q.f&&q.s>=0;
+  o+=rc(xa,ry,xb-xa,RH,q.f?v('strand-fwd'):v('strand-rev'))+rc(xa,ry+RH-1.5,xb-xa,1.5,q.f?v('strand-fwd-edge'):v('strand-rev-edge'));
+  if(pf)o+=`<path d="M${n1(xb)} ${ry}l5 ${hh}l-5 ${hh}z" fill="${v('strand-fwd-edge')}"/>`;
+  if(pr)o+=`<path d="M${n1(xa)} ${ry}l-5 ${hh}l5 ${hh}z" fill="${v('strand-rev-edge')}"/>`;
+  const in2=i=>i>=a&&i<b;
+  if(q.alt&&in2(40))mm+=L(40,ry,'G');
+  if(q.err>=0&&q.err!==40&&q.err!==57&&q.err!==58&&q.err!==21&&q.err!==22&&in2(q.err)&&!q.nc){const b2='ACGT'.replace(SEQ[q.err],'')[q.row%3];mm+=L(q.err,ry,b2)}
+  if(q.del&&in2(57)&&in2(58)){mm+=rc(x(57),ry-.5,2*pb,RH+1,v('bg'))+rc(x(57),ry+RH/2-1,2*pb,2,v('deletion'));if(lt)mm+=rc(x(58)-5,ry,10,RH,v('bg'))+tx(x(58),ry+RH-1,'2','ak-ink','text-anchor="middle"')}
+  if(q.ins&&in2(21)&&in2(22))mm+=rc(x(22)-1,ry-1,2,RH+2,v('insertion'))+rc(x(22)-3.5,ry-1,7,2,v('insertion'))+rc(x(22)-3.5,ry+RH-1,7,2,v('insertion'))}
+ return o+mm};
+D['var-base']=(W,H)=>{const pb=W/NB;return rc(40*pb+.5,H/2-7,Math.max(pb-1,3),14,v('var-snv'))+tx(41*pb+6,H/2+4,'SNV, A to G','ak-ink')};
+D['genes-wide']=(W,H)=>{const r=R(3),cs=Array.from({length:16},()=>[r()*5e6,.3+r(),4e4+r()*2e5]),by=H-6;let d=`M0 ${by}`,t='';
+ for(let X=0;X<=W;X+=3){const p=X/W*5e6;let q=.06+r()*.08;for(const [c,a,w] of cs)q+=a*Math.exp(-(((p-c)/w)**2));const y=n1(by-Math.min(1,q/1.4)*(H-26));d+=`V${y}h3`;t+=`M${X} ${y}h3`}
+ return `<path d="${d}V${by}z" fill="${v('gene')}" fill-opacity=".34"/><path d="${t}" stroke="${v('gene')}" stroke-width="1.5" fill="none"/>`+ln(0,by+.5,W,by+.5,v('line'))};
+D['sig-wide']=(W,H)=>{const r=R(8),by=H-6;let d=`M0 ${by}`;for(let X=0;X<=W;X+=2){const q=.06+r()*.07+(r()<.09?r()*.85:0);d+=`V${n1(by-q*(H-24))}h2`}
+ return `<path d="${d}V${by}z" fill="${v('signal-pos')}"/>`+ln(0,by+.5,W,by+.5,v('line'))};
+D.trunc=(W,H)=>{const r=R(13),by=H-6;let d=`M0 ${by}`;const end=W*.62;for(let X=0;X<=end;X+=3){d+=`V${n1(by-(.25+r()*.7)*(H-16))}h3`}
+ return `<path d="${d}V${by}z" fill="${v('var-snv')}"/>`+rc(end+3,4,W-end-3,H-10,v('panel'))+ln(end+3.5,2,end+3.5,H-4,v('warn'),'stroke-dasharray="3 3"')+ln(0,by+.5,W,by+.5,v('line'))};
+D.rows=(W,H)=>{const r=R(1009),len=24000,x=p=>p/len*W,top=26,rowsN=H-top-22;let cp=`M0 ${top-6}`;
+ for(let X=0;X<=W;X+=2)cp+=`L${X} ${n1(top-6-16*(.86+r()*.14))}`;
+ let fw='',rv='';for(let i=0;i<rowsN;i++){let p=-150+r()*150;while(p<len){const a=Math.max(x(p),0),b=Math.min(x(p+150),W);if(b>a){const sg=`M${n1(a)} ${top+i}h${n1(b-a)}v1h${n1(a-b)}z`;if(r()<.5)fw+=sg;else rv+=sg}p+=150+r()*40}}
+ return `<path d="${cp}L${W} ${top-6}z" fill="${v('coverage')}" fill-opacity=".3"/><path d="${cp.slice(cp.indexOf('L')).replace('L','M')}" fill="none" stroke="${v('coverage')}" stroke-width="1.25"/><path d="${fw}" fill="${v('strand-fwd')}"/><path d="${rv}" fill="${v('strand-rev')}"/>`};
+
+const draw=s=>{const W=s.clientWidth,Hh=s.clientHeight;if(W>0&&D[s.dataset.k])s.innerHTML=D[s.dataset.k](W,Hh)};
+const obs=new ResizeObserver(es=>{for(const e of es){draw(e.target);const b=e.target.closest('.ak-browser'),W=e.target.clientWidth;if(!b||!W)continue;
+ if(e.target.dataset.k==='ruler-main'||e.target.dataset.k==='ruler-plain')for(const n of b.querySelectorAll('[data-bpp]'))n.textContent=(24000/W).toFixed(1)+' bp/px';
+ if(e.target.dataset.k==='ruler-base')for(const n of b.querySelectorAll('[data-ppb]'))n.textContent=(W/80).toFixed(1)+' px/bp';
+ if(e.target.dataset.k==='ruler-wide')for(const n of b.querySelectorAll('[data-bpp5]'))n.textContent=f0(5e6/W)+' bp/px'}});
+for(const s of document.querySelectorAll('svg[data-k]'))obs.observe(s);
+const sz=new ResizeObserver(es=>{for(const e of es){const b=e.target,t=[...b.querySelectorAll('.ak-track')],bw=t[0].querySelector('.ak-body').offsetWidth,W=bw+(t[0].offsetWidth>bw?t[0].offsetWidth-bw:152),Hh=44+t.reduce((a,x)=>a+x.querySelector('.ak-body').offsetHeight+1,0);for(const n of b.querySelectorAll('[data-px]'))n.textContent=`${f0(W*n.dataset.px)} x ${f0(Hh*n.dataset.px)} px`;for(const n of b.querySelectorAll('[data-w3]'))n.textContent=`${f0(W*3)} px wide, ${Math.round(W*3/300*2.54)} cm at 300 dpi`}});
+for(const b of document.querySelectorAll('.ak-browser'))if(b.querySelector('[data-px]'))sz.observe(b);
+
+/* The tall-root frame: what the product sets on the root while a sheet is open, here for a 640 px screen at scroll 0. */
+for(const b of document.querySelectorAll('[data-vp]'))new ResizeObserver(()=>{const h=+b.dataset.vp,H=b.offsetHeight;b.style.setProperty('--ak-vt','0px');b.style.setProperty('--ak-vb',Math.max(H-h,0)+'px');b.style.setProperty('--ak-vh',Math.min(h,H)+'px')}).observe(b);
+
+/* Theme toggle: sets data-theme on the page and on every browser root. */
+for(const b of document.querySelectorAll('.pg-theme button'))b.addEventListener('click',()=>{const t=b.dataset.set;document.documentElement.dataset.theme=t;
+ for(const r of document.querySelectorAll('.ak-browser'))r.dataset.theme=t;
+ for(const o of document.querySelectorAll('.pg-theme button'))o.setAttribute('aria-pressed',o===b)});
+}
+</script>
+</body>
+</html>
