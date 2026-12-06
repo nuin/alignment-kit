@@ -39,13 +39,13 @@ export const kbd=(k:string):HTMLElement=>h('kbd','ak-kbd',undefined,k);
 /** A positive integer with thousands separators. */
 export const num=(n:number):string=>String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g,',');
 export interface Copier{copy(text:string):void;dispose():void}
-/** What a Copy button does. `copy` writes `text` to the clipboard, then calls `shown(true)`, and `shown(false)` 2 s later. Without a clipboard, or when the write is refused, `select` runs and `status` says which keys copy. `dispose` stops the 2 s timer. */
+/** What a Copy button does. `copy` writes `text` to the clipboard, then calls `shown(true)`, and `shown(false)` 2 s later. Without a clipboard, or when the write is refused, `select` runs and `status` says which keys copy. `dispose` stops the 2 s timer and drops a write still pending. */
 export function copier(status:HTMLElement,shown:(on:boolean)=>void,select?:()=>void):Copier{
-  let t:ReturnType<typeof setTimeout>|undefined;
+  let t:ReturnType<typeof setTimeout>|undefined,g=0;
   const stop=()=>{clearTimeout(t);t=undefined;},manual=()=>{if(t!==undefined){stop();shown(false);}select?.();status.textContent='Press Ctrl+C or Cmd+C to copy.';};
-  return {dispose:stop,copy:text=>{
+  return {dispose:()=>{g++;stop();},copy:text=>{
     const c=typeof navigator!=='undefined'?navigator.clipboard:undefined;if(!c){manual();return;}
-    c.writeText(text).then(()=>{stop();shown(true);t=setTimeout(()=>{t=undefined;shown(false);},2000);},manual);
+    const k=++g;c.writeText(text).then(()=>{if(k!==g)return;stop();shown(true);t=setTimeout(()=>{t=undefined;shown(false);},2000);},()=>{if(k===g)manual();});
   }};
 }
 /** Runs `f` before the next paint, or after 16 ms where a host has no animation frames. */

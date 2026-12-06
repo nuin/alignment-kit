@@ -50,7 +50,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
         }
         if(re)rev=true;else fwd=true;
       }
-      if(px>=4){r.hits.push({x:xa,y:yy,w,h:px,key:String(i)});if(o.selected===String(i))sel=[xa,yy,w];}
+      r.hits.push({x:xa,y:yy,w,h:px,key:String(i)});if(o.selected===String(i))sel=[xa,yy,w];
     }
     if(sel)ring(p,sel[0]-3,sel[1]-3,sel[2]+6,px+6,c);
     if(sc)for(let j=0;j<L.clip.read.length;j++){

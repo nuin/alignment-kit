@@ -56,7 +56,7 @@ export class GenomeBrowser{
   constructor(private el:HTMLElement,private config:BrowserConfig,boot:Boot){
     this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=this.asmSeq=boot.ref;this.locals=[...boot.locals];this.theme=config.theme??'auto';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
     // The locus of a link or a state, else `config.locus`, else the whole first contig: a locus this assembly cannot place falls through.
-    const c0=this.asm.contigs[0],at=(t?:string)=>t?parseLocus(t,this.asm):undefined,first=at(boot.locus)??at(config.locus)??{contig:c0.name,start:1,end:Math.max(1,c0.length)};
+    const c0=this.asm.contigs[0],at=(t?:string)=>t?parseLocus(t,this.asm):undefined,first=at(boot.locus)??at(config.state?.locus)??at(config.locus)??{contig:c0.name,start:1,end:Math.max(1,c0.length)};
     this.view=fromLocus(first);
     const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine'});
     this.panels=new Panels(root);

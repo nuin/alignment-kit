@@ -120,6 +120,7 @@ describe('hash',()=>{
     const a=await mk({tracks:[genes]}),s=a.b.getState();history.replaceState(null,'',writeHash({...s,locus:'chrZ:1-100'},''));
     const c=await mk({hash:true,tracks:[genes],locus:'chr1:1001-1500'});expect(c.b.getLocus()).toEqual({contig:'chr1',start:1001,end:1500});
     const d=await mk({hash:true,tracks:[genes]});expect(d.b.getLocus().start).toBe(1);
+    const e=await mk({hash:true,tracks:[genes],state:{...s,locus:'chr1:3001-3500'},locus:'chr1:1001-1500'});expect(e.b.getLocus().start).toBe(3001);
   });
 });
 
@@ -213,6 +214,11 @@ describe('dialogs',()=>{
     const nm=e.querySelector<HTMLInputElement>('input[aria-label="File name"]')!;nm.value='my/fig:1';
     const g2=[...e.querySelectorAll('button')].find(x=>x.textContent==='Export PNG')!;g2.click();await until(()=>dl.names.length===2);
     expect(png).toHaveBeenCalledWith({ratio:2});expect(dl.names[1]).toBe('my_fig_1.png');
+  });
+  it('switching to SVG while a Pixel ratio radio has focus moves focus to the checked Format radio',async()=>{
+    W=514;const {root,btn}=await mk({...five});btn('Export').click();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();
+    radios(d,'Pixel ratio')[2].focus();expect(document.activeElement!.textContent).toBe('3x');radios(d,'Format')[0].click();
+    expect(radios(d,'Pixel ratio')).toHaveLength(0);expect(document.activeElement!.textContent).toBe('SVG');expect(d.contains(document.activeElement)).toBe(true);
   });
   it('Export PNG is disabled while the PNG encodes, so a second click starts no second download',async()=>{
     W=514;const {b,root,btn}=await mk({...five}),dl=saves();btn('Export').click();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();

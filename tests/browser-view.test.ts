@@ -356,6 +356,11 @@ describe('errors',()=>{
     files['a.bam.bai']='reads.bam.bai';const retry=[...row.querySelectorAll('button')].find(x=>x.textContent==='Retry')!;retry.click();
     await until(()=>!t.querySelector('[role=alert]')&&/^BAM, depth/.test(t.querySelector('[data-sub]')!.textContent!));expect(t.getAttribute('aria-label')).toBe('Sample C track');expect(t.querySelector('.ak-body')!.hasAttribute('data-auto')).toBe(false);expect(errs).toHaveLength(1);expect(t.style.getPropertyValue('--h')).toBe('200px');
   });
+  it('copier shows nothing and starts no timer when dispose runs while the write is pending',async()=>{
+    const st=h('p',''),on:boolean[]=[];let done!:()=>void;vi.stubGlobal('navigator',{clipboard:{writeText:()=>new Promise<void>(r=>{done=r;})}});vi.useFakeTimers();
+    try{const cp=copier(st,v=>on.push(v));cp.copy('abc');cp.dispose();done();await vi.advanceTimersByTimeAsync(0);expect(on).toEqual([]);expect(vi.getTimerCount()).toBe(0);}
+    finally{vi.useRealTimers();vi.unstubAllGlobals();}
+  });
   it('copier writes the text, shows the copied state for 2 s, selects without a clipboard and stops on dispose',async()=>{
     const st=h('p',''),on:boolean[]=[],sel=vi.fn(),write=vi.fn(async()=>{});vi.stubGlobal('navigator',{clipboard:{writeText:write}});vi.useFakeTimers();
     try{

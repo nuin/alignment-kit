@@ -225,6 +225,9 @@ describe('alignment',()=>{
     const rows=(n:number)=>{const {p}=draw(aln(Array.from({length:n},(_,i)=>({s:0,e:100,row:i}))),v7,148);return body(p)[0].h;};
     expect([rows(5),rows(15),rows(200)]).toEqual([10,4,1]);
   });
+  it('reads in 1 px rows get hits, so the keyboard reaches them',()=>{
+    const {r}=draw(aln(Array.from({length:200},(_,i)=>({s:0,e:100,row:i}))),v7,148);expect(r.hits.length).toBeGreaterThan(50);expect(r.hits.every(x=>x.h===1)).toBe(true);
+  });
   it('coverage draws a fill in c.coverage at alpha 0.3 and a 1.25 px top line',()=>{
     const {p}=draw(aln([]),v7);
     expect(p.paths.some(q=>q.fill===c.coverage&&q.a===0.3)).toBe(true);expect(p.paths.some(q=>q.stroke===c.coverage&&q.w===1.25&&q.fill===null)).toBe(true);

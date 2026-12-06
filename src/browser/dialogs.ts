@@ -43,7 +43,7 @@ export function exportDialog(hk:ExportHooks):HTMLElement{
   const body=h('div','gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-1',undefined,fmtRow,fileRow,row('Region',hk.locus),row('Size',size),note,status);
   function show():void{
     const png=fmt==='png',r=png?ratio:1;
-    if(!png)ratioRow.remove();else if(!ratioRow.parentNode)fmtRow.after(ratioRow);
+    if(!png){if(ratioRow.contains(document.activeElement))(fmtRow.querySelector('[aria-checked=true]') as HTMLElement|null)?.focus();ratioRow.remove();}else if(!ratioRow.parentNode)fmtRow.after(ratioRow);
     suffix.textContent=png?'.png':'.svg';size.textContent=sizeText(w*r,hh*r);status.textContent='';
     note.textContent=(png?`2x suits slides, 3x suits print. At 3x this figure is ${num(w*3)} x ${num(hh*3)} px. `:'Text stays text. The file opens in a vector editor. ')+what;
     go.replaceChildren(icon('export',14),`Export ${png?'PNG':'SVG'}`);

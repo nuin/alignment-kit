@@ -301,9 +301,9 @@ describe('keyboard and detail panel',()=>{
     expect(t.querySelector('[data-hidden]')!.textContent).toContain('+1 rows hidden');
     t.focus();const said:string[]=[];key(t,'[');for(let i=0;i<4;i++){key(t,'[');}said.push(sr.textContent!);for(let i=0;i<4;i++){key(t,']');said.push(sr.textContent!);}
     expect(said.every(x=>/of 3$/.test(x))).toBe(true);expect(said.some(x=>x.startsWith('SYN4-202'))).toBe(false);expect(said.at(-1)).toContain('SYN5-201');
-    // Reads in 1 px rows have no outline, so none becomes current.
+    // Reads in 1 px rows are drawn with a hit, so the keyboard reaches them (UI spec section 9); rows below the track height are not.
     const r=await mk({tracks:[{...bam,height:60}],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(r.sub('Sample A')));const u=r.track('Sample A'),rs=r.root.querySelector<HTMLElement>('.ak-sr')!;
-    await until(()=>u.querySelector('[data-hidden]'));u.focus();key(u,']');expect(rs.textContent).toBe('');key(u,'Enter');await frame();expect(r.$('.ak-detail')).toBeNull();
+    await until(()=>u.querySelector('[data-hidden]'));u.focus();key(u,']');expect(rs.textContent).toMatch(/, read, chr1:[\d,]+-[\d,]+, item \d+ of \d+$/);key(u,'Enter');await until(()=>r.$('.ak-detail'));
   });
   it('a click on a feature opens its detail and moves nothing else',async()=>{
     const m=await mk(syn),{$,track,b}=m;await ready4(m);const body=track('Genes').querySelector<HTMLElement>('.ak-body')!;
