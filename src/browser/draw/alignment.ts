@@ -91,6 +91,5 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     }
     if(fwd)r.legend.push('fwd');if(rev)r.legend.push('rev');
     for(const k of ['bases','mismatch','insertion','deletion','softclip'] as const)if(used.has(k))r.legend.push(k);
-    if(r.hidden>0&&p.figure){const t=`+${r.hidden} rows hidden`,font2=`11px ${c.font}`;p.rect(4,h-20,p.measure(t,font2)+12,16,c.bg);p.text(t,10,h-8,{fill:c.muted,font:font2});}
   }else if(used.has('bases'))r.legend.push('bases');
 }

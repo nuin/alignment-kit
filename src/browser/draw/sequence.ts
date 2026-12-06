@@ -11,5 +11,5 @@ export function drawSequence(p:Painter,d:SequenceData,v:ViewWindow,_h:number,c:C
     if(letters)p.text(b,x+s/2,y+13,{fill:col,font:`${row?400:600} 12px ${mono}`,align:'center',alpha:a===1?undefined:a});
     else p.rect(x,y+3,Math.max(s-0.5,0.6),12,col,a===1?undefined:a);
   }
-  r.legend.push('bases');
+  r.legend.push('seq');
 }

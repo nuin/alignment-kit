@@ -60,7 +60,7 @@ export function figurePng(f:Figure,ratio:number):Promise<Blob>{
   if(pw>SIDE||ph>SIDE||pw*ph>AREA)return Promise.reject(new RangeError(`A PNG of ${sizeText(pw,ph)} is too large. Use a lower pixel ratio, or SVG.`));
   const cv=document.createElement('canvas');cv.width=pw;cv.height=ph;const ctx=cv.getContext('2d');
   if(!ctx)return Promise.reject(new Error('This browser has no canvas to draw the figure on.'));
-  ctx.scale(ratio,ratio);paintFigure(new CanvasPainter(ctx,true),f);
+  ctx.scale(ratio,ratio);paintFigure(new CanvasPainter(ctx),f);
   return new Promise((ok,no)=>cv.toBlob(b=>b?ok(b):no(new Error('This browser could not encode the PNG.')),'image/png'));
 }
 /** A file name from the field: path separators and characters that file systems refuse become `_`; empty text gives `fallback`. */

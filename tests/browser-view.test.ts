@@ -12,6 +12,8 @@ import {BrowserTrackError,FIX,type ErrorCode} from '../src/formats/errors';
 import {budget,type Budget} from '../src/formats/limits';
 import {bytesText,clampView,pan,scaleText,spanText,toLocus,zoom} from '../src/browser/nav';
 import {h,icon} from '../src/browser/dom';
+import {footer} from '../src/browser/footer';
+import {LIGHT} from '../src/browser/colors';
 import type {TrackData} from '../src/browser/data/types';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),te=new TextEncoder();
@@ -496,6 +498,12 @@ describe('chrome',()=>{
     W=1208;b.setLocus('chr1:1001-1080');await until(()=>$('[data-scale]')!.textContent==='15.1 px/bp');
     b.removeTrack(track('Genes').dataset.id!);await until(()=>!$('.ak-legend [data-key=cds]'));
     const mx=await mk({tracks:[{...bw,summary:'max'}],locus:'chr1:1001-25000'});await until(()=>mx.$('.ak-legend [data-key=signal-pos]'));expect(mx.$('.ak-legend [data-key=signal-pos]')!.textContent).toBe('ATACmax signal');
+  });
+  it('a sequence track lists its bases under its own key, so the mismatch key stays with the reads',async()=>{
+    const f=footer();f.legend([{name:'Sequence',keys:['seq']},{name:'Sample A',keys:['fwd','bases','mismatch']}],LIGHT);
+    const item=(k:string)=>f.el.querySelector(`[data-key=${k}]`)!;
+    expect(item('seq').textContent).toBe('Sequencebases');expect(item('fwd').textContent).toBe('Sample Aforward');expect(item('bases').textContent).toBe('mismatch by base');expect(item('bases').querySelector('b')).toBeNull();
+    const {$}=await mk({locus:'chr1:1001-1200'});await until(()=>$('.ak-legend [data-key=seq]'));expect($('.ak-legend [data-key=seq]')!.textContent).toBe('Sequencebases');expect($('.ak-legend [data-key=bases]')).toBeNull();
   });
   it('destroy removes the root, the listeners and the worker',async()=>{
     const off=vi.spyOn(window,'removeEventListener'),kill=vi.spyOn(BrowserWorker.prototype,'destroy'),{b,el,root}=await mk({tracks:[genes]});

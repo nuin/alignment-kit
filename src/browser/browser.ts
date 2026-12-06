@@ -197,7 +197,7 @@ export class GenomeBrowser{
     const W=this.width();if(!(W>0))return;
     const v=this.view,len=this.length(),win={contig:v.contig,start:v.start,end:v.end,width:W};
     const se=this.sel?.tv.type==='feature'?this.sel.it:undefined;
-    drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,...(se?{selected:[se.start,se.end] as [number,number]}:{})});
+    drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,tag:this.tag.textContent??'',...(se?{selected:[se.start,se.end] as [number,number]}:{})});
     const groups:LegendGroup[]=[];
     for(const t of this.tracks){if(!t.shown)continue;this.update(t,W,len);if(t.legend.length)groups.push({name:t.name,keys:t.legend,unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean'});}
     this.ft.legend(groups,this.colors);

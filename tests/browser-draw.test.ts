@@ -11,7 +11,7 @@ import type {VcfRecord} from '../src/formats/vcf';
 vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
 type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts};
 class Rec implements Painter{
-  calls:Call[]=[];figure=false;
+  calls:Call[]=[];
   rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,w?:number,dash?:number[]){this.calls.push({k:'line',x1,y1,x2,y2,stroke,w,dash});}
   path(pts:number[],stroke:string|null,fill:string|null,a?:number,w?:number){this.calls.push({k:'path',pts,stroke,fill,a,w});}
@@ -81,7 +81,7 @@ describe('sequence',()=>{
     const {p,r}=draw(seq('Ac'),win(0,2,14));
     expect(p.texts.map(t=>t.s)).toEqual(['A','C','T','G']);
     expect(p.texts[0].o).toMatchObject({fill:c.base.A,alpha:undefined});expect(p.texts[1].o.alpha).toBe(0.5);expect(p.texts[2].o.fill).toBe(c.base.T);
-    expect(p.texts[0].o.font).toMatch(/^600 12px/);expect(p.texts[2].o.font).toMatch(/^400 12px/);expect(r.legend).toEqual(['bases']);
+    expect(p.texts[0].o.font).toMatch(/^600 12px/);expect(p.texts[2].o.font).toMatch(/^400 12px/);expect(r.legend).toEqual(['seq']);
   });
 });
 describe('features',()=>{
@@ -169,6 +169,13 @@ describe('signal',()=>{
     const line=draw(sd([1,2,3]),win(0,3,30),60,{style:'line'}).p;expect(line.paths).toHaveLength(1);expect(line.paths[0]).toMatchObject({stroke:c.signal.pos,fill:null,w:1.5});
     const pts=draw(sd([1,2,3]),win(0,3,30),60,{style:'points'}).p;expect(pts.rects.filter(q=>q.w===2&&q.h===2)).toHaveLength(3);
   });
+  it('an all-negative window keeps 0 at the top of the range, and bars hang from it',()=>{
+    const {p}=draw(sd([-3,-2,-1]),win(0,3,30),60);expect(p.texts[0].s).toBe('-3 to 0');
+    expect(p.lines.find(l=>l.stroke===c.line)!.y1).toBe(18.5);
+    const ys=p.paths[0].pts.filter((_,i)=>i%2===1);expect(p.paths[0].fill).toBe(c.signal.neg);expect(Math.min(...ys)).toBe(18);expect(ys).toContain(30);expect(Math.max(...ys)).toBe(54);
+    // Small positive values get their own top, and a flat zero window gets 0 to 1.
+    expect(draw(sd([0.2,0.5]),win(0,2,20),60).p.texts[0].s).toBe('0 to 0.5');expect(draw(sd([0,0]),win(0,2,20),60).p.texts[0].s).toBe('0 to 1');
+  });
   it('autoscales to the visible maximum',()=>{
     const {p}=draw(sd([1,2,9,3],0,4),win(0,2,20),60);expect(p.texts[0].s).toBe('0 to 2');
   });
@@ -208,10 +215,10 @@ describe('alignment',()=>{
     const p=one({ins:{read:[0],pos:[10],len:[3]}}).p;expect(p.rects.filter(q=>q.fill===c.insertion)).toHaveLength(3);
     expect(one({ins:{read:[0],pos:[10],len:[3]}},{},win(0,100,700)).r.legend).toContain('insertion');
   });
-  it('returns hidden: N for rows beyond the height and writes it into an SVG',()=>{
+  it('returns hidden: N for rows beyond the height and draws no pill, on screen or in an SVG',()=>{
     const reads=Array.from({length:200},(_,i)=>({s:0,e:100,row:i})),d=aln(reads),vw=win(0,100,700);
     const r=drawTrack(new Rec(),d,vw,100,{},c);expect(r.hidden).toBe(200-46);
-    const s=new SvgPainter(700,100);drawTrack(s,d,vw,100,{},c);expect(s.toString()).toContain('+154 rows hidden');
+    const s=new SvgPainter(700,100);expect(drawTrack(s,d,vw,100,{},c).hidden).toBe(154);expect(s.toString()).not.toContain('rows hidden');
     const q=new Rec();drawTrack(q,d,vw,100,{},c);expect(q.texts.some(t=>/rows hidden/.test(t.s))).toBe(false);
   });
   it('picks 10, 4 then 1 px rows',()=>{
@@ -282,6 +289,12 @@ describe('ruler',()=>{
     const ln=p.paths.filter(q=>q.a===0.45);expect(ln).toHaveLength(2);expect(ln[0].pts.slice(2)).toEqual([0.5,20]);expect(ln[1].pts.slice(2)).toEqual([999.5,20]);
     expect(p.paths.some(q=>q.fill===c.accentSoft)).toBe(true);
   });
+  it('leaves out a tick label under the center tag and keeps the rest',()=>{
+    // 5,200 sits 40 px left of the center: its label runs into the tag 5,251.
+    const v=win(4750,5750,800),a=new Rec(),b=new Rec();drawRuler(a,v,44,c,{contigLength:1e4});drawRuler(b,v,44,c,{contigLength:1e4,tag:'5,251'});
+    const half=b.measure('5,251')/2+10,clear=(t:{s:string;x:number})=>t.x>400+half||t.x+b.measure(t.s)<400-half,under=a.texts.filter(t=>!clear(t));
+    expect(under.map(t=>t.s)).toEqual(['5200 bp']);expect(b.texts.map(t=>t.s)).toEqual(a.texts.filter(clear).map(t=>t.s));expect(b.texts.length).toBeGreaterThan(2);
+  });
   it('draws the extent bar of a selected feature',()=>{
     const p=new Rec();drawRuler(p,win(0,1000,1000),44,c,{contigLength:5000,selected:[100,200]});
     expect(p.rects.find(r=>r.fill===c.selection&&r.h===2)).toMatchObject({x:100,y:20,w:100});
@@ -289,7 +302,7 @@ describe('ruler',()=>{
 });
 describe('legend glyphs and colors',()=>{
   it('drawGlyph draws every key',()=>{
-    for(const k of ['cds','utr','density','fwd','rev','bases','mismatch','insertion','deletion','softclip','signal-pos','signal-neg','snv','mnv','ins','del','sv','bnd'] as const){const p=new Rec();drawGlyph(p,k,0,8,c);expect(p.calls.length).toBeGreaterThan(0);}
+    for(const k of ['cds','utr','density','fwd','rev','seq','bases','mismatch','insertion','deletion','softclip','signal-pos','signal-neg','snv','mnv','ins','del','sv','bnd'] as const){const p=new Rec();drawGlyph(p,k,0,8,c);expect(p.calls.length).toBeGreaterThan(0);}
   });
   it('readColors falls back to the light values',()=>{const e=document.createElement('div');document.body.append(e);expect(readColors(e)).toEqual(c);expect(readColors(e).base.A).toBe('#098474');});
   it('readColors reads a host override',()=>{

@@ -8,7 +8,7 @@ import {drawSignal} from './draw/signal';
 import {drawVariants,variantGlyph} from './draw/variant';
 /** `alpha` is 1 when absent. `font` is a CSS font shorthand: `600 12px family`. */
 export interface TextOpts{fill:string;font?:string;align?:CanvasTextAlign;alpha?:number}
-/** Drawing target of the track code: a canvas, or an SVG document for export. `figure` is set on a standalone document, which has no DOM beside it, so it also gets the notes the view shows as DOM. @public */
+/** Drawing target of the track code: a canvas, or an SVG document for export. */
 export interface Painter{
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number):void;
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]):void;
@@ -17,18 +17,16 @@ export interface Painter{
   text(s:string,x:number,y:number,o:TextOpts):void;
   clip(x:number,y:number,w:number,h:number,fn:()=>void):void;
   measure(s:string,font:string):number;
-  readonly figure?:boolean;
 }
 /** A window in CSS pixels: `start` and `end` are 0-based half-open positions on `contig`, `width` the pixels they span. */
 export interface ViewWindow{contig:string;start:number;end:number;width:number}
 /** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. */
 export interface Hit{x:number;y:number;w:number;h:number;key:string}
-export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
+export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'seq'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
 export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[]}
 export type DrawOpts=TrackConfig&{selected?:string};
 export class CanvasPainter implements Painter{
-  /** `figure` marks a drawing for export, which gets the notes the view shows as DOM. */
-  constructor(readonly ctx:CanvasRenderingContext2D,readonly figure=false){}
+  constructor(readonly ctx:CanvasRenderingContext2D){}
   private a(alpha:number|undefined,fn:()=>void){const c=this.ctx,o=c.globalAlpha;if(alpha!==undefined&&alpha!==1)c.globalAlpha=o*alpha;fn();c.globalAlpha=o;}
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number){this.a(alpha,()=>{this.ctx.fillStyle=fill;this.ctx.fillRect(x,y,w,h);});}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,width=1,dash?:number[]){const c=this.ctx;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.strokeStyle=stroke;c.lineWidth=width;if(dash)c.setLineDash(dash);c.stroke();if(dash)c.setLineDash([]);}
@@ -45,7 +43,7 @@ const f=(n:number)=>String(+n.toFixed(2)),ANCHOR:Record<string,string>={left:'st
 let mctx:CanvasRenderingContext2D|null|undefined;
 /** SVG document back end. Colors and the font family are written as given: pass resolved values, never `var()`. */
 export class SvgPainter implements Painter{
-  readonly figure=true;private o:string[]=[];private n=0;
+  private o:string[]=[];private n=0;
   constructor(readonly w:number,readonly h:number){}
   private at(fill:string|null,alpha?:number,a='fill'){return `${a}="${fill?esc(fill):'none'}"${alpha!==undefined&&alpha!==1?` ${a}-opacity="${f(alpha)}"`:''}`;}
   group(x:number,y:number,fn:()=>void,tag?:string){this.o.push(`<g transform="translate(${f(x)} ${f(y)})"${tag===undefined?'':` data-part="${esc(tag)}"`}>`);fn();this.o.push('</g>');}
@@ -88,7 +86,7 @@ export function drawGlyph(p:Painter,key:LegendKey,x:number,y:number,c:Colors):vo
   else if(key==='density'){sw(c.gene,0.34);p.rect(x,y-5,10,1.5,c.gene);}
   else if(key==='fwd'){p.rect(x,y-4,11,8,c.strand.fwd);p.path([x+11,y-4,x+16,y,x+11,y+4],null,c.strand.fwdEdge);}
   else if(key==='rev'){p.rect(x+5,y-4,11,8,c.strand.rev);p.path([x+5,y-4,x,y,x+5,y+4],null,c.strand.revEdge);}
-  else if(key==='bases')(['A','C','G','T'] as const).forEach((b,i)=>p.rect(x+i*5,y-4,4,8,c.base[b]));
+  else if(key==='seq'||key==='bases')(['A','C','G','T'] as const).forEach((b,i)=>p.rect(x+i*5,y-4,4,8,c.base[b]));
   else if(key==='mismatch')p.rect(x+3,y-4,3,8,c.mismatch);
   else if(key==='insertion'){p.rect(x+4,y-5,2,10,c.insertion);p.rect(x+1,y-5,8,2,c.insertion);p.rect(x+1,y+3,8,2,c.insertion);}
   else if(key==='deletion')p.rect(x,y-1,12,2,c.deletion);

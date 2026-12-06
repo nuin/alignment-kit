@@ -2,12 +2,12 @@ import type {Colors} from '../colors';
 import type {SignalData} from '../data/types';
 import type {Drawn,DrawOpts,Painter,ViewWindow} from '../painter';
 import {scaleLabel} from './util';
-/** Bars, line or points of one value per pixel. The range is `min` and `max` when set, else 0 or the lowest value up to the highest value in view. */
+/** Bars, line or points of one value per pixel. The range is `min` and `max` when set, else 0 or the lowest value in view up to 0 or the highest, so 0 is always in an automatic range; a range with no height gets 1 on top. */
 export function drawSignal(p:Painter,d:SignalData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,r:Drawn):void{
   const n=d.values.length,s=v.width/(v.end-v.start),x0=(d.start-v.start)*s,sx=(d.end-d.start)*s/Math.max(n,1),vals=d.values;if(!n)return;
   let lo=Infinity,hi=-Infinity;
   for(let i=0;i<n;i++){const y=vals[i],x=x0+i*sx;if(y!==y||x+sx<0||x>=v.width)continue;if(y<lo)lo=y;if(y>hi)hi=y;}
-  const mn=o.min??Math.min(0,lo===Infinity?0:lo),mx=o.max??Math.max(mn+1,hi===-Infinity?0:hi),pt=h>=40?18:2,ph=Math.max(h-pt-6,1),span=mx>mn?mx-mn:1;
+  const mn=o.min??Math.min(0,lo===Infinity?0:lo),top=o.max??Math.max(0,hi===-Infinity?0:hi),mx=o.max===undefined&&top<=mn?mn+1:top,pt=h>=40?18:2,ph=Math.max(h-pt-6,1),span=mx>mn?mx-mn:1;
   const yv=(y:number)=>pt+(mx-Math.min(Math.max(y,mn),mx))/span*ph,z=yv(0),pos=c.signal.pos,neg=c.signal.neg,col=o.color??pos,style=o.style??'bars';
   if(mn<0)p.line(0,z+0.5,v.width,z+0.5,c.line);
   let usePos=false,useNeg=false;

@@ -2,8 +2,8 @@ import type {Colors} from '../colors';
 import type {Painter,ViewWindow} from '../painter';
 import {ticks,tickLabel,tickStep} from '../../synteny/axis';
 import {rrect} from './util';
-/** The overview (top `h`-24 px) and the ruler (bottom 24 px). `h` is 44. Without `contigLength` the overview is left out. `selected` is a feature extent as 0-based positions. */
-export function drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors,o?:{contigLength:number;selected?:[number,number]}):void{
+/** The overview (top `h`-24 px) and the ruler (bottom 24 px). `h` is 44. Without `contigLength` the overview is left out. `selected` is a feature extent as 0-based positions. `tag` is the text of the center tag the view lays over the middle of the ruler; a tick label under it is left out. */
+export function drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors,o?:{contigLength:number;selected?:[number,number];tag?:string}):void{
   const W=v.width,oy=h-24,sp=v.end-v.start,x=(q:number)=>(q-v.start)/sp*W;if(!(sp>0)||!(W>0))return;
   if(o&&o.contigLength>0){
     const X=(q:number)=>q/o.contigLength*(W-16)+8,xa=X(v.start),w=Math.max(X(v.end)-xa,7),l=Math.max(Math.min(xa-(w===7?3.5:0),W-w-1),1),r=l+w;
@@ -11,8 +11,11 @@ export function drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors,o?:{contigLen
     p.path([l,13.5,0.5,oy],c.selection,null,0.45,1);p.path([r,13.5,W-0.5,oy],c.selection,null,0.45,1);
     p.rect(8,6,W-16,5,c.lineStrong);p.path(rrect(l,3.5,w,10,2),c.selection,c.bg,1,1.5);p.rect(l+1.5,6,Math.max(w-3,0),5,c.selection,0.35);
   }
-  const t=ticks(v.start,v.end,Math.max(2,Math.floor(W/124))),st=tickStep(t),mn=st/(String(st)[0]==='2'?4:5),font=`11px ${c.font}`;
+  const t=ticks(v.start,v.end,Math.max(2,Math.floor(W/124))),st=tickStep(t),mn=st/(String(st)[0]==='2'?4:5),font=`11px ${c.font}`,gap=o?.tag?p.measure(o.tag,font)/2+10:undefined;
   if(t.length>1&&mn>0)for(let q=Math.ceil(v.start/mn)*mn,z=0;q<=v.end&&z<400;q+=mn,z++){const X=Math.round(x(q))+0.5;p.line(X,oy+20,X,oy+24,c.lineStrong);}
-  for(const q of t){const X=Math.round(x(q))+0.5;p.line(X,oy+9,X,oy+24,c.controlLine);if(X<W-58)p.text(tickLabel(q,st),X+5,oy+17,{fill:c.muted,font});}
+  for(const q of t){
+    const X=Math.round(x(q))+0.5,s=tickLabel(q,st);p.line(X,oy+9,X,oy+24,c.controlLine);
+    if(X<W-58&&(gap===undefined||X+5>W/2+gap||X+5+p.measure(s,font)<W/2-gap))p.text(s,X+5,oy+17,{fill:c.muted,font});
+  }
   if(o?.selected){const a=x(o.selected[0]);p.rect(a,oy,Math.max(x(o.selected[1])-a,2),2,c.selection);}
 }
