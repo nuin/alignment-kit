@@ -293,7 +293,7 @@ export class GenomeBrowser{
   removeTrack(id:string):void{
     const i=this.tracks.findIndex(t=>t.id===id);if(i<0)return;const [tv]=this.tracks.splice(i,1);
     this.drop(tv);if(this.menuFor===tv)this.panels.close('menu');
-    tv.job++;tv.el.remove();this.worker.close(id);this.taken.delete(id);
+    tv.job++;tv.dispose();tv.el.remove();this.worker.close(id);this.taken.delete(id);
     if(id===this.ref){this.ref=undefined;this.worker.assembly({aliases:this.asm.aliases});}
     this.chrome();this.refresh();this.state();
   }
@@ -417,7 +417,7 @@ export class GenomeBrowser{
       }
     });
     this.dctx={tv,f};d.loading(f);
-    if(!this.panels.has('detail'))this.panels.show('detail',d.el,undefined,false,{mount:this.row,sticky:true,quiet:!focus,onClose:()=>{this.dctx=undefined;this.dseq++;}});
+    if(!this.panels.has('detail'))this.panels.show('detail',d.el,undefined,false,{mount:this.row,sticky:true,quiet:!focus,onClose:()=>{this.dctx=undefined;this.dseq++;d.dispose();}});
     else if(focus)d.el.querySelector<HTMLElement>('button')?.focus();
     const n=++this.dseq;
     this.worker.detail(tv.id,it.di).then(res=>{if(this.dead||n!==this.dseq)return;d.fill(f,res);this.emit('select',{trackId:tv.id,item:res});},e=>{if(this.dead||n!==this.dseq||isAbort(e))return;d.message((e as Error)?.message||String(e));});
@@ -499,7 +499,7 @@ export class GenomeBrowser{
     let s=this.subs.get(type);if(!s)this.subs.set(type,s=new Set());s.add(fn as Fn);return ()=>{s.delete(fn as Fn);};
   }
   destroy():void{
-    if(this.dead)return;clearTimeout(this.hashTimer);clearTimeout(this.moved);this.panels.destroy();this.dead=true;for(const f of this.off)f();this.off=[];this.subs.clear();this.worker.destroy();this.root.remove();
+    if(this.dead)return;clearTimeout(this.hashTimer);clearTimeout(this.moved);this.panels.destroy();for(const t of this.tracks)t.dispose();this.detail?.dispose();this.dead=true;for(const f of this.off)f();this.off=[];this.subs.clear();this.worker.destroy();this.root.remove();
   }
 }
 /**

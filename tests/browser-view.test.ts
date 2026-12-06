@@ -11,7 +11,7 @@ import {TrackHost} from '../src/browser/host';
 import {BrowserTrackError,FIX,type ErrorCode} from '../src/formats/errors';
 import {budget,type Budget} from '../src/formats/limits';
 import {bytesText,clampView,pan,scaleText,spanText,toLocus,zoom} from '../src/browser/nav';
-import {h,icon} from '../src/browser/dom';
+import {copier,h,icon} from '../src/browser/dom';
 import {footer} from '../src/browser/footer';
 import {LIGHT} from '../src/browser/colors';
 import type {TrackData} from '../src/browser/data/types';
@@ -355,6 +355,28 @@ describe('errors',()=>{
     // Retry opens the track again and fetches.
     files['a.bam.bai']='reads.bam.bai';const retry=[...row.querySelectorAll('button')].find(x=>x.textContent==='Retry')!;retry.click();
     await until(()=>!t.querySelector('[role=alert]')&&/^BAM, depth/.test(t.querySelector('[data-sub]')!.textContent!));expect(t.getAttribute('aria-label')).toBe('Sample C track');expect(t.querySelector('.ak-body')!.hasAttribute('data-auto')).toBe(false);expect(errs).toHaveLength(1);expect(t.style.getPropertyValue('--h')).toBe('200px');
+  });
+  it('copier writes the text, shows the copied state for 2 s, selects without a clipboard and stops on dispose',async()=>{
+    const st=h('p',''),on:boolean[]=[],sel=vi.fn(),write=vi.fn(async()=>{});vi.stubGlobal('navigator',{clipboard:{writeText:write}});vi.useFakeTimers();
+    try{
+      const cp=copier(st,v=>on.push(v),sel);cp.copy('abc');await vi.advanceTimersByTimeAsync(0);expect(write).toHaveBeenCalledWith('abc');expect(on).toEqual([true]);
+      await vi.advanceTimersByTimeAsync(2000);expect(on).toEqual([true,false]);
+      cp.copy('abc');await vi.advanceTimersByTimeAsync(0);const n=vi.getTimerCount();cp.dispose();expect(vi.getTimerCount()).toBe(n-1);await vi.advanceTimersByTimeAsync(3000);expect(on).toEqual([true,false,true]);
+      // A refused write while Copied shows ends the copied state first.
+      cp.copy('abc');await vi.advanceTimersByTimeAsync(0);write.mockRejectedValueOnce(new Error('denied'));cp.copy('abc');await vi.advanceTimersByTimeAsync(0);
+      expect(on).toEqual([true,false,true,true,false]);expect(sel).toHaveBeenCalledOnce();expect(st.textContent).toBe('Press Ctrl+C or Cmd+C to copy.');
+      vi.stubGlobal('navigator',{});cp.copy('abc');expect(sel).toHaveBeenCalledTimes(2);
+    }finally{vi.useRealTimers();}
+  });
+  it('the Copy command timer stops when its track is removed or the browser is destroyed',async()=>{
+    const u=H+'x.bam';failOpen('T',()=>new BrowserTrackError('redirect','m',FIX.redirect(u)));const write=vi.fn(async()=>{});vi.stubGlobal('navigator',{clipboard:{writeText:write}});
+    const {b,track}=await mk(),add=async()=>{const id=await b.addTrack({url:u,name:'T',format:'bam'}),c=track('T').querySelector<HTMLElement>('button[aria-label="Copy command"]')!;await frame();return {id,c};};
+    let {id,c}=await add();vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+    try{
+      c.click();await vi.advanceTimersByTimeAsync(0);expect(c.textContent).toBe('Copied');let n=vi.getTimerCount();b.removeTrack(id);expect(vi.getTimerCount()).toBe(n-1);
+      vi.useRealTimers();({id,c}=await add());vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+      c.click();await vi.advanceTimersByTimeAsync(0);expect(c.textContent).toBe('Copied');n=vi.getTimerCount();b.destroy();expect(vi.getTimerCount()).toBe(n-1);
+    }finally{vi.useRealTimers();}
   });
   it('Left, Right and a horizontal wheel over a command box scroll the box',async()=>{
     const u=H+'long.bam?X-Amz-Signature='+'a'.repeat(300);failOpen('T',()=>new BrowserTrackError('http','m',FIX.http(u)));

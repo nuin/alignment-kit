@@ -1,7 +1,7 @@
 import type {BedRecord} from '../formats/bed';
 import type {Feature} from '../formats/gff';
 import type {VcfRecord} from '../formats/vcf';
-import {h,icon,num} from './dom';
+import {copier,h,icon,num} from './dom';
 type Res=Record<string,unknown>;
 type Fe=Feature|BedRecord;
 /** What the panel needs of the item and the page around it. `contig` is the assembly's name for the item's contig; `file` the name of the track's file. */
@@ -31,20 +31,17 @@ export class DetailPanel{
   private title=h('div','gb:semibold gb:text-lg gb:truncate',{role:'heading','aria-level':2});private subtitle=h('p','gb:text-muted');
   private glyph=h('div','gb:relative gb:h-[18px]');private body=h('div','gb:px-3 gb:py-2.5 gb:overflow-auto gb:min-h-0 gb:flex gb:flex-col gb:gap-3',{tabindex:0,role:'group'});
   private zoom=h('button','ak-btn',{type:'button','data-variant':'outline'});private copy=h('button','ak-btn',{type:'button','data-variant':'outline'},icon('copy',14),'Copy location');
-  private status=h('p','gb:text-xs gb:text-muted',{role:'status'});private locus='';private timer?:ReturnType<typeof setTimeout>;
+  private status=h('p','gb:text-xs gb:text-muted',{role:'status'});private locus='';private cp=copier(this.status,on=>{this.status.textContent=on?'Copied':'';});
   constructor(private hk:DetailHooks){
     const x=h('button','ak-btn gb:-mr-1',{type:'button','data-icon':true,'aria-label':'Close detail'},icon('x',14));x.addEventListener('click',()=>hk.close());
-    this.zoom.addEventListener('click',()=>hk.zoom());this.copy.addEventListener('click',()=>this.write());
+    this.zoom.addEventListener('click',()=>hk.zoom());this.copy.addEventListener('click',()=>this.cp.copy(this.locus));
     this.el=h('aside','ak-detail',{'aria-label':'Detail'},h('span','ak-grab'),
       h('div','gb:flex gb:flex-col gb:gap-2 gb:px-3 gb:pt-2.5 gb:pb-3 gb:bd-b',undefined,
         h('div','gb:flex gb:items-start gb:gap-2',undefined,h('div','gb:flex-1 gb:min-w-0',undefined,this.title,this.subtitle),x),this.glyph,
         h('div','gb:flex gb:gap-1.5',undefined,this.zoom,this.copy),this.status),this.body);
   }
-  private write():void{
-    const c=typeof navigator!=='undefined'?navigator.clipboard:undefined,done=(t:string)=>{this.status.textContent=t;clearTimeout(this.timer);if(t==='Copied')this.timer=setTimeout(()=>{this.status.textContent='';},2000);};
-    if(!c){done('Press Ctrl+C or Cmd+C to copy.');return;}
-    c.writeText(this.locus).then(()=>done('Copied'),()=>done('Press Ctrl+C or Cmd+C to copy.'));
-  }
+  /** Stops the timer of Copy location. */
+  dispose():void{this.cp.dispose();}
   /** Shows the name of the item at once and clears the rest, until the file text arrives. */
   loading(f:DetailFor):void{
     this.begin(f);this.subtitle.textContent=f.kind;this.body.replaceChildren(h('p','gb:text-muted',undefined,'Loading'));

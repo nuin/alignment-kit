@@ -1,4 +1,4 @@
-import {h,icon,kbd,num} from './dom';
+import {copier,h,icon,kbd,num,type Copier} from './dom';
 import {cleanName,download,sizeText} from './export';
 import {seg} from './menu';
 import {stateText} from './session';
@@ -67,7 +67,7 @@ export interface ShareHooks{
 }
 /** The share panel of UI spec section 4: the link and what it holds, the decoded state, and the session file. A popover, not modal. */
 export function sharePanel(hk:ShareHooks):{el:HTMLElement;dispose():void}{
-  let timer:ReturnType<typeof setTimeout>|undefined;
+  let cp:Copier|undefined;
   const li=(on:boolean,t:string)=>h('li','gb:flex gb:gap-1.5',undefined,h('span',on?'gb:text-accent':'gb:text-muted',undefined,icon(on?'check':'x',14)),h('span','',undefined,t));
   const list=(t:string,on:boolean,items:string[])=>h('div','',undefined,h('p','gb:semibold gb:pb-1',undefined,t),h('ul','gb:flex gb:flex-col gb:gap-1',undefined,...items.map(x=>li(on,x))));
   const kids:HTMLElement[]=[];
@@ -75,14 +75,8 @@ export function sharePanel(hk:ShareHooks):{el:HTMLElement;dispose():void}{
   else{
     const link=h('input','gb:font-mono gb:text-xs',{readonly:true,'aria-label':'Link to this view',value:hk.link,spellcheck:'false'}) as HTMLInputElement;
     const label=h('span','',undefined,'Copy link'),ic=h('span','gb:inline-flex',undefined,icon('copy',14)),copy=h('button','ak-btn',{type:'button','data-variant':'primary'},ic,label),status=h('p','gb:text-xs gb:text-muted',{role:'status'});
-    copy.addEventListener('click',()=>{
-      const c=typeof navigator!=='undefined'?navigator.clipboard:undefined,manual=()=>{link.focus();link.select();status.textContent='Press Ctrl+C or Cmd+C to copy.';};
-      if(!c){manual();return;}
-      c.writeText(link.value).then(()=>{
-        label.textContent=status.textContent='Copied';status.textContent='The link is on the clipboard.';ic.replaceChildren(icon('check',14));
-        clearTimeout(timer);timer=setTimeout(()=>{label.textContent='Copy link';status.textContent='';ic.replaceChildren(icon('copy',14));},2000);
-      },manual);
-    });
+    const c=cp=copier(status,on=>{label.textContent=on?'Copied':'Copy link';status.textContent=on?'The link is on the clipboard.':'';ic.replaceChildren(icon(on?'check':'copy',14));},()=>{link.focus();link.select();});
+    copy.addEventListener('click',()=>c.copy(link.value));
     kids.push(h('div','gb:flex gb:gap-1.5',undefined,h('label','ak-field gb:flex-1',undefined,link),copy),status,
       h('div','gb:grid gb:grid-cols-2 gb:gap-3',undefined,list('In the link',true,['The locus','The ID of every track, shown or hidden, in order','Height and display options']),list('Never in the link',false,['Track URLs','File names','Sample names'])),
       h('div','',undefined,h('p','gb:text-muted gb:pb-1',undefined,'The part after ',h('code','',undefined,'#gb='),', decoded'),
@@ -95,5 +89,5 @@ export function sharePanel(hk:ShareHooks):{el:HTMLElement;dispose():void}{
     h('div','gb:px-3 gb:py-2.5 gb:bd-t gb:flex gb:flex-col gb:gap-1.5',undefined,
       h('div','gb:flex gb:items-center gb:gap-2',undefined,h('span','gb:flex-1 gb:flex gb:items-center gb:gap-2',undefined,'Session file',h('span','ak-chip',{'data-tone':'warn'},'contains URLs')),save),
       h('p','gb:text-xs gb:text-muted',undefined,'The file lists every track URL. Local files are listed by name and must be reopened.')));
-  return {el,dispose:()=>clearTimeout(timer)};
+  return {el,dispose:()=>cp?.dispose()};
 }

@@ -2,7 +2,7 @@ import {prepareCanvas} from '../canvas';
 import type {BrowserTrackError,ErrorCode} from '../formats/errors';
 import type {Colors} from './colors';
 import type {TrackData} from './data/types';
-import {h,icon,num} from './dom';
+import {copier,h,icon,num,type Copier} from './dom';
 import type {TrackInfo} from './host';
 import {bytesText} from './nav';
 import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
@@ -61,7 +61,7 @@ export class TrackView{
   /** The data of the last drawing, for the export figure; absent when the track drew a message or nothing. */
   last?:TrackData;
   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
-  private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';
+  private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';private cp?:Copier;
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks){
     this.options={...options};this.type=t?.type;this.height=clamp(options.height??(t?HEIGHT[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
@@ -152,11 +152,8 @@ export class TrackView{
       const code=h('code','',{tabindex:0}),label=h('span','gb:@max-narrow:hidden',undefined,'Copy'),copy=h('button','ak-btn gb:text-muted',{type:'button','data-size':'sm','aria-label':'Copy command'},icon('copy',12),label);
       cmd.split('\n').forEach((l,i)=>{if(i)code.append('\n');l.split(' ').forEach((w,j)=>{if(j)code.append(' ');code.append(h('span','',undefined,w));});});
       // `Copied` shows once the write settles; without a clipboard, or when the write is refused, the command is selected for the keyboard.
-      const manual=()=>{getSelection?.()?.selectAllChildren(code);status.textContent='Press Ctrl+C or Cmd+C to copy.';};
-      copy.addEventListener('click',()=>{
-        const c=typeof navigator!=='undefined'?navigator.clipboard:undefined;if(!c){manual();return;}
-        c.writeText(cmd).then(()=>{label.textContent=status.textContent='Copied';setTimeout(()=>{label.textContent='Copy';status.textContent='';},2000);},manual);
-      });
+      const cp=this.cp=copier(status,on=>{label.textContent=on?'Copied':'Copy';status.textContent=on?'Copied':'';},()=>getSelection?.()?.selectAllChildren(code));
+      copy.addEventListener('click',()=>cp.copy(cmd));
       acts.push(h('div','ak-cmd gb:flex-1',undefined,code,copy));
     }
     if(this.t){const r=h('button','ak-btn gb:@max-narrow:self-start',{type:'button','data-variant':'outline','data-size':'sm'},icon('retry',12),'Retry');r.addEventListener('click',()=>this.hk.retry(this));acts.push(r);}
@@ -170,8 +167,10 @@ export class TrackView{
     this.canvas.hidden=true;this.el.style.setProperty('--h','80px');this.body.setAttribute('data-auto','');this.body.append(this.alert);
     this.el.setAttribute('aria-label',`${this.name} track, error ${e.code}`);this.setSub();
   }
+  /** Stops the timer of the error row's Copy button. */
+  dispose():void{this.cp?.dispose();this.cp=undefined;}
   clearError():void{
-    if(!this.err)return;this.err=this.errFor=undefined;this.alert?.remove();this.alert=undefined;this.canvas.hidden=false;this.el.style.setProperty('--h',this.height+'px');this.body.removeAttribute('data-auto');
+    this.dispose();if(!this.err)return;this.err=this.errFor=undefined;this.alert?.remove();this.alert=undefined;this.canvas.hidden=false;this.el.style.setProperty('--h',this.height+'px');this.body.removeAttribute('data-auto');
     this.el.setAttribute('aria-label',`${this.name} track`);this.setSub();
   }
   /** Draws `d` for the window `v`, or clears the canvas without data, and keeps the legend keys and the hidden row count of the drawing. */
