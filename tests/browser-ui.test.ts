@@ -274,6 +274,14 @@ describe('keyboard and detail panel',()=>{
     // Esc closes the panel and focus returns to the track; a second Esc clears the current item.
     key(document.activeElement!,'Escape');expect($('.ak-detail')).toBeNull();expect(document.activeElement).toBe(t);key(t,'Escape');key(t,']');expect(sr.textContent).toContain('item 1 of 4');
   });
+  it('the locus box and setLocus take the name or ID of a feature a shown track holds',async()=>{
+    const m=await mk(syn),{b,$,track}=m;await ready4(m);const input=$<HTMLInputElement>('input[aria-label="Locus or feature name"]')!;
+    input.focus();input.value='syn4-201';key(input,'Enter');expect(b.getLocus()).toEqual({contig:'synth1',start:1206501,end:1221000});expect(input.hasAttribute('aria-invalid')).toBe(false);
+    input.focus();input.value='SYN9-201';key(input,'Enter');expect(input.getAttribute('aria-invalid')).toBe('true');expect(input.getAttribute('aria-describedby')).toBeTruthy();expect(m.root.textContent).toContain('No contig or feature named SYN9-201');expect(b.getLocus().start).toBe(1206501);
+    b.setLocus('SYN5-201');expect(b.getLocus()).toEqual({contig:'synth1',start:1224601,end:1252000});
+    // A hidden track lends no names.
+    b.setState({...b.getState(),tracks:b.getState().tracks.map(t=>t.id===track('Genes').dataset.id?{...t,visible:false}:t)});expect(()=>b.setLocus('SYN4-201')).toThrow(/No contig or feature named SYN4-201/);
+  });
   it('the first press takes the item nearest the center line and Enter without one takes the first in view',async()=>{
     const m=await mk({...syn,locus:'synth1:1,222,001-1,226,000'}),{root,track}=m;await until(()=>/2 in view/.test(m.sub('Genes')));const t=track('Genes'),sr=root.querySelector<HTMLElement>('.ak-sr')!;
     // The center, 1,224,000, is 300 bp from SYN6-AS1 (ends 1,223,700) and 600 bp from SYN5-201 (starts 1,224,601).

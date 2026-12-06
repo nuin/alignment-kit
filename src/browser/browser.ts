@@ -59,7 +59,7 @@ export class GenomeBrowser{
     this.view=fromLocus(first);
     const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine'});
     this.panels=new Panels(root);
-    this.tb=toolbar(this.panels,{go:t=>{const l=parseLocus(t,this.asm);if(l)this.setView(fromLocus(l));return !!l;},zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
+    this.tb=toolbar(this.panels,{go:t=>{const l=parseLocus(t,this.asm,q=>this.named(q));if(l)this.setView(fromLocus(l));return !!l;},zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
     this.ft=footer();
     const name=h('span','gb:semibold gb:truncate'),len=h('span','gb:text-xs gb:text-muted gb:truncate');
     this.head=h('canvas','gb:absolute gb:left-0 gb:top-0 gb:pointer-events-none',{'aria-hidden':'true'}) as HTMLCanvasElement;
@@ -79,6 +79,15 @@ export class GenomeBrowser{
     setTimeout(()=>{const q=this.early!;this.early=undefined;for(const e of q)this.emit('error',e);},0);
   }
   private contigCell:()=>void;
+  /** The first feature named `q`, by name or ID in any case, in the data of a shown feature track: its extent, 1-based, on the assembly's contig. */
+  private named(q:string):Locus|undefined{
+    const k=q.toLowerCase();
+    for(const tv of this.tracks){
+      const d=tv.data;if(!tv.shown||!tv.held||d?.type!=='feature')continue;
+      for(const f of d.features)if(f.name?.toLowerCase()===k||'id' in f&&f.id.toLowerCase()===k)return {contig:this.asm.canonical(f.contig)??tv.held.contig,start:f.start+1,end:Math.max(f.end,f.start+1)};
+    }
+    return undefined;
+  }
   private width():number{return this.ruler.clientWidth;}
   private length():number{return this.asm.contigs.find(c=>c.name===this.view.contig)?.length??0;}
   private emit<K extends keyof BrowserEvents>(type:K,v:BrowserEvents[K]):void{
@@ -421,10 +430,10 @@ export class GenomeBrowser{
     this.hashTimer=setTimeout(()=>{try{history.replaceState(history.state,'',location.pathname+location.search+writeHash(this.getState(),location.hash));}catch{/* a sandboxed frame refuses */}},150);
   }
 
-  /** Moves the view. A string is a locus (`chr1:1,001-2,000`, `chr1:5000`, `chr1`); a `Locus` is 1-based inclusive. The view is clamped to the contig. Throws for a contig the assembly lacks. */
+  /** Moves the view. A string is a locus (`chr1:1,001-2,000`, `chr1:5000`, `chr1`) or the name or ID of a feature a shown track holds; a `Locus` is 1-based inclusive. The view is clamped to the contig. Throws for a contig or name the browser cannot place. */
   setLocus(l:string|Locus):void{
     let x:Locus|undefined;
-    if(typeof l==='string')x=parseLocus(l,this.asm);
+    if(typeof l==='string')x=parseLocus(l,this.asm,q=>this.named(q));
     else{const c=this.asm.canonical(l.contig);if(c!==undefined){const a=Math.max(1,Math.min(l.start,l.end));x={contig:c,start:a,end:Math.max(a,l.start,l.end)};}}
     if(!x)throw new Error(`No contig or feature named ${typeof l==='string'?l:l.contig}`);
     this.setView(fromLocus(x));
