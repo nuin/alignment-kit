@@ -37,7 +37,12 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - `tailwindcss` and `@tailwindcss/cli`, both `4.3.5`, are root dev dependencies and run at build time only. The package ships static CSS.
 - Demo at `/examples/browser/` (synthetic data), `npm run benchmark:genome-browser` and its gate results in `docs/performance.md`.
 - Reference: `docs/reference/genome-browser.md`. Similarity screening against igv.js, jbrowse-components and seven `@gmod` readers: `docs/source-similarity-audit.md`.
-- First publish of `@nuin/genome-browser` is manual; see `docs/RELEASE.md`.
+- First publish of `@nuin/genome-browser` is manual; see `docs/RELEASE.md`. `release.yml` does not publish it until the first-publish pull request adds it to the publish loop.
+
+### Changed: `@nuin/msa-canvas`, `@nuin/genome-canvas` and `@nuin/synteny-canvas`
+
+- The light theme `--ak-warn` is `#8a5200`, darker than the earlier `#b96f00`. The dark theme value `#f0b04a` is unchanged.
+- `--ak-font` is now set on `.ak-viewer` itself. A value that a host sets on an ancestor of `.ak-viewer` is no longer inherited, so set `--ak-font` on `.ak-viewer` in a rule after the package stylesheet.
 
 ### Changed: `@nuin/genome-canvas` and the deprecated `@nuin/msa-canvas/genome`
 

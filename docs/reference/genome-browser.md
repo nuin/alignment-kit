@@ -65,15 +65,15 @@ Suffixes are matched case-insensitively after removing a query string. A derived
 |---|---|---|
 | `.bam` | alignment | `.bam.bai`, `.bai` (replacing `.bam`), `.bam.csi` |
 | `.vcf.gz`, `.vcf.bgz` | variant | `.tbi`, `.csi` appended |
-| `.gff3.gz`, `.gff.gz`, `.gtf.gz`, `.bed.gz`, `.bedgraph.gz` | feature or signal | `.tbi`, `.csi` appended |
+| `.gff3.gz`, `.gff.gz`, `.gtf.gz`, `.bed.gz`, `.bedgraph.gz`, and the same with `.bgz` | feature or signal | `.tbi`, `.csi` appended |
 | `.vcf`, `.gff3`, `.gff`, `.gtf`, `.bed`, `.bedgraph` | as above | none, loaded whole |
 | `.bb`, `.bigbed` | feature | built in |
 | `.bw`, `.bigwig` | signal | built in |
 | `.fa`, `.fasta`, `.fna` | sequence | `.fai` |
-| `.fa.gz`, `.fasta.gz`, `.fna.gz` | sequence | `.fai` and `.gzi` |
+| `.fa.gz`, `.fasta.gz`, `.fna.gz`, and the same with `.bgz` | sequence | `.fai` and `.gzi` |
 | `.2bit` | sequence | built in |
 
-A `.gz` file without a tabix or CSI index loads whole if it is under the plain-file cap. Set `type`, `format` or `index` to override the inference. Local files: `{ file, index }` with `File` objects, or drop several files at once; index files pair with data files by name.
+A `.gz` or `.bgz` file without a tabix or CSI index loads whole if it is under the plain-file cap. Set `type`, `format` or `index` to override the inference. Local files: `{ file, index }` with `File` objects, or drop several files at once; index files pair with data files by name.
 
 ### Formats
 
@@ -124,7 +124,7 @@ The locus box takes `chr1:100-200`, `chr1:1,000-2,000`, `chr1:1.5M-1.6M`, `chr1:
 |---|---|
 | `setLocus(l)` | A locus string or `{ contig, start, end }`. A string also accepts the name or ID of a loaded feature. Throws for a name it cannot place |
 | `getLocus()` | The view as a 1-based inclusive locus |
-| `addTrack(t)`, `removeTrack(id)` | Returns the track ID |
+| `addTrack(t)`, `removeTrack(id)` | `addTrack` resolves with the track ID. `removeTrack` returns nothing |
 | `getState()`, `setState(s)` | `{ v: 1, locus, tracks: [{ id, visible, height, ...options }] }`. No URL or file name |
 | `exportSession()` | A `BrowserConfig` with the URLs. See Session and sharing |
 | `exportSvg()`, `exportPng({ ratio })` | The view as drawn. SVG uses the same draw code as the screen |
@@ -210,14 +210,15 @@ The root carries `data-theme` (`auto`, `light`, `dark`) and `data-pointer` (`fin
 
 ## Browser support
 
-Chrome 103, Firefox 114 and Safari 16.4 or later. The floor comes from two features, checked in MDN browser-compat-data 8.1.12:
+Chrome 105, Firefox 114 and Safari 16.4 or later. The floor comes from three features, checked in MDN browser-compat-data 8.1.12:
 
 | Feature | Chrome | Firefox | Safari |
 |---|---|---|---|
 | `Worker` constructor `options.type` (module workers), `api.Worker.Worker.options_type_parameter` | 80 | 114 | 15 |
 | `DecompressionStream`, `api.DecompressionStream.DecompressionStream` | 80 | 113 | 16.4 |
+| Container queries (`@container`), `css.at-rules.container` | 105 | 110 | 16 |
 
-Firefox 114 is the later of the two. The data file has no separate entry for the `deflate-raw` format of `DecompressionStream`; the floor assumes `deflate-raw` works wherever the constructor does. Chrome 103 is the project floor, not a measured limit of these two features.
+Each browser's floor is the latest version in its column: Chrome 105 from container queries, Firefox 114 from module workers, Safari 16.4 from `DecompressionStream`. The compiled `style.css` sets the responsive layout steps with `@container` rules. Chrome 103 and 104 ignore those rules, so no step applies there. The data file has no separate entry for the `deflate-raw` format of `DecompressionStream`; the floor assumes `deflate-raw` works wherever the constructor does.
 
 ## Which package to pick
 
@@ -240,6 +241,7 @@ Shared code is bundled into each package, so installing two packages duplicates 
 | `/svelte/GenomeBrowser.svelte` | Svelte component source |
 | `/element` | `<msa-browser>`: set `.config` and `.locus`; events `browser-ready`, `browser-locus`, `browser-select`, `browser-error`, `browser-state` |
 | `/formats` | The readers |
+| `/browser-worker.js` | The module worker. The ESM build loads it from the package URL; set `worker` to give another source |
 | `/genome-browser.global.js` | One script tag, global `MsaBrowser`, worker inlined |
 | `/style.css` | Styles and theme tokens |
 

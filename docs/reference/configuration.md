@@ -201,7 +201,9 @@ Sizes, radii and fonts are shared by both themes:
 | `--ak-radius-sm`, `--ak-radius`, `--ak-radius-lg` | 3, 5, 10 px | Swatches and tabs, controls, the viewer frame |
 | `--ak-control` | 32 px (44 px with a coarse pointer) | Height of toolbar buttons, inputs and menus |
 | `--ak-mono` | `ui-monospace, "SF Mono", Menlo, Consolas, monospace` | Residue badges, legends, text view |
-| `--ak-font` | IBM Plex Sans (bundled, OFL) | Interface text |
+| `--ak-font` | `"Alignment Sans", "Source Sans 3", system-ui, sans-serif`. `Alignment Sans` is the bundled IBM Plex Sans (OFL) | Interface text |
+
+The stylesheet sets every property above on `.ak-viewer` itself, `--ak-font` included, so a value set on an ancestor such as `body` does not reach the viewer. Set it on `.ak-viewer` in a rule that comes after the package stylesheet, for example `.ak-viewer { --ak-font: Inter, sans-serif; }`. The genome browser reads the same properties from `.ak-browser`.
 
 A host that sets a color property in its own rule must set it for the dark theme as well, for example under `.ak-viewer[data-theme=dark]`.
 

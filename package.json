@@ -16,6 +16,7 @@
     "docs/benchmark-results.json",
     "docs/browser-benchmark-results.json",
     "docs/genome-benchmark-results.json",
+    "docs/genome-browser-benchmark-results.json",
     "docs/synteny-benchmark-results.json",
     "docs/screenshots",
     "config",
