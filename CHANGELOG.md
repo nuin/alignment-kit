@@ -27,7 +27,20 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ## Unreleased
 
-These lines apply to `@nuin/genome-canvas` and the deprecated `@nuin/msa-canvas/genome`.
+### Added: `@nuin/genome-browser`
+
+- A new npm-only package at the lockstep version, with no runtime dependencies and no dependency on the other packages. It is a linear genome browser: ruler, locus box, pan and zoom, stacked tracks and a detail panel for FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph and BAM. Track types and index URLs are inferred from file names. Files are read by byte range in one module worker per browser.
+- Entries `.`, `./react`, `./svelte`, `./svelte/GenomeBrowser.svelte`, `./vue`, `./element` (`<msa-browser>`), `./formats`, `./browser-worker.js`, `./style.css` and the script-tag bundle `genome-browser.global.js` (global `MsaBrowser`). `./formats` exports the readers `BamFile`, `BigWig`, `BigBed`, `TwoBit`, `IndexedFasta`, `TabixFile`, `VcfReader` and `GffReader`.
+- Eight error codes, each with a fix that holds a command: `cors`, `no-range`, `redirect`, `no-index`, `too-large`, `contig`, `format`, `http`.
+- `hash` is off by default. `hash: true` writes the view to the page address under the `gb` key, one browser per page, and the hash holds no URL or file name. `setLocus` accepts the name or ID of a loaded feature.
+- `src/tokens.json` is the one source of the family `--ak-*` tokens. `npm run sync:tokens` writes it into `src/style.css` and `src/browser/style.css`.
+- `tailwindcss` and `@tailwindcss/cli`, both `4.3.5`, are root dev dependencies and run at build time only. The package ships static CSS.
+- Demo at `/examples/browser/` (synthetic data), `npm run benchmark:genome-browser` and its gate results in `docs/performance.md`.
+- Reference: `docs/reference/genome-browser.md`. Similarity screening against igv.js, jbrowse-components and seven `@gmod` readers: `docs/source-similarity-audit.md`.
+- First publish of `@nuin/genome-browser` is manual; see `docs/RELEASE.md`.
+
+### Changed: `@nuin/genome-canvas` and the deprecated `@nuin/msa-canvas/genome`
+
 
 - Tabix lookups try the exact contig name first, and CSI indexes without tabix header data parse.
 - A symbolic VCF record without END ends at POS + |SVLEN| for DEL, DUP, INV and CNV, taken from SVTYPE or else the ALT tag. A `<DUP>` at POS 8000 with SVLEN 600 now covers 8000 to 8600, one base more than before. Insertions and other symbolic records keep the REF length.

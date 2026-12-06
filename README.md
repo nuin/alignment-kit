@@ -2,12 +2,13 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23752287.svg)](https://doi.org/10.5281/zenodo.23752287)
 
-An embeddable multiple sequence alignment viewer for JavaScript, React, Svelte, Vue and a custom element. It combines a virtualized residue matrix with a pinned reference, annotation tracks and exact column statistics. Nightingale residue palettes are included with attribution. Two further views ship as their own packages: `@nuin/genome-canvas` draws a samples by exons matrix of mosdepth depth and VCF genotypes for exome and panel cohorts ([Genome view](docs/reference/genome.md)), and `@nuin/synteny-canvas` draws minimap2 PAF between two assemblies and opens any record as a two-row alignment ([Synteny atlas](docs/reference/synteny.md)).
+An embeddable multiple sequence alignment viewer for JavaScript, React, Svelte, Vue and a custom element. It combines a virtualized residue matrix with a pinned reference, annotation tracks and exact column statistics. Nightingale residue palettes are included with attribution. Three further packages ship separately: `@nuin/genome-canvas` draws a samples by exons matrix of mosdepth depth and VCF genotypes for exome and panel cohorts ([Genome view](docs/reference/genome.md)), `@nuin/synteny-canvas` draws minimap2 PAF between two assemblies and opens any record as a two-row alignment ([Synteny atlas](docs/reference/synteny.md)), and `@nuin/genome-browser` is a linear genome browser for indexed FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph and BAM files ([Genome browser](docs/reference/genome-browser.md)).
 
 ```sh
 npm install @nuin/msa-canvas      # alignment viewer
 npm install @nuin/genome-canvas   # cohort exon matrix
 npm install @nuin/synteny-canvas  # synteny atlas
+npm install @nuin/genome-browser  # linear genome browser
 ```
 
 The three packages are released together at the same version (0.7.0), have no runtime dependencies and share one repository. Install only the one you need.
@@ -17,6 +18,7 @@ The three packages are released together at the same version (0.7.0), have no ru
 | Browse or annotate a multiple sequence alignment | `@nuin/msa-canvas` | `createViewer`, `/react`, `/svelte`, `/vue`, `/element` |
 | Compare coverage and genotypes of a cohort over exons | `@nuin/genome-canvas` | `createGenomeViewer`, `/react`, `/svelte`, `/vue`, `/element` |
 | See where two assemblies align, and open a block as an alignment | `@nuin/synteny-canvas` | `createSyntenyViewer`, `/react`, `/svelte`, `/vue`, `/element`, `/msa`, `synteny-canvas prep` |
+| Browse reads, signal, features and variants along one coordinate axis from indexed files | `@nuin/genome-browser` | `createBrowser`, `/react`, `/svelte`, `/vue`, `/element`, `/formats` |
 
 Deprecation: `@nuin/msa-canvas/genome*` and `@nuin/msa-canvas/synteny*` still work in 0.7.0, are marked `@deprecated`, and are removed in 0.8.0. Switch the import specifier to the new package (`@nuin/msa-canvas/genome/react` becomes `@nuin/genome-canvas/react`). `msa-canvas synteny prep` still works and prints a deprecation line; use `npx synteny-canvas prep`.
 
@@ -154,6 +156,7 @@ Entries of `@nuin/synteny-canvas`: `.`, `./react`, `./svelte`, `./vue`, `./eleme
 | [Export and shareable links](docs/reference/export.md) | FASTA, CLUSTAL, Stockholm, PHYLIP, NEXUS, SVG, PNG, copy and paste, view links |
 | [Genome view](docs/reference/genome.md) | `@nuin/genome-canvas`: samples by exons matrix of mosdepth depth and VCF genotypes, inputs, options, events, wrappers, limits |
 | [Synteny atlas](docs/reference/synteny.md) | `@nuin/synteny-canvas`: PAF or `.syn` ribbons between two assemblies, `synteny-canvas prep`, opening a block, options, events, wrappers, limits |
+| [Genome browser](docs/reference/genome-browser.md) | `@nuin/genome-browser`: setup, file type inference, display options, error table with fixes, CSP, keyboard, session and hash rules |
 | [Architecture](docs/reference/architecture.md) | Source layers, the `viewer.ts` and `src/viewer/` split, renderer, worker protocol, framework wrappers, build entries |
 | [Contributing](CONTRIBUTING.md) | Setup, branch and pull request rules, test layers, documentation checks, dataset checks |
 | [Changelog](CHANGELOG.md) | Changes per release from 0.1.0, and upgrade notes |

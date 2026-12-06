@@ -56,4 +56,6 @@ import { GenomeBrowser } from '@nuin/genome-browser/vue';   // Vue 3 component; 
 import '@nuin/genome-browser/element';                      // defines <msa-browser>; set .config and .locus, listen for browser-ready, browser-locus, browser-select, browser-error, browser-state
 ```
 
+Reference: [genome browser](https://github.com/nuin/alignment-kit/blob/master/docs/reference/genome-browser.md): setup, file type inference, display options, the error table with fixes, CSP, keyboard, and the session and hash rules.
+
 Design: [genome browser spec](https://github.com/nuin/alignment-kit/blob/master/docs/superpowers/specs/2026-12-05-genome-browser-design.md).
