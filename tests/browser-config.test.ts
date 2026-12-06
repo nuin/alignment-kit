@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import {describe,expect,it,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {fnv8,formatOf,indexCandidates,pairFiles,resolveTracks} from '../src/browser/config';
+import {fnv8,formatOf,indexCandidates,pairFiles,resolveTrack,resolveTracks as all} from '../src/browser/config';
+import type {TrackInput} from '../src/browser/types';
 import {Assembly} from '../src/browser/assembly';
 import {formatLocus,parseLocus} from '../src/browser/locus';
 import {BrowserTrackError} from '../src/formats/errors';
@@ -10,6 +11,8 @@ bp.arrayBuffer??=function(this:Blob){return new Promise(r=>{const f=new FileRead
 const F=(n:string,s=1)=>new File([new Uint8Array(s)],n);
 const asm=(a?:object,c=[{name:'chr1',length:1000},{name:'chr2',length:500},{name:'chrM',length:16}])=>Assembly.load(a,[{contigs:async()=>c}]);
 afterEach(()=>vi.unstubAllGlobals());
+/** resolveTracks for lists that hold only good tracks. */
+const resolveTracks=(t:TrackInput[],taken?:Set<string>)=>all(t,taken).map(x=>{if(x instanceof BrowserTrackError)throw x;return x;});
 describe('inference',()=>{
   it('infers type, format and index candidates for every suffix row in the spec',()=>{
     expect(indexCandidates('a.bam','bam')).toEqual(['a.bam.bai','a.bai','a.bam.csi']);
@@ -38,9 +41,22 @@ describe('inference',()=>{
     const [t]=resolveTracks([{text:'chr1\t1\t2\n',format:'bed'}]);expect(t.data).toHaveProperty('length',9);
     const f=F('z.bam');expect(resolveTracks([{file:f,index:F('z.bai')}])[0].index).toBeInstanceOf(File);
   });
-  it('rejects tracks it cannot place',()=>{
-    expect(()=>resolveTracks([{url:'a.bam',text:'x'}])).toThrow(BrowserTrackError);
-    expect(()=>resolveTracks(['https://h/mystery.dat'])).toThrow(/Cannot tell the format/);
+  it('rejects tracks it cannot place, each with its own track error',()=>{
+    expect(()=>resolveTrack({url:'a.bam',text:'x'})).toThrow(BrowserTrackError);
+    expect(()=>resolveTrack('https://h/mystery.dat')).toThrow(/Cannot tell the format/);
+    const taken=new Set<string>(),list=all(['https://h/a.vcf.gz','https://h/mystery.dat',{url:'a.bam',text:'x',name:'two'},{},'http://[x/a.bam','https://h/b.bed'],taken);
+    expect(list.map(x=>x instanceof BrowserTrackError?x.code:x.format)).toEqual(['vcf','format','format','format','format','bed']);
+    const bad=list.filter(x=>x instanceof BrowserTrackError);
+    expect(bad.map(e=>e.trackId)).toEqual([fnv8('https://h/mystery.dat'),fnv8(new URL('a.bam',location.href).href),fnv8(''),fnv8('http://[x/a.bam')]);
+    expect(bad[1].message).toContain('(two)');expect(bad[3].message).toContain('not a valid URL');
+    expect([...taken]).toHaveLength(6);
+  });
+  it('never gives an ID that is in use, across calls',()=>{
+    const taken=new Set<string>(),[a]=resolveTracks(['https://h/a.bam'],taken),[b]=resolveTracks(['https://h/a.bam?sig=2'],taken);
+    expect(b.id).toBe(a.id+'-2');expect(resolveTrack('https://h/a.bam',taken).id).toBe(a.id+'-3');expect(taken).toEqual(new Set([a.id,a.id+'-2',a.id+'-3']));
+    expect(resolveTrack({url:'https://h/x.bam',id:'mine'},new Set(['mine','mine-2'])).id).toBe('mine-3');
+    // Without a set, each call starts empty.
+    expect(resolveTrack('https://h/a.bam').id).toBe(a.id);
   });
   it('resolves a relative string against the page URL',()=>{
     expect(resolveTracks(['data/a.bam'])[0].data).toBe(new URL('data/a.bam',location.href).href);
@@ -67,12 +83,13 @@ describe('assembly',()=>{
     expect(a.contigs).toEqual([{name:'c',length:9}]);
     expect((await Assembly.load(undefined,[])).contigs).toEqual([]);
   });
-  it('takes names, lengths and sequence from the assembly config',async()=>{
-    const fx='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(fx+n));
-    const a=await Assembly.load({name:'t',sequence:{file:new File([raw('ref.fa').slice()],'ref.fa'),index:new File([raw('ref.fa.fai').slice()],'ref.fa.fai')}},[{contigs:async()=>[{name:'no',length:1}]}]);
-    expect(a.name).toBe('t');expect(a.contigs.map(c=>c.name)).toContain('chr2');expect(a.contigs.some(c=>c.name==='no')).toBe(false);
-    await expect(Assembly.load({sequence:{url:'https://h/a.bam'}},[])).rejects.toThrow(/not a sequence/);
-    await expect(Assembly.load({sequence:{file:new File([raw('ref.fa')],'ref.fa')}},[])).rejects.toBeTruthy();
+  it('takes names and lengths from the assembly sequence the host opened, and its failure rejects',async()=>{
+    const seq={contigs:async()=>[{name:'chr1',length:40000},{name:'chr2',length:12000}]};
+    const a=await Assembly.load({name:'t',sequence:'ref.2bit',chromSizes:'https://h/s.txt'},[{contigs:async()=>[{name:'no',length:1}]}],{sequence:seq});
+    expect(a.name).toBe('t');expect(a.contigs.map(c=>c.name)).toEqual(['chr1','chr2']);
+    const no=new BrowserTrackError('no-index','No index found for ref.fa.','f');
+    await expect(Assembly.load({sequence:'ref.fa'},[{contigs:async()=>[{name:'c',length:1}]}],{sequence:{contigs:()=>Promise.reject(no)}})).rejects.toBe(no);
+    await expect(Assembly.load({sequence:'ref.fa'},[{contigs:async()=>[{name:'c',length:1}]}])).rejects.toThrow(/through the host/);
   });
 });
 describe('remote tables',()=>{
@@ -82,7 +99,7 @@ describe('remote tables',()=>{
       return m?new Response(body.slice(+m[1],+m[2]+1) as BodyInit,{status:206,headers:{'content-range':`bytes ${m[1]}-${Math.min(+m[2],body.length-1)}/${body.length}`}}):new Response(body as BodyInit,{headers:{'content-length':String(body.length)}});}));
     const a=await Assembly.load({chromSizes:'https://h/s.txt',aliases:'https://h/al.txt'},[{contigs:async()=>[{name:'ignored',length:1}]}]);
     expect(a.contigs).toEqual([{name:'chr1',length:100},{name:'chr2',length:50}]);
-    expect(a.canonical('two')).toBe('chr1');expect(a.canonical('dos')).toBe('chr2');
+    expect(a.canonical('two')).toBe('chr1');expect(a.canonical('dos')).toBe('chr2');expect(a.aliases).toEqual([['chr1','one','two'],['chr2','dos']]);
   });
 });
 describe('locus',()=>{

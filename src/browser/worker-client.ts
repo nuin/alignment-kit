@@ -2,7 +2,7 @@ import {abortError,BrowserTrackError,type ErrorCode} from '../formats/errors';
 import type {FetchPolicy} from '../formats/source';
 import type {WorkerSource} from '../types';
 import type {TrackData} from './data/types';
-import {TrackHost,type DetailItem,type FetchJob,type TrackInfo} from './host';
+import {TrackHost,type DetailItem,type FetchJob,type HostAssembly,type TrackInfo} from './host';
 import type {ResolvedTrack,TrackConfig} from './types';
 /** Worker code as text. Single-file builds set it with a build-time define; it is undeclared everywhere else. */
 declare const __MSA_BROWSER_WORKER__:string|undefined;
@@ -33,8 +33,9 @@ const fromWire=(e:WireError):Error=>e.name==='AbortError'?abortError():e.code?ne
  */
 export class BrowserWorker{
   private worker?:Worker;private host?:TrackHost;
-  private pending=new Map<number,Pending>();private next=0;private policy:FetchPolicy;
+  private pending=new Map<number,Pending>();private next=0;private policy:FetchPolicy;private asm?:HostAssembly;
   constructor(private source?:WorkerSource,private enabled=true,policy?:FetchPolicy){this.policy=plainPolicy(policy);}
+  private mkHost():TrackHost{const h=new TrackHost();if(this.asm)h.assembly(this.asm);return h;}
   private drop(match:(p:Pending)=>boolean):void{for(const [id,p] of [...this.pending])if(match(p)){this.pending.delete(id);p.stop();p.reject(abortError());}}
   private job<T>(kind:Kind,track:string,payload:Record<string,unknown>,local:(h:TrackHost,s:AbortSignal)=>Promise<T>):Promise<T>{
     this.drop(p=>p.track===track&&(kind==='open'||p.kind===kind));
@@ -42,7 +43,7 @@ export class BrowserWorker{
       const id=++this.next,done=(f:()=>void)=>{if(this.pending.delete(id))f();};
       if(!this.enabled||typeof Worker==='undefined'){
         const c=new AbortController();this.pending.set(id,{kind,track,resolve,reject,stop:()=>c.abort()});
-        local(this.host??=new TrackHost(),c.signal).then(r=>done(()=>resolve(r)),e=>done(()=>reject(e)));return;
+        local(this.host??=this.mkHost(),c.signal).then(r=>done(()=>resolve(r)),e=>done(()=>reject(e)));return;
       }
       this.pending.set(id,{kind,track,resolve,reject,stop:()=>this.worker?.postMessage({kind:'cancel',id})});
       try{
@@ -50,7 +51,7 @@ export class BrowserWorker{
           const w=this.worker=spawnBrowserWorker(this.source);
           w.onmessage=({data})=>{const p=this.pending.get(data.id);if(!p)return;this.pending.delete(data.id);if(data.error)p.reject(fromWire(data.error));else p.resolve(data.result);};
           w.onerror=()=>{const all=[...this.pending.values()];this.pending.clear();this.worker=undefined;w.terminate?.();for(const p of all)p.reject(new Error('The browser worker could not start. Check the worker URL and your Content Security Policy, or use worker: false.'));};
-          w.postMessage({kind:'policy',policy:this.policy});
+          w.postMessage({kind:'policy',policy:this.policy});if(this.asm)w.postMessage({kind:'assembly',assembly:this.asm});
         }
         this.worker.postMessage({id,kind,...payload});
       }catch(e){done(()=>reject(e));}
@@ -60,6 +61,8 @@ export class BrowserWorker{
   /** `j` is 0-based half-open and already padded (`padWindow`). */
   fetch(j:FetchJob):Promise<TrackData>{return this.job('fetch',j.track,{job:{...j,options:lean(j.options)}},(h,s)=>h.fetch(j,s));}
   detail(track:string,item:DetailItem):Promise<Record<string,unknown>>{return this.job('detail',track,{track,item},(h,s)=>h.detail(track,item,s));}
+  /** Names the reference track (an open FASTA or 2bit, the assembly sequence) and the alias rows for later fetches. Kept, and sent again to a worker that starts later. */
+  assembly(a:HostAssembly):void{this.asm={...(a.ref!==undefined?{ref:a.ref}:{}),aliases:(a.aliases??[]).map(r=>[...r])};this.host?.assembly(this.asm);this.worker?.postMessage({kind:'assembly',assembly:this.asm});}
   /** Rejects the track's pending jobs with an AbortError; their late replies are dropped. */
   cancel(track:string):void{this.drop(p=>p.track===track);}
   /** Cancels the track's jobs and frees its reader. */

@@ -1,19 +1,26 @@
 import {it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {TrackHost,padWindow,needsFetch,transferList,featureKey,variantKey,readKey,type FetchJob} from '../src/browser/host';
+import {gzipSync} from 'node:zlib';
+import {PLAIN_CAP,REFS} from '../src/formats/limits';
+import {TrackHost,padWindow,needsFetch,transferList,featureKey,variantKey,readKey,READS_MAX,type FetchJob} from '../src/browser/host';
+import {IndexedFasta} from '../src/formats/fasta';
 import {BrowserWorker,spawnBrowserWorker} from '../src/browser/worker-client';
-import {resolveTracks} from '../src/browser/config';
+import {resolveTrack} from '../src/browser/config';
+import {Assembly,sequenceTrack} from '../src/browser/assembly';
 import {BrowserTrackError,isAbort} from '../src/formats/errors';
 import type {TrackConfig} from '../src/browser/types';
 import type {AlignmentData,FeatureData,SequenceData,SignalData,TrackData,VariantData} from '../src/browser/data/types';
 import type {Feature} from '../src/formats/gff';
+import {BamFile,type ReadBatch} from '../src/formats/bam';
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),file=(n:string)=>new File([raw(n)],n);
-const tr=(c:TrackConfig)=>resolveTracks([c])[0];
+const tr=(c:TrackConfig)=>resolveTrack(c);
 const local=(n:string,index?:string,more:TrackConfig={})=>tr({file:file(n),...(index?{index:file(index)}:{}),...more});
 const job=(track:string,contig:string,start:number,end:number,options:TrackConfig={},bpPerPx=1):FetchJob=>({track,contig,start,end,bpPerPx,options});
 const sig=()=>new AbortController().signal;
 const defer=<T>()=>{let ok!:(v:T)=>void,no!:(e:unknown)=>void;const p=new Promise<T>((a,b)=>{ok=a;no=b;});return {p,ok,no};};
 const tick=()=>new Promise(r=>setTimeout(r,0));
+/** A batch of reads [start, length] with one M operation each, named r0, r1, ... and without SEQ. */
+const reads=(rs:[number,number][]):ReadBatch=>{const n=rs.length,u=(k:number)=>Uint32Array.from({length:n+1},(_,i)=>i*k),nm=rs.map((_,i)=>'r'+i);return {n,start:Int32Array.from(rs,r=>r[0]),end:Int32Array.from(rs,r=>r[0]+r[1]),flag:new Uint16Array(n),mapq:new Uint8Array(n).fill(60),cigarOff:u(1),cigar:Uint32Array.from(rs,r=>r[1]<<4),seqOff:new Uint32Array(n+1),seq:new Uint8Array(0),nameOff:Uint32Array.from({length:n+1},(_,i)=>nm.slice(0,i).join('').length),names:new TextEncoder().encode(nm.join('')),mateRef:new Int32Array(n).fill(-1),matePos:new Int32Array(n).fill(-1),tlen:new Int32Array(n),tagOff:new Uint32Array(n+1),tags:new Uint8Array(0),truncated:false};};
 const seqData=(s:string):SequenceData=>({type:'sequence',start:0,end:1,truncated:false,seq:s});
 /** Serves fixtures by URL with Range support; `plain` hosts answer 200 with the whole file. */
 function stubFetch(files:Record<string,string|Uint8Array>,plain=false){
@@ -160,12 +167,14 @@ it('keeps a feature on its row while panning and clears rows on a new contig',as
   expect(b.rows[(b.features as Feature[]).findIndex(x=>x.id==='chr1g2')]).toBe(a.rows[at]);
   const c=await h.fetch(job(t.id,'chr2',0,12000),sig()) as FeatureData;expect(Math.min(...c.rows)).toBe(0);
 });
-it('lays out reads against the reference of an open sequence track',async()=>{
-  const h=new TrackHost(),bam=local('reads.bam','reads.bam.bai');await h.open(bam,{});
+it('lays out reads against the assembly reference track, through its alias rows',async()=>{
+  const h=new TrackHost(),bam=local('reads.bam','reads.bam.bai'),mm=async(c='chr1',s=5000,e=6000)=>((await h.fetch(job(bam.id,c,s,e),sig())) as AlignmentData).layout.mm.read.length;await h.open(bam,{});
   const no=await h.fetch(job(bam.id,'chr1',5000,6000),sig()) as AlignmentData;expect(no.layout.mm.read).toHaveLength(0);expect(no.cov.allele.some(x=>x>0)).toBe(false);
-  const fa=local('ref.fa','ref.fa.fai');await h.open(fa,{});
-  const d=await h.fetch(job(bam.id,'chr1',5000,6000),sig()) as AlignmentData;
-  expect(d.layout.mm.read.length).toBeGreaterThan(0);expect(d.layout.idx.length).toBe(133);expect(d.layout.rows).toBeGreaterThan(1);
+  // An open FASTA gives no reference until the assembly names it.
+  const fa=local('ref.fa','ref.fa.fai');await h.open(fa,{});expect(await mm()).toBe(0);
+  h.assembly({ref:fa.id});
+  const d=await h.fetch(job(bam.id,'chr1',5000,6000),sig()) as AlignmentData,base=d.layout.mm.read.length;
+  expect(base).toBeGreaterThan(0);expect(d.layout.idx.length).toBe(133);expect(d.layout.rows).toBeGreaterThan(1);
   const depth=readFileSync(dir+'expected/depth.reads.txt','utf8').split('\n').filter(Boolean).map(l=>l.split('\t')).filter(f=>f[0]==='chr1'&&+f[1]>5000&&+f[1]<=6000).map(f=>+f[2]);
   expect(Array.from(d.cov.depth)).toEqual(depth);
   const m=await h.fetch(job(bam.id,'chr1',5000,6000,{minMapq:61,hideSecondary:true,hideSupplementary:true}),sig()) as AlignmentData;expect(m.layout.idx).toHaveLength(0);expect(m.batch.n).toBe(133);
@@ -177,9 +186,17 @@ it('lays out reads against the reference of an open sequence track',async()=>{
   const s2=await h.fetch(job(bam.id,'chr1',5000,6000,{sortBy:'mapq'}),sig()) as AlignmentData,mid=over(s2,5500);expect(mid.map(r=>r.row)).toEqual(mid.map((_,k)=>k));
   const s3=await h.fetch({...job(bam.id,'chr1',5000,6000,{sortBy:'strand'}),center:5200},sig()) as AlignmentData,off=over(s3,5200);expect(off.map(r=>r.row)).toEqual(off.map((_,k)=>k));
   // A reference that names its contigs without the chr prefix still matches; one that lacks the contig gives no reference.
-  h.close(fa.id);const alias=tr({text:'>1\n'+'ACGT'.repeat(2000)+'\n',format:'fasta',index:new File(['1\t8000\t3\t8000\t8001\n'],'x.fai')});await h.open(alias,{});
-  expect(((await h.fetch(job(bam.id,'chr1',5000,6000),sig())) as AlignmentData).layout.mm.read.length).toBeGreaterThan(d.layout.mm.read.length);
-  expect(((await h.fetch(job(bam.id,'chr2',0,500),sig())) as AlignmentData).layout.mm.read).toHaveLength(0);
+  const pre=tr({text:'>1\n'+'ACGT'.repeat(2000)+'\n',format:'fasta',index:new File(['1\t8000\t3\t8000\t8001\n'],'x.fai')});await h.open(pre,{});h.assembly({ref:pre.id});
+  expect(await mm()).toBeGreaterThan(base);expect(await mm('chr2',0,500)).toBe(0);
+  // Names the chr prefix rule does not join match through the alias rows.
+  const chr1=readFileSync(dir+'ref.fa','utf8').split('>')[1].split('\n').slice(1).join(''),hd='>NC_000001.11\n';
+  const nc=tr({text:hd+chr1+'\n',format:'fasta',index:new File([`NC_000001.11\t${chr1.length}\t${hd.length}\t${chr1.length}\t${chr1.length+1}\n`],'nc.fai')});await h.open(nc,{});
+  h.assembly({ref:nc.id});expect(await mm()).toBe(0);
+  h.assembly({ref:nc.id,aliases:[['chr1','NC_000001.11'],['chr2','NC_000002.12']]});expect(await mm()).toBe(base);
+  // A reference that is not a sequence, not open, failed or closed gives none.
+  for(const ref of [bam.id,'gone',undefined]){h.assembly({ref});expect(await mm()).toBe(0);}
+  const broken=tr({text:'>a\nAC\n',format:'fasta',id:'broken'});await h.open(broken,{}).catch(()=>{});h.assembly({ref:'broken'});expect(await mm()).toBe(0);
+  h.assembly({ref:nc.id,aliases:[['chr1','NC_000001.11']]});h.close(nc.id);expect(await mm()).toBe(0);
 });
 it('returns the details of a feature, a variant and a read',async()=>{
   const h=new TrackHost(),gff=local('genes.gff3.gz','genes.gff3.gz.tbi'),gtf=local('genes.gtf'),bed=local('blocks.bed'),bb=local('extra.bb'),vcf=local('variants.vcf.gz','variants.vcf.gz.tbi'),bam=local('reads.bam','reads.bam.bai'),bw=local('signal.bw'),fa=local('ref.fa','ref.fa.fai'),bg=local('signal.bedgraph');
@@ -408,6 +425,9 @@ it('the worker script answers open, fetch, detail, cancel and close',async()=>{
   expect((await send({id:1,kind:'open',track:t})).m).toEqual({id:1,result:{contigs:['chr1','chr2'],lengths:[{name:'chr1',length:40000},{name:'chr2',length:12000}]}});
   const f=await send({id:2,kind:'fetch',job:job(t.id,'chr1',5000,6000)});expect(f.m.result.batch.n).toBe(133);expect(f.t).toContain(f.m.result.cov.depth.buffer);expect(f.t).toContain(f.m.result.layout.mm.read.buffer);
   const b=f.m.result.batch,d=await send({id:3,kind:'detail',track:t.id,item:{start:b.start[0],end:b.end[0],key:readKey(b,0)}});expect(d.m.result.kind).toBe('alignment');
+  expect(f.m.result.layout.mm.read).toHaveLength(0);
+  const fa=local('ref.fa','ref.fa.fai');await send({id:11,kind:'open',track:fa});const n=out.length;await me.onmessage({data:{kind:'assembly',assembly:{ref:fa.id}}});expect(out).toHaveLength(n);
+  expect((await send({id:12,kind:'fetch',job:job(t.id,'chr1',5000,6000)})).m.result.layout.mm.read.length).toBeGreaterThan(0);
   const p=me.onmessage({data:{id:4,kind:'fetch',job:job(t.id,'chr1',0,6000)}});await me.onmessage({data:{kind:'cancel',id:4}});await me.onmessage({data:{kind:'cancel',id:77}});await p;
   expect(out[out.length-1].m).toMatchObject({id:4,error:{name:'AbortError'}});
   expect((await send({id:5,kind:'fetch',job:job('nope','chr1',0,1)})).m).toMatchObject({id:5,error:{name:'BrowserTrackError',code:'format',trackId:'nope'}});expect(out[out.length-1].m.error.fix).toBeTruthy();
@@ -419,4 +439,97 @@ it('the worker script answers open, fetch, detail, cancel and close',async()=>{
   vi.spyOn(fresh.TrackHost.prototype,'open').mockRejectedValueOnce('text');
   expect((await send({id:10,kind:'open',track:t})).m).toEqual({id:10,error:{name:'Error',message:'text'}});
   await me.onmessage({data:{kind:'close',track:t.id}});expect((await send({id:7,kind:'fetch',job:job(t.id,'chr1',0,1)})).m.error.code).toBe('format');
+});
+it('sends density without records above 5,000 items, and a VCF track asked for density gets it below',async()=>{
+  const h=new TrackHost(),n=5001,bed=tr({text:Array.from({length:n},(_,i)=>`chr1\t${i}\t${i+10}\tf${i}`).join('\n')+'\n',format:'bed'});
+  const vcf=tr({text:'##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n'+Array.from({length:n},(_,i)=>`1\t${i+1}\t.\tA\tC\t.\t.\t.`).join('\n')+'\n',format:'vcf'});
+  for(const t of [bed,vcf])await h.open(t,{});
+  const f=await h.fetch(job(bed.id,'chr1',0,6000,{},100),sig()) as FeatureData;
+  expect(f.mode).toBe('density');expect(f.features).toHaveLength(0);expect(f.rows).toHaveLength(0);expect(f.density).toHaveLength(60);expect(f.density![0]).toBe(100);expect(f.density![1]).toBe(109);
+  const v=await h.fetch(job(vcf.id,'1',0,6000,{},100),sig()) as VariantData;
+  expect(v.records).toHaveLength(0);expect(v.at.start).toHaveLength(n);expect(v.density).toHaveLength(60);expect(v.density![0]).toBe(100);
+  // 5,000 items still carry their records.
+  const few=await h.fetch(job(bed.id,'chr1',0,5000,{},100),sig()) as FeatureData;expect(few.features).toHaveLength(5000);expect(few.mode).toBe('expanded');
+  const vd=local('variants.vcf.gz','variants.vcf.gz.tbi');await h.open(vd,{});
+  const d=await h.fetch(job(vd.id,'1',0,1000,{mode:'density'},100),sig()) as VariantData;expect(d.records).toHaveLength(4);expect(Array.from(d.density!)).toEqual([0,0,1,2,0,0,0,0,0,1]);
+});
+it('works in whole bases when a window has fractional edges',async()=>{
+  expect(padWindow(15.5,25.5,40000)).toEqual([4,37]);expect(padWindow(0.2,0.7,0)).toEqual([0,2]);expect(padWindow(39999.5,40000,40000)).toEqual([39998,40000]);
+  const h=new TrackHost(),t=local('reads.bam','reads.bam.bai'),bw=local('signal.bw');await h.open(t,{});await h.open(bw,{});
+  vi.spyOn(BamFile.prototype,'read').mockResolvedValue(reads([[10,20],[18,10]]));
+  const d=await h.fetch({...job(t.id,'chr1',15.5,25.5,{sortBy:'strand'}),center:20.5},sig()) as AlignmentData;
+  expect([d.start,d.end,d.cov.start]).toEqual([15,26,15]);expect(Array.from(d.cov.depth)).toEqual([1,1,1,2,2,2,2,2,2,2,2]);expect(d.layout.rows).toBe(2);
+  const w=await h.fetch(job(bw.id,'chr1',0.5,299.5,{},100),sig()) as SignalData;expect([w.start,w.end,w.values.length]).toEqual([0,300,3]);
+});
+const ampDepth=()=>readFileSync(dir+'expected/depth.amp.txt','utf8').split('\n').filter(Boolean).map(l=>+l.split('\t')[2]);
+it('keeps depth.amp.txt parity while reads are downsampled, and returns only the reads of the window',async()=>{
+  const h=new TrackHost(),t=local('amp.bam','amp.bam.bai');await h.open(t,{});
+  const d=await h.fetch(job(t.id,'chr1',10000,12000),sig()) as AlignmentData,b=d.batch;
+  expect(Array.from(d.cov.depth)).toEqual(ampDepth());
+  expect(b.n).toBeGreaterThan(10000);expect(d.layout.idx.length).toBeLessThan(b.n/2);
+  for(let i=0;i<b.n;i++)expect(b.end[i]>10000&&b.start[i]<12000).toBe(true);
+  // A window that cuts the amplicon: every read in the batch overlaps it, and depth still matches.
+  const e=await h.fetch(job(t.id,'chr1',10437,10611),sig()) as AlignmentData;
+  expect(Array.from(e.cov.depth)).toEqual(ampDepth().slice(437,611));
+  expect(Array.from(e.batch.start).every((s,i)=>s<10611&&e.batch.end[i]>10437)).toBe(true);
+  expect(Math.max(...e.layout.idx)).toBeLessThan(e.batch.n);expect(e.layout.idx.length).toBeLessThan(e.batch.n);
+});
+it('two overlapping windows keep the same reads where they overlap',async()=>{
+  const kept=(d:AlignmentData,lo:number,hi:number)=>Array.from(d.layout.idx).filter(i=>d.batch.end[i]>lo&&d.batch.start[i]<hi).map(i=>readKey(d.batch,i)+':'+d.batch.start[i]).sort();
+  const t=local('amp.bam','amp.bam.bai');
+  // Fresh hosts know no read length yet; one host has seen the reads before the second window.
+  const one=async(a:number,z:number)=>{const h=new TrackHost();await h.open(t,{});return await h.fetch(job(t.id,'chr1',a,z),sig()) as AlignmentData;};
+  for(const [a0,a1,b0,b1] of [[10437,10611,10523,10702],[10251,10399,10333,10480],[11902,12077,11950,12113]]){
+    const x=await one(a0,a1),y=await one(b0,b1),kx=kept(x,b0,a1);
+    expect(kx.length).toBeGreaterThan(0);expect(kept(y,b0,a1)).toEqual(kx);
+    const h=new TrackHost();await h.open(t,{});await h.fetch(job(t.id,'chr1',a0,a1),sig());
+    expect(kept(await h.fetch(job(t.id,'chr1',b0,b1),sig()) as AlignmentData,b0,a1)).toEqual(kx);
+  }
+});
+it('caps alignment fetches at 1 Mb whatever visibilityWindow says, and reports the zoom-in state above it',async()=>{
+  expect(READS_MAX).toBe(1_000_000);
+  // Padding shrinks to keep a capped window inside the cap; a view wider than the cap gets none.
+  expect(padWindow(1e6,1.4e6,5e6,READS_MAX)).toEqual([7e5,1.7e6]);expect(padWindow(1e6,2.5e6,5e6,READS_MAX)).toEqual([1e6,2.5e6]);expect(padWindow(2000,3000,40000,READS_MAX)).toEqual([1000,4000]);
+  const h=new TrackHost(),t=local('reads.bam','reads.bam.bai',{visibilityWindow:5e6}),fa=local('ref.fa','ref.fa.fai');await h.open(t,{});await h.open(fa,{});h.assembly({ref:fa.id});
+  const rd=vi.spyOn(BamFile.prototype,'read'),seq=vi.spyOn(IndexedFasta.prototype,'seq');
+  const z=await h.fetch(job(t.id,'chr1',0,READS_MAX+1),sig()) as AlignmentData;
+  expect(z.zoom).toBe(true);expect([z.start,z.end,z.truncated]).toEqual([0,READS_MAX+1,false]);expect(z.batch.n).toBe(0);expect(z.cov.depth).toHaveLength(0);expect(z.layout.idx).toHaveLength(0);
+  expect(rd).not.toHaveBeenCalled();expect(seq).not.toHaveBeenCalled();
+  const ok=await h.fetch(job(t.id,'chr1',0,READS_MAX),sig()) as AlignmentData;expect(ok.zoom).toBeUndefined();expect(ok.cov.depth).toHaveLength(READS_MAX);expect(ok.batch.n).toBeGreaterThan(0);
+});
+it('sends the assembly to the worker after the policy, and again to a worker that starts later',async()=>{
+  FakeWorker.made=[];vi.stubGlobal('Worker',FakeWorker);
+  const w=new BrowserWorker(),al=[['chr1','1']];w.assembly({ref:'seq',aliases:al});al[0].push('x');
+  const o=w.open(tr({url:'https://d/r.2bit'})),fw=FakeWorker.made[0];
+  expect(fw.sent.slice(0,2)).toEqual([{kind:'policy',policy:{}},{kind:'assembly',assembly:{ref:'seq',aliases:[['chr1','1']]}}]);expect(fw.sent[2].kind).toBe('open');
+  w.assembly({});expect(fw.sent[fw.sent.length-1]).toEqual({kind:'assembly',assembly:{aliases:[]}});
+  fw.onerror!();await expect(o).rejects.toThrow(/could not start/);
+  const f=w.fetch(job('t','chr1',0,1));expect(FakeWorker.made[1].sent.slice(0,2)).toEqual([{kind:'policy',policy:{}},{kind:'assembly',assembly:{aliases:[]}}]);
+  w.destroy();await expect(f).rejects.toSatisfy(isAbort);
+});
+it('opens the assembly sequence once through the host on a host without Range support, and gives the main thread its contigs',async()=>{
+  const calls=stubFetch({'https://x/ref.2bit':'ref.2bit','https://x/reads.bam':'reads.bam','https://x/reads.bam.bai':'reads.bam.bai'},true);
+  const w=new BrowserWorker(undefined,false),st=sequenceTrack('https://x/ref.2bit'),info=await w.open(st);
+  const a=await Assembly.load({sequence:'https://x/ref.2bit',aliases:{chr1:['NC_000001.11']}},[],{sequence:{contigs:async()=>info.lengths??[]}});
+  expect(a.contigs).toEqual([{name:'chr1',length:40000},{name:'chr2',length:12000}]);expect(a.aliases).toEqual([['chr1','NC_000001.11']]);
+  w.assembly({ref:st.id,aliases:a.aliases});
+  const bam=tr({url:'https://x/reads.bam'});await w.open(bam);
+  expect(((await w.fetch(job(bam.id,'chr1',5000,6000))) as AlignmentData).layout.mm.read.length).toBeGreaterThan(0);
+  expect(calls.filter(u=>u==='https://x/ref.2bit')).toHaveLength(1);w.destroy();
+  // A reference named before the main-thread host starts applies too.
+  const v=new BrowserWorker(undefined,false),fa=local('ref.fa','ref.fa.fai'),b2=local('reads.bam','reads.bam.bai');v.assembly({ref:fa.id});await v.open(fa);await v.open(b2);
+  expect(((await v.fetch(job(b2.id,'chr1',5000,6000))) as AlignmentData).layout.mm.read.length).toBeGreaterThan(0);v.destroy();
+  expect(()=>sequenceTrack({url:'https://x/a.bam',id:'s'})).toThrow(expect.objectContaining({code:'format',trackId:'s'}));
+  expect(sequenceTrack(new File([raw('ref.fa')],'ref.fa')).format).toBe('fasta');
+});
+it('reads gzip assembly tables and caps their size and rows',async()=>{
+  const te=new TextEncoder(),many=Array.from({length:REFS+3},(_,i)=>`c${i}\t${i+1}`).join('\n');
+  stubFetch({'https://h/s.gz':new Uint8Array(gzipSync('chr1\t100\nchr2\t50\n')),'https://h/a.gz':new Uint8Array(gzipSync('chr1\tone\n')),'https://h/many.txt':te.encode(many),'https://h/bomb.gz':new Uint8Array(gzipSync(new Uint8Array(PLAIN_CAP+1))),'https://h/bad.gz':new Uint8Array([0x1f,0x8b,8,0,0,0,0,0,0,3,1,2,3,4,5,6,7,8,9])});
+  const a=await Assembly.load({chromSizes:'https://h/s.gz',aliases:'https://h/a.gz'},[]);
+  expect(a.contigs).toEqual([{name:'chr1',length:100},{name:'chr2',length:50}]);expect(a.canonical('one')).toBe('chr1');
+  const m=await Assembly.load({chromSizes:'https://h/many.txt'},[]);expect(m.contigs).toHaveLength(REFS);expect(m.contigs[REFS-1]).toEqual({name:`c${REFS-1}`,length:REFS});
+  await expect(Assembly.load({chromSizes:'https://h/bomb.gz'},[])).rejects.toMatchObject({code:'too-large',message:expect.stringContaining('bomb.gz')});
+  await expect(Assembly.load({chromSizes:'https://h/s.gz',aliases:'https://h/bad.gz'},[])).rejects.toMatchObject({code:'format'});
+  vi.stubGlobal('fetch',async(_u:string,i?:RequestInit)=>{const m=/bytes=(\d+)-/.exec(new Headers(i?.headers).get('Range')!)!;return new Response(new Uint8Array(8),{status:206,headers:{'content-range':`bytes ${m[1]}-${+m[1]+7}/${PLAIN_CAP+1}`}});});
+  await expect(Assembly.load({chromSizes:'https://h/big.txt'},[])).rejects.toMatchObject({code:'too-large'});
 });

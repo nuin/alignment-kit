@@ -14,20 +14,26 @@ import {TwoBit} from '../formats/twobit';
 import type {Contig,QueryOptions} from '../formats/types';
 import {VcfReader,type VcfRecord} from '../formats/vcf';
 import {normContig} from '../genome/contigs';
-import {coverage,downsample,keepReads,layoutReads} from './data/alignment';
-import {chooseMode,density,layoutFeatures} from './data/features';
+import {coverage,downsample,keepReads,layoutReads,subset} from './data/alignment';
+import {chooseMode,density,DENSITY_ABOVE,featureKey,layoutFeatures} from './data/features';
 import {summarize} from './data/signal';
 import type {AlignmentData,FeatureData,SignalData,TrackData,VariantData} from './data/types';
 import {variantArrays} from './data/variants';
+import {isGzi,leaf} from './config';
 import type {ResolvedTrack,TrackConfig,TrackType} from './types';
-/** A window to load, 0-based half-open and already padded. `contig` is the name the track's file uses. `center` is the position alignment rows sort at (the middle of the window when absent). */
+export {featureKey};
+/** A window to load, 0-based half-open and already padded. `contig` is the name the track's file uses. `center` is the position alignment rows sort at (the middle of the window when absent). The host works in whole bases: it floors `start` and `center` and ceils `end`. */
 export interface FetchJob{track:string;contig:string;start:number;end:number;bpPerPx:number;options:TrackConfig;center?:number}
 export interface TrackInfo{contigs:string[];lengths?:Contig[]}
+/** The assembly as the host sees it: `ref` is the ID of the open sequence track that gives reference bases for mismatch and allele colors; `aliases` are the alias table rows, each naming one contig. */
+export interface HostAssembly{ref?:string;aliases?:string[][]}
+/** Widest alignment window the host reads (ruling R11), whatever `visibilityWindow` says: coverage costs 21 bytes per base. A wider job comes back with `zoom` set and no reads. */
+export const READS_MAX=1_000_000;
 /** What `detail` looks up: the item's span and its key from `featureKey`, `variantKey` or `readKey`. `contig` is the file's name for the contig the item was drawn on; without it `detail` uses the contig of the track's last delivered fetch. */
 export interface DetailItem{start:number;end:number;key:string;contig?:string}
-/** The window to fetch for the view [start,end): one window width more on each side, inside [0,length]. A length of 0 means unknown and leaves the end open. */
-export function padWindow(start:number,end:number,length:number):[number,number]{
-  const w=Math.max(0,end-start),e=end+w;return [Math.max(0,start-w),length>0?Math.min(length,e):e];
+/** The window to fetch for the view [start,end), in whole bases (start floored, end ceiled): one view width more on each side, inside [0,length]. With `max`, the padding shrinks so the window stays at most `max` wide; a view wider than `max` gets none. A length of 0 means unknown and leaves the end open. */
+export function padWindow(start:number,end:number,length:number,max=Infinity):[number,number]{
+  const s=Math.floor(start),z=Math.ceil(end),v=Math.max(0,z-s),w=Math.max(0,Math.min(v,Math.floor((max-v)/2))),e=z+w;return [Math.max(0,s-w),length>0?Math.min(length,e):e];
 }
 /** True when the view leaves the fetched window, or, for data binned per pixel, when the scale moved by more than 2x either way. Signal data is always binned. Feature and variant data is binned only when the track draws it as density; the caller says so with `have.density`. */
 export function needsFetch(have:{start:number;end:number;bpPerPx:number;density?:boolean}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean{
@@ -46,7 +52,6 @@ export function transferList(v:unknown):ArrayBuffer[]{
   walk(v,0);return [...s];
 }
 const dec=new TextDecoder();
-export const featureKey=(f:Feature|BedRecord):string=>'id' in f?f.id:`${f.contig}:${f.start}:${f.end}:${f.name??''}`;
 export const variantKey=(v:VcfRecord):string=>`${v.pos}:${v.ref}:${v.alt.join(',')}`;
 const readName=(b:ReadBatch,i:number)=>dec.decode(b.names.subarray(b.nameOff[i],b.nameOff[i+1]));
 export const readKey=(b:ReadBatch,i:number):string=>`${readName(b,i)}:${b.flag[i]}`;
@@ -59,26 +64,34 @@ const px=(j:FetchJob)=>j.bpPerPx>0?Math.max(1,Math.min(65536,Math.ceil((j.end-j.
 /** The window of a result. Every data builder calls it first, so a cancelled job stops here, before it lays out data or writes rows to the track's cache. */
 const span=(j:FetchJob,c:Ctx)=>{if(c.signal.aborted)throw abortError();return {start:j.start,end:j.end,truncated:c.budget.truncated};};
 const wide=(i:DetailItem):[number,number]=>[i.start,Math.max(i.end,i.start+1)];
+/** Above DENSITY_ABOVE items a result carries density and typed arrays only: no record objects to clone. */
 function featureData(list:Feature[]|BedRecord[],j:FetchJob,c:Ctx):FeatureData{
-  const f:(Feature|BedRecord)[]=list,mode=chooseMode(f.length,0,Infinity,j.options.mode??'expanded');
-  return {type:'feature',...span(j,c),mode,features:list,rows:layoutFeatures(list,c.rows,mode==='collapsed'?'collapsed':'expanded'),density:density(Int32Array.from(f,x=>x.start),Int32Array.from(f,x=>x.end),j.start,j.end,px(j))};
+  const f:(Feature|BedRecord)[]=list,mode=chooseMode(f.length,0,Infinity,j.options.mode??'expanded'),d=density(Int32Array.from(f,x=>x.start),Int32Array.from(f,x=>x.end),j.start,j.end,px(j));
+  if(f.length>DENSITY_ABOVE)return {type:'feature',...span(j,c),mode,features:[],rows:new Int32Array(0),density:d};
+  return {type:'feature',...span(j,c),mode,features:list,rows:layoutFeatures(list,c.rows,mode==='collapsed'?'collapsed':'expanded'),density:d};
 }
 function variantData(r:VcfRecord[],j:FetchJob,c:Ctx):VariantData{
   const at=variantArrays(r);for(const x of r)x.samples='';
-  return {type:'variant',...span(j,c),records:r,at,...(chooseMode(r.length,0,Infinity,'expanded')==='density'?{density:density(at.start,at.end,j.start,j.end,px(j))}:{})};
+  return {type:'variant',...span(j,c),records:r.length>DENSITY_ABOVE?[]:r,at,...(chooseMode(r.length,0,Infinity,j.options.mode??'expanded')==='density'?{density:density(at.start,at.end,j.start,j.end,px(j))}:{})};
 }
 function signalData(s:SignalBins,j:FetchJob,c:Ctx):SignalData{const how=j.options.summary??'mean';return {type:'signal',...span(j,c),how,values:summarize(s,j.start,j.end,px(j),how)};}
 const noReads=():ReadBatch=>{
   const i=()=>new Int32Array(0),o=()=>new Uint32Array(1),b=()=>new Uint8Array(0);
   return {n:0,start:i(),end:i(),flag:new Uint16Array(0),mapq:b(),cigarOff:o(),cigar:new Uint32Array(0),seqOff:o(),seq:b(),nameOff:o(),names:b(),mateRef:i(),matePos:i(),tlen:i(),tagOff:o(),tags:b(),truncated:false};
 };
+/** Downsamples the padded batch `b`, then keeps the reads that overlap the window: the result's batch, coverage and layout hold those only. */
 function readData(b:ReadBatch,ref:string|undefined,j:FetchJob,c:Ctx):AlignmentData{
-  const o=j.options,keep=keepReads(b,{hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0});
-  return {type:'alignment',...span(j,c),cov:coverage(b,keep,j.start,j.end,ref),layout:layoutReads(b,downsample(b,keep),ref,j.start,o.sortBy?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined),batch:b};
+  const o=j.options,f={hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0},ds=downsample(b,keepReads(b,f));
+  const to=new Int32Array(b.n).fill(-1),inn:number[]=[];for(let i=0;i<b.n;i++)if(b.end[i]>j.start&&b.start[i]<j.end)to[i]=inn.push(i)-1;
+  const w=inn.length===b.n?b:subset(b,Uint32Array.from(inn)),idx=Uint32Array.from(Array.from(ds,i=>to[i]).filter(i=>i>=0));
+  return {type:'alignment',...span(j,c),cov:coverage(w,keepReads(w,f),j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined),batch:w};
 }
+/** The zoom-in state: the window of the job without reads, coverage or a reference read. */
+const zoomed=(j:FetchJob,c:Ctx):AlignmentData=>({...readData(noReads(),undefined,{...j,end:j.start},c),end:j.end,zoom:true});
+/** Longest left pad of an alignment query. Reads that span more than this (ultra-long, or spliced over a long intron) can keep a different subset of their 100 bp bucket from one window to the next. */
+const PAD_MAX=100_000;
 // SAMv1 1.4, the FLAG bits from 0x1 up.
 const FLAGS=['paired','proper pair','unmapped','mate unmapped','reverse strand','mate reverse strand','first in pair','second in pair','secondary','QC fail','duplicate','supplementary'];
-const leaf=(x:Input)=>{const p=String(x).replace(/[?#].*$/,'');return p.slice(p.lastIndexOf('/')+1);};
 const noIndex=(t:ResolvedTrack,what:string)=>new BrowserTrackError('no-index',`No index found for ${t.name}${t.indexTried.length?` (tried ${t.indexTried.map(leaf).join(', ')})`:''}.`,FIX.noIndex(what));
 const coded=(e:unknown,code:string)=>e instanceof BrowserTrackError&&e.code===code;
 /** An error that ends the search for an index: a cancelled load, a too-large file, or any failure of an index the caller named. */
@@ -99,11 +112,20 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
   // With no index, an unreachable BAM reports its own error.
   if(ix===undefined){await open(t.data,o).read(0,4);throw noIndex(t,'the .bai or .csi index (samtools index writes it)');}
   const bf=new BamFile(t.data,ix,o),refs=await bf.contigs();
+  // Downsampling keeps the same reads in every window only for the 100 bp buckets it sees whole. The query starts the longest read seen plus 100 bp left of the window, on a multiple of 100, and ends on one; one more query starts at the bucket of a longer read that reaches the window.
+  let long=0;
   // An empty range loads the index and reads no records.
   try{await bf.read(refs[0]?.name??'',0,0);}catch(e){if(!coded(e,'contig'))throw e;}
   return {
     info:{contigs:refs.map(r=>r.name),lengths:refs},
-    get:async(j,c)=>{const [b,ref]=await Promise.all([bf.read(j.contig,j.start,j.end,q(c)),c.ref(j.contig,j.start,j.end)]);return readData(b,ref,j,c);},
+    get:async(j,c)=>{
+      if(j.end-j.start>READS_MAX)return zoomed(j,c);
+      const z=Math.ceil(j.end/100)*100,lo=Math.max(0,Math.floor((j.start-PAD_MAX-100)/100)*100);let a=Math.max(lo,Math.floor((j.start-long-100)/100)*100);
+      const [b0,ref]=await Promise.all([bf.read(j.contig,a,z,q(c)),c.ref(j.contig,j.start,j.end)]);let b=b0,m=j.start;
+      for(let i=0;i<b.n;i++){long=Math.min(PAD_MAX,Math.max(long,b.end[i]-b.start[i]));if(b.end[i]>j.start&&b.start[i]<m)m=b.start[i];}
+      if((m=Math.max(lo,Math.floor(m/100)*100))<a){a=m;c.budget=budget();b=await bf.read(j.contig,a,z,q(c));}
+      return readData(b,ref,j,c);
+    },
     none:(j,c)=>readData(noReads(),undefined,j,c),
     one:async(contig,it,c)=>{
       const b=await bf.read(contig,...wide(it),q(c));
@@ -159,8 +181,7 @@ async function make(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
   let f:TwoBit|IndexedFasta|undefined;
   if(fm==='twobit')f=new TwoBit(t.data,o);
   else{
-    const gz=(x:Input)=>typeof x==='string'&&/\.gzi([?#]|$)/i.test(x);
-    f=await pick(t,cands(t).filter(x=>!gz(x)),ix=>new IndexedFasta(t.data,ix,t.gzi??t.indexTried.find(gz),o),x=>x.contigs());
+    f=await pick(t,cands(t).filter(x=>!isGzi(x)),ix=>new IndexedFasta(t.data,ix,t.gzi??t.indexTried.find(isGzi),o),x=>x.contigs());
     if(!f)throw noIndex(t,'the .fai index (samtools faidx writes it)');
   }
   const s=f,lengths=await s.contigs();
@@ -184,6 +205,7 @@ export class TrackHost{
   private pages=new PageCache();private blocks=new BlockCache();
   private tracks=new Map<string,Slot>();private shared=new Map<string,Shared>();
   private ids=new WeakMap<object,number>();private nid=0;
+  private refId?:string;private alias=new Map<string,string[]>();
   private idOf(x:unknown):string{
     if(x===undefined)return '';if(typeof x==='string'||x instanceof URL)return String(x);
     let i=this.ids.get(x as object);if(!i)this.ids.set(x as object,i=++this.nid);return '#'+i;
@@ -210,19 +232,20 @@ export class TrackHost{
       ok?.(s);return r;
     }catch(e){throw isAbort(e)?e:tag(e,track);}
   }
-  /** Reference bases of [start,end) from the first open sequence track: the exact contig name, then the chr prefix rule. Undefined when there is none or the read fails. */
+  /** Sets the reference track and the alias rows. Later alignment fetches read reference bases from that track only. */
+  assembly(a:HostAssembly):void{this.refId=a.ref;this.alias=new Map();for(const r of a.aliases??[])for(const n of r)this.alias.set(n,r);}
+  /** Reference bases of [start,end) from the assembly's reference track. The file's contig name matches exactly, then through its alias row, then by the chr prefix rule, as in `Assembly.canonical`. Undefined without a reference track, when it is closed, failed or not a sequence, or when the read fails. */
   private async ref(name:string,start:number,end:number,signal:AbortSignal):Promise<string|undefined>{
-    for(const s of this.tracks.values()){
-      if(s.bad||(s.t.format!=='fasta'&&s.t.format!=='twobit'))continue;
-      try{
-        const rd=await until(s.sh.p,signal),n=rd.info.contigs.includes(name)?name:rd.info.contigs.find(c=>normContig(c)===normContig(name));
-        return n===undefined?undefined:await rd.seq!(n,start,end,{signal,budget:budget()});
-      }catch(e){if(isAbort(e))throw e;return undefined;}
-    }
-    return undefined;
+    const s=this.refId===undefined?undefined:this.tracks.get(this.refId);if(!s||s.bad)return undefined;
+    try{
+      const rd=await until(s.sh.p,signal),cs=rd.info.contigs,k=[name,...this.alias.get(name)??[]];
+      const n=k.find(x=>cs.includes(x))??cs.find(c=>k.some(x=>normContig(x)===normContig(c)));
+      return n===undefined||!rd.seq?undefined:await rd.seq(n,start,end,{signal,budget:budget()});
+    }catch(e){if(isAbort(e))throw e;return undefined;}
   }
   /** The data of a window. A contig the file lacks gives the same result as a window without records. */
-  fetch(j:FetchJob,signal:AbortSignal):Promise<TrackData>{
+  fetch(job:FetchJob,signal:AbortSignal):Promise<TrackData>{
+    const j:FetchJob={...job,start:Math.floor(job.start),end:Math.ceil(job.end),...(job.center!==undefined?{center:Math.floor(job.center)}:{})};
     return this.run(j.track,signal,async(rd,s,c)=>{
       // A job cancelled before its reader was ready leaves the row cache alone.
       if(c.signal.aborted)throw abortError();

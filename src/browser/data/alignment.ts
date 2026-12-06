@@ -42,6 +42,16 @@ export function downsample(b:ReadBatch,keep:Uint32Array,bucket=100,max=100):Uint
   }
   return Uint32Array.from(out).sort();
 }
+/** The reads `idx` (ascending batch indices) as a batch of their own. */
+export function subset(b:ReadBatch,idx:Uint32Array):ReadBatch{
+  const n=idx.length,one=<T extends Int32Array|Uint16Array|Uint8Array>(a:T):T=>{const o=a.slice(0,n) as T;for(let k=0;k<n;k++)o[k]=a[idx[k]];return o;};
+  const runs=<T extends Uint8Array|Uint32Array>(off:Uint32Array,d:T):[Uint32Array,T]=>{
+    const o=new Uint32Array(n+1);for(let k=0;k<n;k++)o[k+1]=o[k]+off[idx[k]+1]-off[idx[k]];
+    const v=d.slice(0,o[n]) as T;for(let k=0;k<n;k++)v.set(d.subarray(off[idx[k]],off[idx[k]+1]),o[k]);return [o,v];
+  };
+  const [cigarOff,cigar]=runs(b.cigarOff,b.cigar),[seqOff,seq]=runs(b.seqOff,b.seq),[nameOff,names]=runs(b.nameOff,b.names),[tagOff,tags]=runs(b.tagOff,b.tags);
+  return {n,start:one(b.start),end:one(b.end),flag:one(b.flag),mapq:one(b.mapq),cigarOff,cigar,seqOff,seq,nameOff,names,mateRef:one(b.mateRef),matePos:one(b.matePos),tlen:one(b.tlen),tagOff,tags,truncated:b.truncated};
+}
 class Mk{
   r:number[]=[];p:number[]=[];v:number[]=[];
   add(r:number,p:number,v:number){this.r.push(r);this.p.push(p);this.v.push(v);}

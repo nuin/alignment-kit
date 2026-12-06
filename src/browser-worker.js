@@ -7,6 +7,7 @@ self.onmessage = async ({data}) => {
   if(kind==='policy'){policy=data.policy;return;}
   if(kind==='cancel'){jobs.get(data.id)?.abort();return;}
   if(kind==='close'){host.close(data.track);return;}
+  if(kind==='assembly'){host.assembly(data.assembly);return;}
   const c=new AbortController();jobs.set(id,c);
   try {
     let result;
