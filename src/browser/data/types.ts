@@ -8,8 +8,8 @@ export interface ReadFilter{hideSecondary:boolean;hideSupplementary:boolean;minM
 export interface Coverage{start:number;depth:Uint32Array;counts:Uint32Array;allele:Uint8Array}
 /** Marks of a read layout. `read` indexes `ReadLayout.idx` and `row`; `pos` is a 0-based reference position. */
 export interface Marks{read:Uint32Array;pos:Int32Array;len:Int32Array}
-/** Rows of the reads `idx` (ReadBatch indices). `mm.base` is 1 to 4 for A, C, G, T and 5 for any other base. `ins.pos` is the reference base after the inserted ones. A leading soft clip has `pos` at read start minus `len`, a trailing one at the read end. `skip` holds N operations. */
-export interface ReadLayout{idx:Uint32Array;row:Int32Array;rows:number;mm:{read:Uint32Array;pos:Int32Array;base:Uint8Array};ins:Marks;del:Marks;clip:Marks;skip:Marks}
+/** Rows of the reads `idx` (ReadBatch indices). `mm.base` is 1 to 4 for A, C, G, T and 5 for any other base. `ins.pos` is the reference base after the inserted ones. A leading soft clip has `pos` at read start minus `len`, a trailing one at the read end. `skip` holds N operations; `layoutReads` always sets it. */
+export interface ReadLayout{idx:Uint32Array;row:Int32Array;rows:number;mm:{read:Uint32Array;pos:Int32Array;base:Uint8Array};ins:Marks;del:Marks;clip:Marks;skip?:Marks}
 /** The window [start,end) a track's data covers, 0-based half-open. `truncated` comes from the query Budget. */
 interface Span{start:number;end:number;truncated:boolean}
 /** `cov` counts every read that passes the filter; `layout` holds the reads left after downsampling. */

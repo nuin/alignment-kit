@@ -162,7 +162,7 @@ describe('read layout',()=>{
     expect(rows(l.mm,l.mm.base)).toEqual([[0,103,1],[0,119,3],[0,123,5],[0,132,4],[1,104,4],[3,100,2]]);
     expect(rows(l.ins,l.ins.len)).toEqual([[0,110,2]]);
     expect(rows(l.del,l.del.len)).toEqual([[0,120,3]]);
-    expect(rows(l.skip,l.skip.len)).toEqual([[1,105,2]]);
+    expect(rows(l.skip!,l.skip!.len)).toEqual([[1,105,2]]);
     expect(rows(l.clip,l.clip.len)).toEqual([[0,95,5],[1,110,4]]);
     expect([...l.idx]).toEqual([1,2,3,4]);
     // Without a reference only X operations give mismatches.
