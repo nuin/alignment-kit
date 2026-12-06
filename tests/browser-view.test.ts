@@ -419,7 +419,7 @@ describe('chrome',()=>{
     expect([...tb.querySelectorAll('input,button')].map(x=>x.getAttribute('aria-label'))).toEqual(['Locus or feature name','Zoom out','Zoom in','Tracks','Export','Share','Theme: auto','Keyboard shortcuts','More: export, share, theme, shortcuts']);
     expect(tb.getAttribute('aria-label')).toBe('Genome browser');const chip=$('.ak-field .ak-chip')!;expect(chip.textContent).toBe('24 kb');
     b.setLocus('big:1001-1080');expect(chip.textContent).toBe('80 bp');b.setLocus('big');expect(chip.textContent).toBe('5 Mb');
-    for(const n of ['Tracks','Export','Share']){expect(btn(n).getAttribute('aria-haspopup')).toBe('dialog');expect(btn(n).getAttribute('aria-expanded')).toBe('false');if(n!=='Tracks')btn(n).click();}
+    for(const n of ['Tracks','Export','Share']){expect(btn(n).getAttribute('aria-haspopup')).toBe('dialog');expect(btn(n).getAttribute('aria-expanded')).toBe('false');if(n!=='Tracks'){btn(n).click();expect(btn(n).getAttribute('aria-expanded')).toBe('true');key(root,'Escape');expect(btn(n).getAttribute('aria-expanded')).toBe('false');}}
     const more=btn('More: export, share, theme, shortcuts');more.click();
     const menu=$('[role=menu]')!;expect(menu.classList.contains('ak-pop')&&menu.classList.contains('ak-sheet')).toBe(true);expect(more.getAttribute('aria-expanded')).toBe('true');
     const items=[...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];expect(items.map(x=>x.textContent)).toEqual(['Export','Share','Theme: auto','Keyboard shortcuts']);expect([...menu.children].filter(x=>x.tagName==='BUTTON')).toHaveLength(4);
@@ -502,9 +502,7 @@ describe('chrome',()=>{
     const seen:Locus[]=[];b.on('locus',l=>seen.push(l));key(root,'?');b.destroy();expect(el.children).toHaveLength(0);expect(kill).toHaveBeenCalled();expect(off).toHaveBeenCalled();
     b.destroy();b.setLocus('chr1:1-10');await frame();expect(seen).toEqual([]);
   });
-  it('state and export wait for their task',async()=>{
-    const {b}=await mk();
-    for(const f of [()=>b.setState({v:1,locus:'',tracks:[]} satisfies BrowserState),()=>b.exportSession(),()=>b.exportSvg(),()=>b.exportPng()])expect(f).toThrow('not implemented');
+  it('the state types and events exist',()=>{
     const s:TrackState={id:'a',visible:true,height:1},ev:keyof BrowserEvents='state';expect([s.id,ev]).toEqual(['a','state']);
   });
 });

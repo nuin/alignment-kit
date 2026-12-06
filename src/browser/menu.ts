@@ -7,7 +7,7 @@ const sm={type:'button','data-variant':'outline','data-size':'sm'};
 /** A row of the menu: a muted label and its control. */
 const mrow=(label:string|HTMLElement,control:HTMLElement):HTMLElement=>h('div','gb:flex gb:items-center gb:justify-between gb:gap-2 gb:px-2 gb:py-1',undefined,typeof label==='string'?h('span','gb:text-muted gb:whitespace-nowrap',undefined,label):label,control);
 /** A segmented control: a radiogroup of buttons. One is a Tab stop; Left and Right move focus and select, and wrap. `on` is the value that shows as checked. */
-function seg(label:string,opts:[string,string][],on:string,pick:(v:string)=>void):HTMLElement{
+export function seg(label:string,opts:[string,string][],on:string,pick:(v:string)=>void):HTMLElement{
   const bs=opts.map(([v,t])=>h('button','',{type:'button',role:'radio','aria-checked':String(v===on),tabindex:v===on?0:-1,'data-value':v},t));
   const set=(i:number)=>{bs.forEach((b,k)=>{b.setAttribute('aria-checked',String(k===i));b.tabIndex=k===i?0:-1;});pick(opts[i][0]);};
   const g=h('div','ak-seg',{role:'radiogroup','aria-label':label},...bs);

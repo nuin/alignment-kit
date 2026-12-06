@@ -1,3 +1,4 @@
+import {keysSheet} from './dialogs';
 import {frame,h,icon,kbd,type IconName} from './dom';
 export type Theme='auto'|'light'|'dark';
 /** The order the Theme button cycles in. */
@@ -68,23 +69,6 @@ export class Panels{
   /** A press at `t`: a top panel that is not modal closes unless the press is inside it or on its opener. A sticky panel stays. */
   outside(t:EventTarget|null):void{const p=this.list[this.list.length-1];if(p&&!p.modal&&!p.sticky&&t instanceof Node&&!p.el.contains(t)&&!p.opener?.contains(t))this.close();}
   destroy():void{while(this.close());}
-}
-/** The shortcuts of UI spec section 7 as the sheet lists them: group, then rows of a label and its keys. A key of 6 or more lower-case letters is a gesture and shows as text. */
-const KEYS:[string,string[][]][]=[
-  ['Move',[['Pan','←','→'],['Zoom in, zoom out','+','-'],['Type a locus or a feature name','/'],['Zoom to a region','drag on the ruler'],['Zoom in 2x at a point','double-click']]],
-  ['Tracks',[['Next control or track','Tab'],['Move the focused track up or down','Alt','↑','↓'],['Previous or next item in the focused track','[',']'],['Open the detail of that item','Enter']]],
-  ['Panels',[['Close a menu, a panel or this sheet','Esc'],['Show this sheet','?']]]
-];
-/** The head of a dialog: its title and a close button. */
-const head=(title:string,close:string,done:()=>void):HTMLElement=>{
-  const x=h('button','ak-btn',{'data-icon':true,'data-size':'sm','aria-label':close,type:'button'},icon('x',14));x.addEventListener('click',done);
-  return h('div','gb:flex gb:items-center gb:gap-2 gb:pl-3 gb:pr-2 gb:py-1.5 gb:bd-b',undefined,h('div','gb:semibold gb:text-md gb:flex-1',{role:'heading','aria-level':2},title),x);
-};
-function keysSheet(done:()=>void):HTMLElement{
-  const cols=KEYS.map(([g,rows])=>h('div','',undefined,h('div','gb:semibold gb:pb-1.5',{role:'heading','aria-level':3},g),
-    h('ul','',undefined,...rows.map(([t,...k])=>h('li','gb:flex gb:items-center gb:gap-1 gb:py-1.5 gb:bd-t',undefined,h('span','gb:flex-1',undefined,t),...k.map(x=>/^[a-z -]{6,}$/.test(x)?h('span','gb:text-muted gb:text-xs gb:whitespace-nowrap',undefined,x):kbd(x)))))));
-  return h('div','ak-pop ak-sheet ak-modal gb:@narrow:w-[720px] gb:@narrow:max-w-[calc(100%-32px)]',{role:'dialog','aria-modal':'true','aria-label':'Keyboard shortcuts'},h('span','ak-grab'),
-    head('Keyboard shortcuts','Close shortcuts',done),h('div','gb:grid gb:grid-cols-1 gb:@mid:grid-cols-3 gb:gap-x-6 gb:gap-y-3 gb:px-3 gb:py-3',undefined,...cols));
 }
 export interface ToolbarHooks{
   /** Go to a locus or a feature name; false when the text names neither. */

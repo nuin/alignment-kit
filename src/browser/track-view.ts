@@ -58,6 +58,8 @@ export class TrackView{
   /** The view an alignment result came back for with `zoom` set. */
   capped?:string;
   legend:LegendKey[]=[];
+  /** The data of the last drawing, for the export figure; absent when the track drew a message or nothing. */
+  last?:TrackData;
   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
   private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks){
@@ -80,6 +82,13 @@ export class TrackView{
   get format():string{return this.t?FORMAT[this.t.format]:'Track';}
   /** The format and the index type as the track list names them: `BAM, BAI`, `VCF, tabix`, `BigWig`. */
   get kind():string{return this.info?.index?`${this.format}, ${this.info.index}`:this.format;}
+  /** The sub line as it shows. */
+  get subText():string{return this.sub.textContent??'';}
+  /** The title line of the error or the message that shows in place of the data, for the export figure. */
+  get title():string|undefined{
+    if(this.err)return this.alert?.querySelector('[data-title]')?.textContent||undefined;
+    return this.msg?(this.msg.firstElementChild??this.msg).textContent||undefined:undefined;
+  }
   /** The color of the label stripe. */
   get swatch():string{return this.t?SWATCH[this.t.type]:'var(--ak-danger)';}
   /** Sets the data height, within 24 and 1,000 px. */
@@ -167,7 +176,7 @@ export class TrackView{
   }
   /** Draws `d` for the window `v`, or clears the canvas without data, and keeps the legend keys and the hidden row count of the drawing. */
   draw(d:TrackData|undefined,v:ViewWindow,c:Colors):void{
-    const ctx=prepareCanvas(this.canvas,v.width,this.height);
+    const ctx=prepareCanvas(this.canvas,v.width,this.height);this.last=d;
     if(!d){this.legend=[];this.hits=[];this.setHidden(0);return;}
     const r=drawTrack(new CanvasPainter(ctx),d,v,this.height,{...this.options,selected:this.selected},c);this.legend=r.legend;this.hits=r.hits;this.setHidden(r.hidden);
   }

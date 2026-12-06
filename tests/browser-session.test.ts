@@ -1,0 +1,263 @@
+// @vitest-environment jsdom
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
+import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
+import {LIGHT} from '../src/browser/colors';
+import {drawTrack,SvgPainter} from '../src/browser/painter';
+import {cleanState,readHash,stateText,writeHash} from '../src/browser/session';
+import type {FeatureData} from '../src/browser/data/types';
+import type {Feature} from '../src/formats/gff';
+vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
+const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n));
+const H='https://h.test/';
+let files:Record<string,string>={},W=870,made:{b:GenomeBrowser;el:HTMLElement}[]=[];
+const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+const reset=()=>history.replaceState(null,'',location.pathname+location.search);
+beforeEach(()=>{
+  files={'reads.bam':'reads.bam','reads.bam.bai':'reads.bam.bai','secret-NA12878.bam':'reads.bam','secret-NA12878.bam.bai':'reads.bam.bai','ref.2bit':'ref.2bit','genes.gff3.gz':'genes.gff3.gz','genes.gff3.gz.tbi':'genes.gff3.gz.tbi','signal.bw':'signal.bw','variants.vcf':'variants.vcf','bed3.bed':'bed3.bed'};W=870;reset();
+  vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+    const f=files[String(url).replace(H,'').replace(/\?.*$/,'')];if(f===undefined)return new Response('',{status:404});
+    const b=raw(f),m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
+    const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
+    return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
+  });
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>ctx() as never);
+  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>W);
+});
+afterEach(()=>{for(const m of made){m.b.destroy();m.el.remove();}made=[];vi.useRealTimers();vi.unstubAllGlobals();vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);vi.restoreAllMocks();delete (URL as any).createObjectURL;delete (URL as any).revokeObjectURL;document.body.replaceChildren();reset();});
+const SEQ={assembly:{sequence:H+'ref.2bit'}};
+async function mk(config:BrowserConfig={}){
+  const el=document.createElement('div');document.body.append(el);
+  const b=await createBrowser(el,{worker:false,...SEQ,...config});made.push({b,el});
+  const root=el.querySelector<HTMLElement>('.ak-browser')!,$=<T extends HTMLElement=HTMLElement>(s:string)=>root.querySelector<T>(s),$$=(s:string)=>[...root.querySelectorAll<HTMLElement>(s)];
+  const btn=(label:string)=>$$('button').find(x=>x.getAttribute('aria-label')===label||x.textContent===label)!;
+  const order=()=>$$('.ak-track').map(x=>x.getAttribute('aria-label')!.replace(/ track.*$/,''));
+  return {b,el,root,$,$$,btn,order};
+}
+const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();const v=await f();if(!v)throw new Error('not yet');},{timeout:4000,interval:5});
+const key=(el:Element,k:string,o:KeyboardEventInit={})=>{const e=new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...o});el.dispatchEvent(e);return e;};
+const bam={url:H+'reads.bam',name:'Sample A'},genes={url:H+'genes.gff3.gz',name:'Genes'},vcf={url:H+'variants.vcf',name:'Variants'},bw={url:H+'signal.bw',name:'ATAC'};
+/** The 5 tracks of the export figure: 24, 70, 150, 58 and 40 px. */
+const five={tracks:[genes,{...bam,height:150},bw,vcf]};
+/** Records every object URL, every blob behind it and every download name. */
+function saves(){
+  const blobs:Blob[]=[],names:string[]=[];(URL as any).createObjectURL=(b:Blob)=>{blobs.push(b);return 'blob:x';};(URL as any).revokeObjectURL=()=>{};
+  vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){names.push(this.download);});
+  return {blobs,names};
+}
+const svgOf=(s:string)=>new DOMParser().parseFromString(s,'image/svg+xml');
+const parts=(d:Document)=>[...d.documentElement.children].filter(x=>x.tagName==='g');
+
+describe('state',()=>{
+  it('getState returns {v:1,locus,tracks} with every track in order',async()=>{
+    const {b}=await mk({tracks:[genes,bam],locus:'chr1:101-600'}),s=b.getState();
+    expect(s.v).toBe(1);expect(s.locus).toBe('chr1:101-600');expect(s.tracks).toHaveLength(3);
+    expect(s.tracks.every(t=>typeof t.id==='string'&&typeof t.visible==='boolean'&&t.height>0)).toBe(true);
+  });
+  it('setState applies locus, order, visibility, height and mode',async()=>{
+    const {b,order}=await mk({tracks:[genes,bam,vcf]}),[s0,g,a,v]=b.getState().tracks;
+    b.setState({v:1,locus:'chr1:101-600',tracks:[v,{...a,visible:false,height:300,mode:'density'},{...g,mode:'collapsed',height:90},s0]});
+    expect(b.getLocus()).toEqual({contig:'chr1',start:101,end:600});
+    const t=b.getState().tracks;expect(t.map(x=>x.id)).toEqual([v.id,a.id,g.id,s0.id]);
+    expect(t[1]).toMatchObject({visible:false,height:300,mode:'density'});expect(t[2]).toMatchObject({visible:true,height:90,mode:'collapsed'});
+    expect(order()).toEqual(['Variants','Genes','Sequence']);
+  });
+  it('setState ignores unknown track ids, clamps heights and rejects a value that is not a state',async()=>{
+    const {b}=await mk({tracks:[genes]}),s=b.getState();
+    b.setState({...s,tracks:[{id:'nope',visible:false,height:90},{...s.tracks[1],height:5000}]});
+    const t=b.getState().tracks;expect(t).toHaveLength(2);expect(t.find(x=>x.id==='nope')).toBeUndefined();expect(t.find(x=>x.id===s.tracks[1].id)!.height).toBe(1000);
+    expect(()=>b.setState({v:2} as never)).toThrow();
+  });
+});
+
+describe('hash',()=>{
+  it('the hash holds no URL or file name',async()=>{
+    const {b}=await mk({tracks:[{url:H+'secret-NA12878.bam',name:'Sample NA12878'}]});
+    b.setLocus('chr1:101-600');
+    await vi.waitFor(()=>expect(location.hash).toContain('gb='));
+    expect(location.hash).not.toMatch(/secret|NA12878/);
+    const s=readHash(location.hash)!;expect(s).toEqual(b.getState());expect(JSON.stringify(s)).not.toMatch(/secret|NA12878|https|h\.test/);
+  });
+  it('hash:false never writes the page address',async()=>{
+    const {b}=await mk({hash:false,tracks:[genes]});b.setLocus('chr1:101-600');await new Promise(r=>setTimeout(r,400));expect(location.hash).toBe('');
+  });
+  it('the hash keeps other keys and replaces its own',()=>{
+    const s:BrowserState={v:1,locus:'chr1:1-10',tracks:[{id:'a',visible:true,height:40}]},h1=writeHash(s,'#x=1&gb=old&y=2');
+    expect(h1.startsWith('#x=1&y=2&gb=')).toBe(true);expect(h1.match(/gb=/g)).toHaveLength(1);expect(readHash(h1)).toEqual(s);
+    expect(writeHash(s,'')).toMatch(/^#gb=[\w-]+$/);expect(readHash(writeHash({...s,locus:'ünï:1-2'},'x=1'))!.locus).toBe('ünï:1-2');
+  });
+  it('readHash gives undefined for what is not a state and cleans what is',()=>{
+    const enc=(v:unknown)=>'#gb='+btoa(JSON.stringify(v)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    expect(readHash('')).toBeUndefined();expect(readHash('#gb=%%%')).toBeUndefined();expect(readHash('#gb='+btoa('{'))).toBeUndefined();expect(readHash(enc({v:2,locus:'a',tracks:[]}))).toBeUndefined();
+    expect(readHash('#gb='+'A'.repeat(70000))).toBeUndefined();expect(readHash(enc({v:1,locus:'a',tracks:[{id:'a',visible:'yes',height:5}]}))).toBeUndefined();
+    const s=readHash(enc({v:1,locus:'chr1:1-9',tracks:[{id:'a',visible:true,height:5000,mode:'bad',summary:'max',minMapq:'x',min:3,color:'url(javascript:x)',url:'https://x',__proto__:{evil:1}}]}))!;
+    expect(s.tracks[0]).toEqual({id:'a',visible:true,height:1000,summary:'max',min:3});expect(({} as any).evil).toBeUndefined();
+    expect(cleanState({v:1,locus:'a',tracks:[{id:'a',visible:true,height:1,color:'#ff00aa'}]})!.tracks[0]).toMatchObject({height:24,color:'#ff00aa'});
+  });
+  it('a link restores the locus, the order and the options',async()=>{
+    const a=await mk({tracks:[genes,bam,vcf]}),[s0,g,m,v]=a.b.getState().tracks;
+    history.replaceState(null,'',writeHash({v:1,locus:'chr1:201-800',tracks:[v,{...g,height:90,mode:'collapsed'},{...m,visible:false},s0]},''));
+    const c=await mk({tracks:[genes,bam,vcf]});
+    expect(c.b.getLocus()).toEqual({contig:'chr1',start:201,end:800});expect(c.order()).toEqual(['Variants','Genes','Sequence']);
+    expect(c.b.getState().tracks.map(t=>t.id)).toEqual([v.id,g.id,m.id,s0.id]);expect(c.b.getState().tracks[1]).toMatchObject({height:90,mode:'collapsed'});expect(c.b.getState().tracks[2].visible).toBe(false);
+  });
+  it('config.state applies when there is no link, and a link wins over it',async()=>{
+    const a=await mk({tracks:[genes]}),s=a.b.getState();
+    const c=await mk({hash:false,tracks:[genes],state:{...s,locus:'chr1:1001-1500'}});expect(c.b.getLocus().start).toBe(1001);
+    history.replaceState(null,'',writeHash({...s,locus:'chr1:2001-2500'},''));
+    const d=await mk({tracks:[genes],state:{...s,locus:'chr1:1001-1500'}});expect(d.b.getLocus().start).toBe(2001);
+  });
+  it('a change of the hash moves the view',async()=>{
+    const {b}=await mk({tracks:[genes]});location.hash=writeHash({...b.getState(),locus:'chr1:5001-5500'},'');
+    await vi.waitFor(()=>expect(b.getLocus().start).toBe(5001));
+  });
+});
+
+describe('session file',()=>{
+  it('exportSession includes URLs and gives File tracks as {local:name}',async()=>{
+    const file=new File([raw('bed3.bed')],'peaks.bed'),{b}=await mk({tracks:[genes,{file,name:'Peaks',height:90}],fetchInit:{headers:{Authorization:'Bearer abc'}},allowOrigins:['https://x.test']});
+    b.setLocus('chr1:101-600');const s=b.exportSession(),j=JSON.stringify(s);
+    expect(s.locus).toBe('chr1:101-600');expect(s.assembly?.sequence).toMatchObject({url:H+'ref.2bit'});
+    expect(s.tracks![0]).toMatchObject({url:H+'genes.gff3.gz',name:'Genes',visible:true});
+    const p=s.tracks![1] as Record<string,unknown>;expect(p).toMatchObject({local:'peaks.bed',name:'Peaks',height:90});expect('file' in p).toBe(false);
+    expect(j).not.toMatch(/Authorization|Bearer|allowOrigins/);expect(JSON.parse(j)).toEqual(s);
+  });
+  it('createBrowser(el,exportSession()) restores locus and order and lists local files',async()=>{
+    const file=new File([raw('bed3.bed')],'peaks.bed'),a=await mk({tracks:[genes,bam,{file,name:'Peaks'}]}),t=a.b.getState().tracks;
+    a.b.setState({v:1,locus:'chr1:301-900',tracks:[t[1],t[2],t[0],t[3]]});
+    const ses=a.b.exportSession(),c=await mk(ses);
+    expect(c.b.getLocus()).toEqual({contig:'chr1',start:301,end:900});
+    expect(c.order()).toEqual(a.order().filter(n=>n!=='Peaks'));
+    c.btn('Tracks').click();await frame();expect(c.root.textContent).toContain('peaks.bed');expect(c.$$('button').some(x=>x.textContent==='Choose file')).toBe(true);
+  });
+});
+
+describe('figure',()=>{
+  it('exportSvg parses as SVG and has one group per visible track and the ruler',async()=>{
+    W=514;const {b}=await mk({...five});
+    const d=svgOf(b.exportSvg());expect(d.querySelector('parsererror')).toBeNull();
+    const g=parts(d);expect(g).toHaveLength(6);expect(g[0].getAttribute('data-part')).toBe('ruler');
+    expect(g.slice(1).map(x=>x.getAttribute('data-part'))).toEqual(['Sequence','Genes','Sample A','ATAC','Variants']);
+    b.setState({...b.getState(),tracks:b.getState().tracks.map((t,i)=>i===3?{...t,visible:false}:t)});
+    expect(parts(svgOf(b.exportSvg()))).toHaveLength(5);
+  });
+  it('exportSvg draws resolved colors, a font-family, the label column and the ruler head, and no legend or toolbar',async()=>{
+    W=514;const {b}=await mk({...five}),s=b.exportSvg(),d=svgOf(s);
+    expect(s).not.toContain('var(');expect(s).toContain('font-family=');expect(s).toContain(LIGHT.bg);
+    const g=parts(d);for(const x of g.slice(1))expect([...x.querySelectorAll('text')].map(t=>t.textContent)).toContain(x.getAttribute('data-part'));
+    const head=[...g[0].querySelectorAll('text')].map(t=>t.textContent);expect(head).toContain('chr1');expect(head.some(t=>/bp$/.test(t!))).toBe(true);
+    for(const w of ['Keyboard shortcuts','Export','Share','Tracks','Zoom'])expect(s).not.toContain(`>${w}<`);
+    expect(d.querySelectorAll('foreignObject,button,input')).toHaveLength(0);
+  });
+  it('exportSvg is 666 x 391 px for a 152 px column, a 514 px data area and tracks of 24, 70, 150, 58 and 40 px',async()=>{
+    W=514;const {b}=await mk({...five}),r=svgOf(b.exportSvg()).documentElement;
+    expect(r.getAttribute('width')).toBe('666');expect(r.getAttribute('height')).toBe('391');expect(r.getAttribute('viewBox')).toBe('0 0 666 391');
+    // 560 to 767 px: the column is 120 px.
+    W=700;expect(svgOf(b.exportSvg()).documentElement.getAttribute('width')).toBe('820');W=900;expect(svgOf(b.exportSvg()).documentElement.getAttribute('width')).toBe('1052');
+  });
+  it('exportSvg escapes text',async()=>{
+    W=514;const {b}=await mk({tracks:[{...genes,name:'A<b>&"x\''}]}),s=b.exportSvg(),d=svgOf(s);
+    expect(d.querySelector('parsererror')).toBeNull();expect(s).not.toContain('<b>');expect([...d.querySelectorAll('text')].some(t=>t.textContent==='A<b>&"x\'')).toBe(true);
+  });
+  it('a track with a message draws its title line in muted text',async()=>{
+    W=514;const {b}=await mk({tracks:[bam]});await until(()=>b.exportSvg().includes('Zoom in to see reads'));
+    const d=svgOf(b.exportSvg()),t=[...d.querySelectorAll('text')].find(x=>x.textContent==='Zoom in to see reads')!;expect(t.getAttribute('fill')).toBe(LIGHT.muted);
+  });
+  it('exportPng gives image/png at the chosen ratio',async()=>{
+    W=514;const {b}=await mk({...five}),sizes:number[][]=[];
+    vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(function(this:HTMLCanvasElement,cb){sizes.push([this.width,this.height]);cb(new Blob(['x'],{type:'image/png'}));});
+    expect((await b.exportPng({ratio:1})).type).toBe('image/png');await b.exportPng({ratio:2});await b.exportPng();
+    expect(sizes).toEqual([[666,391],[1332,782],[1332,782]]);
+    await expect(b.exportPng({ratio:0})).rejects.toThrow(/ratio/);await expect(b.exportPng({ratio:40})).rejects.toThrow(/too large/);
+  });
+  it('feature labels do not overlap: two labels that would meet give one',()=>{
+    const gf=(id:string,name:string,start:number,end:number):Feature=>({id,contig:'c',start,end,strand:1,type:'gene',name,attrs:{},parts:[[start,end]],children:[]});
+    const d:FeatureData={type:'feature',start:0,end:1000,truncated:false,mode:'expanded',features:[gf('a','AAAAAA',300,400),gf('b','BBBBBB',420,520)],rows:Int32Array.of(0,0)};
+    const p=new SvgPainter(1000,100);drawTrack(p,d,{contig:'c',start:0,end:1000,width:1000},100,{},LIGHT);
+    const t=[...svgOf(p.toString()).querySelectorAll('text')].map(x=>x.textContent);expect(t.length).toBeLessThanOrEqual(2);expect(t.length).toBeGreaterThan(0);
+    // Between two features 20 px apart, 2 labels of 36 px cannot both sit left or right of their own feature.
+    const far:FeatureData={...d,features:[gf('a','AAAAAA',100,200),gf('b','BBBBBB',600,700)]};
+    const q=new SvgPainter(1000,100);drawTrack(q,far,{contig:'c',start:0,end:1000,width:1000},100,{},LIGHT);expect(svgOf(q.toString()).querySelectorAll('text')).toHaveLength(2);
+  });
+});
+
+describe('dialogs',()=>{
+  const dialog=(root:HTMLElement,label:string)=>root.querySelector<HTMLElement>(`[role=dialog][aria-label="${label}"]`)!;
+  const radios=(d:HTMLElement,g:string)=>[...d.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)];
+  it('the export dialog is modal, with Format, Pixel ratio for PNG, File name and the size',async()=>{
+    W=514;const {b,root,btn}=await mk({...five}),dl=saves();vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(cb=>cb(new Blob(['x'],{type:'image/png'})));
+    btn('Export').click();const d=dialog(root,'Export figure');expect(d.getAttribute('aria-modal')).toBe('true');expect(d.matches('[role=dialog][aria-modal=true]')).toBe(true);
+    expect(radios(d,'Format').map(x=>x.textContent)).toEqual(['SVG','PNG']);expect(radios(d,'Pixel ratio')).toHaveLength(0);
+    const name=d.querySelector<HTMLInputElement>('input[aria-label="File name"]')!;expect(name.value).toBe('chr1_1-40000');expect(d.textContent).toContain('666 x 391 px');
+    const svg=vi.spyOn(b,'exportSvg'),png=vi.spyOn(b,'exportPng');
+    const go=()=>[...d.querySelectorAll('button')].find(x=>/^Export (SVG|PNG)$/.test(x.textContent!))!;
+    expect(go().textContent).toBe('Export SVG');go().click();expect(svg).toHaveBeenCalledOnce();expect(dl.names).toEqual(['chr1_1-40000.svg']);expect(dl.blobs[0].type).toBe('image/svg+xml');expect(dialog(root,'Export figure')).toBeNull();
+    btn('Export').click();const e=dialog(root,'Export figure');radios(e,'Format')[1].click();
+    expect(radios(e,'Pixel ratio').map(x=>x.textContent)).toEqual(['1x','2x','3x']);expect(radios(e,'Pixel ratio').find(x=>x.getAttribute('aria-checked')==='true')!.textContent).toBe('2x');
+    expect(e.textContent).toContain('1,332 x 782 px');radios(e,'Pixel ratio')[2].click();expect(e.textContent).toContain('1,998 x 1,173 px');radios(e,'Pixel ratio')[1].click();
+    const nm=e.querySelector<HTMLInputElement>('input[aria-label="File name"]')!;nm.value='my/fig:1';
+    const g2=[...e.querySelectorAll('button')].find(x=>x.textContent==='Export PNG')!;g2.click();await until(()=>dl.names.length===2);
+    expect(png).toHaveBeenCalledWith({ratio:2});expect(dl.names[1]).toBe('my_fig_1.png');
+  });
+  it('Tab stays inside the export dialog',async()=>{
+    W=514;const {root,btn}=await mk({...five});btn('Export').click();const d=dialog(root,'Export figure');
+    for(let i=0;i<12;i++){key(document.activeElement!,'Tab',{shiftKey:i%5===4});expect(d.contains(document.activeElement)).toBe(true);}
+    key(d,'Escape');expect(dialog(root,'Export figure')).toBeNull();
+  });
+  it('a PNG that is too large says so and stays open',async()=>{
+    W=514;const {b,root,btn}=await mk({...five});btn('Export').click();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();
+    vi.spyOn(b,'exportPng').mockRejectedValue(new RangeError('A PNG of 99,999 x 99,999 px is too large. Use a lower pixel ratio, or SVG.'));
+    [...d.querySelectorAll('button')].find(x=>x.textContent==='Export PNG')!.click();await until(()=>d.querySelector('[role=alert]')!.textContent);
+    expect(d.querySelector('[role=alert]')!.textContent).toContain('too large');expect(dialog(root,'Export figure')).toBe(d);
+  });
+  it('the share panel shows the link, what is in it, and the decoded state with hidden tracks',async()=>{
+    const {b,root,btn}=await mk({tracks:[genes,bam]});const s0=b.getState().tracks;b.setState({...b.getState(),tracks:s0.map((t,i)=>i===2?{...t,visible:false}:t)});
+    btn('Share').click();const d=dialog(root,'Share this view');expect(d.getAttribute('aria-modal')).toBeNull();
+    const link=d.querySelector<HTMLInputElement>('input[aria-label="Link to this view"]')!;expect(link.readOnly).toBe(true);
+    expect(link.value).toBe(location.href.replace(/#.*$/,'')+writeHash(b.getState(),location.hash));expect(readHash(link.value.slice(link.value.indexOf('#')))).toEqual(b.getState());
+    const lists=[...d.querySelectorAll('ul')];expect([...lists[0].children].map(x=>x.textContent)).toHaveLength(3);expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample names']);
+    expect(d.textContent).toContain('In the link');expect(d.textContent).toContain('Never in the link');
+    const pre=d.querySelector<HTMLElement>('pre[tabindex="0"]')!;expect(pre.getAttribute('aria-label')).toBe('Decoded link');expect(pre.getAttribute('role')).toBe('group');
+    const st=b.getState();expect(pre.textContent).toBe(stateText(st));expect(pre.textContent).toBe('{"v":1,"locus":'+JSON.stringify(st.locus)+',"tracks":[\n'+st.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']}');
+    expect(JSON.parse(pre.textContent!)).toEqual(st);expect(pre.textContent!.split('\n')).toHaveLength(st.tracks.length+1);expect(JSON.parse(pre.textContent!).tracks.some((t:{visible:boolean})=>!t.visible)).toBe(true);
+  });
+  it('Copy link writes the link to the clipboard and reads Copied for 2 s',async()=>{
+    const {root,btn}=await mk({tracks:[genes]}),writeText=vi.fn(async()=>{});vi.stubGlobal('navigator',{...navigator,clipboard:{writeText}});
+    btn('Share').click();const d=dialog(root,'Share this view');vi.useFakeTimers({toFake:['setTimeout']});
+    const copy=[...d.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!;copy.click();await vi.advanceTimersByTimeAsync(0);
+    expect(writeText).toHaveBeenCalledWith(d.querySelector<HTMLInputElement>('input[aria-label="Link to this view"]')!.value);
+    expect(copy.textContent).toBe('Copied');expect(d.querySelector('[role=status]')!.textContent).toBe('The link is on the clipboard.');
+    await vi.advanceTimersByTimeAsync(2000);expect(copy.textContent).toBe('Copy link');expect(d.querySelector('[role=status]')!.textContent).toBe('');
+  });
+  it('Copy link without a clipboard selects the link and says how to copy',async()=>{
+    const {root,btn}=await mk({tracks:[genes]});vi.stubGlobal('navigator',{...navigator,clipboard:undefined});
+    btn('Share').click();const d=dialog(root,'Share this view');[...d.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!.click();
+    expect(d.querySelector('[role=status]')!.textContent).toBe('Press Ctrl+C or Cmd+C to copy.');
+  });
+  it('hash:false hides the link and says the page does not show the view in its address',async()=>{
+    const {root,btn}=await mk({hash:false,tracks:[genes]});btn('Share').click();const d=dialog(root,'Share this view');
+    expect(d.querySelector('input')).toBeNull();expect([...d.querySelectorAll('button')].some(x=>x.textContent==='Copy link')).toBe(false);expect(d.querySelector('pre')).toBeNull();
+    expect(d.textContent).toContain('This page does not put the view in its address.');expect([...d.querySelectorAll('button')].some(x=>x.textContent==='Save session.json')).toBe(true);
+  });
+  it('Save session.json downloads exportSession() beside a contains URLs chip',async()=>{
+    const {b,root,btn}=await mk({tracks:[genes]}),dl=saves(),spy=vi.spyOn(b,'exportSession');
+    btn('Share').click();const d=dialog(root,'Share this view');expect(d.querySelector('.ak-chip[data-tone=warn]')!.textContent).toBe('contains URLs');
+    [...d.querySelectorAll('button')].find(x=>x.textContent==='Save session.json')!.click();
+    expect(spy).toHaveBeenCalled();expect(dl.names).toEqual(['session.json']);expect(dl.blobs[0].type).toBe('application/json');expect(JSON.parse(await dl.blobs[0].text())).toEqual(b.exportSession());
+  });
+  it('the share panel closes on Esc and returns focus to Share',async()=>{
+    const {root,btn}=await mk({tracks:[genes]});btn('Share').click();key(dialog(root,'Share this view'),'Escape');
+    expect(dialog(root,'Share this view')).toBeNull();expect(document.activeElement).toBe(btn('Share'));
+  });
+  it('the shortcuts sheet lists 11 rows in 3 groups and closes on Esc',async()=>{
+    const {root,btn}=await mk({tracks:[genes]});btn('Keyboard shortcuts').click();const d=dialog(root,'Keyboard shortcuts');
+    expect(d.getAttribute('aria-modal')).toBe('true');expect([...d.querySelectorAll('[role=heading][aria-level="3"]')].map(x=>x.textContent)).toEqual(['Move','Tracks','Panels']);expect(d.querySelectorAll('li')).toHaveLength(11);
+    key(d,'Escape');expect(dialog(root,'Keyboard shortcuts')).toBeNull();
+  });
+  it('Export and Share open from the More menu under 560 px',async()=>{
+    W=400;const {root,btn,$$}=await mk({tracks:[genes]});btn('More: export, share, theme, shortcuts').click();
+    $$('[role=menuitem]').find(x=>x.textContent==='Export')!.click();expect(dialog(root,'Export figure')).not.toBeNull();expect(dialog(root,'Export figure').textContent).toContain('552 x');
+  });
+});

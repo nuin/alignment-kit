@@ -27,7 +27,8 @@ export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'bases'|'mismatch'|'inse
 export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[]}
 export type DrawOpts=TrackConfig&{selected?:string};
 export class CanvasPainter implements Painter{
-  constructor(readonly ctx:CanvasRenderingContext2D){}
+  /** `figure` marks a drawing for export, which gets the notes the view shows as DOM. */
+  constructor(readonly ctx:CanvasRenderingContext2D,readonly figure=false){}
   private a(alpha:number|undefined,fn:()=>void){const c=this.ctx,o=c.globalAlpha;if(alpha!==undefined&&alpha!==1)c.globalAlpha=o*alpha;fn();c.globalAlpha=o;}
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number){this.a(alpha,()=>{this.ctx.fillStyle=fill;this.ctx.fillRect(x,y,w,h);});}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,width=1,dash?:number[]){const c=this.ctx;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.strokeStyle=stroke;c.lineWidth=width;if(dash)c.setLineDash(dash);c.stroke();if(dash)c.setLineDash([]);}
@@ -42,12 +43,12 @@ export class CanvasPainter implements Painter{
 const esc=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const f=(n:number)=>String(+n.toFixed(2)),ANCHOR:Record<string,string>={left:'start',start:'start',center:'middle',right:'end',end:'end'};
 let mctx:CanvasRenderingContext2D|null|undefined;
-/** SVG document back end. Colors and the font family are written as given: pass resolved values, never `var()`. @public */
+/** SVG document back end. Colors and the font family are written as given: pass resolved values, never `var()`. */
 export class SvgPainter implements Painter{
   readonly figure=true;private o:string[]=[];private n=0;
   constructor(readonly w:number,readonly h:number){}
   private at(fill:string|null,alpha?:number,a='fill'){return `${a}="${fill?esc(fill):'none'}"${alpha!==undefined&&alpha!==1?` ${a}-opacity="${f(alpha)}"`:''}`;}
-  group(x:number,y:number,fn:()=>void){this.o.push(`<g transform="translate(${f(x)} ${f(y)})">`);fn();this.o.push('</g>');}
+  group(x:number,y:number,fn:()=>void,tag?:string){this.o.push(`<g transform="translate(${f(x)} ${f(y)})"${tag===undefined?'':` data-part="${esc(tag)}"`}>`);fn();this.o.push('</g>');}
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number){this.o.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" ${this.at(fill,alpha)}/>`);}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,width=1,dash?:number[]){this.o.push(`<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="${esc(stroke)}" stroke-width="${f(width)}"${dash?` stroke-dasharray="${dash.map(f).join(' ')}"`:''}/>`);}
   path(pts:number[],stroke:string|null,fill:string|null,alpha?:number,width=1){
