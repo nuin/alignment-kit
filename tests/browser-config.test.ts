@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import {describe,expect,it,vi,afterEach} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {fnv8,formatOf,indexCandidates,pairFiles,resolveTracks} from '../src/browser/config';
+import {Assembly} from '../src/browser/assembly';
+import {formatLocus,parseLocus} from '../src/browser/locus';
+import {BrowserTrackError} from '../src/formats/errors';
+const bp=Blob.prototype as {arrayBuffer?:()=>Promise<ArrayBuffer>};
+bp.arrayBuffer??=function(this:Blob){return new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result as ArrayBuffer);f.readAsArrayBuffer(this);});};
+const F=(n:string,s=1)=>new File([new Uint8Array(s)],n);
+const asm=(a?:object,c=[{name:'chr1',length:1000},{name:'chr2',length:500},{name:'chrM',length:16}])=>Assembly.load(a,[{contigs:async()=>c}]);
+afterEach(()=>vi.unstubAllGlobals());
+describe('inference',()=>{
+  it('infers type, format and index candidates for every suffix row in the spec',()=>{
+    expect(indexCandidates('a.bam','bam')).toEqual(['a.bam.bai','a.bai','a.bam.csi']);
+    expect(indexCandidates('v.vcf.bgz','vcf')).toEqual(['v.vcf.bgz.tbi','v.vcf.bgz.csi']);
+    expect(indexCandidates('r.fa.gz','fasta')).toEqual(['r.fa.gz.fai','r.fa.gz.gzi']);
+    expect(indexCandidates('r.fa','fasta')).toEqual(['r.fa.fai']);
+    for(const [u,f] of [['a.bw','bigwig'],['a.bb','bigbed'],['a.2bit','twobit'],['a.vcf','vcf'],['a.bed','bed']] as const)expect(indexCandidates(u,f)).toEqual([]);
+    expect(indexCandidates('x.BAM','bam')[1]).toBe('x.bai');
+    const rows:[string,string,string][]=[['a.bam','bam','alignment'],['a.vcf.gz','vcf','variant'],['a.VCF.BGZ','vcf','variant'],['a.gff3.gz','gff3','feature'],['a.gff','gff3','feature'],['a.gtf.gz','gtf','feature'],['a.bed.gz','bed','feature'],['a.bedgraph.gz','bedgraph','signal'],['a.bb','bigbed','feature'],['a.bigbed','bigbed','feature'],['a.bw','bigwig','signal'],['a.BigWig','bigwig','signal'],['a.fna','fasta','sequence'],['a.fasta.gz','fasta','sequence'],['a.2bit','twobit','sequence']];
+    for(const [u,f,t] of rows){const [r]=resolveTracks([u]);expect([r.format,r.type]).toEqual([f,t]);expect(formatOf(u)).toBe(f);}
+  });
+  it('keeps the query string on derived index URLs',()=>{
+    expect(indexCandidates('https://h/a.bam?sig=1','bam')[0]).toBe('https://h/a.bam.bai?sig=1');
+    const [r]=resolveTracks(['https://h/a.bam?sig=1']);expect(r.indexTried[0]).toBe('https://h/a.bam.bai?sig=1');
+  });
+  it('hashes the URL without its query',()=>{
+    const [a]=resolveTracks(['https://h/a.bam?sig=1']),[b]=resolveTracks(['https://h/a.bam?sig=2']);
+    expect(a.id).toBe(b.id);expect(a.id).toMatch(/^[0-9a-f]{8}$/);expect(fnv8('a')).toBe('e40c292c');
+    expect(resolveTracks([{file:F('x.bam',5)}])[0].id).toBe(fnv8('x.bam:5'));
+    expect(resolveTracks(['https://h/a.bam','https://h/a.bam','https://h/a.bam']).map(t=>t.id.length)).toEqual([8,10,10]);
+    expect(resolveTracks(['https://h/a.bam','https://h/a.bam'])[1].id).toBe(a.id+'-2');
+  });
+  it('explicit type, format, index and id override inference',()=>{
+    const [r]=resolveTracks([{url:'https://h/data',format:'bed',type:'signal',index:'https://h/i.tbi',id:'mine',name:'N',gzi:'https://h/g'}]);
+    expect([r.id,r.format,r.type,r.name,r.index,r.gzi,r.indexTried]).toEqual(['mine','bed','signal','N','https://h/i.tbi','https://h/g',[]]);
+    const [t]=resolveTracks([{text:'chr1\t1\t2\n',format:'bed'}]);expect(t.data).toHaveProperty('length',9);
+    const f=F('z.bam');expect(resolveTracks([{file:f,index:F('z.bai')}])[0].index).toBeInstanceOf(File);
+  });
+  it('rejects tracks it cannot place',()=>{
+    expect(()=>resolveTracks([{url:'a.bam',text:'x'}])).toThrow(BrowserTrackError);
+    expect(()=>resolveTracks(['https://h/mystery.dat'])).toThrow(/Cannot tell the format/);
+  });
+  it('resolves a relative string against the page URL',()=>{
+    expect(resolveTracks(['data/a.bam'])[0].data).toBe(new URL('data/a.bam',location.href).href);
+    expect(resolveTracks([{url:'x.bam',index:'x.bai'}])[0].index).toBe(new URL('x.bai',location.href).href);
+  });
+  it('pairs dropped files with their indexes in any order',()=>{
+    const t=pairFiles([F('c.bai'),F('a.bam.bai'),F('b.vcf.gz.tbi'),F('a.bam'),F('c.bam'),F('b.vcf.gz'),F('r.fa.gz'),F('r.fa.gz.gzi'),F('r.fa.gz.fai'),F('junk.txt')]);
+    expect(t).toHaveLength(5);
+    expect(t.map(x=>(x.file as File).name)).toEqual(['a.bam','c.bam','b.vcf.gz','r.fa.gz','junk.txt']);
+    expect(t.map(x=>(x.index as File|undefined)?.name)).toEqual(['a.bam.bai','c.bai','b.vcf.gz.tbi','r.fa.gz.fai',undefined]);
+    expect((t[3].gzi as File).name).toBe('r.fa.gz.gzi');
+  });
+});
+describe('assembly',()=>{
+  it('maps contig names exact first, then aliases, then normContig',async()=>{
+    const a=await asm({aliases:{chr2:['two']}});
+    expect(a.canonical('chr1')).toBe('chr1');expect(a.canonical('1')).toBe('chr1');expect(a.canonical('2')).toBe('chr2');expect(a.canonical('MT')).toBe('chrM');expect(a.canonical('two')).toBe('chr2');expect(a.canonical('zz')).toBeUndefined();
+    a.bind('t',['1','2','MT','zz']);
+    expect(a.fileName('t','chr1')).toBe('1');expect(a.fileName('t','chrM')).toBe('MT');expect(a.fileName('t','chr3')).toBeUndefined();expect(a.fileName('nope','chr1')).toBeUndefined();
+    a.bind('u',['1','chr1']);expect(a.fileName('u','chr1')).toBe('chr1');
+  });
+  it('builds the contig list without an assembly from the first track with lengths',async()=>{
+    const a=await Assembly.load(undefined,[{contigs:async()=>{throw new Error('x');}},{contigs:async()=>[]},{contigs:async()=>[{name:'c',length:9}]},{contigs:async()=>[{name:'d',length:1}]}]);
+    expect(a.contigs).toEqual([{name:'c',length:9}]);
+    expect((await Assembly.load(undefined,[])).contigs).toEqual([]);
+  });
+  it('takes names, lengths and sequence from the assembly config',async()=>{
+    const fx='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(fx+n));
+    const a=await Assembly.load({name:'t',sequence:{file:new File([raw('ref.fa').slice()],'ref.fa'),index:new File([raw('ref.fa.fai').slice()],'ref.fa.fai')}},[{contigs:async()=>[{name:'no',length:1}]}]);
+    expect(a.name).toBe('t');expect(a.contigs.map(c=>c.name)).toContain('chr2');expect(a.contigs.some(c=>c.name==='no')).toBe(false);
+    await expect(Assembly.load({sequence:{url:'https://h/a.bam'}},[])).rejects.toThrow(/not a sequence/);
+    await expect(Assembly.load({sequence:{file:new File([raw('ref.fa')],'ref.fa')}},[])).rejects.toBeTruthy();
+  });
+});
+describe('remote tables',()=>{
+  it('reads chromSizes and an alias table when there is no sequence',async()=>{
+    const files:Record<string,Uint8Array<ArrayBuffer>>={'/s.txt':new TextEncoder().encode('chr1\t100\r\nchr2\t50\n#x\n\nbad\tx\n'),'/al.txt':new TextEncoder().encode('# c\nchr1\tone\ttwo\r\nchr2\tdos\n')};
+    vi.stubGlobal('fetch',vi.fn(async(u:string,i:RequestInit={})=>{const body=files[new URL(u).pathname],r=new Headers(i.headers).get('range'),m=r&&/bytes=(\d+)-(\d+)/.exec(r);
+      return m?new Response(body.slice(+m[1],+m[2]+1) as BodyInit,{status:206,headers:{'content-range':`bytes ${m[1]}-${Math.min(+m[2],body.length-1)}/${body.length}`}}):new Response(body as BodyInit,{headers:{'content-length':String(body.length)}});}));
+    const a=await Assembly.load({chromSizes:'https://h/s.txt',aliases:'https://h/al.txt'},[{contigs:async()=>[{name:'ignored',length:1}]}]);
+    expect(a.contigs).toEqual([{name:'chr1',length:100},{name:'chr2',length:50}]);
+    expect(a.canonical('two')).toBe('chr1');expect(a.canonical('dos')).toBe('chr2');
+  });
+});
+describe('locus',()=>{
+  it('parses every locus form',async()=>{
+    const a=await asm({aliases:{chr1:['one']}},[{name:'chr1',length:5e6},{name:'chr2',length:500}]);
+    const p=(t:string)=>parseLocus(t,a);
+    expect(p('chr1:100-200')).toEqual({contig:'chr1',start:100,end:200});
+    expect(p('chr1:1,000-2,000')).toEqual({contig:'chr1',start:1000,end:2000});
+    expect(p('chr1:1.5M-1.6M')).toEqual({contig:'chr1',start:1.5e6,end:1.6e6});
+    expect(p('chr1:12345')).toEqual({contig:'chr1',start:12295,end:12394});
+    expect(p('chr1')).toEqual({contig:'chr1',start:1,end:5e6});
+    expect(p('1:100-200')?.contig).toBe('chr1');expect(p('one:5-9')?.contig).toBe('chr1');
+    expect(p('chr1:100..200')).toEqual({contig:'chr1',start:100,end:200});
+    expect(p('chr1:2k-3K')).toEqual({contig:'chr1',start:2000,end:3000});
+    expect(p('  chr2 ')?.end).toBe(500);
+    expect(p('chr9:1-5')).toBeUndefined();expect(p('chr1:x-y')).toBeUndefined();expect(p('chr1:abc')).toBeUndefined();expect(p('')).toBeUndefined();
+    const names=(q:string)=>q==='BRCA1'?{contig:'chr2',start:10,end:90}:undefined;
+    expect(parseLocus('BRCA1',a,names)).toEqual({contig:'chr2',start:10,end:90});expect(parseLocus('nope',a,names)).toBeUndefined();
+  });
+  it('clamps loci at contig edges',async()=>{
+    const a=await asm(undefined,[{name:'chr1',length:1000},{name:'tiny',length:30}]),p=(t:string)=>parseLocus(t,a);
+    expect(p('chr1:10')).toEqual({contig:'chr1',start:1,end:100});
+    expect(p('chr1:0-50')).toEqual({contig:'chr1',start:1,end:50});
+    expect(p('chr1:900-5000')).toEqual({contig:'chr1',start:900,end:1000});
+    expect(p('chr1:1000')).toEqual({contig:'chr1',start:901,end:1000});
+    expect(p('chr1:200-100')).toEqual({contig:'chr1',start:100,end:200});
+    expect(p('chr1:5000-6000')).toEqual({contig:'chr1',start:1000,end:1000});
+    expect(p('tiny:15')).toEqual({contig:'tiny',start:1,end:30});
+    const u=await Assembly.load(undefined,[]);expect(parseLocus('x',u)).toBeUndefined();
+    const z=await asm(undefined,[{name:'z',length:0}]);expect(parseLocus('z:5-9',z)).toEqual({contig:'z',start:5,end:9});expect(parseLocus('z',z)).toEqual({contig:'z',start:1,end:1});
+  });
+  it('formats a locus with thousands separators',()=>{
+    expect(formatLocus({contig:'chr17',start:43044295,end:43125483})).toBe('chr17:43,044,295-43,125,483');
+    expect(formatLocus({contig:'c',start:1,end:100})).toBe('c:1-100');
+  });
+});

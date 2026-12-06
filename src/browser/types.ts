@@ -1,0 +1,12 @@
+import type {WorkerSource} from '../types';
+import type {Input} from '../formats/source';
+export type TrackType='sequence'|'feature'|'variant'|'signal'|'alignment';
+export type Format='bam'|'vcf'|'gff3'|'gtf'|'bed'|'bedgraph'|'bigbed'|'bigwig'|'fasta'|'twobit';
+export interface TrackConfig{url?:string;file?:File;text?:string;index?:string|File;gzi?:string|File;type?:TrackType;format?:Format;name?:string;id?:string;color?:string;height?:number;visible?:boolean;mode?:'expanded'|'collapsed'|'density';visibilityWindow?:number;summary?:'mean'|'max'|'min';style?:'bars'|'line'|'points';min?:number;max?:number;hideSecondary?:boolean;hideSupplementary?:boolean;minMapq?:number;colorBy?:'strand'|'mapq';sortBy?:'base'|'strand'|'mapq';softClips?:boolean}
+export type TrackInput=string|TrackConfig;
+export interface AssemblyConfig{name?:string;sequence?:string|File|TrackConfig;chromSizes?:string;aliases?:string|Record<string,string[]>}
+export interface TrackState{id:string;visible:boolean;height:number;mode?:string;[option:string]:unknown}
+export interface BrowserState{v:1;locus:string;tracks:TrackState[]}
+export interface BrowserConfig{assembly?:AssemblyConfig;tracks?:TrackInput[];locus?:string;hash?:boolean;worker?:boolean|WorkerSource;fetchInit?:RequestInit;allowOrigins?:string[];state?:BrowserState}
+export interface ResolvedTrack{id:string;type:TrackType;format:Format;name:string;data:Input;index?:Input;gzi?:Input;indexTried:string[];options:TrackConfig}
+export type Locus={contig:string;start:number;end:number};
