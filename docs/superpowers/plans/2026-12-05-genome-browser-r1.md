@@ -224,6 +224,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `GffReader builds three levels`, `places an exon with two parents under both`, `joins split CDS lines into one feature with 3 parts`, `breaks a Parent cycle without throwing`.
   - `GTF groups by transcript_id, then builds genes by gene_id`.
 - [ ] **Step 2: Run.** Expected: FAIL.
+- Plan rulings from Task 6 review: `TabixOptions` adds `format?:'vcf'|'bed'|'gff'`; `vcfSpan` and `VcfHeader` are exported; a contig missing from the file throws `contig`; `END` applies to any VCF record, not only symbolic ones; Task 7 exports `VariantClass` from `src/formats.ts` (knip flags it until then).
 - [ ] **Step 3: Implement.** Spans: `start=POS-1`, `end=POS-1+len(REF)`, symbolic ALT uses `END`, then `|SVLEN|+POS` for DEL, DUP, INV and CNV.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `Add tabix text, VCF, GFF3, GTF and bedGraph readers`.

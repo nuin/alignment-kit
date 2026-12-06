@@ -20,7 +20,7 @@ bgzip -kf variants.vcf; tabix -f -p vcf variants.vcf.gz; tabix -f -C -p vcf vari
 # GFF3, GTF, BED and bedGraph are written sorted by the generator
 for f in genes.gff3:gff genes.gtf:gff blocks.bed:bed bed3.bed:bed signal.bedgraph:bed; do bgzip -kf "${f%%:*}"; tabix -f -p "${f##*:}" "${f%%:*}.gz"; done
 # gzip copies of the CRLF text, plain gzip without a name or time
-if [ "$mode" = test ]; then for f in crlf.bed crlf.gff3 crlf.gtf crlf.vcf crlf.bedgraph; do gzip -nc "$f" > "$f.gz"; done; fi
+if [ "$mode" = test ]; then for f in crlf.bed crlf.gff3 crlf.gtf crlf.vcf crlf.bedgraph; do gzip -nc "$f" > "$f.gz"; done; bgzip -c crlf.vcf > crlf.vcf.bgz; tabix -f -p vcf crlf.vcf.bgz; fi
 # FASTA: bgzip with .gzi, .fai for both, 2bit v0 and v1
 bgzip -i -kf ref.fa; samtools faidx ref.fa.gz; samtools faidx ref.fa
 faToTwoBit ref.fa ref.2bit; faToTwoBit -long ref.fa ref.long.2bit

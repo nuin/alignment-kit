@@ -32,7 +32,7 @@ export class VcfReader{
   async records(contig:string,start:number,end:number,o:QueryOptions={}):Promise<VcfRecord[]>{
     const out:VcfRecord[]=[];
     for(const l of await this.f.lines(contig,start,end,o)){
-      const f=l.split('\t');if(f.length<8||!(+f[1]>=0))continue;
+      const f=l.split('\t');if(f.length<8||f[1]===''||!(+f[1]>=1))continue;
       const alt=f[4]==='.'||f[4]===''?[]:f[4].split(','),a0=alt[0]??'.',info:Record<string,string|true>=Object.create(null);
       for(const x of f[7].split(';')){if(!x||x==='.')continue;const i=x.indexOf('=');if(i<0)info[x]=true;else if(i>0)info[x.slice(0,i)]=x.slice(i+1);}
       const [s,e]=vcfSpan(f),r:VcfRecord={contig:f[0],pos:+f[1],id:f[2],ref:f[3],alt,qual:f[5]==='.'||f[5]===''?null:+f[5],filter:f[6],info,start:s,end:e,cls:classOf(f[3],a0),samples:f.slice(8).join('\t')};

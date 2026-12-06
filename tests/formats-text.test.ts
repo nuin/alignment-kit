@@ -71,6 +71,32 @@ describe('TabixFile',()=>{
     const v1=await v('crlf.vcf');expect(v1.length).toBe(49);expect(v1).toEqual(await v('variants.vcf'));
     for(const n of ['gff3','gtf']){const g1=await g('crlf.'+n);expect(g1.length).toBeGreaterThan(3);expect(g1).toEqual(await g('genes.'+n));}
   });
+  it('reads a CRLF bgzip file through its index and reports chunk-relative line numbers',async()=>{
+    const x=await new TabixFile(raw('crlf.vcf.bgz'),raw('crlf.vcf.bgz.tbi')).lines('1',0,1e6),y=await new TabixFile(raw('variants.vcf')).lines('1',0,1e6);
+    expect(x.length).toBeGreaterThan(5);expect(x.some(s=>s.includes('\r'))).toBe(false);expect(x).toEqual(y);
+    const m=await new TabixFile(raw('crlf.vcf.bgz'),raw('crlf.vcf.bgz.tbi')).meta();expect(m.length).toBeGreaterThan(3);expect(m.some(s=>s.includes('\r'))).toBe(false);
+    expect(await new VcfReader(raw('crlf.vcf.bgz'),raw('crlf.vcf.bgz.tbi')).records('1',0,1e6)).toEqual(await new VcfReader(raw('variants.vcf')).records('1',0,1e6));
+  });
+  it('drops VCF lines with an empty or zero POS',async()=>{
+    const d=te.encode('##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n1\t\t.\tA\tG\t.\t.\t.\n1\t0\t.\tA\tG\t.\t.\t.\n1\t5\t.\tA\tG\t.\t.\t.\n');
+    expect(await new TabixFile(d).lines('1',0,100)).toHaveLength(1);
+    const r=await new VcfReader(d).records('1',0,100);expect(r.map(x=>x.start)).toEqual([4]);
+  });
+  it('does not overflow the stack on 200,000 features',async()=>{
+    const ls=[];for(let i=0;i<200000;i++)ls.push(`c\t.\tgene\t${i*10+1}\t${i*10+5}\t.\t+\t.\tID=g${i}`);
+    const r=await new GffReader(te.encode(ls.join('\n')+'\n')).features('c',0,3e6);expect(r).toHaveLength(200000);
+  });
+  it('handles a 20,000-link Parent chain in bounded time',async()=>{
+    const ls=[];for(let i=0;i<20000;i++)ls.push(`c\t.\tgene\t1\t10\t.\t+\t.\tID=a${i};Parent=a${i+1}`);
+    const t0=Date.now(),r=await new GffReader(te.encode(ls.join('\n')+'\n')).features('c',0,100);
+    expect(Date.now()-t0).toBeLessThan(5000);expect(r.length).toBeGreaterThan(0);
+    const depth=(f:{children:any[]}):number=>1+Math.max(0,...f.children.map(depth));expect(Math.max(...r.map(depth))).toBeLessThanOrEqual(65);
+  });
+  it('charges each GFF query pass from the same starting budget',async()=>{
+    const d=te.encode('c\t.\tgene\t1\t1000\t.\t+\t.\tID=g\nc\t.\tmRNA\t1\t1000\t.\t+\t.\tID=t;Parent=g\nc\t.\texon\t1\t100\t.\t+\t.\tParent=t\nc\t.\texon\t900\t1000\t.\t+\t.\tParent=t\n');
+    const b={...budget(),records:4},r=await new GffReader(d).features('c',950,960,{budget:b});
+    expect(r).toHaveLength(1);expect(r[0].children[0].children).toHaveLength(2);expect(b.truncated).toBe(false);expect(b.records).toBe(0);
+  });
   it('rejects a line above 16 MiB with its line number',async()=>{
     const long=new Uint8Array(16*1048576+1).fill(97),head=te.encode('chr1\t1\t2\nchr1\t3\t4\n');
     const d=new Uint8Array(head.length+long.length+1);d.set(head);d.set(long,head.length);

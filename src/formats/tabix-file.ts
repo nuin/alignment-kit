@@ -26,11 +26,11 @@ export function vcfSpan(f:string[]):[number,number]{
   return [s,Math.max(e,s+1)];
 }
 const spanOf=(f:string[],k:Cols):[number,number]|undefined=>{
-  if(k.vcf){const p=+f[1];return Number.isFinite(p)&&f.length>=8?vcfSpan(f):undefined;}
+  if(k.vcf){return f[1]!==''&&+f[1]>=1&&f.length>=8?vcfSpan(f):undefined;}
   const s=+f[k.b]-(k.zero?0:1),e=k.e>=0?+f[k.e]:s+1;
   return Number.isFinite(s)&&Number.isFinite(e)&&f[k.b]!==''&&f.length>k.b?[s,Math.max(e,s+1)]:undefined;
 };
-const tooLong=(n:number)=>new BrowserTrackError('format',`Line ${n} is longer than ${LINE_MAX} characters.`,FIX.format);
+const tooLong=(n:number,rel=false)=>new BrowserTrackError('format',`Line ${n}${rel?' of the indexed read (counted from the start of the chunk)':''} is longer than ${LINE_MAX} characters.`,FIX.format);
 const noContig=(names:string[])=>new BrowserTrackError('contig','The file has no such contig.',FIX.contig(names));
 /** Reads tab-separated text with a contig and a range column: bgzip files through a .tbi or .csi, or a whole plain or gzip file held in memory (up to 64 MiB inflated). */
 export class TabixFile{
@@ -91,7 +91,7 @@ export class TabixFile{
       buf+=sd.decode(x.d,{stream:true});off+=x.sz;
       const ls=buf.split('\n');buf=ls.pop()!;
       for(let l of ls){if(l.endsWith('\r'))l=l.slice(0,-1);if(l.charCodeAt(0)!==mc)return out;out.push(l);}
-      if(buf.length>LINE_MAX)throw tooLong(out.length+1);
+      if(buf.length>LINE_MAX)throw tooLong(out.length+1,true);
     }
     if(buf&&buf.charCodeAt(0)===mc)out.push(buf.replace(/\r$/,''));
     return out;
@@ -113,7 +113,7 @@ export class TabixFile{
       const ls=dec.decode(b).split('\n');if(bd.truncated)ls.pop();
       for(let i=0;i<ls.length;i++){
         let l=ls[i];if(l.endsWith('\r'))l=l.slice(0,-1);
-        if(l.length>LINE_MAX)throw tooLong(i+1);
+        if(l.length>LINE_MAX)throw tooLong(i+1,true);
         if(!l||l.charCodeAt(0)===ix.meta)continue;
         const f=l.split('\t');if(exact?f[k.c]!==contig:normContig(f[k.c])!==want)continue;
         const sp=spanOf(f,k);if(!sp||sp[0]>=end||sp[1]<=start)continue;

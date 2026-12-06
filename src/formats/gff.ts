@@ -1,5 +1,6 @@
 import {TabixFile} from './tabix-file';
 import type {Input,OpenOptions} from './source';
+import {TREE_DEPTH} from './limits';
 import type {QueryOptions} from './types';
 export interface Feature{id:string;contig:string;start:number;end:number;strand:1|-1|0;type:string;name:string;attrs:Record<string,string>;parts:[number,number][];children:Feature[]}
 interface Ln{contig:string;type:string;s:number;e:number;strand:1|-1|0;attrs:Record<string,string>;parents:string[]}
@@ -14,7 +15,7 @@ function parse(l:string,gtf:boolean):Ln|undefined{
   return {contig:f[0],type:f[2],s,e,strand:f[6]==='+'?1:f[6]==='-'?-1:0,attrs,parents};
 }
 const mk=(id:string,l:Ln,name=''):Feature=>({id,contig:l.contig,start:l.s,end:l.e,strand:l.strand,type:l.type,name,attrs:l.attrs,parts:[[l.s,l.e]],children:[]});
-const reaches=(from:Feature,to:Feature)=>{const seen=new Set<Feature>(),st=[from];while(st.length){const x=st.pop()!;if(x===to)return true;if(seen.has(x))continue;seen.add(x);for(const c of x.children)st.push(c);}return false;};
+const reaches=(from:Feature,to:Feature)=>{const seen=new Set<Feature>(),st:[Feature,number][]=[[from,0]];while(st.length){const [x,d]=st.pop()!;if(x===to||d>=TREE_DEPTH)return true;if(seen.has(x))continue;seen.add(x);for(const c of x.children)st.push([c,d+1]);}return false;};
 const order=(f:Feature)=>{f.parts.sort((a,b)=>a[0]-b[0]);f.children.sort((a,b)=>a.start-b.start);};
 function gff3(ls:Ln[]):Feature[]{
   const byId=new Map<string,Feature>(),all:Feature[]=[],up=new Map<Feature,string[]>();
@@ -45,10 +46,10 @@ function gtf(ls:Ln[]):Feature[]{
   }
   const clean=(l:Ln)=>{const a=dict();for(const k in l.attrs)if(!DROP.includes(k))a[k]=l.attrs[k];return a;};
   const kids=(id:string,items:Ln[])=>{
-    const out:Feature[]=[],cds=new Map<string,Feature>();let n=0;
+    const out:Feature[]=[];let cds:Feature|undefined,n=0;
     for(const l of items){
-      if(l.type==='CDS'){const c=cds.get(l.type);if(c){c.parts.push([l.s,l.e]);c.start=Math.min(c.start,l.s);c.end=Math.max(c.end,l.e);continue;}}
-      const f=mk(l.attrs.exon_id||`${id}.${l.type}.${n++}`,l,l.attrs.exon_id||'');f.attrs=l.attrs;out.push(f);if(l.type==='CDS')cds.set(l.type,f);
+      if(l.type==='CDS'&&cds){cds.parts.push([l.s,l.e]);cds.start=Math.min(cds.start,l.s);cds.end=Math.max(cds.end,l.e);continue;}
+      const f=mk(l.attrs.exon_id||`${id}.${l.type}.${n++}`,l,l.attrs.exon_id||'');f.attrs=l.attrs;out.push(f);if(l.type==='CDS')cds=f;
     }
     out.forEach(order);return out;
   };
@@ -75,13 +76,14 @@ export class GffReader{
   private f:TabixFile;private fmt?:'gff3'|'gtf';
   constructor(data:Input,index?:Input,o:OpenOptions&{format?:'gff3'|'gtf'}={}){this.f=new TabixFile(data,index,{...o,format:'gff'});this.fmt=o.format;}
   async features(contig:string,start:number,end:number,o:QueryOptions={}):Promise<Feature[]>{
-    start=Math.max(0,Math.floor(start));end=Math.ceil(end);let lo=start,hi=end,roots:Feature[]=[];
+    start=Math.max(0,Math.floor(start));end=Math.ceil(end);let lo=start,hi=end,roots:Feature[]=[];const base=o.budget&&{...o.budget};
     for(let i=0;i<4;i++){
-      const lines=await this.f.lines(contig,lo,hi,o);
+      const bd=base&&{...base},lines=await this.f.lines(contig,lo,hi,bd?{...o,budget:bd}:o);
+      if(bd)Object.assign(o.budget!,bd);
       if(!this.fmt){const a=lines.map(l=>l.split('\t')[8]).find(x=>x&&x!=='.');if(a)this.fmt=/^\s*\w+\s+"/.test(a)?'gtf':'gff3';}
       const ls:Ln[]=[];for(const l of lines){const x=parse(l,this.fmt==='gtf');if(x)ls.push(x);}
       roots=(this.fmt==='gtf'?gtf(ls):gff3(ls)).filter(r=>r.start<end&&r.end>start);
-      const a=Math.min(lo,...roots.map(r=>r.start)),b=Math.max(hi,...roots.map(r=>r.end));
+      let a=lo,b=hi;for(const r of roots){if(r.start<a)a=r.start;if(r.end>b)b=r.end;}
       if(a>=lo&&b<=hi)break;lo=Math.min(a,lo);hi=Math.max(b,hi);
     }
     return roots.sort((a,b)=>a.start-b.start);
