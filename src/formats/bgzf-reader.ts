@@ -10,7 +10,8 @@ const fmt=(e:unknown,at:number):never=>{if(e instanceof BrowserTrackError||isAbo
 export class BgzfReader{
   private sizes=new Map<string,number>();
   constructor(private r:Reader,private cache:BlockCache){}
-  private async blk(off:number,o?:QueryOptions):Promise<{d:Uint8Array;sz:number}|undefined>{
+  /** The inflated block at compressed offset `off` and its compressed size; undefined at the end of the file. Charges no budget. */
+  async blk(off:number,o?:QueryOptions):Promise<{d:Uint8Array;sz:number}|undefined>{
     if(o?.signal?.aborted)throw abortError();
     const k=`${this.r.key}:${off}`;
     try{

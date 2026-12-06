@@ -8,7 +8,7 @@ const u64=(v:DataView,p:number)=>v.getUint32(p+4,true)*4294967296+v.getUint32(p,
 const cmp=(a:number[],b:number[])=>a[0]-b[0]||a[1]-b[1];
 function names(b:Uint8Array):string[] {const s=new TextDecoder().decode(b).split('\0');if(s[s.length-1]==='')s.pop();return s;}
 interface Raw{contigs:string[];fmt:number;cols:[number,number,number];meta:number;bins:Map<number,Bin>[];lin:number[][]|null;shift:number;depth:number}
-function make({contigs,fmt,cols,meta,bins,lin,shift,depth}:Raw):TabixIndex {
+export function makeIndex({contigs,fmt,cols,meta,bins,lin,shift,depth}:Raw):TabixIndex {
   const exact=new Map(contigs.map((c,i)=>[c,i])),ids=new Map<string,number>();
   contigs.forEach((c,i)=>{const k=normContig(c);if(!ids.has(k))ids.set(k,i);});
   const chunksAt=(tid:number,start:number,end:number)=>{
@@ -26,7 +26,8 @@ function make({contigs,fmt,cols,meta,bins,lin,shift,depth}:Raw):TabixIndex {
   return {contigs,cols,meta,zero:!!(fmt&0x10000),format:(fmt&0xffff)===2?'vcf':fmt===0x10000&&cols[0]===1&&cols[1]===2&&cols[2]===3?'bed':'generic',chunksAt,
     chunks(contig,start,end){const tid=exact.get(contig)??ids.get(normContig(contig));return tid===undefined?[]:chunksAt(tid,start,end);}};
 }
-function ref(v:DataView,p:number,csi:boolean,top:number):[Map<number,Bin>,number[],number] {
+/** One reference of a TBI, CSI or BAI index at `p`: its bins without the pseudo-bin `top`, its linear index (empty for CSI) and the next position. */
+export function readRef(v:DataView,p:number,csi:boolean,top:number):[Map<number,Bin>,number[],number] {
   const bins=new Map<number,Bin>(),nb=v.getInt32(p,true);p+=4;
   for(let i=0;i<nb;i++){
     const k=v.getUint32(p,true);p+=4;let loff=0;if(csi){loff=u64(v,p);p+=8;}
@@ -45,8 +46,8 @@ export function parseTbi(b:Uint8Array):TabixIndex {
   if(!magic(b,'TBI'))throw new Error('Not a TBI index');
   const v=view(b),n=v.getInt32(4,true),fmt=v.getInt32(8,true),cols:[number,number,number]=[v.getInt32(12,true),v.getInt32(16,true),v.getInt32(20,true)],meta=v.getInt32(24,true),lnm=v.getInt32(32,true);
   const cn=names(b.subarray(36,36+lnm)),bins:Map<number,Bin>[]=[],lin:number[][]=[];let p=36+lnm;
-  for(let i=0;i<n;i++){const [h,l,q]=ref(v,p,false,37450);bins.push(h);lin.push(l);p=q;}
-  return make({contigs:cn,fmt,cols,meta,bins,lin,shift:14,depth:5});
+  for(let i=0;i<n;i++){const [h,l,q]=readRef(v,p,false,37450);bins.push(h);lin.push(l);p=q;}
+  return makeIndex({contigs:cn,fmt,cols,meta,bins,lin,shift:14,depth:5});
 }
 /** Parses an inflated CSI index that carries tabix header data. */
 export function parseCsi(b:Uint8Array):TabixIndex {
@@ -55,12 +56,12 @@ export function parseCsi(b:Uint8Array):TabixIndex {
   if(laux!==0&&laux<28)throw new Error('CSI index has no tabix header data');
   const aux=laux>=28,fmt=aux?v.getInt32(16,true):0,cols:[number,number,number]=aux?[v.getInt32(20,true),v.getInt32(24,true),v.getInt32(28,true)]:[0,0,0],meta=aux?v.getInt32(32,true):0,lnm=aux?v.getInt32(40,true):0;
   const cn=aux?names(b.subarray(44,44+lnm)):[],n=v.getInt32(16+laux,true),bins:Map<number,Bin>[]=[],top=((1<<(3*(depth+1)))-1)/7+1;let p=20+laux;
-  for(let i=0;i<n;i++){const [h,,q]=ref(v,p,true,top);bins.push(h);p=q;}
-  return make({contigs:cn,fmt,cols,meta,bins,lin:null,shift,depth});
+  for(let i=0;i<n;i++){const [h,,q]=readRef(v,p,true,top);bins.push(h);p=q;}
+  return makeIndex({contigs:cn,fmt,cols,meta,bins,lin:null,shift,depth});
 }
-/** Inflates and parses a .tbi or .csi file, chosen by its magic bytes. */
-export async function readIndex(bytes:Uint8Array):Promise<TabixIndex> {
-  const b=await inflate(bytes);if(magic(b,'CSI'))return parseCsi(b);if(magic(b,'TBI'))return parseTbi(b);throw new Error('Not a tabix or CSI index');
+/** Inflates and parses a .tbi or .csi file, chosen by its magic bytes. `cap` bounds the inflated size (see `inflate`). */
+export async function readIndex(bytes:Uint8Array,cap=Infinity):Promise<TabixIndex> {
+  const b=await inflate(bytes,cap);if(magic(b,'CSI'))return parseCsi(b);if(magic(b,'TBI'))return parseTbi(b);throw new Error('Not a tabix or CSI index');
 }
 const rec=(f:string[],idx:TabixIndex):[number,number]=>{
   const [,cb,ce]=idx.cols,s=+f[cb-1]-(idx.zero?0:1);let e=ce?+f[ce-1]:s+1;
