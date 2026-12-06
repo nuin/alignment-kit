@@ -38,6 +38,9 @@
     "scripts/genome-benchmark-client.ts",
     "scripts/synteny-benchmark-client.ts"
   ],
+  "ignoreDependencies": [
+    "tailwindcss"
+  ],
   "ignore": [
     "python/**",
     "r/**"

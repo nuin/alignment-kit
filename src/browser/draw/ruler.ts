@@ -2,7 +2,7 @@ import type {Colors} from '../colors';
 import type {Painter,ViewWindow} from '../painter';
 import {ticks,tickLabel,tickStep} from '../../synteny/axis';
 import {rrect} from './util';
-/** The overview (top `h`-24 px) and the ruler (bottom 24 px). `h` is 44. Without `contigLength` the overview is left out. `selected` is a feature extent as 0-based positions. @public */
+/** The overview (top `h`-24 px) and the ruler (bottom 24 px). `h` is 44. Without `contigLength` the overview is left out. `selected` is a feature extent as 0-based positions. */
 export function drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors,o?:{contigLength:number;selected?:[number,number]}):void{
   const W=v.width,oy=h-24,sp=v.end-v.start,x=(q:number)=>(q-v.start)/sp*W;if(!(sp>0)||!(W>0))return;
   if(o&&o.contigLength>0){

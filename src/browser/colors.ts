@@ -6,7 +6,7 @@ export const LIGHT:Colors={ink:'#243447',muted:'#586b80',bg:'#fff',panel:'#f6f8f
   coverage:'#7f8ea0',allele:'#6d1ebb',mismatch:'#101a24',insertion:'#6d1ebb',deletion:'#243447',softclip:'#8794a5',signal:{pos:'#167f8c',neg:'#b05e18'},
   variant:{snv:'#0682f8',mnv:'#309f9b',ins:'#6d1ebb',del:'#d07310',sv:'#6b0159',bnd:'#626262'},gene:'#a63d59',cds:'#a63d59',utr:'#c27489',selection:'#2463a6',highlight:'#ffe9a8',
   font:'"Alignment Sans","Source Sans 3",system-ui,sans-serif',mono:'ui-monospace,"SF Mono",Menlo,Consolas,monospace'};
-/** Reads every field from its `--ak-*` token on `el`; an empty property gives the light value. @public */
+/** Reads every field from its `--ak-*` token on `el`; an empty property gives the light value. */
 export function readColors(el:HTMLElement):Colors{
   const cs=getComputedStyle(el),g=(t:string,d:string)=>cs.getPropertyValue('--ak-'+t).trim()||el.style.getPropertyValue('--ak-'+t).trim()||d,L=LIGHT;
   return {ink:g('ink',L.ink),muted:g('muted',L.muted),bg:g('bg',L.bg),panel:g('panel',L.panel),line:g('line',L.line),lineStrong:g('line-strong',L.lineStrong),controlLine:g('control-line',L.controlLine),accent:g('accent',L.accent),accentSoft:g('accent-soft',L.accentSoft),warn:g('warn',L.warn),

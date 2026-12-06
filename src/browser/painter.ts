@@ -66,7 +66,7 @@ export class SvgPainter implements Painter{
   }
   toString(){return `<svg xmlns="http://www.w3.org/2000/svg" width="${f(this.w)}" height="${f(this.h)}" viewBox="0 0 ${f(this.w)} ${f(this.h)}">${this.o.join('')}</svg>`;}
 }
-/** Draws one track's data into the box 0,0 to `v.width`,`h`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. @public */
+/** Draws one track's data into the box 0,0 to `v.width`,`h`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. */
 export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors):Drawn{
   const r:Drawn={hidden:0,hits:[],legend:[]};
   p.clip(0,0,v.width,h,()=>{
@@ -80,7 +80,7 @@ export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts
   });
   return r;
 }
-/** A legend swatch of `key` centered on `y` with its left edge at `x`. @public */
+/** A legend swatch of `key` centered on `y` with its left edge at `x`. */
 export function drawGlyph(p:Painter,key:LegendKey,x:number,y:number,c:Colors):void{
   const sw=(col:string,a?:number)=>p.rect(x,y-5,10,10,col,a);
   if(key==='cds')sw(c.cds);else if(key==='utr')sw(c.utr);else if(key==='signal-pos')sw(c.signal.pos);else if(key==='signal-neg')sw(c.signal.neg);

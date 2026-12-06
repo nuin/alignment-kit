@@ -1,0 +1,153 @@
+import {prepareCanvas} from '../canvas';
+import type {BrowserTrackError,ErrorCode} from '../formats/errors';
+import type {Colors} from './colors';
+import type {TrackData} from './data/types';
+import {h,icon,num} from './dom';
+import type {TrackInfo} from './host';
+import {bytesText} from './nav';
+import {CanvasPainter,drawTrack,type LegendKey,type ViewWindow} from './painter';
+import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
+/** The range of a track's data height in px (UI spec section 4, resize edge). @public */
+export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
+const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40};
+const SWATCH:Record<TrackType,string>={sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
+const FORMAT:Record<Format,string>={bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
+/** What a track holds, for its messages: `Loading reads`, `No features in <locus>`. */
+export const ITEMS:Record<TrackType,string>={sequence:'bases',feature:'features',alignment:'reads',signal:'signal',variant:'variants'};
+const TITLE:Record<ErrorCode,string>={cors:'Request blocked','no-range':'Byte ranges are off',redirect:'Redirect not followed','no-index':'No index found','too-large':'File too large to load whole',contig:'No contig named ',format:'Cannot read ',http:'Request failed'};
+/** A window of data a track holds or has asked for. */
+export interface Held{contig:string;start:number;end:number;bpPerPx:number;density?:boolean}
+export interface TrackHooks{
+  /** Open or fetch the track again after an error. */
+  retry(tv:TrackView):void;
+  /** The height changed. */
+  resized(tv:TrackView):void;
+  /** The track menu button was pressed. */
+  menu(tv:TrackView,opener:HTMLElement):void;
+}
+const clamp=(n:number)=>Math.max(HEIGHT_MIN,Math.min(HEIGHT_MAX,Math.round(n)));
+const sm=(text:string,run:()=>void):HTMLElement=>{const b=h('button','ak-btn',{type:'button','data-variant':'outline','data-size':'sm'},text);b.addEventListener('click',run);return b;};
+/**
+ * One track: its label, its canvas and the DOM states over the canvas (loading, message, truncation note, hidden rows, error row).
+ *
+ * The browser owns the data flow and sets the fields; the view shows them. `t` is absent for a track that could not be placed, which only ever shows its error.
+ */
+export class TrackView{
+  readonly el:HTMLElement;readonly body:HTMLElement;readonly options:TrackConfig;readonly type?:TrackType;height:number;
+  info?:TrackInfo;err?:BrowserTrackError;data?:TrackData;held?:Held;pending?:Held;
+  /** The number of the newest open or fetch; a result of an older one is dropped. */
+  job=0;opening=false;loading=false;
+  /** Bytes read and bytes planned of the running fetch; a total of 0 is unknown. */
+  progress:[number,number]=[0,0];
+  /** False for a track with `visible: false`: it is kept and neither shown nor loaded. */
+  shown=true;
+  /** No contig of the file is a contig of the assembly. `errFor` is the contig the shown contig error names. */
+  nomap=false;errFor?:string;
+  /** `Load anyway` was pressed and the view has not been back inside the visibility window. */
+  forced=false;
+  /** The view an alignment result came back for with `zoom` set. */
+  capped?:string;
+  legend:LegendKey[]=[];
+  private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
+  private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';
+  constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks){
+    this.options=options;this.type=t?.type;this.height=clamp(options.height??(t?HEIGHT[t.type]:80));
+    const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
+    more.addEventListener('click',()=>hk.menu(this,more));
+    this.sub=h('span','gb:text-xs gb:text-muted gb:truncate gb:pl-1 gb:@max-narrow:pl-0 gb:@max-narrow:flex-1',{'data-sub':true});
+    const label=h('div','ak-label',{'--ak-swatch':t?SWATCH[t.type]:'var(--ak-danger)'},
+      h('div','gb:flex gb:items-center gb:min-w-0 gb:@max-narrow:contents',undefined,h('span','gb:semibold gb:truncate gb:flex-1 gb:pl-1 gb:@max-narrow:pl-0 gb:@max-narrow:flex-none',undefined,name),more),this.sub);
+    this.canvas=h('canvas','gb:absolute gb:left-0 gb:top-0',{'aria-hidden':'true'}) as HTMLCanvasElement;
+    this.body=h('div','ak-body',undefined,this.canvas);
+    this.edge=h('div','ak-edge',{role:'separator','aria-orientation':'horizontal','aria-label':`Resize ${name}`});
+    this.el=h('div','ak-track',{role:'group',tabindex:0,'aria-label':`${name} track`,'data-id':id,'--h':this.height+'px'},label,this.body,this.edge);
+    this.resize();this.setSub();
+  }
+  /** The format as the sub line names it. */
+  get format():string{return this.t?FORMAT[this.t.format]:'Track';}
+  private resize():void{
+    let from:{y:number;h:number}|undefined,tag:HTMLElement|undefined;const e=this.edge;
+    const end=()=>{from=undefined;tag?.remove();tag=undefined;};
+    e.addEventListener('pointerdown',ev=>{from={y:ev.clientY,h:this.height};try{e.setPointerCapture?.(ev.pointerId);}catch{/* no capture for a synthetic pointer */}ev.preventDefault();});
+    e.addEventListener('pointermove',ev=>{
+      if(!from)return;this.height=clamp(from.h+ev.clientY-from.y);this.el.style.setProperty('--h',this.height+'px');
+      if(!tag)e.append(tag=h('span','gb:absolute gb:right-1 gb:bottom-[7px] gb:bg-accent gb:text-on-accent gb:rounded-sm gb:px-1.5 gb:text-xs'));
+      tag.textContent=`${this.height} px`;this.hk.resized(this);
+    });
+    e.addEventListener('pointerup',end);e.addEventListener('pointercancel',end);
+  }
+  /** The sub line: the load progress, `<format>, not loaded` for an error, else the format and `more`. */
+  setSub(more?:string):void{
+    const [read,total]=this.progress;
+    this.sub.textContent=this.err?`${this.format}, not loaded`:this.loading||this.opening?(total>0?`Loading ${bytesText(read,total)}`:'Loading'):more?`${this.format}, ${more}`:this.format;
+  }
+  /** Shows or hides the loading state. The bar is determinate while `total` is known. The skeleton and the pill show only while the track has nothing to draw. */
+  setLoading(on:boolean):void{
+    const [read,total]=this.opening?[0,0]:this.progress;
+    if(!on){this.bar?.remove();this.bar=undefined;this.skel?.forEach(x=>x.remove());this.skel=undefined;return;}
+    if(!this.bar)this.body.append(this.bar=h('div','ak-bar gb:absolute gb:inset-x-0 gb:top-0',{role:'progressbar','aria-valuemin':0,'aria-valuemax':100,'aria-label':`${this.name} loading`},h('i','')));
+    const i=this.bar.firstElementChild as HTMLElement,pc=total>0?Math.round(Math.min(1,read/total)*100):-1;
+    if(pc<0){this.bar.removeAttribute('aria-valuenow');i.style.width='100%';i.style.opacity='0.4';}else{this.bar.setAttribute('aria-valuenow',String(pc));i.style.width=pc+'%';i.style.opacity='';}
+    const bare=!this.data&&!this.msg;
+    if(bare&&!this.skel)this.body.append(...this.skel=[h('div','ak-skel gb:absolute gb:inset-x-0 gb:top-[10px] gb:bottom-[28px]'),
+      h('span','gb:absolute gb:left-1 gb:bottom-1 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-muted gb:max-w-[calc(100%-8px)] gb:truncate',undefined,`Loading ${this.type?ITEMS[this.type]:'track'}`)]);
+    if(!bare&&this.skel){this.skel.forEach(x=>x.remove());this.skel=undefined;}
+    this.setSub();
+  }
+  /** A message over the data area: a line in ink, a line of detail and a button. Nothing removes it. */
+  setMessage(text?:string,detail='',button?:[string,()=>void]):void{
+    const k=text===undefined?'':[text,detail,button?.[0]].join('\0');if(k===this.msgKey)return;this.msgKey=k;this.msg?.remove();this.msg=undefined;if(text===undefined)return;
+    this.msg=h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),...(detail||button?[h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,detail)]:[]),...(button?[sm(...button)]:[]));
+    this.body.append(this.msg);
+  }
+  /** The truncation note for `n` records drawn; `zoomIn` runs from its button. */
+  setTruncated(n?:number,zoomIn?:()=>void):void{
+    this.note?.remove();this.note=undefined;if(n===undefined)return;
+    this.note=h('div','gb:absolute gb:right-1 gb:top-1 gb:flex gb:items-center gb:gap-2 gb:bg-bg gb:bd gb:rounded-sm gb:pl-1 gb:pr-0.5 gb:py-0.5 gb:max-w-[calc(100%-8px)]',undefined,
+      h('span','ak-chip',{'data-tone':'warn'},'truncated'),h('span','gb:truncate gb:@max-narrow:hidden',undefined,`${num(n)} records drawn. One query stops at 1,000,000 records or 256 MiB.`),sm('Zoom in',zoomIn!));
+    this.body.append(this.note);
+  }
+  private setHidden(n:number):void{
+    if(!n){this.pill?.remove();this.pill=undefined;return;}
+    if(!this.pill)this.body.append(this.pill=h('span','gb:absolute gb:left-1 gb:bottom-1 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-muted gb:max-w-[calc(100%-8px)] gb:truncate',{'data-hidden':true}));
+    // Read rows are hidden only once they are 1 px high.
+    this.pill.replaceChildren(`+${num(n)} rows hidden`,...(this.type==='alignment'?[h('span','gb:@max-narrow:hidden',undefined,' at 1 px per row. Drag the track edge to show more.')]:[]));
+  }
+  /** Puts the track in its error state: the row of UI spec section 4 in place of the data. `contig` is the contig in view, for the title of a contig error; `file` the file name, for the title of a format error. */
+  setError(e:BrowserTrackError,contig:string,file:string):void{
+    this.clearError();this.err=e;this.setLoading(false);this.setMessage();this.setTruncated();this.setHidden(0);this.legend=[];
+    const nl=e.fix.indexOf('\n'),fix=nl<0?e.fix:e.fix.slice(0,nl),cmd=nl<0?'':e.fix.slice(nl+1),status=h('span','ak-sr',{role:'status'});
+    const title=TITLE[e.code]+(e.code==='contig'?contig:e.code==='format'?file:'');
+    const acts:HTMLElement[]=[];
+    if(cmd){
+      // Each word is a span, so the box wraps between words only.
+      const code=h('code','',{tabindex:0}),label=h('span','gb:@max-narrow:hidden',undefined,'Copy'),copy=h('button','ak-btn gb:text-muted',{type:'button','data-size':'sm','aria-label':'Copy command'},icon('copy',12),label);
+      cmd.split('\n').forEach((l,i)=>{if(i)code.append('\n');l.split(' ').forEach((w,j)=>{if(j)code.append(' ');code.append(h('span','',undefined,w));});});
+      copy.addEventListener('click',()=>{
+        const c=typeof navigator!=='undefined'?navigator.clipboard:undefined;
+        if(!c){getSelection?.()?.selectAllChildren(code);status.textContent='Press Ctrl+C or Cmd+C to copy.';return;}
+        void c.writeText(cmd).catch(()=>{});label.textContent=status.textContent='Copied';setTimeout(()=>{label.textContent='Copy';status.textContent='';},2000);
+      });
+      acts.push(h('div','ak-cmd gb:flex-1',undefined,code,copy));
+    }
+    if(this.t){const r=h('button','ak-btn gb:@max-narrow:self-start',{type:'button','data-variant':'outline','data-size':'sm'},icon('retry',12),'Retry');r.addEventListener('click',()=>this.hk.retry(this));acts.push(r);}
+    this.alert=h('div','gb:flex gb:gap-2 gb:px-2 gb:py-1.5 gb:min-w-0',{role:'alert'},
+      h('span','gb:grid gb:place-items-center gb:w-5 gb:h-5 gb:rounded-sm gb:bg-danger-bg gb:text-danger gb:shrink-0',undefined,icon('alert',12)),
+      h('div','gb:flex gb:flex-col gb:gap-1 gb:min-w-0 gb:flex-1',undefined,
+        h('p','gb:flex gb:flex-wrap gb:items-center gb:gap-x-2 gb:gap-y-0.5 gb:min-h-[20px]',undefined,h('span','gb:semibold',{'data-title':true},title),h('span','ak-chip',{'data-tone':'danger'},e.code),h('span','gb:min-w-0',{'data-message':true},e.message)),
+        h('p','gb:text-muted',{'data-fix':true},fix),
+        ...(acts.length?[h('div','gb:flex gb:items-start gb:gap-2 gb:min-w-0 gb:@max-narrow:flex-col gb:@max-narrow:items-stretch',undefined,...acts)]:[]),status));
+    this.canvas.hidden=true;this.body.setAttribute('data-auto','');this.body.append(this.alert);
+    this.el.setAttribute('aria-label',`${this.name} track, error ${e.code}`);this.setSub();
+  }
+  clearError():void{
+    if(!this.err)return;this.err=this.errFor=undefined;this.alert?.remove();this.alert=undefined;this.canvas.hidden=false;this.body.removeAttribute('data-auto');
+    this.el.setAttribute('aria-label',`${this.name} track`);this.setSub();
+  }
+  /** Draws `d` for the window `v`, or clears the canvas without data, and keeps the legend keys and the hidden row count of the drawing. */
+  draw(d:TrackData|undefined,v:ViewWindow,c:Colors):void{
+    const ctx=prepareCanvas(this.canvas,v.width,this.height);
+    if(!d){this.legend=[];this.setHidden(0);return;}
+    const r=drawTrack(new CanvasPainter(ctx),d,v,this.height,this.options,c);this.legend=r.legend;this.setHidden(r.hidden);
+  }
+}
