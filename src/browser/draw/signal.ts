@@ -9,7 +9,7 @@ export function drawSignal(p:Painter,d:SignalData,v:ViewWindow,h:number,o:DrawOp
   for(let i=0;i<n;i++){const y=vals[i],x=x0+i*sx;if(y!==y||x+sx<0||x>=v.width)continue;if(y<lo)lo=y;if(y>hi)hi=y;}
   const mn=o.min??Math.min(0,lo===Infinity?0:lo),mx=o.max??Math.max(mn+1,hi===-Infinity?0:hi),pt=h>=40?18:2,ph=Math.max(h-pt-6,1),span=mx>mn?mx-mn:1;
   const yv=(y:number)=>pt+(mx-Math.min(Math.max(y,mn),mx))/span*ph,z=yv(0),pos=c.signal.pos,neg=c.signal.neg,col=o.color??pos,style=o.style??'bars';
-  p.line(0,z+0.5,v.width,z+0.5,c.line);
+  if(mn<0)p.line(0,z+0.5,v.width,z+0.5,c.line);
   let usePos=false,useNeg=false;
   const flush=(run:number[],y0:number,color:string)=>{if(run.length<2)return;if(style==='line')p.path(run,color,null,1,1.5);else p.path([run[0],y0,...run,run[run.length-2],y0],null,color);};
   let run:number[]=[],sign=0;

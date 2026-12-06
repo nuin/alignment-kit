@@ -75,6 +75,8 @@ export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts
     else if(d.type==='variant')drawVariants(p,d,v,h,o,c,r);
     else if(d.type==='signal')drawSignal(p,d,v,h,o,c,r);
     else drawAlignment(p,d,v,h,o,c,r);
+    const X=Math.round((d.end-v.start)*v.width/(v.end-v.start))-0.5;
+    if(d.truncated&&X>=0&&X<=v.width)p.line(X,0,X,h,c.warn,1,[4,3]);
   });
   return r;
 }

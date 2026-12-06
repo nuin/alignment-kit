@@ -9,11 +9,11 @@ import type {BedRecord} from '../src/formats/bed';
 import type {Feature} from '../src/formats/gff';
 import type {VcfRecord} from '../src/formats/vcf';
 vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
-type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts};
+type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts};
 class Rec implements Painter{
   calls:Call[]=[];figure=false;
   rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
-  line(x1:number,y1:number,x2:number,y2:number,stroke:string,w?:number){this.calls.push({k:'line',x1,y1,x2,y2,stroke,w});}
+  line(x1:number,y1:number,x2:number,y2:number,stroke:string,w?:number,dash?:number[]){this.calls.push({k:'line',x1,y1,x2,y2,stroke,w,dash});}
   path(pts:number[],stroke:string|null,fill:string|null,a?:number,w?:number){this.calls.push({k:'path',pts,stroke,fill,a,w});}
   text(s:string,x:number,y:number,o:TextOpts){this.calls.push({k:'text',s,x,y,o});}
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
@@ -35,6 +35,15 @@ function aln(reads:{s:number;e:number;f?:number;q?:number;row?:number}[],o:{mm?:
     cov:{start,depth:new Uint32Array(n).fill(10),counts:new Uint32Array(4*n),allele:new Uint8Array(n),...o.cov},
     layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(x,i)=>x.row??i),rows:o.rows??reads.length,mm:{read:Uint32Array.from(o.mm?.map(m=>m[0])??[]),pos:Int32Array.from(o.mm?.map(m=>m[1])??[]),base:Uint8Array.from(o.mm?.map(m=>m[2])??[])},ins:mk(o.ins),del:mk(o.del),clip:mk(o.clip),skip:mk()}};
 }
+describe('truncation',()=>{
+  it('draws a dashed c.warn line at the data end when truncated',()=>{
+    const d={...seq('ACGTACGTAC'),truncated:true},p=draw(d,win(0,20,200),50).p,l=p.lines.filter(q=>q.stroke===c.warn);
+    expect(l).toHaveLength(1);expect(l[0]).toMatchObject({x1:99.5,x2:99.5,y1:0,y2:50,w:1,dash:[4,3]});
+    expect(draw(seq('ACGTACGTAC'),win(0,20,200),50).p.lines.some(q=>q.stroke===c.warn)).toBe(false);
+    expect(draw({...seq('ACGTACGTAC'),truncated:true},win(0,10,100),50).p.lines.filter(q=>q.stroke===c.warn)).toHaveLength(1);
+    expect(draw({...seq('ACGTACGTAC'),truncated:true},win(0,5,100),50).p.lines.some(q=>q.stroke===c.warn)).toBe(false);
+  });
+});
 describe('painters',()=>{
   it('SvgPainter escapes text',()=>{
     const s=new SvgPainter(50,20);s.text('<b>&"',1,2,{fill:'#000'});
@@ -104,6 +113,11 @@ describe('features',()=>{
     const {p}=draw(fd([a,b],[0,0]),win(0,1000,1000),100,{selected:'b'});
     const bt=p.texts.find(t=>t.s==='BBB')!,at=p.texts.find(t=>t.s==='AAA')!;expect(bt).toMatchObject({x:530,y:28});expect(bt.o.align).toBeUndefined();expect(at).toMatchObject({x:294});expect(at.o.align).toBe('right');
   });
+  it('options.color replaces the gene and CDS colors and draws UTR at alpha 0.6',()=>{
+    const e=gf({id:'e',type:'exon',parts:[[100,900]]}),cd=gf({id:'c1',type:'CDS',parts:[[300,600]]});
+    const {p}=draw(fd([gf({children:[gf({id:'t',type:'mRNA',children:[e,cd]})]})],[0]),win(0,1000,1000),100,{color:'#ff0000'});
+    expect(p.rects.filter(q=>q.h===11).map(q=>q.fill)).toEqual(['#ff0000']);expect(p.rects.filter(q=>q.h===5).map(q=>[q.fill,q.a])).toEqual([['#ff0000',0.6]]);
+  });
   it('reports hits and hidden rows',()=>{
     const {r}=draw(fd([gf({id:'a'}),gf({id:'b'}),gf({id:'c'}),gf({id:'d'})],[0,1,2,3]),win(0,1000,1000),60);
     expect(r.hits.map(x=>x.key)).toEqual(['a','b']);expect(r.hidden).toBe(2);
@@ -143,11 +157,11 @@ describe('variants',()=>{
 });
 describe('signal',()=>{
   const sd=(values:number[],start=0,end=values.length):SignalData=>({type:'signal',start,end,truncated:false,how:'mean',values:Float32Array.from(values)});
-  it('draws a zero line when min < 0 and writes the scale range at the top left',()=>{
+  it('draws a zero line only when min < 0 and writes the scale range at the top left',()=>{
     const {p}=draw(sd([-2,-1,2,4]),win(0,4,40),60);
     const z=p.lines.find(l=>l.stroke===c.line)!;expect(z.y1).toBeCloseTo(18+4/6*36+0.5,5);
     expect(p.texts[0]).toMatchObject({s:'-2 to 4',x:6});expect(p.texts[0].y).toBeLessThan(14);
-    expect(draw(sd([1,2]),win(0,2,20),60).p.lines.find(l=>l.stroke===c.line)!.y1).toBeCloseTo(60-6+0.5,5);
+    expect(draw(sd([1,2]),win(0,2,20),60).p.lines.find(l=>l.stroke===c.line)).toBeUndefined();
   });
   it('draws bars, line and points, above and below zero',()=>{
     const v=win(0,4,40);
@@ -208,7 +222,7 @@ describe('alignment',()=>{
     const {p}=draw(aln([]),v7);
     expect(p.paths.some(q=>q.fill===c.coverage&&q.a===0.3)).toBe(true);expect(p.paths.some(q=>q.stroke===c.coverage&&q.w===1.25&&q.fill===null)).toBe(true);
   });
-  it('a position at non-reference fraction 0.2 or more stacks bars in base colors and one at 0.19 does not',()=>{
+  it('stacks bars in base colors where cov.allele is set (the 0.2 threshold is in the data layer)',()=>{
     const cov=(allele:number)=>{const counts=new Uint32Array(400),a=new Uint8Array(100);counts.set([8,0,2,0],4*10);if(allele)a[10]=3;return {counts,allele:a};};
     const hit=(f:number)=>draw(aln([],{cov:cov(f)}),v7).p.rects.filter(q=>q.fill===c.base.A||q.fill===c.base.G);
     expect(hit(3).map(q=>q.fill)).toEqual([c.base.A,c.base.G]);expect(hit(0)).toHaveLength(0);
@@ -235,6 +249,10 @@ describe('alignment',()=>{
     const {p,r}=draw(aln([{s:0,e:100}],{mm:[[0,10,3]]}),v7,100,{mode:'density'});
     expect(body(p)).toHaveLength(0);expect(p.rects.some(q=>q.fill===c.base.G)).toBe(false);expect(r.hits).toHaveLength(0);expect(p.paths.some(q=>q.fill===c.coverage)).toBe(true);
   });
+  it('skipped bases draw a bg gap and a 1 px controlLine line',()=>{
+    const d=aln([{s:0,e:100}]);d.layout.skip={read:Uint32Array.of(0),pos:Int32Array.of(20),len:Int32Array.of(10)};
+    const p=draw(d,v7).p;expect(p.rects.filter(q=>q.fill===c.bg&&q.x===140&&q.w===70)).toHaveLength(1);expect(p.rects.filter(q=>q.fill===c.controlLine&&q.x===140&&q.w===70&&q.h===1)).toHaveLength(1);
+  });
   it('draws nothing for a zoomed-out window',()=>{expect(draw({...aln([]),zoom:true},v7).p.calls).toHaveLength(0);});
   it('returns the legend keys it drew',()=>{
     const d=aln([{s:0,e:100},{s:0,e:100,f:16}],{mm:[[0,10,3]],ins:{read:[0],pos:[20],len:[1]},del:{read:[1],pos:[30],len:[2]}});
@@ -248,7 +266,9 @@ describe('ruler',()=>{
   const rv=win(43e6,44e6,800);
   it('labels use tickLabel in 11px font and c.muted',()=>{
     const p=new Rec();drawRuler(p,win(43e6,43.5e6,800),44,c);
-    expect(tickLabel(43.05e6,1e5)).toBe('43.05 Mb');expect(p.texts.map(t=>t.s)).toEqual(['43 Mb','43.1 Mb','43.2 Mb','43.3 Mb','43.4 Mb','43.5 Mb'].slice(0,p.texts.length));expect(p.texts.map(t=>t.s)).toContain('43.2 Mb');expect(p.texts.every(t=>t.o.fill===c.muted&&/^11px /.test(t.o.font!))).toBe(true);
+    expect(p.texts.map(t=>t.s)).toEqual(['43 Mb','43.1 Mb','43.2 Mb','43.3 Mb','43.4 Mb']);expect(p.texts.every(t=>t.o.fill===c.muted&&/^11px /.test(t.o.font!))).toBe(true);
+    const q=new Rec();drawRuler(q,win(43e6,43.1e6,800),44,c);expect(q.texts.map(t=>t.s)).toEqual(['43000 kb','43020 kb','43040 kb','43060 kb','43080 kb']);
+    expect(tickLabel(43.05e6,1e5)).toBe('43.05 Mb');
   });
   it('major ticks use c.controlLine and minor ticks c.lineStrong',()=>{
     const p=new Rec();drawRuler(p,rv,44,c);
