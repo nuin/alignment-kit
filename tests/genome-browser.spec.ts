@@ -363,6 +363,26 @@ test.describe('the full-window demo',()=>{
     await expect.poll(async()=>(await box(track(page,'Sample A').locator('.ak-body'))).height).toBe(h0+180);
     const m=await fill(page);expect(m.scrollY).toBeLessThanOrEqual(0);expect(m.gap).toBeGreaterThanOrEqual(0);expect(m.gap).toBeLessThanOrEqual(16);
   });
+  // toBeVisible passes for text an ancestor's overflow cuts, so the text box is compared with each clipping ancestor; below 480 px the header wraps
+  for(const w of [400,1280,1920])test(`at ${w} px "Synthetic data." shows whole and the file list stays on screen`,async({page})=>{
+    await open(page,{win:w,h:800});
+    await expect(page.getByText('Synthetic data.',{exact:true})).toBeVisible();
+    const m=await page.evaluate(()=>{
+      const t=[...document.querySelectorAll('.head *')].find(e=>e.textContent==='Synthetic data.')!,g=document.createRange();g.selectNodeContents(t);const r=g.getBoundingClientRect();
+      let cut=false;for(let p=t.parentElement;p;p=p.parentElement){const q=p.getBoundingClientRect();if(getComputedStyle(p).overflowX!=='visible'&&(r.left<q.left-0.5||r.right>q.right+0.5))cut=true;}
+      const d=document.documentElement,h=document.querySelector('.head')!;
+      return {cut,w:r.width,right:r.right,win:d.clientWidth,head:h.scrollWidth-h.clientWidth,page:d.scrollWidth-d.clientWidth};
+    });
+    expect(m.cut).toBe(false);expect(m.w).toBeGreaterThan(60);expect(m.right).toBeLessThanOrEqual(m.win);expect(m.head).toBeLessThanOrEqual(0);expect(m.page).toBeLessThanOrEqual(0);
+    await page.locator('.files-box summary').click();
+    const f=await box(page.locator('.files'));expect(f.x).toBeGreaterThanOrEqual(0);expect(f.x+f.width).toBeLessThanOrEqual(w);
+  });
+  // large mode gives the legend two lines, so no item is left out at 1280 px
+  for(const [w,h] of [[1920,1080],[1280,720]] as const)test(`at ${w}x${h} every legend item shows`,async({page})=>{
+    await open(page,{win:w,h});
+    const m=await page.locator('.ak-legend').evaluate(e=>{const r=e.getBoundingClientRect();return {n:e.children.length,cut:[...e.children].filter(c=>{const q=c.getBoundingClientRect();return q.bottom>r.bottom+0.5||q.right>r.right+0.5;}).map(c=>c.textContent)};});
+    expect(m.n).toBeGreaterThan(10);expect(m.cut).toEqual([]);
+  });
 });
 
 test.describe('a touch context',()=>{

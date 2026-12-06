@@ -126,11 +126,14 @@ describe('canvas text and rows follow the text sizes',()=>{
   }
   const big:Colors={...LIGHT,textXs:12,textSm:14},win=(start:number,end:number,width:number):ViewWindow=>({contig:'c',start,end,width});
   const sizes=(p:Rec)=>[...new Set(p.texts.map(t=>/(\d+)px/.exec(t.o.font!)![1]))];
-  it('ruler, feature, variant, signal and alignment labels use textXs',()=>{
-    const r=new Rec();drawRuler(r,win(0,1000,800),44,big,{contigLength:5000});expect(sizes(r)).toEqual(['12']);
+  it('ruler, feature, variant, signal and alignment labels use textXs, with the ruler baseline at 37 of 44 px and feature rows 18 px apart',()=>{
+    // A 12 px label fits these rows: ruler text spans about 28 to 40 px of 44, a feature label about yc-5 to yc+7 in an 18 px row.
+    const r=new Rec();drawRuler(r,win(0,1000,800),44,big,{contigLength:5000});expect(sizes(r)).toEqual(['12']);expect(r.texts.length).toBeGreaterThan(2);expect([...new Set(r.texts.map(t=>t.y))]).toEqual([37]);
     const bed=(o:Partial<BedRecord>):BedRecord=>({contig:'c',start:400,end:600,strand:0,extra:{},name:'GENE',...o});
     const f:FeatureData={type:'feature',start:0,end:1000,truncated:false,mode:'expanded',features:[bed({})],rows:Int32Array.from([0])};
     const fp=new Rec();drawTrack(fp,f,win(0,1000,1000),88,{},big);expect(fp.texts.map(t=>t.s)).toEqual(['GENE']);expect(sizes(fp)).toEqual(['12']);
+    const f2:FeatureData={...f,features:[bed({}),bed({name:'GENE2'})],rows:Int32Array.from([0,1])};
+    const f2p=new Rec();drawTrack(f2p,f2,win(0,1000,1000),88,{},big);expect(f2p.texts.map(t=>[t.s,t.y])).toEqual([['GENE',28],['GENE2',46]]);
     const sv:VcfRecord={contig:'c',pos:101,start:100,end:900,id:[],ref:'N',alt:['<DEL>'],qual:null,filter:[],info:{SVTYPE:'DEL',SVLEN:'-800'},cls:'sv'} as unknown as VcfRecord;
     const vd={type:'variant',start:0,end:1000,truncated:false,records:[sv],at:{start:Int32Array.from([100]),end:Int32Array.from([900])}} as unknown as VariantData;
     const vp=new Rec();drawTrack(vp,vd,win(0,1000,1000),50,{},big);expect(vp.texts).toHaveLength(1);expect(sizes(vp)).toEqual(['12']);
@@ -164,6 +167,10 @@ describe('the compiled stylesheet',()=>{
   it('holds the large rule under .ak-browser with the brief values',()=>{
     const r=rule('.ak-browser[data-size=large]');
     for(const d of ['--ak-text-xs:12px','--ak-text-sm:14px','--ak-text-md:15px','--ak-text-lg:19px','--ak-control:32px','--ak-gutter:184px'])expect(r,d).toContain(d);
+  });
+  it('gives the legend a fixed two-line height in large mode and one line in compact mode',()=>{
+    expect(rule('.ak-browser[data-size=large] .ak-legend')).toContain('height:32px');
+    expect(rule('.ak-browser .ak-legend')).toContain('height:16px');
   });
   it('lets the coarse 44 px control win in both sizes',async()=>{
     expect(CSS.indexOf('.ak-browser[data-pointer=coarse]{--ak-control:44px}')).toBeGreaterThan(CSS.indexOf('.ak-browser[data-size=large]{'));

@@ -221,6 +221,7 @@ The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`,
 | `--ak-control` | 28 px | 32 px |
 | `--ak-gutter` (768 px and wider) | 152 px | 184 px |
 | Default heights: sequence, feature, alignment, signal, variant | 24, 70, 196, 58, 40 px | 30, 88, 245, 72, 50 px |
+| Footer legend | 1 line (2 under 560 px) | 2 lines |
 
 Canvas text follows `--ak-text-xs` (ruler, feature and value labels) and `--ak-text-sm` (base letters), and the two sequence rows move with the letter size. A track with an explicit `height` keeps it, and heights stay within 24 to 1,000 px. Read rows stay 10 px at a 12 px pitch, then 4, then 1, in both sizes. The export figure keeps its compact sizes. A host that sets `--ak-text-xs` or `--ak-text-sm` gives the canvas that size when it is in px.
 

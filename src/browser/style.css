@@ -285,7 +285,7 @@
     & tr:first-child > td { padding-top: 4px; }
   }
   .ak-msg { @apply gb:absolute gb:inset-0 gb:flex gb:items-center gb:gap-2 gb:px-2 gb:min-w-0; }
-  /* The legend wraps and shows one line, so an item that does not fit is left out whole. A group name sits inside its first item. */
+  /* The legend wraps and shows one line, two in large mode and under 560 px, so an item that does not fit is left out whole. The height is fixed, so the footer keeps its height as items come and go. A group name sits inside its first item. */
   .ak-legend { @apply gb:flex gb:flex-wrap gb:items-center gb:min-w-0 gb:flex-1 gb:text-xs gb:text-muted; gap: 0 12px; height: 16px; overflow: hidden; white-space: nowrap;
     & > span { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 16px; }
     & b { font-weight: 400; color: var(--ak-ink); margin-right: 4px; }
@@ -293,6 +293,7 @@
   .ak-svg text { font: 400 11px var(--ak-font,"Alignment Sans","Source Sans 3",system-ui,sans-serif); fill: var(--ak-muted); font-variant-numeric: tabular-nums; }
   .ak-svg text.ak-ink { fill: var(--ak-ink); }
 
+  &[data-size=large] .ak-legend { height: 32px; }
   @container (max-width: 559.98px) { .ak-legend { height: 32px; } }
 
   @media (prefers-reduced-motion: reduce) { &, & * { transition: none !important; animation: none !important; } }
