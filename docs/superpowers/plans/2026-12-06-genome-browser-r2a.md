@@ -26,7 +26,7 @@
 - No pathogenicity, ACMG, pass/fail or reportable status. Translation shows codons as the sequence gives them.
 - Every 2a message is a `Msg` (`{ what, cause, fix }`, Shared types). `fix` follows the release 1 rule: the instruction on line 1, the command, config line or header line on the following lines. A message never says only "failed", "invalid" or "error". The CLI prints no stack trace unless `--debug` is given.
 - Writing rules for every doc and message: short sentences, numbers and names, no em or en dashes, no "X, not Y" contrasts, none of the words significant, robust, comprehensive, leverage, scoped, precisely, buildable, seamless, simply, just, easy, powerful.
-- Caps: BGZF block input 65,280 bytes; `--max-bytes` default 2 GiB (2,147,483,648) per input; `.idx` at most 16 MiB and 1,000,000 lines, each at most 1,000 bytes; names at most 200 bytes; at most 4 name blocks per search; search `limit` at most 100; at most 100 highlights; imported config JSON at most 16 MiB and 10,000 tracks; `check` reads at most 65,536 body bytes per request.
+- Caps: BGZF block input 65,280 bytes; `--max-bytes` default 2 GiB (2,147,483,648) per input; `.idx` at most 16 MiB and 1,000,000 lines, each at most 1,000 bytes; prep lines at most 16 MiB (`LINE_MAX`) and at most 1,000,000 contigs (`REFS`); names at most 200 bytes; at most 4 name blocks per search; search `limit` at most 100; at most 100 highlights; imported config JSON at most 16 MiB and 10,000 tracks; `check` reads at most 65,536 body bytes per request.
 - Numbers from the spec: TBI min_shift 14, depth 5; CSI when an end passes 536,870,911 or with `--csi`; metadata pseudo-bin 37450 (TBI) or (8^(depth+1) minus 1)/7 + 1 (CSI); typeahead debounce 150 ms, 2 characters minimum, 10 rows; translation row pitch `textSm` + 4; letters at 4 px per base and above; start and stop only from 0.5 to 4 px per base; custom highlight alpha 0.3.
 
 ## Review Focus
@@ -61,6 +61,8 @@ export function cmpKey(a:string,b:string):number;        // UTF-8 byte order
 export interface NameLine{key:string;name:string;contig:string;start:number;end:number;type:string;file:string} // start, end 1-based inclusive
 export interface IdxBlock{key:string;off:number;size:number}
 export interface NameIdx{blocks:IdxBlock[];names:number}
+export const idxUrl=(u:string)=>string;                 // path + '.idx', query kept: names.tsv.bgz?sig=a -> names.tsv.bgz.idx?sig=a
+export type NamesConfig=string|{url?:string;file?:File;index?:string|File}; // BrowserConfig.names (Task 5 adds the field to types.ts)
 export const NAMES={HEAD:'#gb-names',VERSION:1,BLOCK:65280,IDX_BYTES:16777216,IDX_LINES:1e6,IDX_LINE:1000,NAME:200,BLOCKS:4,LIMIT:100};
 // src/browser-cli/input.ts (Task 4)
 export type PrepFormat='gff3'|'gtf'|'bed'|'bedgraph'|'vcf';
@@ -68,7 +70,7 @@ export interface Sorted{format:PrepFormat;header:Uint8Array[];contigs:string[];n
 // src/browser/types.ts additions (Tasks 7, 11, 12)
 export interface NameHit{name:string;type:string;contig:string;start:number;end:number;track?:string;missing?:true}
 export interface Highlight{locus:string;color?:string}
-// BrowserConfig gains names?:string|{url?:string;file?:File;index?:string|File}; highlights?:(string|Highlight)[]
+// BrowserConfig gains names?:NamesConfig (Task 5); highlights?:(string|Highlight)[] (Task 11)
 // TrackConfig gains frames?:0|3|6; BrowserState gains highlights?:Highlight[]
 ```
 
@@ -85,7 +87,7 @@ Plan rulings:
 ## Order and models
 
 - Wave 1: Task 1, Task 2, then Tasks 3 and 4 in parallel worktrees, then Task 5 (uses the Task 3 writer), then Task 6.
-- Wave 2, 2 tracks in parallel: browser Tasks 7 then 8; CLI Tasks 9 then 10.
+- Wave 2, 2 tracks in parallel: browser Tasks 7 then 8; CLI Tasks 9 then 10. The CLI track uses only Wave 1 code (`idxUrl` and `NamesConfig` come from Task 5). The browser track merges first; the CLI track rebases on it and keeps both tracks' rows in `packages/genome-browser/size-budget.json`.
 - Wave 3: Task 11, then 12 (both edit `browser.ts`, `session.ts` and `track-view.ts`), then 13.
 - Wave 4: Tasks 14, 15, 16, 17 in order.
 - Fable 5.2 implements Tasks 3, 7, 8 and 11 (index bins, block search, the combobox state machine, ruler pointer paths). The rest use the default implementer model.
@@ -163,7 +165,7 @@ Plan rulings:
   - `reg2bin follows tabix.pdf`: `reg2bin(0,1)===4681`, `reg2bin(0,1<<14)===4681`, `reg2bin(0,(1<<14)+1)===585`, `reg2bin(0,1<<29)===0`.
   - `metaBin gives 37450 at depth 5 and 299594 at depth 6`.
   - `depthFor(536870911)===5`, `depthFor(600100010)===6`.
-  - `a TBI from IndexBuilder answers like htslib`: the lines of each `expected/sorted-<name>.txt` go through `BgzfWriter` and `IndexBuilder`; `queryLines` through `readIndex(bgzf(builder.tbi()))` returns the text of each `expected/tabix-*.txt` region.
+  - `a TBI from IndexBuilder answers like htslib`: the lines of each `expected/sorted-<name>.txt` go through `BgzfWriter` and `IndexBuilder`, with `tid`, `beg` and `end` computed in the test from the preset columns (`vcfSpan` for VCF); `queryLines` through `readIndex(bgzf(builder.tbi()))` returns the text of each `expected/tabix-*.txt` region.
   - `a CSI at depth 6 answers like htslib` for `long.vcf` and `long.bed`: bytes 8 to 11 of the inflated CSI hold depth 6, and the `chrL:599999990-600100010` query equals the htslib text, which shows bin 299594 is skipped.
   - `matches a brute-force filter on 200 seeded random windows per fixture`, through `readIndex(bgzf(builder.tbi()))`, and `bgzf(builder.csi(6))` for the long files.
   - `finds a long feature filed in an ancestor bin from a later leaf bin`: a 2 Mb record, then small records 1 Mb later; a CSI query inside the later leaf bin returns the long record (bin `loffset` rule).
@@ -193,7 +195,7 @@ Plan rulings:
   - `orders VCF contigs by ##contig, then first appearance`: `unsorted.vcf` gives `contigs` `['chr2','chr1']`.
   - `drops ###, the ##FASTA section, track and browser lines with a warning each`: `warnings` holds `M.dropped('unsorted.gff3','##FASTA section',3)`.
   - `strips CRLF and a leading BOM`.
-  - `reads every member of a multi-member gzip` (Review Focus 1): `multi.gff3.gz` gives the same `lines` as `unsorted.gff3`.
+  - `reads every member of a multi-member gzip` (Review Focus 1): `multi.gff3.gz` gives the same `n` and `line(i)` values as `unsorted.gff3`.
   - `names the file and line of a bad coordinate`: a GFF3 with `abc` in column 4 on line 1,204 throws with `what` `bad.gff3 line 1,204`, cause `column 4 is "abc"; GFF3 start must be a whole number`, and a fix whose later line is `sed -n '1204p' bad.gff3` (`FIX.line`).
   - `stops at a line over 16 MiB and at more than 1,000,000 contigs`, each with a `CliError` naming the file and line.
   - `stops at --max-bytes` with `M.tooLarge` whose fix prints the `sort | bgzip | tabix` pipeline for the format.
@@ -213,7 +215,8 @@ Plan rulings:
 **Interfaces:**
 - Consumes: `BgzfWriter` (Task 3), `Sorted` (Task 4), `BrowserTrackError`.
 - Produces:
-  - In `names.ts`: `fold`, `cmpKey`, `NameLine`, `IdxBlock`, `NameIdx`, `NAMES` (Shared types); `export function parseLine(l:string):NameLine|undefined`; `export function formatLine(n:Omit<NameLine,'key'>):string` (key computed with `fold`); `export function parseIdx(text:string):NameIdx` (throws `BrowserTrackError` code `format` naming the line number); `export function startBlock(idx:NameIdx,k:string):number` (last block whose key is below k under `cmpKey`, else 0).
+  - In `names.ts`: `fold`, `cmpKey`, `NameLine`, `IdxBlock`, `NameIdx`, `NAMES` (Shared types); `export function parseLine(l:string):NameLine|undefined`; `export function formatLine(n:Omit<NameLine,'key'>):string` (key computed with `fold`); `export function parseIdx(text:string):NameIdx` (throws `BrowserTrackError` code `format` naming the line number); `export function startBlock(idx:NameIdx,k:string):number` (last block whose key is below k under `cmpKey`, else 0); `idxUrl`, `NamesConfig` (Shared types), with `names?:NamesConfig` added to `BrowserConfig` in `src/browser/types.ts`.
+  - Test: `idxUrl keeps the query`: `idxUrl('https://h.test/names.tsv.bgz?X-Amz-Signature=a')==='https://h.test/names.tsv.bgz.idx?X-Amz-Signature=a'`.
   - In `names-write.ts`: `export interface NameRec{name:string;contig:string;start:number;end:number;type:string;file:string}`; `export function extract(s:Sorted,file:string,attrs?:string[]):NameRec[]`; `export function writeNames(recs:NameRec[]):{data:Uint8Array;idx:string;names:number;blocks:number}`.
   - Default GFF3 attributes: `Name`, `ID`, `Alias`, `gene`, `gene_name`, `gene_id`, `transcript_id`, `transcript_name`, `locus_tag`. Never-indexed types: `exon`, `CDS`, `five_prime_UTR`, `three_prime_UTR`, `UTR`, `start_codon`, `stop_codon`, `intron`.
 
@@ -330,7 +333,7 @@ Plan rulings:
 - Test: `tests/cli-check.test.ts`
 
 **Interfaces:**
-- Consumes: `indexCandidates`, `formatOf`, `resolveTrack` from `src/browser/config.ts`; `FIX` from `src/formats/errors.ts`; `M`, `fmt`.
+- Consumes: `indexCandidates`, `formatOf`, `resolveTrack` from `src/browser/config.ts`; `idxUrl`, `NamesConfig` (Task 5); `FIX` from `src/formats/errors.ts`; `M`, `fmt`.
 - Produces: `export type CheckName='ranges'|'origin'|'expose'|'encoding'|'format'|'preflight'|'index'`; `export interface CheckRow{name:CheckName;status:'ok'|'warn'|'fail';detail:string;fix?:string}`; `export interface CheckResult{url:string;checks:CheckRow[]}`; `export async function checkUrl(url:string,o:{origin:string;headers:Record<string,string>;connect?:Io['connect']}):Promise<CheckResult>`; `export async function check(argv:string[],io:Io):Promise<number>` (passes `io.connect`); `export const OPTS` (`--origin`, `-H`, `--config`, `--base`, `--json`).
 
 - [ ] **Step 1: Write the failing tests** (`// @vitest-environment node`) against a `node:http` server started in the test, one route per case:
@@ -354,7 +357,7 @@ Plan rulings:
 
 **Files:**
 - Create: `src/browser/jbrowse.ts`, `src/genome-browser-jbrowse.ts`, `src/browser-cli/import.ts`
-- Modify: `src/browser-cli/main.ts` (`CMDS.import`), `docs/reference/genome-browser.md` (`## Entries` row for `./jbrowse`), `scripts/build-packages.mjs` (entry and dts row), `packages/genome-browser/package.json` (`./jbrowse` export), `packages/genome-browser/size-budget.json` (`jbrowse.js`), `packages/genome-browser/tsconfig.build.json`, `knip.json`, `deno.json`, `tests/package-entries.test.ts`, `scripts/check-packages.mjs` (types snippet, `import` run)
+- Modify: `src/browser-cli/main.ts` (`CMDS.import`; delete `M.notYet` once the 3 commands exist), `docs/reference/genome-browser.md` (`## Entries` row for `./jbrowse`), `scripts/build-packages.mjs` (entry and dts row), `packages/genome-browser/package.json` (`./jbrowse` export), `packages/genome-browser/size-budget.json` (`jbrowse.js`), `packages/genome-browser/tsconfig.build.json`, `knip.json`, `deno.json`, `tests/package-entries.test.ts`, `scripts/check-packages.mjs` (types snippet, `import` run)
 - Test: `tests/jbrowse-import.test.ts`
 
 **Interfaces:**
@@ -491,7 +494,7 @@ Plan rulings:
 **Files:**
 - Modify: `scripts/genome-browser-benchmark.mjs`, `docs/genome-browser-benchmark-results.json`, `docs/performance.md`, `packages/genome-browser/size-budget.json`, `scripts/similarity-corpora-browser.json` (if new globs are needed), `docs/source-similarity-audit.md`
 
-- [ ] **Step 1: Extend the benchmark.** A seeded generator writes a 1,000,000-line GFF3 into a temp dir; Node times `prep` on it (gate at most 20 s); the names gate builds a 1,000,000-name index and, in headed Chromium, counts requests and bytes for a first search of the exact name `GENE500000` (at most 2 requests and 200 KB) and a second exact search (at most 1 request); a prefix search that reads 4 blocks is measured and recorded with no gate and the time from the last keystroke to rows (at most 300 ms); the translation gate pans a 6-frame sequence track at 20 and 0.5 px per base (p95 at most 16 ms). Results go to the JSON file with the Mac model; exit 1 on a failed gate.
+- [ ] **Step 1: Extend the benchmark.** A seeded generator writes a 1,000,000-line GFF3 into a temp dir; Node times `prep` on it (gate at most 20 s); the names gate builds a 1,000,000-name index and, in headed Chromium, counts requests and bytes for a first search of the exact name `GENE500000` (at most 2 requests and 200 KB), a first 2-character prefix search on a fresh page that reads 4 blocks (at most 2 requests and 256 KB), and a second exact search (at most 1 request) and the time from the last keystroke to rows (at most 300 ms); the translation gate pans a 6-frame sequence track at 20 and 0.5 px per base (p95 at most 16 ms). Results go to the JSON file with the Mac model; exit 1 on a failed gate.
 - [ ] **Step 2: Run `npm run benchmark:genome-browser`.** Expected: every gate met; record results in `docs/performance.md`.
 - [ ] **Step 3: Budgets.** Run the Node 22 size check; raise each failing genome-browser row to the next KiB above its Node 22 size and add `cli.js` from its first measurement.
 - [ ] **Step 4: Similarity audit.** Run `scripts/similarity-audit.mjs` with the browser corpora over `src/browser-cli/`, `src/browser/names.ts`, `src/browser/jbrowse.ts` and `src/browser/codons.ts`; record the result.

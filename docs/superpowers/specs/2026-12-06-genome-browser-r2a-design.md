@@ -377,7 +377,7 @@ The guide (very detailed, no filler):
 Measured by `scripts/genome-browser-benchmark.mjs` (`npm run benchmark:genome-browser`), which gains a seeded generator for the 1,000,000-line GFF3, a Node-side timing for `prep`, and the browser gates in headed Chromium. Results go to `docs/genome-browser-benchmark-results.json` with the Mac model, and the script exits 1 when a gate fails. Thresholds are my call.
 
 - `prep` on a synthetic GFF3 of 1,000,000 lines (seeded generator) writes the bgzip file, the index and the names in at most 20 s.
-- Name search on an index of 1,000,000 names: the first search for an exact name makes at most 2 requests and fetches at most 200 KB (a 4-block prefix read can span 3 pages of 64 KiB, so it is measured and recorded with no gate); later exact searches make at most 1 request; suggestions show at most 300 ms after the last keystroke on a local host.
+- Name search on an index of 1,000,000 names: the first search for an exact name makes at most 2 requests and fetches at most 200 KB; a first 2-character prefix search, which reads 4 blocks that can span 3 pages of 64 KiB, makes at most 2 requests and fetches at most 256 KB; later exact searches make at most 1 request; suggestions show at most 300 ms after the last keystroke on a local host.
 - Sequence track with 6 frames at 20 and at 0.5 px per base: pan frames p95 at most 16 ms.
 - Size rows stay within budget, raised per R23 where they grow. The global file stays at most 200 KB gzip.
 
