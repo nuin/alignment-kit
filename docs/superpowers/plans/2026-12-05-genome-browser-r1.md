@@ -332,7 +332,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `class TrackHost{open(t:ResolvedTrack,policy:FetchPolicy):Promise<{contigs:string[];lengths?:Contig[]}>;fetch(j:FetchJob,signal:AbortSignal):Promise<TrackData>;detail(track:string,item:{start:number;end:number;key:string},signal:AbortSignal):Promise<Record<string,unknown>>;close(track:string):void}`.
   - `class BrowserWorker{constructor(source?:WorkerSource,enabled?:boolean,policy?:FetchPolicy);open(t:ResolvedTrack):Promise<{contigs:string[];lengths?:Contig[]}>;fetch(j:FetchJob):Promise<TrackData>;detail(track:string,item:{start:number;end:number;key:string}):Promise<Record<string,unknown>>;cancel(track:string):void;close(track:string):void;destroy():void}`. `close` cancels the track's jobs and frees its reader.
   - `spawnBrowserWorker(source?:WorkerSource):Worker` (factory, URL, inlined `__MSA_BROWSER_WORKER__`, sibling `browser-worker.js`, in that order).
-  - `padWindow(start:number,end:number,length:number):[number,number]`; `needsFetch(have:{start:number;end:number;bpPerPx:number;density?:boolean}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean` (the 2x rule applies to signal, and to feature and variant data when `have.density` is true).
+  - `padWindow(start:number,end:number,length:number):[number,number]`; `needsFetch(have:{start:number;end:number;bpPerPx:number;density?:boolean}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean` (the 2x rule applies to signal, and to feature and variant tracks when `have.density` is true, which the caller sets when the track is drawn as density).
   - `transferList(v:unknown):ArrayBuffer[]` (the worker's transfer list) and the detail keys `featureKey(f:Feature|BedRecord):string`, `variantKey(v:VcfRecord):string`, `readKey(b:ReadBatch,i:number):string`.
 
 - [ ] **Step 1: Write the failing tests** (`worker:false` path; Playwright covers the real worker).
@@ -406,7 +406,7 @@ export interface QueryOptions{signal?:AbortSignal;budget?:Budget}
   - `views wider than the visibility window show the zoom message`; `Load anyway` fetches.
   - `tracks are focusable and labelled`.
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement.** One canvas per track through `prepareCanvas`. Drawing runs in `requestAnimationFrame`; a pan redraws from held data and calls `needsFetch` with `density` set from the held data (`data.density!==undefined`). Each `FetchJob` sets `center` to the view center. `removeTrack` calls `BrowserWorker.close`. The assembly sequence opens as a track through the worker, so alignment tracks get reference bases.
+- [ ] **Step 3: Implement.** One canvas per track through `prepareCanvas`. Drawing runs in `requestAnimationFrame`; a pan redraws from held data and calls `needsFetch` with `density` true when the track is drawn as density. Each `FetchJob` sets `center` to the view center. `removeTrack` calls `BrowserWorker.close`. The assembly sequence opens as a track through the worker, so alignment tracks get reference bases.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `Add the genome browser view, navigation and runtime API`.
 
