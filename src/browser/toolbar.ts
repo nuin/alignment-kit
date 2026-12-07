@@ -97,10 +97,12 @@ export interface Toolbar{el:HTMLElement;input:HTMLInputElement;
   keys():void;
   /** Reads the `suggest` and `pick` hooks again: the locus field is a combobox with a name list while both exist. Call it when the name index comes or goes. */
   names():void;
+  /** Shows `text` on the line under the locus field for 6 seconds, for sighted users; an error of the field itself stays. */
+  status(text:string):void;
 }
 let uid=0;
 /** The locus field of UI spec section 4 with its error line and, while the `suggest` and `pick` hooks exist, the name list of a combobox. */
-function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{field:HTMLElement}{
+function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'status'>&{field:HTMLElement}{
   const id=`ak-locus-${++uid}`,input=h('input','',{'aria-label':'Locus or feature name',spellcheck:'false',autocomplete:'off','aria-describedby':id}) as HTMLInputElement,chip=h('span','ak-chip',{title:'Width of the view'});
   const note=h('span','gb:absolute gb:left-0 gb:top-full gb:mt-1 gb:z-10 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-danger gb:whitespace-nowrap',{id,'aria-live':'polite',hidden:true});
   const field=h('div','gb:relative gb:min-w-0 gb:w-[316px] gb:@max-narrow:w-auto gb:@max-narrow:flex-1',undefined,
@@ -174,7 +176,8 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{fiel
   });
   input.addEventListener('blur',()=>shut());
   names();
-  return {field,input,names,locus:(text,span)=>{chip.textContent=span;cur=text;if(!bad&&document.activeElement!==input)input.value=text;}};
+  let st:ReturnType<typeof setTimeout>|undefined;
+  return {field,input,names,status:t=>{if(bad)return;say(t);clearTimeout(st);st=setTimeout(()=>{if(!bad&&note.textContent===t)say('');},6000);},locus:(text,span)=>{chip.textContent=span;cur=text;if(!bad&&document.activeElement!==input)input.value=text;}};
 }
 /** The toolbar of UI spec section 4: locus field, zoom out, zoom in, Tracks, Export, Share, Highlights, Theme, Keyboard shortcuts and, under 560 px, More. */
 export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
@@ -184,14 +187,14 @@ export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
   const out=btn('ak-btn','Zoom out','minus',undefined,{'data-icon':true}),inn=btn('ak-btn','Zoom in','plus',undefined,{'data-icon':true});
   const tracks=btn('ak-btn','Tracks','layers','Tracks',pop),exp=btn('ak-btn gb:@max-narrow:hidden','Export','export','Export',pop),share=btn('ak-btn gb:@max-narrow:hidden','Share','link','Share',pop),marks=btn('ak-btn gb:@max-narrow:hidden','Highlights','mark','Highlights',pop);
   const th=btn('ak-btn gb:@max-narrow:hidden','Theme: '+theme,'theme',undefined,{'data-icon':true}),keys=btn('ak-btn gb:@max-narrow:hidden','Keyboard shortcuts','keys',undefined,{'data-icon':true,...pop});
-  const more=btn('ak-btn gb:@narrow:hidden','More: export, share, theme, shortcuts','more',undefined,{'data-icon':true,'aria-haspopup':'menu','aria-expanded':'false'});
+  const more=btn('ak-btn gb:@narrow:hidden','More: export, share, highlights, theme, shortcuts','more',undefined,{'data-icon':true,'aria-haspopup':'menu','aria-expanded':'false'});
   const el=h('div','gb:flex gb:items-center gb:gap-1 gb:px-2 gb:py-1.5',{role:'toolbar','aria-label':'Genome browser'},field,
     h('div','gb:flex gb:items-center',{role:'group','aria-label':'Zoom'},out,inn),h('span','gb:flex-1 gb:@max-narrow:hidden'),tracks,exp,share,marks,
     h('span','gb:w-px gb:h-4 gb:bg-line gb:mx-1 gb:@max-narrow:hidden'),th,keys,more);
   let now=theme;
   const showKeys=()=>panels.show('keys',keysSheet(()=>panels.close()),keys,true);
   const nextTheme=()=>{api.theme(hk.theme());};
-  const api:Toolbar={el,input,keys:showKeys,names:lf.names,locus:lf.locus,
+  const api:Toolbar={el,input,keys:showKeys,names:lf.names,status:lf.status,locus:lf.locus,
     theme:t=>{now=t;th.setAttribute('aria-label','Theme: '+t);}};
   out.addEventListener('click',()=>hk.zoom(0.5));inn.addEventListener('click',()=>hk.zoom(2));
   tracks.addEventListener('click',()=>hk.panel('tracks',tracks));exp.addEventListener('click',()=>hk.panel('export',exp));share.addEventListener('click',()=>hk.panel('share',share));marks.addEventListener('click',()=>hk.panel('highlights',marks));

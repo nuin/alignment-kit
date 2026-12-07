@@ -157,7 +157,7 @@ function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[];bad:Msg[]}{
 async function loadConfig(src:string,io:Io,o:O):Promise<BrowserConfig>{
   const url=/^https?:\/\//i.test(src);let text:string;
   try{
-    if(url){const r=await req(new URL(src),'GET',{...o.headers,'Accept-Encoding':'identity'},CONF,o.connect,o.ms);if(r.status!==200)throw new CliError(M.ckConfig(src,`answers ${r.status}`,true));if(r.more)throw new CliError(M.ckCfgBig(src));text=new TextDecoder().decode(r.body);}
+    if(url){const r=await req(new URL(src),'GET',{...o.headers,'Accept-Encoding':'identity'},CONF,o.connect,o.ms);if(r.status!==200)throw new CliError(M.ckConfig(src,`answers with status ${r.status}`,true));if(r.more)throw new CliError(M.ckCfgBig(src));text=new TextDecoder().decode(r.body);}
     else{const f=resolve(io.cwd,src);if((await stat(f)).size>CONF)throw new CliError(M.ckCfgBig(src));text=await readFile(f,'utf8');}
   }catch(e){if(e instanceof CliError)throw e;throw new CliError(M.ckConfig(src,url?`no response (${code(e)})`:code(e)==='ENOENT'?'no such file':`cannot read it (${code(e)})`,url));}
   try{const j=JSON.parse(text);if(j&&typeof j==='object'&&!Array.isArray(j))return j;}catch{/* falls through */}

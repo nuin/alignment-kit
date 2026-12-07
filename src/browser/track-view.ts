@@ -34,7 +34,7 @@ export interface TrackHooks{
   changed(tv:TrackView):void;
 }
 const clamp=(n:number)=>Math.max(HEIGHT_MIN,Math.min(HEIGHT_MAX,Math.round(n)));
-const sm=(text:string,run:()=>void):HTMLElement=>{const b=h('button','ak-btn',{type:'button','data-variant':'outline','data-size':'sm'},text);b.addEventListener('click',run);return b;};
+export const sm=(text:string,run:()=>void,label?:string):HTMLElement=>{const b=h('button','ak-btn',{type:'button','data-variant':'outline','data-size':'sm','aria-label':label},text);b.addEventListener('click',run);return b;};
 /**
  * One track: its label, its canvas and the DOM states over the canvas (loading, message, truncation note, hidden rows, error row).
  *
@@ -73,7 +73,7 @@ export class TrackView{
   private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';private cp?:Copier;
   /** `large` picks the default height of `size: 'large'` for a track with no `height`. */
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
-    this.options={...options};this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
+    this.options={...options};if(![0,3,6].includes(options.frames as number))delete this.options.frames;this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
     // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.

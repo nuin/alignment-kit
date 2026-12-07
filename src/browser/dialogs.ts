@@ -1,6 +1,7 @@
 import {copier,h,icon,kbd,num,type Copier} from './dom';
 import {cleanName,download,sizeText} from './export';
 import {seg} from './menu';
+import {sm} from './track-view';
 import {stateText} from './session';
 import type {BrowserState,Highlight} from './types';
 /** The shortcuts of UI spec section 7 as the sheet lists them: group, then rows of a label and its keys. A key of 6 or more lower-case letters is a gesture and shows as text. */
@@ -91,11 +92,10 @@ export function sharePanel(hk:ShareHooks):{el:HTMLElement;dispose():void}{
       h('p','gb:text-xs gb:text-muted',undefined,'The file lists every track URL. Local files are listed by name and must be reopened.')));
   return {el,dispose:()=>cp?.dispose()};
 }
-const small=(text:string,run:()=>void,label?:string):HTMLElement=>{const b=h('button','ak-btn',{type:'button','data-size':'sm','data-variant':'outline','aria-label':label},text);b.addEventListener('click',run);return b;};
 /** The popover of one highlight, opened from its band on the ruler: the locus, `Zoom to` and `Remove`. Not modal. */
 export function highlightPopover(locus:string,zoom:()=>void,remove:()=>void):HTMLElement{
   return h('div','ak-pop ak-sheet gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-1.5',{role:'dialog','aria-label':'Highlight'},h('span','ak-grab'),
-    h('span','gb:font-mono gb:text-xs gb:whitespace-nowrap',undefined,locus),h('div','gb:flex gb:gap-1.5',undefined,small('Zoom to',zoom),small('Remove',remove)));
+    h('span','gb:font-mono gb:text-xs gb:whitespace-nowrap',undefined,locus),h('div','gb:flex gb:gap-1.5',undefined,sm('Zoom to',zoom),sm('Remove',remove)));
 }
 export interface HighlightsHooks{
   list():Highlight[];
@@ -114,7 +114,7 @@ export function highlightsPanel(hk:HighlightsHooks):{el:HTMLElement;refresh():vo
     ul.replaceChildren(...l.map((x,i)=>{
       const sw=h('span','gb:w-5 gb:h-4 gb:rounded-sm gb:bd',{'data-swatch':true});sw.style.background=x.color??'var(--ak-highlight)';
       return h('li','gb:flex gb:items-center gb:gap-1.5 gb:py-1.5 gb:bd-b',undefined,sw,h('span','gb:flex-1 gb:font-mono gb:text-xs gb:truncate',{'data-locus':true},x.locus),
-        small('Zoom to',()=>hk.zoom(i),`Zoom to ${x.locus}`),small('Remove',()=>{hk.remove(i);focus(2*i+1);},`Remove ${x.locus}`));
+        sm('Zoom to',()=>hk.zoom(i),`Zoom to ${x.locus}`),sm('Remove',()=>{hk.remove(i);focus(2*i+1);},`Remove ${x.locus}`));
     }));
     none.hidden=l.length>0;clear.disabled=!l.length;if(j>=0)focus(j);
   };

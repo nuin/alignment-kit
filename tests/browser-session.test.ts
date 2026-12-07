@@ -262,8 +262,8 @@ describe('dialogs',()=>{
     const lists=[...d.querySelectorAll('ul')];expect([...lists[0].children].map(x=>x.textContent)).toEqual(['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights']);expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample names']);
     expect(d.textContent).toContain('In the link');expect(d.textContent).toContain('Never in the link');
     const pre=d.querySelector<HTMLElement>('pre[tabindex="0"]')!;expect(pre.getAttribute('aria-label')).toBe('Decoded link');expect(pre.getAttribute('role')).toBe('group');
-    const st=b.getState();expect(pre.textContent).toBe(stateText(st));expect(pre.textContent).toBe('{"v":1,"locus":'+JSON.stringify(st.locus)+',"tracks":[\n'+st.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']}');
-    expect(JSON.parse(pre.textContent!)).toEqual(st);expect(pre.textContent!.split('\n')).toHaveLength(st.tracks.length+1);expect(JSON.parse(pre.textContent!).tracks.some((t:{visible:boolean})=>!t.visible)).toBe(true);
+    const st=b.getState();expect(pre.textContent).toBe(stateText(st));expect(pre.textContent).toBe('{"v":1,"locus":'+JSON.stringify(st.locus)+',"tracks":[\n'+st.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+'],\n"highlights":[]}');
+    expect(JSON.parse(pre.textContent!)).toEqual(st);expect(pre.textContent!.split('\n')).toHaveLength(st.tracks.length+2);expect(JSON.parse(pre.textContent!).tracks.some((t:{visible:boolean})=>!t.visible)).toBe(true);
   });
   it('Copy link writes the link to the clipboard and reads Copied for 2 s',async()=>{
     const {root,btn}=await mk({hash:true,tracks:[genes]}),writeText=vi.fn(async()=>{});vi.stubGlobal('navigator',{...navigator,clipboard:{writeText}});
@@ -301,7 +301,7 @@ describe('dialogs',()=>{
     key(d,'Escape');expect(dialog(root,'Keyboard shortcuts')).toBeNull();
   });
   it('Export and Share open from the More menu under 560 px',async()=>{
-    W=400;const {root,btn,$$}=await mk({tracks:[genes]});btn('More: export, share, theme, shortcuts').click();
+    W=400;const {root,btn,$$}=await mk({tracks:[genes]});btn('More: export, share, highlights, theme, shortcuts').click();
     $$('[role=menuitem]').find(x=>x.textContent==='Export')!.click();expect(dialog(root,'Export figure')).not.toBeNull();expect(dialog(root,'Export figure').textContent).toContain('552 x');
   });
 });

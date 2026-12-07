@@ -255,7 +255,7 @@ describe('import command',()=>{
     writeFileSync(join(dir,'two.json'),readFileSync('tests/fixtures/browser/jbrowse/two-assemblies.json'));const t=io();expect(await run(['import','two.json','--assembly','GRCh38'],t.io)).toBe(0);expect(JSON.parse(t.o.join('')).assembly.name).toBe('hg38');
   });
   it('input errors are messages with a command in the fix',async()=>{
-    for(const [a,re] of [[['import'],/no config given/],[['import','a.json','b.json'],/one config/],[['import','missing.json'],/no such file/],[['import','bad.json'],/not valid JSON/],[['import','big.json'],/16 MiB/],[['import',`${base}/nope.json`],/answers 404/],[['import',`${base}/big.json`],/16 MiB/],[['import','full.json','--base','x'],/http or https/],[['import','full.json','-o','/nonexistent/dir/o.json'],/cannot write/],[['import','--zz'],/not an option of import/]] as [string[],RegExp][]){
+    for(const [a,re] of [[['import'],/no config given/],[['import','a.json','b.json'],/one config/],[['import','missing.json'],/no such file/],[['import','bad.json'],/not valid JSON/],[['import','big.json'],/16 MiB/],[['import',`${base}/nope.json`],/answers with status 404/],[['import',`${base}/big.json`],/16 MiB/],[['import','full.json','--base','x'],/http or https/],[['import','full.json','-o','/nonexistent/dir/o.json'],/cannot write/],[['import','--zz'],/not an option of import/]] as [string[],RegExp][]){
       const t=io();expect(await run(a,t.io),a.join(' ')).toBe(1);const e=t.e.join('');expect(e,a.join(' ')).toMatch(re);expect(e).toContain('\n  ');expect(e).not.toMatch(BAN);
     }
   });

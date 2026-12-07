@@ -10,7 +10,7 @@ export interface AssemblyConfig{name?:string;sequence?:string|File|TrackConfig;c
 export interface TrackState{id:string;visible:boolean;height:number;mode?:string;[option:string]:unknown}
 /** A highlighted region: a locus as `chr1:1,001-2,000` on a contig of the assembly, and a CSS color (the `--ak-highlight` token without one). */
 export interface Highlight{locus:string;color?:string}
-/** `highlights` is present when the browser holds any. */
+/** `highlights` is always in the state of `getState`, an empty list included; a state without the key leaves the highlights of the config in place. */
 export interface BrowserState{v:1;locus:string;tracks:TrackState[];highlights?:Highlight[]}
 /**
  * `theme` is the first value of the root's `data-theme`; `auto` follows `prefers-color-scheme`. It is not part of `BrowserState`.
@@ -19,7 +19,7 @@ export interface BrowserState{v:1;locus:string;tracks:TrackState[];highlights?:H
  *
  * `names` is the gene-name index that `genome-browser prep` writes: `search` and `goTo` read it, and `locus` may then be a name from it.
  *
- * `highlights` are regions drawn under the data of every track: at most 100, each a locus in coordinates (`chr1:1,001-2,000`, `chr1:5000`, `chr1`) or `{locus, color}`. A `state`, or a link, wins over them.
+ * `highlights` are regions drawn under the data of every track: at most 100, each a locus in coordinates (`chr1:1,001-2,000`, `chr1:5000`, `chr1`) or `{locus, color}`. A `state`, or a link, that holds a `highlights` list replaces them.
  *
  * `hash: true` writes the state to the page address under the `gb` key and opens a link from it; without it the address is never read or written. Browsers on one page share that key, so give it to one of them.
  */

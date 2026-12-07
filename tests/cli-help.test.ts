@@ -19,7 +19,7 @@ const SAMPLES:Record<string,any[][]>={
   ckWhole:[['http://h/a.gz',100],['http://h/a.gz']],ckBig:[['http://h/a.gz',7e7]],ckRange:[['http://h/a.gz','why']],ckRedirect:[['http://h/a.gz',302,'/b.gz'],['http://h/a.gz',301]],ckHttp:[['http://h/a.gz',404]],ckNet:[['http://h/a.gz','ECONNREFUSED']],
   ckOrigin:[['http://h/a.gz','https://example.com'],['http://h/a.gz','https://example.com','https://o.org']],ckExpose:[['http://h/a.gz']],ckStar:[['http://h/a.gz']],ckEnc:[['http://h/a.gz','gzip']],ckGzip:[['http://h/a.gz',false],['http://h/a.gz',true]],ckBam:[['http://h/a.bam']],ckMagic:[['http://h/a.bw','BigWig'],['/abs/x.bw','BigWig']],
   ckUnknown:[['http://h/a.xyz']],ckPre:[['http://h/a.gz',['range'],false],['http://h/a.gz',['range','authorization'],true]],ckIndex:[['http://h/a.bed.gz','bed',false],['http://h/a.bam','bam',true],['http://h/a.fa','fasta',true],['http://h/a.vcf.gz','vcf',false],['http://h/a.gff3.gz','gff3',true],['http://h/a.fa','fasta',false,true]],ckIdx:[['http://h/names.tsv.bgz']],ckRel:[['t.bed.gz']],ckLocal:[['a b.gz'],['a','EISDIR'],['a','EACCES'],['a','EIO']],
-  ckNone:[[]],ckHeader:[[]],ckOrig:[['ftp']],ckConfig:[['a.json','is not a JSON object',false],['http://h/a.json','answers 404',true]]
+  ckNone:[[]],ckHeader:[[]],ckOrig:[['ftp']],ckConfig:[['a.json','is not a JSON object',false],['http://h/a.json','answers with status 404',true]]
 };
 const shape=(m:{what:string;cause:string;fix:string})=>{
   const l=m.fix.split('\n');expect(m.what).not.toBe('');expect(m.cause).not.toBe('');

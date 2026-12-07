@@ -445,11 +445,11 @@ describe('chrome',()=>{
   });
   it('the toolbar holds 10 labelled controls',async()=>{
     const {$,$$,b,btn,root}=await mk({assembly:{chromSizes:H+'big.sizes'},locus:'big:1001-25000'}),tb=$('[role=toolbar]')!;
-    expect([...tb.querySelectorAll('input,button')].map(x=>x.getAttribute('aria-label'))).toEqual(['Locus or feature name','Zoom out','Zoom in','Tracks','Export','Share','Highlights','Theme: auto','Keyboard shortcuts','More: export, share, theme, shortcuts']);
+    expect([...tb.querySelectorAll('input,button')].map(x=>x.getAttribute('aria-label'))).toEqual(['Locus or feature name','Zoom out','Zoom in','Tracks','Export','Share','Highlights','Theme: auto','Keyboard shortcuts','More: export, share, highlights, theme, shortcuts']);
     expect(tb.getAttribute('aria-label')).toBe('Genome browser');const chip=$('.ak-field .ak-chip')!;expect(chip.textContent).toBe('24 kb');
     b.setLocus('big:1001-1080');expect(chip.textContent).toBe('80 bp');b.setLocus('big');expect(chip.textContent).toBe('5 Mb');
     for(const n of ['Tracks','Export','Share','Highlights']){expect(btn(n).getAttribute('aria-haspopup')).toBe('dialog');expect(btn(n).getAttribute('aria-expanded')).toBe('false');if(n!=='Tracks'){btn(n).click();expect(btn(n).getAttribute('aria-expanded')).toBe('true');key(root,'Escape');expect(btn(n).getAttribute('aria-expanded')).toBe('false');}}
-    const more=btn('More: export, share, theme, shortcuts');more.click();
+    const more=btn('More: export, share, highlights, theme, shortcuts');more.click();
     const menu=$('[role=menu]')!;expect(menu.classList.contains('ak-pop')&&menu.classList.contains('ak-sheet')).toBe(true);expect(more.getAttribute('aria-expanded')).toBe('true');
     const items=[...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];expect(items.map(x=>x.textContent)).toEqual(['Export','Share','Highlights','Theme: auto','Keyboard shortcuts']);expect([...menu.children].filter(x=>x.tagName==='BUTTON')).toHaveLength(5);
     expect(document.activeElement).toBe(items[0]);key(items[0],'ArrowDown');expect(document.activeElement).toBe(items[1]);key(items[1],'ArrowUp');key(items[0],'ArrowUp');expect(document.activeElement).toBe(items[4]);key(items[4],'ArrowDown');expect(document.activeElement).toBe(items[0]);
@@ -481,7 +481,7 @@ describe('chrome',()=>{
     keys.focus();keys.click();expect(document.activeElement).not.toBe(keys);key(document.activeElement!,'Escape');expect($('[role=dialog]')).toBeNull();expect(document.activeElement).toBe(keys);
     // Opened by key, focus goes back to where it was.
     track('Genes').focus();key(track('Genes'),'?');key(document.activeElement!,'Escape');expect(document.activeElement).toBe(track('Genes'));
-    const more=btn('More: export, share, theme, shortcuts');more.focus();more.click();key(document.activeElement!,'Escape');expect($('[role=menu]')).toBeNull();expect(document.activeElement).toBe(more);
+    const more=btn('More: export, share, highlights, theme, shortcuts');more.focus();more.click();key(document.activeElement!,'Escape');expect($('[role=menu]')).toBeNull();expect(document.activeElement).toBe(more);
     expect(key(root,'Escape').defaultPrevented).toBe(false);
     // A press outside a menu closes it.
     more.click();ptr(track('Genes'),'pointerdown');expect($('[role=menu]')).toBeNull();

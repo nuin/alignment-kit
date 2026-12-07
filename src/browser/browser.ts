@@ -205,11 +205,13 @@ export class GenomeBrowser{
   private bands():Band[]{const c=this.view.contig;return this.hls.filter(x=>x.l.contig===c).map(x=>({start:x.l.start-1,end:x.l.end,...(x.color?{color:x.color}:{})}));}
   /** The highlight list changed: the open panel, the drawing, the `state` event and the link follow. */
   private marked():void{this.hpanel?.refresh();this.refresh();this.state();}
+  /** A refusal reaches the screen reader region and the line under the locus field. */
+  private refuse(t:string):void{this.sr.textContent=t;this.tb.status(t);}
   /** Adds a highlight over `l` in the token color and says so. The same locus again, and a 101st highlight, add nothing and say why. */
   private mark(l:Locus):void{
     const t=formatLocus(l);
-    if(this.hls.some(x=>!x.color&&formatLocus(x.l)===t)){this.sr.textContent=`${t} is highlighted already`;return;}
-    if(this.hls.length>=HL_MAX){this.sr.textContent=`${HL_MAX} highlights is the most a view holds. Remove one first.`;return;}
+    if(this.hls.some(x=>!x.color&&formatLocus(x.l)===t)){this.refuse(`${t} is highlighted already`);return;}
+    if(this.hls.length>=HL_MAX){this.refuse(`${HL_MAX} highlights is the most a view holds. Remove one first.`);return;}
     this.hls.push({l});this.sr.textContent=`Highlighted ${t}`;this.marked();
   }
   /** A press and release at `x` px of the ruler: the popover of the highlight there, the last of the list when several overlap, with 2 px to spare at each side. */
@@ -391,7 +393,7 @@ export class GenomeBrowser{
   }
   private menu(tv:TrackView,opener:HTMLElement):void{
     const same=this.menuFor===tv&&this.panels.has('menu');this.panels.close('menu');if(same)return;
-    const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{this.setOptions(tv,p);if('frames' in p&&tv.type==='sequence'){tv.setHeight(seqHeight(p.frames,this.large));this.state();}},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id)});
+    const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id)});
     this.menuFor=tv;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=undefined;}});
   }
   private tracksPanel(opener:HTMLElement):void{
@@ -539,12 +541,12 @@ export class GenomeBrowser{
   setHighlights(list:(string|Highlight)[]):void{if(this.dead)return;this.hls=this.marksOf(list);this.marked();}
   /** The view as a 1-based inclusive locus in whole bases. */
   getLocus():Locus{return toLocus(this.view);}
-  /** The locus, every track in order with its ID, visibility, height and display options and, when there are any, the highlights. Hidden tracks are in; no URL or file name is. */
+  /** The locus, every track in order with its ID, visibility, height and display options and the highlights, an empty list included. Hidden tracks are in; no URL or file name is. */
   getState():BrowserState{
     return {v:1,locus:formatLocus(toLocus(this.view)),tracks:this.tracks.map(tv=>{
       const o:Record<string,unknown>={};for(const k of STATE_KEYS)if(tv.options[k]!==undefined)o[k]=tv.options[k];
       return {id:tv.id,visible:tv.shown,height:tv.height,...o} as TrackState;
-    }),...(this.hls.length?{highlights:this.getHighlights()}:{})};
+    }),highlights:this.getHighlights()};
   }
   /** Applies a state: the locus, the order, visibility, height and options of each track it lists, and its highlights, none when it has no `highlights`. Tracks it lists that the browser lacks are ignored, and tracks it leaves out follow the listed ones. Emits one `state` event. Throws for a value that is not a state of version 1. */
   setState(s:BrowserState):void{
@@ -629,6 +631,6 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     const asm=await Assembly.load(config.assembly&&{...config.assembly,sequence:seq?config.assembly.sequence:undefined},tracks.flatMap(x=>x!==sx&&x.open?[lengths(x.open)]:[]),{policy,...(sx?{sequence:lengths(sx.open!)}:{})});
     if(!asm.contigs.length)throw new BrowserTrackError('contig','Neither the assembly nor a track lists contig lengths.','Give assembly.sequence or assembly.chromSizes, or add a track whose file lists contig lengths (BAM, BigWig, BigBed, 2bit, indexed FASTA).');
     worker.assembly({...(seq?{ref:seq.id}:{}),aliases:asm.aliases});
-    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors:checkConfig(config,asm),marks:state?state.highlights??[]:config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
+    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors:checkConfig(config,asm),marks:state?.highlights??config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
   }catch(e){worker.destroy();throw e;}
 }

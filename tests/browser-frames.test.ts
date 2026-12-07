@@ -118,6 +118,11 @@ describe('frames: drawing',()=>{
     expect(p.rects.filter(r=>r.fill===c.codon.start)).toHaveLength(1);expect(p.rects.filter(r=>r.fill===c.codon.stop).length).toBe(3);
     expect(p.texts.filter(t=>t.fill===c.ink).map(t=>t.s).join('')).toContain('M');
   });
+  it('neutral codon blocks draw at half alpha so a highlight band shows through; start and stop stay opaque',()=>{
+    const p=dr(sq(s),win(0,20,160),3),neutral=p.rects.filter(r=>r.fill===c.line||r.fill===c.panel);
+    expect(neutral.length).toBeGreaterThan(0);expect(neutral.every(r=>r.a===0.5)).toBe(true);
+    expect(p.rects.filter(r=>r.fill===c.codon.start||r.fill===c.codon.stop).every(r=>r.a===undefined)).toBe(true);
+  });
   it('letters draw at 4 px per base, only start and stop blocks at 2, nothing below 0.5',()=>{
     const at4=dr(sq(s),win(0,20,80),3),at2=dr(sq(s),win(0,20,40),3),lo=dr(sq(s),win(0,20,9),3);
     expect(at4.texts.some(t=>t.fill===c.ink&&/^[A-Z*]$/.test(t.s))).toBe(true);
@@ -154,6 +159,16 @@ describe('frames: tokens',()=>{
   });
 });
 
+describe('frames: a value that checkConfig reports is not applied',()=>{
+  for(const bad of ['3',4] as const)it(`assembly.sequence.frames ${JSON.stringify(bad)} gives the error, a 24 px track and no frames in the state`,async()=>{
+    const m=await mk({locus:'chr1:1-100',assembly:{sequence:{url:H+'ref.2bit',frames:bad as never}}});await new Promise(r=>setTimeout(r,0));
+    expect(m.errors.map(e=>e.message)).toEqual([`assembly.sequence.frames: ${JSON.stringify(bad)} is not 0, 3 or 6`]);
+    expect(m.track('Sequence').style.getPropertyValue('--h')).toBe('24px');expect(JSON.stringify(m.b.getState())).not.toContain('frames');
+  });
+  it('a track config with frames 4 draws no frames',async()=>{
+    const m=await mk({locus:'chr1:1-100',tracks:[{url:H+'genes.gff3.gz',name:'Genes',frames:4 as never}]});expect(m.b.getState().tracks.find(t=>t.id!==m.b.getState().tracks[0].id)).not.toHaveProperty('frames');
+  });
+});
 describe('frames: option, menu, state',()=>{
   const radios=(m:HTMLElement,g:string)=>[...m.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)];
   const H1=(m:Awaited<ReturnType<typeof mk>>,n='Sequence')=>m.track(n).style.getPropertyValue('--h');
@@ -164,6 +179,11 @@ describe('frames: option, menu, state',()=>{
     expect(H1(m)).toBe('24px');
     radios(d,'Translation')[1].click();expect(H1(m)).toBe('80px');expect(m.b.getState().tracks.find(t=>t.id)!.frames).toBe(3);
     radios(d,'Translation')[2].click();expect(H1(m)).toBe('128px');radios(d,'Translation')[0].click();expect(H1(m)).toBe('24px');expect(JSON.stringify(m.b.getState())).not.toContain('frames');
+  });
+  it('one Translation toggle emits one state event with the final height',async()=>{
+    const m=await mk({locus:'chr1:1-100'}),d=await menu(m),n=m.states.length;
+    radios(d,'Translation')[1].click();expect(m.states.length).toBe(n+1);expect(m.states[n].tracks[0]).toMatchObject({frames:3,height:80});
+    radios(d,'Translation')[0].click();expect(m.states.length).toBe(n+2);expect(m.states[n+1].tracks[0]).toMatchObject({height:24});
   });
   it('large size gives 90 and 144 px',async()=>{
     const m=await mk({locus:'chr1:1-100',size:'large'}),d=await menu(m);

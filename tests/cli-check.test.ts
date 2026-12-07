@@ -130,6 +130,9 @@ describe('check',()=>{
     expect(u).toEqual(['genome.fa','sizes.txt','aliases.txt','names.tsv.bgz','t.bed.gz'].map(x=>`${base}/h/${x}`));
     for(const x of r)expect(x.checks.every(c=>c.status!=='fail'),x.url).toBe(true);
   });
+  it('--config names the status of a config URL that answers 404 in words the message audit accepts',async()=>{
+    const t=io();await expect(check(['--config',U('/h/missing.json')],t.io)).rejects.toMatchObject({m:{cause:'answers with status 404'}});
+  });
   it('--config reports a relative URL as fail without --base',async()=>{
     writeFileSync(join(dir,'browser.json'),JSON.stringify({tracks:['t.bed.gz']}));
     const t=io();expect(await check(['--config','browser.json'],t.io)).toBe(1);const o=t.o.join('');

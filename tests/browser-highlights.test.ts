@@ -62,9 +62,10 @@ describe('highlights: config and API',()=>{
     const {b,errors}=await mk({highlights:['chr1:100-200',{locus:'1:300-400',color:'#c33'},'chr1:abc','nope:1-5','chr1:100-200',{locus:'chr1:150-250'},{locus:'1:300-400',color:'#c33'},{locus:'chr1:300-400'}]});
     expect(b.getHighlights()).toEqual([{locus:'chr1:100-200'},{locus:'chr1:300-400',color:'#c33'},{locus:'chr1:150-250'},{locus:'chr1:300-400'}]);
     await new Promise(r=>setTimeout(r,0));
-    expect(errors).toHaveLength(1);expect(errors[0]).toMatchObject({code:'format',trackId:'config',message:'highlights[2]: "chr1:abc" is not a locus'});
-    expect(errors[0].fix).toBe("Use contig:start-end, such as chr1:1,000-2,000:\nhighlights: ['chr1:1,000-2,000']");
-    expect(`${errors[0].message}. ${errors[0].fix.split('\n')[0].replace(/:$/,'.')}`).toBe('highlights[2]: "chr1:abc" is not a locus. Use contig:start-end, such as chr1:1,000-2,000.');
+    expect(errors).toHaveLength(2);expect(errors[0]).toMatchObject({code:'format',trackId:'config',message:'highlights[2]: "chr1:abc" is not a locus'});
+    expect(errors[1]).toMatchObject({code:'format',trackId:'config',message:'highlights[3]: "nope:1-5" names no contig of this assembly'});
+    expect(errors[0].fix).toBe("Write each locus as contig:start-end, like this:\nhighlights: ['chr1:1,000-2,000']");
+    expect(`${errors[0].message}. ${errors[0].fix.split('\n')[0].replace(/:$/,'.')}`).toBe('highlights[2]: "chr1:abc" is not a locus. Write each locus as contig:start-end, like this.');
   });
   it('accepts every coordinate form of parseLocus and clamps to the contig',async()=>{
     const {b}=await mk({highlights:['chr1','chr1:5000','chr1:1k-2k','chr1:39,000-99,000','chr1:300..200']});
@@ -72,7 +73,7 @@ describe('highlights: config and API',()=>{
   });
   it('checkConfig reports a 101st entry once, a list that is not one, an entry that is not one and a color',async()=>{
     const many=Array.from({length:101},(_,i)=>`chr1:${i+1}-${i+10}`),e=checkConfig({highlights:many});
-    expect(e).toHaveLength(1);expect(e[0]).toMatchObject({code:'format',trackId:'config',message:'highlights: the list has 101 entries and at most 100 are kept'});expect(e[0].fix.split('\n')[1]).toBe("highlights: ['chr1:1,000-2,000']");
+    expect(e).toHaveLength(1);expect(e[0]).toMatchObject({code:'format',trackId:'config',message:'highlights: the list has 101 entries and at most 100 are kept'});expect(e[0].fix).toBe("Remove entries until the list holds at most 100:\nhighlights: ['chr1:1,000-2,000', ...]");
     expect(checkConfig({highlights:many.slice(0,100)})).toEqual([]);expect(checkConfig({highlights:[]})).toEqual([]);expect(checkConfig({})).toEqual([]);
     const {b}=await mk({highlights:many});expect(b.getHighlights()).toHaveLength(100);expect(b.getHighlights()[99]).toEqual({locus:'chr1:100-109'});
     expect(checkConfig({highlights:'chr1:1-5' as never}).map(x=>x.message)).toEqual(['highlights: "chr1:1-5" is not a list of loci']);
@@ -89,8 +90,15 @@ describe('highlights: config and API',()=>{
     const {b,errors}=await mk({assembly:{chromSizes:H+'hla.sizes'},highlights:['HLA:x','HLA:x:10-20','chr1:abc']});await new Promise(r=>setTimeout(r,0));
     expect(b.getHighlights().map(x=>x.locus)).toEqual(['HLA:x:1-5,000','HLA:x:10-20']);expect(errors.map(e=>e.message)).toEqual(['highlights[2]: "chr1:abc" is not a locus']);
   });
+  it('an entry on no contig of the assembly is reported with its path, the value and a fix', async()=>{
+    const {b,errors}=await mk({highlights:['BRCA1','nope:100-200',{locus:'nope:1-5',color:'#c33'},'chr1:100-200']});await new Promise(r=>setTimeout(r,0));
+    expect(b.getHighlights()).toEqual([{locus:'chr1:100-200'}]);
+    expect(errors.map(e=>e.message)).toEqual(['highlights[0]: "BRCA1" names no contig of this assembly','highlights[1]: "nope:100-200" names no contig of this assembly','highlights[2].locus: "nope:1-5" names no contig of this assembly']);
+    for(const e of errors){expect(e.trackId).toBe('config');expect(e.fix.split('\n')[0]).toMatch(/:$/);expect(e.fix.split('\n')[1]).toBe("highlights: ['chr1:1,000-2,000']");}
+    expect(checkConfig({highlights:['BRCA1']})).toEqual([]);
+  });
   it('the messages are listed for the audit',()=>{
-    expect(MSG.badLocus('highlights[2]','chr1:abc')).toEqual({what:'highlights[2]',cause:'"chr1:abc" is not a locus',fix:"Use contig:start-end, such as chr1:1,000-2,000:\nhighlights: ['chr1:1,000-2,000']"});
+    expect(MSG.badLocus('highlights[2]','chr1:abc')).toEqual({what:'highlights[2]',cause:'"chr1:abc" is not a locus',fix:"Write each locus as contig:start-end, like this:\nhighlights: ['chr1:1,000-2,000']"});
     expect(MSG.manyHighlights(101).cause).toBe('the list has 101 entries and at most 100 are kept');
   });
   it('setHighlights replaces the list, emits state once and returns copies',async()=>{
@@ -99,18 +107,19 @@ describe('highlights: config and API',()=>{
     expect(b.getHighlights()).toEqual([{locus:'chr2:5-9'},{locus:'chr1:1-5',color:'#0a0'},{locus:'chr1:9-12'}]);expect(states.length).toBe(n+1);expect(states[n].highlights).toEqual(b.getHighlights());
     const g=b.getHighlights();g[0].locus='x';g.pop();expect(b.getHighlights()).toHaveLength(3);expect(b.getHighlights()[0].locus).toBe('chr2:5-9');
     b.setHighlights(Array.from({length:150},(_,i)=>`chr1:${i+1}-${i+2}`));expect(b.getHighlights()).toHaveLength(100);
-    b.setHighlights([]);expect(b.getHighlights()).toEqual([]);expect('highlights' in states[states.length-1]).toBe(false);
+    b.setHighlights([]);expect(b.getHighlights()).toEqual([]);expect(states[states.length-1].highlights).toEqual([]);
     b.setHighlights('chr1:1-5' as never);expect(b.getHighlights()).toEqual([]);
     b.destroy();b.setHighlights(['chr1:1-5']);expect(b.getHighlights()).toEqual([]);
   });
 });
 
 describe('highlights: state and hash',()=>{
-  it('getState has no highlights key when empty and stateText keeps its text',async()=>{
+  it('getState always writes the highlights key, an empty list included, and stateText shows it',async()=>{
     const {b}=await mk({tracks:[genes],locus:'chr1:101-600'}),s=b.getState();
-    expect(Object.keys(s)).toEqual(['v','locus','tracks']);
-    expect(stateText(s)).toBe('{"v":1,"locus":'+JSON.stringify(s.locus)+',"tracks":[\n'+s.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']}');
-    expect(stateText({...s,highlights:[]})).toBe(stateText(s));
+    expect(Object.keys(s)).toEqual(['v','locus','tracks','highlights']);expect(s.highlights).toEqual([]);
+    expect(stateText(s)).toBe('{"v":1,"locus":'+JSON.stringify(s.locus)+',"tracks":[\n'+s.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+'],\n"highlights":[]}');
+    expect(cleanState(JSON.parse(stateText(s)))).toEqual(s);expect(readHash(writeHash(s,''))).toEqual(s);
+    const {highlights:_h,...bare}=s;expect(stateText(bare as BrowserState)).not.toContain('highlights');
   });
   it('the highlights line follows tracks and the text parses to the state',async()=>{
     const {b}=await mk({tracks:[genes],locus:'chr1:101-600',highlights:['chr1:100-200',{locus:'chr1:300-400',color:'#c33'}]}),s=b.getState(),t=stateText(s);
@@ -121,7 +130,7 @@ describe('highlights: state and hash',()=>{
   });
   it('cleanState caps the count at 100 and the locus at 500 characters and drops a color with url(',()=>{
     const base={v:1,locus:'chr1:1-5',tracks:[]},hl=(x:unknown)=>cleanState({...base,highlights:x})?.highlights;
-    expect(cleanState(base)).toEqual(base);expect(hl([])).toBeUndefined();expect(hl('x')).toBeUndefined();expect(hl({})).toBeUndefined();
+    expect(cleanState(base)).toEqual(base);expect(hl([])).toEqual([]);expect(hl('x')).toBeUndefined();expect(hl({})).toBeUndefined();
     expect(hl(Array.from({length:130},(_,i)=>({locus:`chr1:${i}`})))).toHaveLength(100);
     expect(hl([{locus:'a'.repeat(501)},{locus:'a'.repeat(500)},{locus:''},{locus:5},'chr1:1-5',null,{color:'#c33'}])).toEqual([{locus:'a'.repeat(500)}]);
     expect(hl([{locus:'chr1:1-5',color:'url(x)'},{locus:'chr1:2-5',color:'URL (x)'},{locus:'chr1:3-5',color:'x'.repeat(65)},{locus:'chr1:4-5',color:'a;b'},{locus:'chr1:5-5',color:7},{locus:'chr1:6-9',color:'rgb(1, 2, 3)',extra:1}]))
@@ -133,11 +142,14 @@ describe('highlights: state and hash',()=>{
     const r1='#gb=eyJ2IjoxLCJsb2N1cyI6ImNocjE6MTAxLTYwMCIsInRyYWNrcyI6W119';expect(readHash(r1)).toEqual({v:1,locus:'chr1:101-600',tracks:[]});
     history.replaceState(null,'',location.pathname+r1);
     const a=await mk({hash:true,tracks:[genes],highlights:['chr1:100-200']});expect(a.b.getLocus()).toEqual({contig:'chr1',start:101,end:600});
-    // A state wins over `highlights` of the config, and a state without the key holds none.
-    expect(a.b.getHighlights()).toEqual([]);
+    // A state without the key keeps the highlights of the config; a state that holds the key replaces them.
+    expect(a.b.getHighlights()).toEqual([{locus:'chr1:100-200'}]);
     history.replaceState(null,'',location.pathname+writeHash({v:1,locus:'chr1:101-600',tracks:[],highlights:[{locus:'chr1:7-9',color:'#c33'},{locus:'nope:1-5'},{locus:'chr1:abc'}]},''));
     const d=await mk({hash:true,tracks:[genes],highlights:['chr1:100-200']});expect(d.b.getHighlights()).toEqual([{locus:'chr1:7-9',color:'#c33'}]);
     reset();const e=await mk({tracks:[genes],highlights:['chr1:100-200'],state:{v:1,locus:'chr1:101-600',tracks:[],highlights:[{locus:'chr2:1-9'}]}});expect(e.b.getHighlights()).toEqual([{locus:'chr2:1-9'}]);
+    // The key with an empty list is a removal that survives a reload; a config state without the key keeps the config list.
+    const f=await mk({tracks:[genes],highlights:['chr1:100-200'],state:{v:1,locus:'chr1:101-600',tracks:[],highlights:[]}});expect(f.b.getHighlights()).toEqual([]);
+    const g=await mk({tracks:[genes],highlights:['chr1:100-200'],state:{v:1,locus:'chr1:101-600',tracks:[]}});expect(g.b.getHighlights()).toEqual([{locus:'chr1:100-200'}]);
   });
   it('the link is written with the highlights and exportSession carries them in its state',async()=>{
     vi.useFakeTimers();
@@ -201,6 +213,7 @@ describe('highlights: keys',()=>{
     expect(root.querySelector('.ak-sr')!.textContent).toBe('Highlighted chr1:10,001-18,700');
     // The same window again adds nothing.
     key(t,'h');expect(b.getHighlights()).toHaveLength(1);expect(states.length).toBe(n+1);expect(root.querySelector('.ak-sr')!.textContent).toBe('chr1:10,001-18,700 is highlighted already');
+    const line=()=>[...root.querySelectorAll<HTMLElement>('[aria-live=polite]')].find(x=>!x.classList.contains('ak-sr')&&x.id.startsWith('ak-locus-'))!;expect(line().textContent).toBe('chr1:10,001-18,700 is highlighted already');expect(line().hidden).toBe(false);expect(line().hasAttribute('data-sr')).toBe(false);
   });
   it('h highlights the extent of the selected feature',async()=>{
     const m=await mk(syn),{b,root,track}=m;await until(()=>/2 in view/.test(m.sub('Genes')));const t=track('Genes');
@@ -211,6 +224,7 @@ describe('highlights: keys',()=>{
   it('the 101st highlight is not added',async()=>{
     const {b,root,ruler}=await mk({...TEN,highlights:Array.from({length:100},(_,i)=>`chr1:${i+1}-${i+10}`)});
     key(root,'h');expect(b.getHighlights()).toHaveLength(100);expect(root.querySelector('.ak-sr')!.textContent).toBe('100 highlights is the most a view holds. Remove one first.');
+    expect([...root.querySelectorAll<HTMLElement>('[id^=ak-locus-]')].map(x=>x.textContent)).toContain('100 highlights is the most a view holds. Remove one first.');
     ptr(ruler,'pointerdown',{x:100,shift:true});ptr(ruler,'pointermove',{x:140});ptr(ruler,'pointerup',{x:140});expect(b.getHighlights()).toHaveLength(100);
   });
 });
@@ -231,7 +245,7 @@ describe('highlights: the panel',()=>{
     // The panel follows a change made elsewhere.
     b.setHighlights([...b.getHighlights(),'chr1:5-9']);expect(rows()).toHaveLength(3);
     by(d,'Remove chr1:5-9').click();expect(document.activeElement!.getAttribute('aria-label')).toBe('Remove chr1:150-250');
-    n=states.length;by(d,'Clear all').click();expect(b.getHighlights()).toEqual([]);expect(states.length).toBe(n+1);expect('highlights' in states[n]).toBe(false);
+    n=states.length;by(d,'Clear all').click();expect(b.getHighlights()).toEqual([]);expect(states.length).toBe(n+1);expect(states[n].highlights).toEqual([]);
     expect(rows()).toHaveLength(0);expect(d.textContent).toContain('No highlights');expect(by(d,'Clear all').hasAttribute('disabled')).toBe(true);expect(d.contains(document.activeElement)).toBe(true);
     key(d,'Escape');expect(dialog('Highlights')).toBeNull();expect(document.activeElement).toBe(o);expect(root.contains(o)).toBe(true);
     // A second press on the button closes the open panel.
@@ -239,7 +253,7 @@ describe('highlights: the panel',()=>{
     o.click();by(dialog('Highlights')!,'Close highlights').click();expect(dialog('Highlights')).toBeNull();
   });
   it('the More menu opens the same panel under 560 px',async()=>{
-    W=400;const {b,btn,$$,dialog}=await mk({...TEN,highlights:HL});btn('More: export, share, theme, shortcuts').click();
+    W=400;const {b,btn,$$,dialog}=await mk({...TEN,highlights:HL});btn('More: export, share, highlights, theme, shortcuts').click();
     $$('[role=menuitem]').find(x=>x.textContent==='Highlights')!.click();const d=dialog('Highlights')!;expect(d.querySelectorAll('li')).toHaveLength(3);
     by(d,'Remove chr1:150-250').click();expect(b.getHighlights()).toHaveLength(2);
   });

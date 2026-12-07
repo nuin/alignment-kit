@@ -1,8 +1,8 @@
 import {BrowserTrackError,fileName} from '../formats/errors';
 import type {Input} from '../formats/source';
 import type {Assembly} from './assembly';
-import {isLocus} from './locus';
-import {badKey,badLocus,err,manyHighlights,namesAlone} from './msg';
+import {isLocus,parseLocus} from './locus';
+import {badKey,badLocus,err,manyHighlights,namesAlone,unknownLocus} from './msg';
 import {idxUrl,type NamesConfig} from './names';
 import type {BrowserConfig,Format,Highlight,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
 const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
@@ -104,6 +104,7 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
       const p=`highlights[${i}]`,o=typeof x==='object'&&x!==null&&!Array.isArray(x)?x as Record<string,unknown>:undefined,l=o?o.locus:x;
       if(typeof x!=='string'&&!o){no(p,x,'a locus or { locus, color }',EXC);return;}
       if(typeof l!=='string'||!isLocus(l,a))out.push(err('format',badLocus(o?p+'.locus':p,l),'config'));
+      else if(a&&!parseLocus(l,a))out.push(err('format',unknownLocus(o?p+'.locus':p,l),'config'));
       if(o&&o.color!==undefined&&!okColor(o.color))no(p+'.color',o.color,'a CSS color of at most 64 characters',EXC);
     });
   }

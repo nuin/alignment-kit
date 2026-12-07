@@ -17,7 +17,7 @@ async function load(src:string,io:Io):Promise<string>{
     if(!url){const f=resolve(io.cwd,src);if((await stat(f)).size>CAP)throw new CliError(M.imBig(src));return await readFile(f,'utf8');}
     const r=await fetch(src,{headers:{'Accept-Encoding':'identity'},redirect:'manual',signal:AbortSignal.timeout(30000)});
     if(r.status>=300&&r.status<400)throw new CliError(M.imRedirect(src,clean(r.headers.get('location')??'another URL'),r.status));
-    if(r.status!==200)throw new CliError(M.ckConfig(src,`answers ${r.status}`,true));
+    if(r.status!==200)throw new CliError(M.ckConfig(src,`answers with status ${r.status}`,true));
     if(Number(r.headers.get('content-length'))>CAP){await r.body?.cancel();throw new CliError(M.imBig(src));}
     const ch:Uint8Array[]=[],rd=r.body?.getReader();let n=0;
     for(let c=await rd?.read();c&&!c.done;c=await rd?.read()){n+=c.value.length;if(n>CAP){await rd?.cancel();throw new CliError(M.imBig(src));}ch.push(c.value);}
