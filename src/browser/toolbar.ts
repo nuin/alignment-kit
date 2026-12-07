@@ -1,5 +1,7 @@
 import {keysSheet} from './dialogs';
 import {frame,h,icon,kbd,type IconName} from './dom';
+import {formatLocus} from './locus';
+import type {NameHit} from './types';
 export type Theme='auto'|'light'|'dark';
 /** The order the Theme button cycles in. */
 export const THEMES:Theme[]=['auto','light','dark'];
@@ -72,9 +74,15 @@ export class Panels{
   outside(t:EventTarget|null):void{const p=this.list[this.list.length-1];if(p&&!p.modal&&!p.sticky&&t instanceof Node&&!p.el.contains(t)&&!p.opener?.contains(t))this.close();}
   destroy():void{while(this.close());}
 }
+/** A row of the name list: a hit with the name of its track, or of its file when no track holds it. */
+export interface NameRow extends NameHit{label:string}
 export interface ToolbarHooks{
   /** Go to a locus or a feature name; false when the text names neither, and a string is the error line to show. A promise is a name index lookup: the field waits for it with `aria-busy`, and `live` turns false once typing or a second Enter has passed it, so it must not move the view. */
   go(text:string,live:()=>boolean):boolean|Promise<boolean|string>;
+  /** The names for the list under the locus field; `undefined` for a locus, which is not searched. Absent without a name index. */
+  suggest?:(q:string)=>Promise<NameRow[]>|undefined;
+  /** Go to a row of the list; false when the view did not move. Absent without a name index. */
+  pick?:(h:NameHit)=>Promise<boolean>;
   zoom(factor:number):void;
   /** Open the track selector, the export dialog or the share panel. */
   panel(name:'tracks'|'export'|'share',opener:HTMLElement):void;
@@ -87,16 +95,86 @@ export interface Toolbar{el:HTMLElement;input:HTMLInputElement;
   theme(t:Theme):void;
   /** Opens the shortcuts sheet. */
   keys():void;
+  /** Reads the `suggest` and `pick` hooks again: the locus field is a combobox with a name list while both exist. Call it when the name index comes or goes. */
+  names():void;
 }
 let uid=0;
-/** The toolbar of UI spec section 4: locus field, zoom out, zoom in, Tracks, Export, Share, Theme, Keyboard shortcuts and, under 560 px, More. */
-export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
-  const btn=(cls:string,label:string,ic:IconName,text?:string,attrs:Record<string,string|boolean>={})=>h('button',cls,{type:'button','aria-label':label,...attrs},icon(ic),...(text?[h('span','gb:@max-mid:hidden',undefined,text)]:[]));
-  const pop={'aria-haspopup':'dialog','aria-expanded':'false'};
+/** The locus field of UI spec section 4 with its error line and, while the `suggest` and `pick` hooks exist, the name list of a combobox. */
+function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{field:HTMLElement}{
   const id=`ak-locus-${++uid}`,input=h('input','',{'aria-label':'Locus or feature name',spellcheck:'false',autocomplete:'off','aria-describedby':id}) as HTMLInputElement,chip=h('span','ak-chip',{title:'Width of the view'});
   const note=h('span','gb:absolute gb:left-0 gb:top-full gb:mt-1 gb:z-10 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-danger gb:whitespace-nowrap',{id,'aria-live':'polite',hidden:true});
   const field=h('div','gb:relative gb:min-w-0 gb:w-[316px] gb:@max-narrow:w-auto gb:@max-narrow:flex-1',undefined,
     h('label','ak-field gb:w-full',undefined,h('span','gb:text-muted',undefined,icon('search',14)),input,chip,h('span','gb:@max-mid:hidden',undefined,kbd('/'))),note);
+  let bad=false,cur='';
+  // One counter for the name searches and the lookups of Enter: typing, Enter and a pick each pass what was pending.
+  let gen=0,list:HTMLElement|undefined,rows:NameRow[]=[],act=-1,timer:ReturnType<typeof setTimeout>|undefined;
+  const lid=`ak-names-${uid}`,COMBO={role:'combobox','aria-autocomplete':'list','aria-controls':lid,'aria-expanded':'false'};
+  // The line under the field: an error in view, or a count that only assistive technology gets (`data-sr`).
+  const say=(text:string,sr=false)=>{note.textContent=text;note.hidden=!text;note.toggleAttribute('data-sr',sr);};
+  const invalid=(t?:string,msg?:string)=>{bad=t!==undefined;if(bad)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');say(bad?msg??`No contig or feature named ${t}`:'');};
+  const open=()=>!!list&&!list.hidden;
+  const mark=(i:number)=>{
+    act=i;[...list!.children].forEach((o,j)=>o.setAttribute('aria-selected',String(j===i)));
+    if(i<0)input.removeAttribute('aria-activedescendant');else{input.setAttribute('aria-activedescendant',`${lid}-${i}`);list!.children[i].scrollIntoView?.({block:'nearest'});}
+  };
+  const shut=()=>{clearTimeout(timer);if(!list)return;if(note.hasAttribute('data-sr'))say('');rows=[];list.replaceChildren();list.hidden=true;input.setAttribute('aria-expanded','false');mark(-1);};
+  // The end of a lookup: the field shows the new locus and lets go of focus, or the error line shows. `stay` keeps an open list open in place of the error.
+  const settle=(n:number,t:string,x:boolean|string,stay=false)=>{
+    if(n!==gen)return;input.removeAttribute('aria-busy');
+    if(x===true){shut();invalid();input.blur();input.value=cur;}else if(!(stay&&x===false&&open())){shut();invalid(t,x||undefined);}
+  };
+  const choose=(i:number)=>{
+    const r=rows[i];if(!r||r.missing||!hk.pick)return;
+    const n=++gen;clearTimeout(timer);input.setAttribute('aria-busy','true');void hk.pick(r).then(x=>settle(n,r.name,x),()=>settle(n,r.name,false));
+  };
+  const show=(hs:NameRow[])=>{
+    rows=hs.slice(0,10);
+    list!.replaceChildren(...rows.map((r,i)=>{
+      const o=h('div','ak-item',{role:'option',id:`${lid}-${i}`,'aria-selected':'false','aria-disabled':r.missing&&'true'},h('span','gb:semibold gb:truncate',undefined,r.name),h('span','gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,r.type),h('span','gb:flex-1'),
+        ...(r.missing?[h('span','gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,`${r.contig} is not in this assembly`)]:[h('span','gb:font-mono gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,formatLocus(r)),h('span','gb:text-xs gb:text-muted gb:truncate gb:max-w-[250px] gb:@max-narrow:hidden',undefined,r.label)]));
+      o.addEventListener('click',()=>choose(i));return o;
+    }));
+    list!.hidden=!rows.length;input.setAttribute('aria-expanded',String(rows.length>0));mark(-1);say(`${rows.length} names found`,true);
+  };
+  const names=()=>{
+    const on=!!(hk.suggest&&hk.pick);if(on===!!list)return;
+    if(on){
+      // A press on the list leaves focus in the field, so the click still finds the list open.
+      list=h('div','ak-pop gb:absolute gb:left-0 gb:top-full gb:mt-1 gb:z-30 gb:p-1 gb:min-w-full gb:w-max gb:max-w-[520px] gb:@max-narrow:max-w-[calc(100cqw-16px)] gb:max-h-[320px] gb:overflow-auto',{role:'listbox',id:lid,'aria-label':'Names',hidden:true});
+      list.addEventListener('mousedown',e=>e.preventDefault());field.append(list);for(const [k,v] of Object.entries(COMBO))input.setAttribute(k,v);
+    }else{shut();gen++;input.removeAttribute('aria-busy');list!.remove();list=undefined;for(const k in COMBO)input.removeAttribute(k);}
+  };
+  input.addEventListener('keydown',e=>{
+    // A key that belongs to an input method editor: Enter there commits the composed text.
+    if(e.isComposing||e.keyCode===229)return;
+    if(open()){
+      const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0,ok=rows.flatMap((r,i)=>r.missing?[]:[i]);
+      if(d){e.preventDefault();if(ok.length)mark(ok[act<0?d>0?0:ok.length-1:(ok.indexOf(act)+d+ok.length)%ok.length]);return;}
+      // Escape stops here, so the panels under it stay open.
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();shut();return;}
+      if(e.key==='Tab'){shut();return;}
+      if(e.key==='Enter'&&act>=0){choose(act);return;}
+    }
+    if(e.key!=='Enter')return;clearTimeout(timer);const t=input.value.trim(),n=++gen,r=hk.go(t,()=>n===gen);
+    if(typeof r==='object'){input.setAttribute('aria-busy','true');void r.then(x=>settle(n,t,x,true),()=>settle(n,t,false,true));}else settle(n,t,r,true);
+  });
+  input.addEventListener('input',()=>{
+    gen++;input.removeAttribute('aria-busy');invalid();clearTimeout(timer);if(!list)return;
+    const q=input.value.trim(),n=gen;if(q.length<2){shut();return;}
+    timer=setTimeout(()=>{
+      const p=hk.suggest?.(q);if(!p){shut();return;}
+      void p.then(hs=>{if(n===gen&&list&&document.activeElement===input)show(hs);},()=>{if(n===gen)shut();});
+    },150);
+  });
+  input.addEventListener('blur',()=>shut());
+  names();
+  return {field,input,names,locus:(text,span)=>{chip.textContent=span;cur=text;if(!bad&&document.activeElement!==input)input.value=text;}};
+}
+/** The toolbar of UI spec section 4: locus field, zoom out, zoom in, Tracks, Export, Share, Theme, Keyboard shortcuts and, under 560 px, More. */
+export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
+  const btn=(cls:string,label:string,ic:IconName,text?:string,attrs:Record<string,string|boolean>={})=>h('button',cls,{type:'button','aria-label':label,...attrs},icon(ic),...(text?[h('span','gb:@max-mid:hidden',undefined,text)]:[]));
+  const pop={'aria-haspopup':'dialog','aria-expanded':'false'};
+  const lf=locusField(hk),{field,input}=lf;
   const out=btn('ak-btn','Zoom out','minus',undefined,{'data-icon':true}),inn=btn('ak-btn','Zoom in','plus',undefined,{'data-icon':true});
   const tracks=btn('ak-btn','Tracks','layers','Tracks',pop),exp=btn('ak-btn gb:@max-narrow:hidden','Export','export','Export',pop),share=btn('ak-btn gb:@max-narrow:hidden','Share','link','Share',pop);
   const th=btn('ak-btn gb:@max-narrow:hidden','Theme: '+theme,'theme',undefined,{'data-icon':true}),keys=btn('ak-btn gb:@max-narrow:hidden','Keyboard shortcuts','keys',undefined,{'data-icon':true,...pop});
@@ -104,21 +182,11 @@ export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
   const el=h('div','gb:flex gb:items-center gb:gap-1 gb:px-2 gb:py-1.5',{role:'toolbar','aria-label':'Genome browser'},field,
     h('div','gb:flex gb:items-center',{role:'group','aria-label':'Zoom'},out,inn),h('span','gb:flex-1 gb:@max-narrow:hidden'),tracks,exp,share,
     h('span','gb:w-px gb:h-4 gb:bg-line gb:mx-1 gb:@max-narrow:hidden'),th,keys,more);
-  let now=theme,bad=false,cur='';
-  let gen=0;
-  const invalid=(t?:string,msg?:string)=>{bad=t!==undefined;if(bad)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');note.textContent=bad?msg??`No contig or feature named ${t}`:'';note.hidden=!bad;};
+  let now=theme;
   const showKeys=()=>panels.show('keys',keysSheet(()=>panels.close()),keys,true);
   const nextTheme=()=>{api.theme(hk.theme());};
-  const api:Toolbar={el,input,keys:showKeys,
-    locus:(text,span)=>{chip.textContent=span;cur=text;if(!bad&&document.activeElement!==input)input.value=text;},
+  const api:Toolbar={el,input,keys:showKeys,names:lf.names,locus:lf.locus,
     theme:t=>{now=t;th.setAttribute('aria-label','Theme: '+t);}};
-  // A lookup that typing or a second Enter has passed is dropped by `gen`.
-  input.addEventListener('keydown',e=>{
-    if(e.key!=='Enter')return;const t=input.value.trim(),n=++gen,r=hk.go(t,()=>n===gen);
-    const done=(x:boolean|string)=>{if(n!==gen)return;input.removeAttribute('aria-busy');if(x===true){invalid();input.blur();input.value=cur;}else invalid(t,x||undefined);};
-    if(typeof r==='object'){input.setAttribute('aria-busy','true');void r.then(done,()=>done(false));}else done(r);
-  });
-  input.addEventListener('input',()=>{gen++;input.removeAttribute('aria-busy');if(bad)invalid();});
   out.addEventListener('click',()=>hk.zoom(0.5));inn.addEventListener('click',()=>hk.zoom(2));
   tracks.addEventListener('click',()=>hk.panel('tracks',tracks));exp.addEventListener('click',()=>hk.panel('export',exp));share.addEventListener('click',()=>hk.panel('share',share));
   th.addEventListener('click',nextTheme);keys.addEventListener('click',showKeys);

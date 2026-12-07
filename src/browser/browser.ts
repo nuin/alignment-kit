@@ -65,7 +65,9 @@ export class GenomeBrowser{
     // tabindex -1: Safari gives a pressed button no focus, so focus would fall to the body and Escape and the single keys would stop. A focusable root takes it instead.
     const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-size':this.large?'large':'compact','data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine',tabindex:-1});
     this.panels=new Panels(root);
-    this.tb=toolbar(this.panels,{go:(t,live)=>{
+    // The name list of the locus field: the hooks exist while a name index does. A locus is not searched; a loaded name is.
+    const has=()=>!!this.nsrc,sg=(q:string)=>parseLocus(q,this.asm)?undefined:this.found(q,10).then(a=>a.map(x=>({...x.hit,label:this.tracks.find(t=>t.id===x.hit.track)?.name??x.file}))),pk=(x:NameHit)=>this.goToHit(x).then(l=>!!l);
+    this.tb=toolbar(this.panels,{get suggest(){return has()?sg:undefined;},get pick(){return has()?pk:undefined;},go:(t,live)=>{
       const l=parseLocus(t,this.asm,q=>this.named(q));if(l)this.setView(fromLocus(l));
       // A locus or a loaded name answers at once; only a name index lookup waits.
       return l||!this.nsrc||!t.trim()?!!l:this.byName(t).then(x=>x&&live()?this.goToHit(x):undefined).then(x=>!!x||(this.ndown?'Name search unavailable':false));
@@ -317,7 +319,7 @@ export class GenomeBrowser{
   /** Makes `n` the name index, or clears it. The row of a local names file that waited goes. */
   private setNames(n?:NamesConfig):void{
     const r=resolveNames(n);this.ncfg=r.names||r.local?n:undefined;this.nsrc=r.names;this.nsaid=this.ndown=false;this.worker.nameIndex(r.names&&{data:r.names.data,index:r.names.index});
-    if(r.names)this.locals=this.locals.filter(x=>!x.names);this.picker?.refresh();
+    if(r.names)this.locals=this.locals.filter(x=>!x.names);this.picker?.refresh();this.tb.names();
   }
   private async addFiles(fs:File[]):Promise<void>{const p=pairNames(fs);if(p.names)this.setNames(p.names);await Promise.all(pairFiles(p.rest).map(c=>this.addTrack(c)));}
   private reopen(id:string,fs:File[]):void{
@@ -462,7 +464,9 @@ export class GenomeBrowser{
    *
    * Resolves `[]` without a name index and when the index cannot be read; that error is emitted once through `on('error')` with `trackId` `names`.
    */
-  async search(query:string,limit=10):Promise<NameHit[]>{
+  async search(query:string,limit=10):Promise<NameHit[]>{return (await this.found(query,limit)).map(x=>x.hit);}
+  /** The hits of `search`, each with the file name of its index line. */
+  private async found(query:string,limit:number):Promise<{hit:NameHit;file:string}[]>{
     const s=this.nsrc;if(this.dead||!s||!query.trim())return [];
     let ls;
     try{ls=await this.worker.names(query,limit);if(s===this.nsrc)this.ndown=false;}
@@ -475,7 +479,7 @@ export class GenomeBrowser{
     const cut=(u:string)=>u.replace(/[?#].*$/,''),by=new Map<string,string>();
     for(const tv of this.tracks){const d=tv.t?.data,k=typeof d==='string'?cut(d):d instanceof Blob?'\0'+(d as File).name:undefined;if(k!==undefined&&!by.has(k))by.set(k,tv.id);}
     const trackOf=(f:string)=>{if(!s.url)return by.get('\0'+f);try{return by.get(cut(new URL(f,s.url).href));}catch{return undefined;}};
-    return ls.map(l=>{const c=this.asm.canonical(l.contig),t=trackOf(l.file);return {name:l.name,type:l.type,contig:c??l.contig,start:l.start,end:l.end,...(t!==undefined?{track:t}:{}),...(c===undefined?{missing:true as const}:{})};});
+    return ls.map(l=>{const c=this.asm.canonical(l.contig),t=trackOf(l.file);return {file:l.file,hit:{name:l.name,type:l.type,contig:c??l.contig,start:l.start,end:l.end,...(t!==undefined?{track:t}:{}),...(c===undefined?{missing:true as const}:{})}};});
   }
   /** Moves the view to `text`: a locus, else the name or ID of a feature a shown track holds, else the first name of the name index that equals it in any ASCII case and lies on a contig of the assembly. Resolves with the locus, or `undefined` when nothing matches. `setLocus` does the first 2 without waiting. */
   async goTo(text:string):Promise<Locus|undefined>{

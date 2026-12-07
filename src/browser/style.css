@@ -199,7 +199,7 @@
   .ak-sheet { position: absolute; z-index: 30; display: flex; flex-direction: column; min-height: 0; max-height: calc(var(--ak-vh, 100%) - 16px); overflow: auto; }
   .ak-sheet > .ak-grab { display: none; }
   .ak-modal { top: calc(var(--ak-vt, 0px) + 40px); left: 0; right: 0; margin-inline: auto; max-height: calc(var(--ak-vh, 100%) - 56px); }
-  .ak-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ak-sr, [data-sr] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @container (max-width: 559.98px) {
     .ak-sheet { inset: auto 0 var(--ak-vb, 0px) 0; margin: 0; width: auto; max-width: none; max-height: calc(var(--ak-vh, 100%) - 40px); border-width: 1px 0 0; border-radius: var(--ak-radius-lg) var(--ak-radius-lg) calc(var(--ak-radius-lg) - 1px) calc(var(--ak-radius-lg) - 1px); box-shadow: var(--ak-shadow); }
     .ak-sheet > .ak-grab { display: block; flex: none; width: 32px; height: 4px; margin: 6px auto 0; border-radius: 2px; background: var(--ak-line-strong); }
@@ -209,6 +209,9 @@
     min-height: var(--ak-control);
     &:hover, &[data-hover] { background: var(--ak-hover); }
     &[data-tone=danger] { color: var(--ak-danger); }
+    &[role=option] { cursor: pointer; }
+    &[aria-selected=true] { background: var(--ak-hover); }
+    &[aria-disabled=true] { background: none; color: var(--ak-muted); cursor: default; }
   }
   .ak-cmd {
     @apply gb:flex gb:items-center gb:gap-2 gb:rounded-sm gb:min-w-0 gb:text-xs;
