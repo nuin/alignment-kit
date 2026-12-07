@@ -63,9 +63,15 @@ describe('prep',()=>{
     const d=dir();mkdirSync(join(d,'out'));copyFileSync(FX+'multi.gff3.gz',join(d,'out/multi.gff3.gz'));
     const r=await go(d,['-o','out','--force','out/multi.gff3.gz']);expect(r.c).toBe(1);expect(r.e).toContain('out/multi.gff3.gz: the output file is also an input file');
   });
-  it('leaves no temp file after an error',async()=>{
+  it('leaves no temp file or output after an input error',async()=>{
     const d=dir();cp(d,'unsorted.gff3');writeFileSync(join(d,'bad.bed'),'chr1\tx\t5\n');mkdirSync(join(d,'out'));const before=ls(join(d,'out'));
     const r=await go(d,['-o','out','unsorted.gff3','bad.bed']);expect(r.c).toBe(1);expect(ls(join(d,'out'))).toEqual(before);
+  });
+  it('removes every temp file when the write phase fails',async()=>{
+    const d=dir();cp(d,'unsorted.gff3');cp(d,'unsorted.vcf');mkdirSync(join(d,'out/unsorted.vcf.gz.tbi'),{recursive:true});writeFileSync(join(d,'out/unsorted.vcf.gz.tbi/keep'),'x');
+    const r=await go(d,['-o','out','--force','unsorted.gff3','unsorted.vcf']);
+    expect(r.c).toBe(1);expect(r.e).toContain('unsorted.vcf.gz.tbi');expect(ls(join(d,'out')).filter(n=>n.includes('.tmp-'))).toEqual([]);
+    expect(existsSync(join(d,'out/browser.json'))).toBe(false);expect(existsSync(join(d,'out/names.tsv.bgz'))).toBe(false);
   });
   it('names a missing input, a missing -o and a bad option',async()=>{
     const d=dir();let r=await go(d,['-o','out','nope.gff3']);expect(r.c).toBe(1);expect(r.e).toContain('no such file');
