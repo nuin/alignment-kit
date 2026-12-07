@@ -31,7 +31,7 @@ interface Marks{read:number[];pos:number[];len:number[]}
 const mk=(m?:Marks)=>({read:Uint32Array.from(m?.read??[]),pos:Int32Array.from(m?.pos??[]),len:Int32Array.from(m?.len??[])});
 function aln(reads:{s:number;e:number;f?:number;q?:number;row?:number}[],o:{mm?:[number,number,number,number?][];ins?:Marks;del?:Marks;clip?:Marks;rows?:number;cov?:Partial<AlignmentData['cov']>;start?:number;end?:number}={}):AlignmentData{
   const start=o.start??0,end=o.end??100,n=end-start;
-  return {type:'alignment',start,end,truncated:false,batch:bb(reads) as any,
+  return {type:'alignment',start,end,truncated:false,tid:0,batch:bb(reads) as any,
     cov:{start,depth:new Uint32Array(n).fill(10),counts:new Uint32Array(4*n),ins:new Uint32Array(n),del:new Uint32Array(n),shared:new Uint8Array(n),insAt:new Int32Array(0),insLen:new Uint16Array(0),...o.cov},
     layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(x,i)=>x.row??i),rows:o.rows??reads.length,mm:{read:Uint32Array.from(o.mm?.map(m=>m[0])??[]),pos:Int32Array.from(o.mm?.map(m=>m[1])??[]),base:Uint8Array.from(o.mm?.map(m=>m[2])??[]),q:Uint8Array.from(o.mm?.map(m=>m[3]??255)??[])},ins:mk(o.ins),del:mk(o.del),clip:mk(o.clip),skip:mk()}};
 }

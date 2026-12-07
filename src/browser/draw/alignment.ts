@@ -1,4 +1,5 @@
 import type {Colors} from '../colors';
+import {pairClass} from '../data/pairs';
 import type {AlignmentData,Coverage,GroupKind,ReadGroup} from '../data/types';
 import type {Drawn,DrawOpts,Hit,LegendKey,Painter,ViewWindow} from '../painter';
 import {BASES,ring,scaleLabel} from './util';
@@ -24,6 +25,8 @@ export function changeAt(cov:Coverage,j:number):{kind:GroupKind;base:number;n:nu
  * Coverage over reads. Rows are 10 px (12 px pitch), then 4 (5), then 1.
  *
  * Reads draw quiet, in the `read` tints, unless `colorBy` says otherwise, with a cap at the 3' end, 1.5 px or the read's width if narrower, in rows of 4 and 10 px; a read with MAPQ 0 is hollow. A change that `cov.shared` marks draws at full color, at least 2 px wide, over a band the height of the read area, with a 3 px bar in the coverage; any other mark draws 1 px wide at 0.3. From 7 px per base tiles keep their size, and one at 0.3 has its letter in `ink`.
+ *
+ * With `colorBy: 'pairs'` a read of a pair class other than quiet has its body in the `pairBody` tint and its cap in the `pair` color. A layout with pairs joins 2 mates by a 1 px line at the middle of the row, and a read with a stub gets 6 px of line from its edge; both are in `lineStrong`, or the `pair` color of the class. The mate of the selected read gets an outline in `accent`.
  *
  * Hits: `c` over the coverage area, then the reads, then `@<0-based position>:<b|i|d>` over each shared column, at least 9 px wide; under 3 px per base a run of columns with one change is one hit, at its column with the most reads. The hit of a shared column is looked up before the reads, so a click on a read inside it groups the reads; the read opens from a click outside it.
  */
@@ -74,12 +77,20 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-TOP-6),px=rows*12<=avail?10:rows*5<=avail?4:1,pitch=px===10?12:px===4?5:1,fit=px===1?Math.floor(avail):rows,gap=(pitch-px)/2;
     r.hidden=Math.max(0,rows-fit);
     const y=(row:number)=>TOP+row*pitch,show=(k:number)=>L.row[k]>=0&&L.row[k]<fit&&L.row[k]<rows;
-    const mq=o.colorBy==='mapq',st=o.colorBy==='strand',sc=o.softClips===true,qs=o.quality!==false;let sel:number[]|undefined;
+    const mq=o.colorBy==='mapq',st=o.colorBy==='strand',sc=o.softClips===true,qs=o.quality!==false,M=L.mate,S=L.stub;let sel:number[]|undefined,mt:number[]|undefined;
+    // The pair class of each read under Color by insert size and orientation.
+    const pc=o.colorBy==='pairs'?Array.from(L.idx,i=>pairClass(b,i,d.tid,o.insert)):undefined;
     // The groups of an allele grouping whose column is in view: a band over the rows of each, 120 px each side of the column.
     const G=L.groups,gk=L.groupKind??'base',GX=G&&L.groupAt!==undefined?x(L.groupAt+(gk==='ins'?0:0.5)):-1,gs=G&&GX>=0&&GX<=W?G.filter(g=>g.rows&&g.row<fit):[];
     for(const g of gs){
       const yy=y(g.row)-gap,hh=Math.min(g.rows,fit-g.row)*pitch;
       if(g.kind==='alt')p.rect(GX-120,yy,240,hh,hue(gk,g.key),0.08);else if(g.kind==='ref')p.rect(GX-120,yy,240,hh,c.accentSoft);
+    }
+    // The line of each pair, from the end of one mate to the start of the other, and the stub of a read whose mate is not joined.
+    if(M&&S)for(let k=0;k<L.idx.length;k++){
+      if(!show(k))continue;const i=L.idx[k],m=M[k],yy=y(L.row[k])+px/2,cl=pc?pc[k]:'quiet',col=cl==='quiet'?c.lineStrong:c.pair[cl];
+      if(m>k){const a=x(Math.min(b.end[i],b.end[L.idx[m]])),z=x(Math.max(b.start[i],b.start[L.idx[m]]));if(z>a&&z>=0&&a<=W)p.line(a,yy,z,yy,col);}
+      else if(S[k]){const xa=x(b.start[i]),e=S[k]<0?xa:xa+Math.max(x(b.end[i])-xa,1);if(e>=-6&&e<=W+6)p.line(S[k]<0?e-6:e,yy,S[k]<0?e:e+6,yy,col);}
     }
     for(let k=0;k<L.idx.length;k++){
       if(!show(k))continue;
@@ -90,13 +101,15 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
         else if(px<4)p.rect(xa,yy,w,px,q?c.strand.fwdEdge:c.softclip);
         else p.path(box,q?c.strand.fwdEdge:c.softclip,c.bg,1,1);
       }else{
-        // MAPQ 0 is hollow; the 3' end is a cap in the edge color.
-        if(q)p.rect(xa,yy,w,px,st?re?c.strand.rev:c.strand.fwd:re?c.read.rev:c.read.fwd);else if(px<4)p.rect(xa,yy,w,px,c.softclip);else p.path(box,c.softclip,c.bg,1,1);
-        if(px>=4){const cw=Math.min(1.5,w);p.rect(re?xa:xa+w-cw,yy,cw,px,re?c.strand.revEdge:c.strand.fwdEdge);}
-        used.add(st?re?'rev':'fwd':re?'quiet-rev':'quiet-fwd');
+        // MAPQ 0 is hollow; the 3' end is a cap in the edge color, or in the color of the pair class.
+        const cl=pc?pc[k]:'quiet';
+        if(q)p.rect(xa,yy,w,px,cl!=='quiet'?c.pairBody[cl]:st?re?c.strand.rev:c.strand.fwd:re?c.read.rev:c.read.fwd);else if(px<4)p.rect(xa,yy,w,px,c.softclip);else p.path(box,c.softclip,c.bg,1,1);
+        if(px>=4){const cw=Math.min(1.5,w);p.rect(re?xa:xa+w-cw,yy,cw,px,cl!=='quiet'?c.pair[cl]:re?c.strand.revEdge:c.strand.fwdEdge);}
+        used.add(cl!=='quiet'?`pair-${cl}`:st?re?'rev':'fwd':re?'quiet-rev':'quiet-fwd');
       }
-      r.hits.push({x:xa,y:yy,w,h:px,key:String(i)});if(o.selected===String(i))sel=[xa,yy,w];
+      r.hits.push({x:xa,y:yy,w,h:px,key:String(i)});if(o.selected===String(i))sel=[xa,yy,w];else if(o.mate===String(i))mt=[xa,yy,w];
     }
+    if(mt){const [a,t,w]=mt,z=a+w+2,u=t+px+2;p.path([a-2,t-2,z,t-2,z,u,a-2,u,a-2,t-2],c.accent,null,1,1.5);}
     if(sel)ring(p,sel[0]-3,sel[1]-3,sel[2]+6,px+6,c);
     if(sc)for(let j=0;j<L.clip.read.length;j++){
       const k=L.clip.read[j];if(!show(k))continue;const xa=x(L.clip.pos[j]),w=L.clip.len[j]*s;if(xa+w<0||xa>W)continue;
@@ -149,5 +162,5 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     }
     r.hits.push(...late);
   }
-  for(const k of ['fwd','rev','quiet-fwd','quiet-rev','shared','single','insertion','deletion','softclip'] as const)if(used.has(k))r.legend.push(k);
+  for(const k of ['fwd','rev','quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','shared','single','insertion','deletion','softclip'] as const)if(used.has(k))r.legend.push(k);
 }

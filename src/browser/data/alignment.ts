@@ -40,12 +40,23 @@ export function coverage(b:ReadBatch,keep:Uint32Array,start:number,end:number,re
   return {start,depth,counts,ins,del,shared:sh,insAt:Int32Array.from(cols),insLen:Uint16Array.from(il)};
 }
 const fnv=(b:ReadBatch,i:number)=>{let h=0x811c9dc5;for(let p=b.nameOff[i];p<b.nameOff[i+1];p++)h=Math.imul(h^b.names[p],0x01000193);return h>>>0;};
-/** Keeps at most `max` of the reads that start in each `bucket` bp (buckets count from position 0): those with the lowest FNV-1a hash of the read name, ties by start, then flag. The choice for a bucket is the same in every window that holds all of the bucket's reads. Indices come back ascending. */
-export function downsample(b:ReadBatch,keep:Uint32Array,bucket=100,max=100):Uint32Array{
-  const by=new Map<number,number[]>(),out:number[]=[];
-  for(const i of keep){const k=Math.floor(b.start[i]/bucket),a=by.get(k);if(a)a.push(i);else by.set(k,[i]);}
+const name=(b:ReadBatch,i:number)=>String.fromCharCode(...b.names.subarray(b.nameOff[i],b.nameOff[i+1]));
+/**
+ * Keeps at most `max` of the reads that start in each `bucket` bp (buckets count from position 0): those with the lowest FNV-1a hash of the read name, ties by start, then flag. The choice for a bucket is the same in every window that holds all of the bucket's reads. Indices come back ascending.
+ *
+ * With `tid`, the contig's index in the file, a read with 0x1, without 0x8, whose mate is on that contig goes to the bucket of the leftmost mate start, which each mate knows from its own record. Such reads of one name there are one unit, kept or dropped whole and ranked by hash, that start, then name. A unit counts 2 reads, its mate in the batch or not, and a bucket takes units while it holds fewer than `max`, so it may end at `max`+1. Every other read is chosen as without `tid`.
+ */
+export function downsample(b:ReadBatch,keep:Uint32Array,bucket=100,max=100,tid?:number):Uint32Array{
+  const by=new Map<number,number[]>(),out:number[]=[],pr=(i:number)=>(b.flag[i]&9)===1&&b.mateRef[i]===tid,lo=(i:number)=>pr(i)?Math.min(b.start[i],b.matePos[i]):b.start[i];
+  for(const i of keep){const k=Math.floor(lo(i)/bucket),a=by.get(k);if(a)a.push(i);else by.set(k,[i]);}
   for(const a of by.values()){
-    if(a.length>max){const h=new Map(a.map(i=>[i,fnv(b,i)]));a.sort((x,y)=>h.get(x)!-h.get(y)!||b.start[x]-b.start[y]||b.flag[x]-b.flag[y]||x-y);a.length=max;}
+    if(a.length*(tid===undefined?1:2)>max){
+      const h=new Map(a.map(i=>[i,fnv(b,i)])),nm=(x:number,y:number)=>{const p=name(b,x),q=name(b,y);return p<q?-1:p>q?1:0;};
+      a.sort((x,y)=>h.get(x)!-h.get(y)!||lo(x)-lo(y)||+pr(x)-+pr(y)||(pr(x)?nm(x,y):0)||b.start[x]-b.start[y]||b.flag[x]-b.flag[y]||x-y);
+      let n=0,k=0;
+      while(k<a.length&&n<max){const p=pr(a[k++]);n+=p?2:1;if(p)while(k<a.length&&pr(a[k])&&lo(a[k])===lo(a[k-1])&&!nm(a[k],a[k-1]))k++;}
+      a.length=k;
+    }
     for(const i of a)out.push(i);
   }
   return Uint32Array.from(out).sort();
@@ -93,30 +104,59 @@ const KIND:GroupKind[]=['base','ins','del'];
  * With `sort`, the reads over `sort.at` take the top rows, one each, in key order (base A, C, G, T, other base, then deletion or skip; forward strand first; MAPQ descending), and the rest pack around them.
  *
  * With `group`, the reads over `group.at` take the top rows, one each, by group: each alternate allele with the most reads first (equal totals by key), then the reference, then other. The rest pack below the last group. `total` counts the reads `keep` (the reads that pass the filter, before downsampling), and the laid-out reads without it.
+ *
+ * With `pairs`, 2 primary reads of one name on contig `tid`, each at the mate position of the other, are a pair: one unit on one row, from the leftmost start to the rightmost end. Any other read with 0x1, without 0x8, that is neither secondary nor supplementary gets a stub: toward its mate's position, or toward its own 3' end when the mate is on another contig or at its own start. A unit with a mate over the column of `sort` or `group` takes one top row, by the leftmost mate over it. In a grouping a pair with both mates over the column is in the group of an alternate when either carries it, else of the reference when either has it, and `n` and `total` count its 2 reads; `rows` counts units.
  */
-export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,refStart:number,sort?:{by:'base'|'strand'|'mapq';at:number},group?:{at:number;kind:GroupKind},keep?:Uint32Array):ReadLayout{
-  const n=idx.length,row=new Int32Array(n).fill(-1),last:number[]=[],ps:number[]=[],pe:number[]=[],at=(group??sort)?.at??0,gk=group?KIND.indexOf(group.kind):0,rc=CODE[ref?.charCodeAt(at-refStart)??0];
+export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,refStart:number,sort?:{by:'base'|'strand'|'mapq';at:number},group?:{at:number;kind:GroupKind},keep?:Uint32Array,pairs?:{tid:number}):ReadLayout{
+  const n=idx.length,row=new Int32Array(n).fill(-1),mate=new Int32Array(n).fill(-1),stub=new Int8Array(n),last:number[]=[],ps:number[]=[],pe:number[]=[],at=(group??sort)?.at??0,gk=group?KIND.indexOf(group.kind):0,rc=CODE[ref?.charCodeAt(at-refStart)??0];
   const over=(i:number)=>b.start[i]<=at&&at<b.end[i];
   // The group of a read over the column: an alternate's key, 0 for the reference, -1 for other.
   const cls=(i:number)=>{const v=seen(b,i,at,gk,ref,refStart);return gk?v:v>4?-1:v===rc?0:v;};
+  // A read that can have a mate in the batch, and whether reads `m` and `i` are mates: each at the mate position of the other.
+  const can=(i:number)=>(b.flag[i]&0x909)===1&&b.mateRef[i]===pairs?.tid,is=(m:number,i:number)=>b.start[m]===b.matePos[i]&&b.matePos[m]===b.start[i];
+  if(pairs){
+    const open=new Map<string,number>();
+    for(let k=0;k<n;k++){
+      const i=idx[k],f=b.flag[i],on=can(i);if((f&0x909)!==1||b.mateRef[i]<0)continue;
+      if(on){const nm=name(b,i),m=open.get(nm);if(m!==undefined&&is(idx[m],i)){mate[k]=m;mate[m]=k;stub[m]=0;open.delete(nm);continue;}open.set(nm,k);}
+      stub[k]=on&&b.matePos[i]!==b.start[i]?b.matePos[i]<b.start[i]?-1:1:f&16?-1:1;
+    }
+  }
+  // The end of the unit of `k`.
+  const end=(k:number)=>mate[k]<0?b.end[idx[k]]:Math.max(b.end[idx[k]],b.end[idx[mate[k]]]);
   let groups:ReadGroup[]|undefined,low=0;
   if(group||sort){
-    const pin:number[]=[],key=new Float64Array(n),tot=new Map<number,number>(),rank=(g:number)=>g<0?2:g?0:1;
-    for(let k=0;k<n;k++){const i=idx[k];if(over(i)){key[k]=group?cls(i):sort!.by==='strand'?b.flag[i]&16:sort!.by==='mapq'?-b.mapq[i]:seen(b,i,at,0,ref,refStart);pin.push(k);}}
-    if(group)for(const i of keep??pin.map(k=>idx[k]))if(over(i)){const g=cls(i);tot.set(g,(tot.get(g)??0)+1);}
+    const pin:number[]=[],key=new Float64Array(n),tot=new Map<number,number>(),gc=new Map<number,number>(),rank=(g:number)=>g<0?2:g?0:1;
+    if(group){
+      // The group of each read over the column, of `keep` so the totals follow the pair rule too.
+      const open=new Map<string,number>();
+      for(const i of keep??idx)if(over(i)){
+        let g=cls(i);
+        if(can(i)){const nm=name(b,i),m=open.get(nm);if(m!==undefined&&is(m,i)){const h=gc.get(m)!;g=h>0?h:g>0?g:Math.max(h,g);gc.set(m,g);open.delete(nm);}else open.set(nm,i);}
+        gc.set(i,g);
+      }
+      for(const g of gc.values())tot.set(g,(tot.get(g)??0)+1);
+    }
+    for(let k=0;k<n;k++){const i=idx[k];if(over(i))key[k]=group?gc.get(i)!:sort!.by==='strand'?b.flag[i]&16:sort!.by==='mapq'?-b.mapq[i]:seen(b,i,at,0,ref,refStart);}
+    // One entry per unit with a read over the column: its first read in start order, which takes the key of its mate when only the mate is over it.
+    for(let k=0;k<n;k++){
+      const m=mate[k],i=idx[k];if(m>=0&&(b.start[idx[m]]<b.start[i]||b.start[idx[m]]===b.start[i]&&m<k))continue;
+      if(!over(i)){if(m<0||!over(idx[m]))continue;key[k]=key[m];}
+      pin.push(k);
+    }
     const cmp=group?(x:number,y:number)=>rank(key[x])-rank(key[y])||tot.get(key[y])!-tot.get(key[x])!||key[x]-key[y]||x-y:(x:number,y:number)=>key[x]-key[y]||x-y;
-    pin.sort(cmp).forEach((k,r)=>{row[k]=r;ps[r]=b.start[idx[k]];pe[r]=b.end[idx[k]];last[r]=-Infinity;});
+    pin.sort(cmp).forEach((k,r)=>{row[k]=r;if(mate[k]>=0)row[mate[k]]=r;ps[r]=b.start[idx[k]];pe[r]=end(k);last[r]=-Infinity;});
     if(group){
       low=pin.length;groups=[];
       for(const [g,total] of [...tot].sort((x,y)=>rank(x[0])-rank(y[0])||y[1]-x[1]||x[0]-y[0]))groups.push({kind:g<0?'other':g?'alt':'ref',key:g<0?0:g||rc,row:0,rows:0,n:0,total});
-      let r=0;for(const g of groups){const want=g.kind==='other'?-1:g.kind==='ref'?0:g.key;g.row=r;for(const k of pin)if(key[k]===want)g.n++;g.rows=g.n;r+=g.n;}
+      let r=0;for(const g of groups){const want=g.kind==='other'?-1:g.kind==='ref'?0:g.key;g.row=r;for(const k of pin)if(key[k]===want){g.rows++;g.n+=+over(idx[k])+(mate[k]<0?0:+over(idx[mate[k]]));}r+=g.rows;}
     }
   }
   const ord=Array.from(idx,(_,k)=>k);if(ord.some((k,j)=>j>0&&b.start[idx[k]]<b.start[idx[k-1]]))ord.sort((x,y)=>b.start[idx[x]]-b.start[idx[y]]||x-y);
   for(const k of ord){
-    if(row[k]>=0)continue;const s=b.start[idx[k]],e=b.end[idx[k]];let r=low;
+    if(row[k]>=0)continue;const s=b.start[idx[k]],e=end(k);let r=low;
     while(r<last.length&&!(s>last[r]&&(r>=ps.length||e<ps[r]||s>pe[r])))r++;
-    row[k]=r;last[r]=e;
+    row[k]=r;last[r]=e;if(mate[k]>=0)row[mate[k]]=r;
   }
   const mr:number[]=[],mp:number[]=[],mb:number[]=[],mq:number[]=[],ins=new Mk(),del=new Mk(),clip=new Mk(),skip=new Mk();
   for(let k=0;k<n;k++){
@@ -132,7 +172,7 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
       if(REF[op]){p+=l;lead=false;}if(QRY[op])q+=l;
     }
   }
-  return {idx,row,rows:last.length,mm:{read:Uint32Array.from(mr),pos:Int32Array.from(mp),base:Uint8Array.from(mb),q:Uint8Array.from(mq)},ins:ins.marks,del:del.marks,clip:clip.marks,skip:skip.marks,...(groups?{groups,groupAt:at,groupKind:group!.kind}:{})};
+  return {idx,row,rows:last.length,mm:{read:Uint32Array.from(mr),pos:Int32Array.from(mp),base:Uint8Array.from(mb),q:Uint8Array.from(mq)},ins:ins.marks,del:del.marks,clip:clip.marks,skip:skip.marks,...(groups?{groups,groupAt:at,groupKind:group!.kind}:{}),...(pairs?{mate,stub}:{})};
 }
 /** Row height for `rows` rows in `avail` px: 10, then 4, then 1; `hidden` counts the rows that do not fit at 1 px. */
 export function rowFit(rows:number,avail:number):{px:10|4|1;hidden:number}{

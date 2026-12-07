@@ -3,6 +3,7 @@ import {BrowserTrackError,fileName,FIX,isAbort,startsWith} from '../formats/erro
 import {Assembly,sequenceTrack} from './assembly';
 import {LIGHT,readColors,type Colors} from './colors';
 import {checkConfig,fileOf,highlightOf,HL_MAX,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
+import {insertRange} from './data/pairs';
 import type {AlignmentData,FeatureData,GroupKind,TrackData} from './data/types';
 import type {Feature} from '../formats/gff';
 import {frame,h,num} from './dom';
@@ -13,7 +14,7 @@ import {changeAt,countsText,groupLabel} from './draw/alignment';
 import {drawRuler} from './draw/ruler';
 import type {Band} from './draw/util';
 import {footer,type Footer,type LegendGroup} from './footer';
-import {needsFetch,padWindow,READS_MAX,readKey,type TrackInfo} from './host-util';
+import {needsFetch,padWindow,READS_MAX,readKey,readName,type TrackInfo} from './host-util';
 import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,parseLocus} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
@@ -38,7 +39,7 @@ const COL_PX=7;
 /** The single keys of UI spec section 7 that this module handles. They act while focus is inside the root, outside a text field, with no panel open. Left and Right stay with a command box, which they scroll. */
 const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'|'mark'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys',h:'mark'};
 /** The options that only change how the data in hand is drawn; any other change loads the window again. */
-const DRAWN=new Set<string>(['colorBy','style','min','max','color','softClips','quality','height','frames']);
+const DRAWN=new Set<string>(['colorBy','style','min','max','color','softClips','quality','insertMin','insertMax','height','frames']);
 const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?matchMedia(q):undefined;
 type OnProgress=(read:number,total:number)=>void;
 /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
@@ -308,7 +309,7 @@ export class GenomeBrowser{
     const dens=d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density,n=this.count(d),counted=type==='feature'||type==='variant'||type==='alignment';
     tv.setMessage(counted&&!dens&&!n?`No ${what} in ${locus}`:undefined);
     tv.setTruncated(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2));
-    tv.selected=this.selKey(tv,d);tv.draw(d,win,this.colors);
+    tv.selected=this.selKey(tv,d);tv.mate=this.mateKey(d,tv.selected);tv.draw(d,win,this.colors);
     let more:string|undefined;
     if(dens)more='density';
     else if(d.type==='feature')more=`${num(n)} in view`;
@@ -327,7 +328,8 @@ export class GenomeBrowser{
       if(this.dead||tv.job!==n)return;tv.loading=false;tv.pending=undefined;
       // A result that came back as a zoom request spans the whole job, so it is not held: a zoom-in inside it must fetch.
       if(d.type==='alignment'&&d.zoom){tv.capped=key;tv.data=tv.held=undefined;}
-      else{tv.data=d;tv.held={contig:v.contig,start:d.start,end:d.end,bpPerPx,grouped,density:d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density};}
+      // The insert range of the library comes from the first fetch with 1,000 proper pairs.
+      else{if(d.type==='alignment')tv.insert??=insertRange(d.batch);tv.data=d;tv.held={contig:v.contig,start:d.start,end:d.end,bpPerPx,grouped,density:d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density};}
       if(this.gsay===tv){
         const L=d.type==='alignment'?d.layout:undefined;this.gsay=undefined;
         if(L?.groups)this.sr.textContent=`Grouped at ${v.contig}:${num(L.groupAt!+1)}: ${L.groups.map(g=>groupLabel(g,L.groupKind!).replace(': ',' ')).join(', ')}`;
@@ -494,6 +496,13 @@ export class GenomeBrowser{
     const b=d.batch;for(let i=0;i<b.n;i++)if(b.start[i]===s.it.start&&readKey(b,i)===s.it.di.key)return String(i);
     return undefined;
   }
+  /** The key of the mate of the read `key`, when the data lays it out: the primary read of that name at its mate position. */
+  private mateKey(d:TrackData,key?:string):string|undefined{
+    if(d.type!=='alignment'||key===undefined)return undefined;
+    const b=d.batch,i=+key,n=readName(b,i);if((b.flag[i]&9)!==1||b.mateRef[i]!==d.tid)return undefined;
+    for(const j of d.layout.idx)if(j!==i&&b.start[j]===b.matePos[i]&&b.matePos[j]===b.start[i]&&!(b.flag[j]&0x900)&&readName(b,j)===n)return String(j);
+    return undefined;
+  }
   /** The alignment data a track holds for the contig in view. */
   private reads(tv:TrackView):AlignmentData|undefined{const d=tv.data;return tv.held?.contig===this.view.contig&&d?.type==='alignment'&&!d.zoom?d:undefined;}
   /** True while the position of a track's allele grouping is in view. */
@@ -641,7 +650,7 @@ export class GenomeBrowser{
   private figure():Figure{
     const v=this.view,c=this.colors,danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843';
     return {contig:v.contig,length:this.length(),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:this.width(),colors:c,danger,highlights:this.bands(),
-      tracks:this.tracks.filter(t=>t.shown).map(tv=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.last,opts:{...tv.options},note:tv.title,err:!!tv.err}))};
+      tracks:this.tracks.filter(t=>t.shown).map(tv=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.last,opts:{...tv.options,insert:tv.range},note:tv.title,err:!!tv.err}))};
   }
   /** The ruler and the tracks that show, with the track names at the left, as an SVG document. Text stays text. */
   exportSvg():string{return figureSvg(this.figure());}

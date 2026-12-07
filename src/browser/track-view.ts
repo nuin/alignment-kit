@@ -7,7 +7,7 @@ import type {TrackInfo} from './host-util';
 import {bytesText} from './nav';
 import {bands,type Band} from './draw/util';
 import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
-import {okGroup} from './config';
+import {okGroup,okInsert} from './config';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
@@ -15,7 +15,8 @@ export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
 const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40},HEIGHT_LG:Record<TrackType,number>={sequence:30,feature:88,alignment:245,signal:72,variant:50};
 /** The default height of a sequence track: 24 px, or 30 px large; with `frames` 3 or 6 the rows of the frames, the forward and the reverse strand at 16 px each, or 18 px large. */
 export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
-/** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its 2 read bodies in front, by `colorBy`. */
+/** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its read bodies in front, by `colorBy`. */
+const PAIR:LegendKey[]=['pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other'];
 const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['shared','single','insertion','deletion','softclip'],['shared']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
 const SWATCH:Record<TrackType,string>={sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
 const FORMAT:Record<Format,string>={bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
@@ -49,8 +50,12 @@ export class TrackView{
   readonly grip:HTMLElement;
   /** The clickable boxes of the last drawing, in track coordinates. */
   hits:Hit[]=[];
-  /** The key of the item drawn with the selection outline. */
-  selected?:string;
+  /** The key of the item drawn with the selection outline, and of a read's mate in view. */
+  selected?:string;mate?:string;
+  /** The expected insert size of an alignment track's library, from its first fetch with 1,000 or more proper pairs. It stays for the life of the track. */
+  insert?:{min:number;max:number;n:number};
+  /** The insert range that `colorBy: 'pairs'` colors sizes by: `insertMin` and `insertMax`, each alone bounding one side, else `insert`. */
+  get range():{min:number;max:number}|undefined{const o=this.options;return o.insertMin!==undefined||o.insertMax!==undefined?{min:o.insertMin??0,max:o.insertMax??Infinity}:this.insert;}
   /** The highlighted regions on the contig in view, drawn under the data and on a canvas without data. */
   bands?:Band[];
   info?:TrackInfo;err?:BrowserTrackError;data?:TrackData;held?:Held;pending?:Held;
@@ -71,7 +76,7 @@ export class TrackView{
   /** The legend keys of the footer, from the type, the display mode and the `frames` of a sequence track alone: the drawing in view, the loading and an error leave them as they are. */
   get legend():LegendKey[]{
     const o=this.options,k=this.type?KEYS[this.type][o.mode==='density'?1:0]:[];
-    return this.type==='sequence'&&o.frames?['seq','start','stop']:this.type==='alignment'&&o.mode!=='density'&&o.colorBy!=='mapq'?[...(o.colorBy?['fwd','rev'] as const:['quiet-fwd','quiet-rev'] as const),...k]:k;
+    return this.type==='sequence'&&o.frames?['seq','start','stop']:this.type==='alignment'&&o.mode!=='density'&&o.colorBy!=='mapq'?[...(o.colorBy==='strand'?['fwd','rev'] as const:['quiet-fwd','quiet-rev'] as const),...(o.colorBy==='pairs'?PAIR:[]),...k]:k;
   }
   /** The data of the last drawing, for the export figure; absent when the track drew a message or nothing. */
   last?:TrackData;
@@ -81,7 +86,9 @@ export class TrackView{
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
     // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort.
-    if(!okGroup(o.group))delete o.group;if(o.group===undefined||o.groupKind!=='ins'&&o.groupKind!=='del')delete o.groupKind;if(o.colorBy!=='strand'&&o.colorBy!=='mapq')delete o.colorBy;if(typeof o.quality!=='boolean')delete o.quality;if(o.group!==undefined)delete o.sortBy;
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||o.groupKind!=='ins'&&o.groupKind!=='del')delete o.groupKind;if(o.colorBy!=='strand'&&o.colorBy!=='mapq'&&o.colorBy!=='pairs')delete o.colorBy;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
+    if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
+    if(o.group!==undefined)delete o.sortBy;
     this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
@@ -196,6 +203,6 @@ export class TrackView{
   draw(d:TrackData|undefined,v:ViewWindow,c:Colors):void{
     const p=new CanvasPainter(prepareCanvas(this.canvas,v.width,this.height));this.last=d;
     if(!d){this.hits=[];this.setHidden(0);bands(p,v,0,this.height,this.bands,c);return;}
-    const r=drawTrack(p,d,v,this.height,{...this.options,selected:this.selected,highlights:this.bands},c);this.hits=r.hits;this.setHidden(r.hidden);
+    const r=drawTrack(p,d,v,this.height,{...this.options,selected:this.selected,mate:this.mate,highlights:this.bands,insert:this.range},c);this.hits=r.hits;this.setHidden(r.hidden);
   }
 }

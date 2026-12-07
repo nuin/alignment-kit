@@ -43,6 +43,12 @@ function field(label:string,value:string,width:string,commit:(n:number|undefined
 const rule=()=>h('div','gb:bd-t gb:my-1');
 const item=(text:string,run:()=>void,keys:string[]=[],tone?:string)=>{const b=h('button','ak-item',{type:'button','data-tone':tone,'aria-keyshortcuts':keys.length?keys.join('+').replace('↑','ArrowUp').replace('↓','ArrowDown'):undefined},h('span','gb:flex-1',undefined,text),...keys.map(k=>{const e=kbd(k);e.setAttribute('aria-hidden','true');return e;}));b.addEventListener('click',run);return b;};
 const note=(t:string)=>h('p','gb:px-2 gb:pb-1 gb:text-xs gb:text-muted',undefined,t);
+/** The note under Color by insert size and orientation: the expected insert range and where it comes from. */
+function insertNote(tv:TrackView):string{
+  const {insertMin:a,insertMax:z}=tv.options,r=tv.insert;
+  return a!==undefined&&z!==undefined?`Expected insert ${num(a)} to ${num(z)} bp, from insertMin and insertMax`:a!==undefined?`Expected insert ${num(a)} bp or more, from insertMin`:z!==undefined?`Expected insert ${num(z)} bp or less, from insertMax`
+    :r?`Expected insert ${num(r.min)} to ${num(r.max)} bp, from ${num(r.n)} pairs`:'Insert size needs 1,000 proper pairs in view, or insertMin and insertMax';
+}
 /** The upper limit of a fixed signal scale to start from: the largest value in view, to 3 digits, else 1. */
 function top(tv:TrackView):number{
   const d=tv.data;if(d?.type!=='signal')return 1;let m=0;for(const v of d.values)if(v>m)m=v;return m>0?+m.toPrecision(3):1;
@@ -60,8 +66,10 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
   kids.push(mrow('Height',h('div','gb:flex gb:items-center gb:gap-1',undefined,step('Lower','minus',-10),hbox,step('Taller','plus',10))));
   const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string,then?:()=>void)=>mrow(label,seg(label,opts,on,v=>{hk.set({[key]:v===none?undefined:v});then?.();}));
   if(type==='alignment'){
+    // The insert note shows under Color by while it colors by insert size.
+    const ins=h('div',''),inote=()=>ins.replaceChildren(...(tv.options.colorBy==='pairs'?[note(insertNote(tv))]:[]));inote();
     kids.push(S('Display',[['expanded','Coverage and reads'],['density','Coverage only']],o.mode==='density'?'density':'expanded','mode'),
-      radios('Color by',[['none','None'],['strand','Strand'],['mapq','MAPQ']],o.colorBy??'none',v=>hk.set({colorBy:v==='none'?undefined:v as 'strand'})));
+      radios('Color by',[['none','None'],['strand','Strand'],['mapq','MAPQ'],['pairs','Insert size and orientation']],o.colorBy??'none',v=>{hk.set({colorBy:v==='none'?undefined:v as 'strand'});inote();}),ins);
     // Group by and Sort at center are one at a time, so a change of one draws the other again from the options. Focus stays on the control that was used.
     const grp=h('div',''),srt=h('div',''),sort=()=>srt.replaceChildren(S('Sort at center',[['none','None'],['base','Base'],['strand','Strand'],['mapq','MAPQ']],tv.options.sortBy??'none','sortBy','none',()=>group()));
     const group=(focus?:boolean)=>{
@@ -71,7 +79,7 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
       if(focus)grp.querySelector<HTMLElement>('[aria-checked=true]')?.focus();
     };
     group();sort();
-    kids.push(grp,srt,check('Shade by base quality',o.quality!==false,v=>hk.set({quality:v?undefined:false})),rule(),
+    kids.push(grp,srt,check('View as pairs',!!o.pairs,v=>hk.set({pairs:v||undefined})),check('Shade by base quality',o.quality!==false,v=>hk.set({quality:v?undefined:false})),rule(),
       h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Filters'),
       check('Hide secondary reads',!!o.hideSecondary,v=>hk.set({hideSecondary:v||undefined})),check('Hide supplementary reads',!!o.hideSupplementary,v=>hk.set({hideSupplementary:v||undefined})),check('Show soft clips',!!o.softClips,v=>hk.set({softClips:v||undefined})));
     const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));

@@ -53,12 +53,12 @@ const noReads=():ReadBatch=>{
   const i=()=>new Int32Array(0),o=()=>new Uint32Array(1),b=()=>new Uint8Array(0);
   return {n:0,start:i(),end:i(),flag:new Uint16Array(0),mapq:b(),cigarOff:o(),cigar:new Uint32Array(0),seqOff:o(),seq:b(),qual:b(),nameOff:o(),names:b(),mateRef:i(),matePos:i(),tlen:i(),tagOff:o(),tags:b(),truncated:false};
 };
-/** Downsamples the padded batch `b`, then keeps the reads that overlap the window: the result's batch, coverage and layout hold those only. `ref` is undefined when no reference bases were read, which sets `noRef`; a window without reads passes ''. */
-function readData(b:ReadBatch,ref:string|undefined,j:FetchJob,c:Ctx):AlignmentData{
-  const o=j.options,f={hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0},ds=downsample(b,keepReads(b,f));
+/** Downsamples the padded batch `b`, then keeps the reads that overlap the window: the result's batch, coverage and layout hold those only. `ref` is undefined when no reference bases were read, which sets `noRef`; a window without reads passes ''. `tid` is the contig's index in the file; with `pairs` both mates of a pair are kept or dropped, and laid out on one row. */
+function readData(b:ReadBatch,ref:string|undefined,j:FetchJob,c:Ctx,tid=-1):AlignmentData{
+  const o=j.options,f={hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0},pr=o.pairs?{tid}:undefined,ds=downsample(b,keepReads(b,f),100,100,pr?.tid);
   const to=new Int32Array(b.n).fill(-1),inn:number[]=[];for(let i=0;i<b.n;i++)if(b.end[i]>j.start&&b.start[i]<j.end)to[i]=inn.push(i)-1;
   const w=inn.length===b.n?b:subset(b,Uint32Array.from(inn)),kp=keepReads(w,f),idx=Uint32Array.from(Array.from(ds,i=>to[i]).filter(i=>i>=0));
-  return {type:'alignment',...span(j,c),cov:coverage(w,kp,j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined,o.group?{at:o.group-1,kind:o.groupKind??'base'}:undefined,kp),batch:{...w,qual:new Uint8Array(0)},...(ref===undefined?{noRef:true as const}:{})};
+  return {type:'alignment',...span(j,c),tid,cov:coverage(w,kp,j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined,o.group?{at:o.group-1,kind:o.groupKind??'base'}:undefined,kp,pr),batch:{...w,qual:new Uint8Array(0)},...(ref===undefined?{noRef:true as const}:{})};
 }
 /** The zoom-in state: the window of the job without reads, coverage or a reference read. */
 const zoomed=(j:FetchJob,c:Ctx):AlignmentData=>({...readData(noReads(),'',{...j,end:j.start},c),end:j.end,zoom:true});
@@ -97,7 +97,7 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
   }
   // With no index, an unreachable BAM reports its own error.
   if(ix===undefined){await open(t.data,o).read(0,4);throw noIndex(t);}
-  const bf=new BamFile(t.data,ix,o),refs=await bf.contigs();
+  const bf=new BamFile(t.data,ix,o),refs=await bf.contigs(),tid=(j:FetchJob)=>refs.findIndex(r=>r.name===j.contig);
   // An empty range loads the index and reads no records.
   try{await bf.read(refs[0]?.name??'',0,0);}catch(e){if(!coded(e,'contig'))throw e;}
   return {
@@ -106,9 +106,9 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
       if(j.end-j.start>READS_MAX)return zoomed(j,c);
       // Downsampling keeps the same reads in every window only for the 100 bp buckets it sees whole: the query runs from and to a multiple of 100, and `whole` fills the buckets left of it.
       const a=Math.floor(j.start/100)*100,[b,ref]=await Promise.all([bf.read(j.contig,a,Math.ceil(j.end/100)*100,q(c)),c.ref(j.contig,j.start,j.end)]);
-      return readData(await whole(bf,b,a,j,c),ref,j,c);
+      return readData(await whole(bf,b,a,j,c),ref,j,c,tid(j));
     },
-    none:(j,c)=>readData(noReads(),'',j,c),
+    none:(j,c)=>readData(noReads(),'',j,c,tid(j)),
     one:async(contig,it,c)=>{
       const b=await bf.read(contig,...wide(it),q(c));
       for(let i=0;i<b.n;i++){

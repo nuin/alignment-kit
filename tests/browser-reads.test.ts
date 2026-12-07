@@ -153,7 +153,7 @@ interface Opt{mm?:[number,number,number,number?][];ins?:Mk;del?:Mk;rows?:number;
 function aln(reads:{s:number;e:number;f?:number;q?:number;row?:number}[],o:Opt={}):AlignmentData{
   const n=o.n??100,cov:Coverage={start:0,depth:new Uint32Array(n).fill(o.depth??10),counts:new Uint32Array(4*n),ins:new Uint32Array(n),del:new Uint32Array(n),shared:new Uint8Array(n),insAt:Int32Array.from(Object.keys(o.insLen??{}),Number),insLen:Uint16Array.from(Object.values(o.insLen??{}))};
   for(const [j,v] of Object.entries(o.sh??{}))cov.shared[+j]=v;for(const [j,v] of Object.entries(o.counts??{}))cov.counts.set(v,4*+j);for(const [j,v] of Object.entries(o.insN??{}))cov.ins[+j]=v;for(const [j,v] of Object.entries(o.delN??{}))cov.del[+j]=v;
-  return {type:'alignment',start:0,end:n,truncated:false,cov,batch:{n:reads.length,start:Int32Array.from(reads,x=>x.s),end:Int32Array.from(reads,x=>x.e),flag:Uint16Array.from(reads,x=>x.f??0),mapq:Uint8Array.from(reads,x=>x.q??60)} as never,
+  return {type:'alignment',start:0,end:n,truncated:false,tid:0,cov,batch:{n:reads.length,start:Int32Array.from(reads,x=>x.s),end:Int32Array.from(reads,x=>x.e),flag:Uint16Array.from(reads,x=>x.f??0),mapq:Uint8Array.from(reads,x=>x.q??60)} as never,
     layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(x,i)=>x.row??i),rows:o.rows??reads.length,mm:{read:Uint32Array.from(o.mm?.map(m=>m[0])??[]),pos:Int32Array.from(o.mm?.map(m=>m[1])??[]),base:Uint8Array.from(o.mm?.map(m=>m[2])??[]),q:Uint8Array.from(o.mm?.map(m=>m[3]??255)??[])},ins:marks(o.ins),del:marks(o.del),clip:marks(),skip:marks(),
       ...(o.groups?{groups:o.groups,groupAt:o.at,groupKind:o.kind??'base'}:{})}};
 }
@@ -469,11 +469,11 @@ describe('reads: legend and menu',()=>{
   it('Color by and Group by are radio lists; Group by acts as g and shows the position with Clear',async()=>{
     const m=await mk({tracks:[rdt],locus:SNV});let menu=await m.open();
     const radios=(g:string)=>[...menu.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)],on=(g:string)=>radios(g).filter(x=>x.getAttribute('aria-checked')==='true').map(x=>x.textContent),pick=(g:string,t:string)=>radios(g).find(x=>x.textContent===t)!.click();
-    expect(radios('Color by').map(x=>x.textContent)).toEqual(['None','Strand','MAPQ']);expect(on('Color by')).toEqual(['None']);expect(radios('Color by').every(x=>x.classList.contains('ak-item')&&x.querySelector('.ak-check'))).toBe(true);
+    expect(radios('Color by').map(x=>x.textContent)).toEqual(['None','Strand','MAPQ','Insert size and orientation']);expect(on('Color by')).toEqual(['None']);expect(radios('Color by').every(x=>x.classList.contains('ak-item')&&x.querySelector('.ak-check'))).toBe(true);
     pick('Color by','Strand');expect(m.st().colorBy).toBe('strand');expect(on('Color by')).toEqual(['Strand']);pick('Color by','None');expect('colorBy' in m.st()).toBe(false);
     // Up and Down move, select and wrap; one radio is a Tab stop.
-    const cb=radios('Color by');cb[0].focus();key(cb[0],'ArrowUp');expect(document.activeElement).toBe(cb[2]);expect(m.st().colorBy).toBe('mapq');key(cb[2],'ArrowDown');expect(document.activeElement).toBe(cb[0]);expect('colorBy' in m.st()).toBe(false);
-    expect(cb.map(x=>x.tabIndex)).toEqual([0,-1,-1]);
+    const cb=radios('Color by');cb[0].focus();key(cb[0],'ArrowUp');expect(document.activeElement).toBe(cb[3]);expect(m.st().colorBy).toBe('pairs');key(cb[3],'ArrowDown');expect(document.activeElement).toBe(cb[0]);expect('colorBy' in m.st()).toBe(false);
+    expect(cb.map(x=>x.tabIndex)).toEqual([0,-1,-1,-1]);
     expect(radios('Group by').map(x=>x.textContent)).toEqual(['None','Allele at a position']);expect(on('Group by')).toEqual(['None']);expect(menu.textContent).not.toContain('Grouped at');
     pick('Group by','Allele at a position');expect(m.st().group).toBe(3001);expect(on('Group by')).toEqual(['Allele at a position']);expect(menu.textContent).toContain('Grouped at chr1:3,001');
     // Sort at center and the grouping are one at a time.
@@ -503,7 +503,7 @@ describe('reads: state and config',()=>{
   });
   it('checkConfig reports a bad group, groupKind and colorBy, and the track does not apply them',async()=>{
     const e=checkConfig({tracks:[{url:'a.bam',group:-1,colorBy:'x' as never,groupKind:'snv' as never},{url:'b.bam',group:3001,groupKind:'del',colorBy:'mapq'}]});
-    expect(e.map(x=>x.message)).toEqual(['tracks[0].group: -1 is not a whole number of 1 or more','tracks[0].groupKind: "snv" is not \'ins\' or \'del\'','tracks[0].colorBy: "x" is not \'strand\' or \'mapq\'']);
+    expect(e.map(x=>x.message)).toEqual(['tracks[0].group: -1 is not a whole number of 1 or more','tracks[0].groupKind: "snv" is not \'ins\' or \'del\'','tracks[0].colorBy: "x" is not \'strand\' or \'mapq\' or \'pairs\'']);
     expect(e.every(x=>x.code==='format'&&x.trackId==='config')).toBe(true);expect(e[0].fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', group: 3001 }]");
     const m=await mk({tracks:[{...rdt,group:1.5,colorBy:'x' as never}],locus:SNV});expect('group' in m.st()).toBe(false);expect('colorBy' in m.st()).toBe(false);
     const k=await mk({tracks:[{...rdt,group:3001,sortBy:'base'}],locus:SNV});expect(k.st().group).toBe(3001);expect('sortBy' in k.st()).toBe(false);
@@ -591,9 +591,9 @@ describe('reads: base quality',()=>{
     expect(L.mm.q.length).toBe(5);expect(L.mm.q.every(x=>x===255)).toBe(true);expect(cov.shared[1]).toBe(8);
     const p=draw(aln(one,{mm:[[0,1,4,255],[0,2,4,255]],sh:{1:8}}),v7).p;expect(row(p,c.base.T).map(q=>q.a)).toEqual([1,0.3]);
   });
-  it('Shade by base quality is a checkbox after Sort at center, on by default; it sets quality false, deletes the key and makes no fetch',async()=>{
+  it('Shade by base quality is a checkbox after Sort at center and View as pairs, on by default; it sets quality false, deletes the key and makes no fetch',async()=>{
     const m=await mk({tracks:[rdt],locus:SNV}),menu=await m.open(),fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),n0=fetch.mock.calls.length;
-    const rows=[...menu.querySelectorAll('[role=radiogroup],[role=checkbox]')].map(x=>x.getAttribute('aria-label')??x.textContent);expect(rows.indexOf('Shade by base quality')).toBe(rows.indexOf('Sort at center')+1);
+    const rows=[...menu.querySelectorAll('[role=radiogroup],[role=checkbox]')].map(x=>x.getAttribute('aria-label')??x.textContent);expect(rows.indexOf('Shade by base quality')).toBe(rows.indexOf('Sort at center')+2);
     const c1=[...menu.querySelectorAll<HTMLElement>('[role=checkbox]')].find(x=>x.textContent==='Shade by base quality')!;
     expect(c1.getAttribute('aria-checked')).toBe('true');c1.click();expect(m.st().quality).toBe(false);expect(c1.getAttribute('aria-checked')).toBe('false');
     c1.click();expect('quality' in m.st()).toBe(false);await frame();expect(fetch.mock.calls.length).toBe(n0);
