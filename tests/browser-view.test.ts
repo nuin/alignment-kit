@@ -264,8 +264,8 @@ describe('tracks',()=>{
     files['sparse.bam']='big.bam';files['sparse.bam.csi']='big.bam.csi';
     const {track,sub,b}=await mk({tracks:[genes,vcf,{url:H+'sparse.bam',name:'Sample A'},{url:H+'bed3.bed',name:'Peaks'}],locus:'chr2:11001-11100'});
     await until(()=>track('Genes').querySelector('.ak-msg'));expect(track('Genes').querySelector('.ak-msg')!.textContent).toBe('No features in chr2:11,001-11,100');expect(sub('Genes')).toBe('GFF3, 0 in view');
-    // A message alone is plain muted text.
-    expect(track('Genes').querySelector('.ak-msg')!.children).toHaveLength(0);expect(track('Genes').querySelector('.ak-msg')!.className).toBe('ak-msg gb:text-muted');
+    // A message alone is muted text on a bg chip, which keeps it readable over a highlight.
+    expect([...track('Genes').querySelector('.ak-msg')!.children].map(x=>x.className)).toEqual(['gb:bg-bg']);expect(track('Genes').querySelector('.ak-msg')!.className).toBe('ak-msg gb:text-muted');
     await until(()=>track('Variants').querySelector('.ak-msg')&&track('Sample A').querySelector('.ak-msg'));
     expect(track('Variants').querySelector('.ak-msg')!.textContent).toBe('No variants in chr2:11,001-11,100');expect(track('Sample A').querySelector('.ak-msg')!.textContent).toBe('No reads in chr2:11,001-11,100');
     b.setLocus('chr1:1-40000');await until(()=>/^GFF3, [1-9]\d* in view$/.test(sub('Genes')!));expect(track('Genes').querySelector('.ak-msg')).toBeNull();

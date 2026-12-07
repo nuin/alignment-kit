@@ -248,13 +248,13 @@ describe('highlights: the panel',()=>{
   });
 });
 
-type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'other'};
+type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'other'}|{k:'text';s:string;x:number;fill:string};
 class Rec implements Painter{
   calls:Call[]=[];
   rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
   line(){this.calls.push({k:'other'});}
   path(){this.calls.push({k:'other'});}
-  text(_s:string,_x:number,_y:number,_o:TextOpts){this.calls.push({k:'other'});}
+  text(s:string,x:number,_y:number,o:TextOpts){this.calls.push({k:'text',s,x,fill:o.fill});}
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
   measure(s:string){return s.length*5;}
 }
@@ -279,9 +279,17 @@ describe('highlights: drawing',()=>{
     expect(hl[0]).toMatchObject({y:2,h:13,w:2,fill:c.highlight});expect(hl[0].x).toBeCloseTo(1.012e6/5e6*984+8,6);
     expect(hl[1]).toMatchObject({x:500,y:20,w:250,h:24,fill:c.highlight});expect(hl[1].a??1).toBe(1);
     expect(hl[2]).toMatchObject({y:2,h:13,fill:'#c33',a:0.3});expect(hl[2].x).toBeCloseTo(4e6/5e6*984+8,6);expect(hl[2].w).toBeCloseTo(0.5e6/5e6*984,6);
-    expect(p.calls.slice(3)).toEqual(q.calls);
+    // The rest is the ruler as without highlights, but for the labels over the band (x 500 to 750), which are ink.
+    const plain=(l:Call[])=>l.map(x=>x.k==='text'?{...x,fill:''}:x),texts=p.calls.filter((x):x is Extract<Call,{k:'text'}>=>x.k==='text'),over=(t:{s:string;x:number})=>t.x<750&&t.x+t.s.length*5>500;
+    expect(plain(p.calls.slice(3))).toEqual(plain(q.calls));expect(texts.filter(over).length).toBeGreaterThan(0);expect(texts.filter(t=>!over(t)).length).toBeGreaterThan(0);
+    for(const t of texts)expect(t.fill).toBe(over(t)?c.ink:c.muted);expect(q.calls.every(x=>x.k!=='text'||x.fill===c.muted)).toBe(true);
     // Without a contig length only the ruler row is marked.
     const r=new Rec();drawRuler(r,v,44,c,{contigLength:0,highlights:[{start:1.012e6,end:1.018e6}]});expect((r.calls[0] as R)).toMatchObject({x:500,y:20,w:250,h:24});expect(r.calls.filter(x=>x.k==='rect'&&(x as R).fill===c.highlight)).toHaveLength(1);
+  });
+  it('the muted text of a track message sits on a bg chip',async()=>{
+    const m=await mk({tracks:[genes,bam],highlights:['chr1:100-200']});await until(()=>m.track('Sample A').querySelector('.ak-msg'));
+    for(const t of ['Sequence','Sample A']){const g=m.track(t).querySelector('.ak-msg')!,chip=g.querySelector('.gb\\:bg-bg')!;expect(chip.textContent).not.toBe('');expect(g.querySelector('.gb\\:text-ink')!.contains(chip)).toBe(false);}
+    m.b.setLocus('chr2:11001-11100');await until(()=>/^No /.test(m.track('Genes').querySelector('.ak-msg')?.textContent??''));const g=m.track('Genes').querySelector('.ak-msg')!;expect(g.children).toHaveLength(1);expect(g.firstElementChild!.className).toBe('gb:bg-bg');
   });
   it('the browser passes the bands of the view contig to the ruler and to every track, with and without data',async()=>{
     const fills:string[][]=[];
@@ -305,6 +313,9 @@ describe('highlights: drawing',()=>{
       const kids=[...hl[0].parentElement!.children];expect(kids[0]).toBe(hl[0]);expect(kids[1]).toBe(cu[0]);
       expect(+hl[0].getAttribute('x')!).toBeCloseTo(128.5,1);expect(+hl[0].getAttribute('width')!).toBeCloseTo(25.7,1);expect(hl[0].getAttribute('y')).toBe('0');
     }
-    expect(m.b.exportSvg()).toContain(c.highlight);m.b.setHighlights([]);expect(m.b.exportSvg()).not.toContain(c.highlight);
+    // The muted note of a track without data sits on a bg plate, and has none without highlights.
+    const note=()=>[...new DOMParser().parseFromString(m.b.exportSvg(),'image/svg+xml').querySelectorAll('text')].find(x=>x.textContent==='Zoom in to see reads')!.previousElementSibling;
+    expect(note()!.tagName).toBe('rect');expect(note()!.getAttribute('fill')).toBe(c.bg);expect(note()!.getAttribute('width')).toBe(String('Zoom in to see reads'.length*6+8));
+    expect(m.b.exportSvg()).toContain(c.highlight);m.b.setHighlights([]);expect(m.b.exportSvg()).not.toContain(c.highlight);expect(note()).toBeNull();
   });
 });

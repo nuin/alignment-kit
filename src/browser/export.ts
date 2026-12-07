@@ -46,6 +46,8 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
         p.text(fit(p,t.name,name,L-20),12,16,{fill:c.ink,font:name});p.text(fit(p,t.sub,small,L-20),12,31,{fill:c.muted,font:small});
         at(p,L,0,()=>{
           if(t.data)drawTrack(p,t.data,win,t.h,{...t.opts,selected:undefined,highlights:f.highlights},c);else if(!t.err)bands(p,win,0,t.h,f.highlights,c);
+          // Muted text keeps a `bg` plate over a highlight.
+          if(t.note&&f.highlights?.length&&!t.err)p.rect(4,7,Math.ceil(p.measure(t.note,small))+8,15,c.bg);
           if(t.note)p.text(t.note,8,18,{fill:c.muted,font:small});
         });
       }));

@@ -130,10 +130,10 @@ export class TrackView{
     if(!bare&&this.skel){this.skel.forEach(x=>x.remove());this.skel=undefined;}
     this.setSub();
   }
-  /** A message over the data area: muted text alone, or a line in ink with a line of detail and a button. Nothing removes it. */
+  /** A message over the data area: muted text alone, or a line in ink with a line of detail and a button. Muted text sits on a `bg` chip, so it reads over a highlight. Nothing removes it. */
   setMessage(text?:string,detail='',button?:[string,()=>void]):void{
     const k=text===undefined?'':[text,detail,button?.[0]].join('\0');if(k===this.msgKey)return;this.msgKey=k;this.msg?.remove();this.msg=undefined;if(text===undefined)return;
-    this.msg=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,detail),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,text);
+    this.msg=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,h('span','gb:bg-bg',undefined,detail)),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,h('span','gb:bg-bg',undefined,text));
     this.body.append(this.msg);
   }
   /** The truncation note for `n` records drawn; `zoomIn` runs from its button. */
