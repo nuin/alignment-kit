@@ -203,6 +203,17 @@ describe('reads: bodies, bands and groups',()=>{
     const four=draw(aln(Array.from({length:15},(_,i)=>({s:0,e:50,row:i}))),v7,148).p;expect(fills(four,c.strand.fwdEdge).map(q=>[q.w,q.h])).toEqual(Array.from({length:15},()=>[1.5,4]));
     const px1=draw(aln(Array.from({length:200},(_,i)=>({s:0,e:50,row:i}))),v7,148).p;expect(fills(px1,c.read.fwd)[0].h).toBe(1);expect(fills(px1,c.strand.fwdEdge)).toHaveLength(0);
   });
+  it('a read narrower than 6 px keeps its cap, and one under 1.5 px wide is all cap',()=>{
+    const edge=(p:Rec)=>fills(p,c.strand.fwdEdge,c.strand.revEdge).map(q=>[q.fill,q.x,q.w,q.h]);
+    // 2 px per base: reads of 2 bases are 4 px wide, as a 150 bp read is at 30 kb.
+    expect(edge(draw(aln([{s:10,e:12},{s:10,e:12,f:16}]),v2,200).p)).toEqual([[c.strand.fwdEdge,22.5,1.5,10],[c.strand.revEdge,20,1.5,10]]);
+    const four=draw(aln(Array.from({length:15},(_,i)=>({s:10,e:12,row:i,f:i%2?16:0}))),v2,148).p;
+    expect(edge(four)).toEqual(Array.from({length:15},(_,i)=>[i%2?c.strand.revEdge:c.strand.fwdEdge,i%2?20:22.5,1.5,4]));
+    // 0.1 px per base: a 5-base read draws 1 px wide, and its cap covers it.
+    expect(edge(draw(aln([{s:100,e:105},{s:100,e:105,f:16}],{n:1000}),vs,200).p)).toEqual([[c.strand.fwdEdge,10,1,10],[c.strand.revEdge,10,1,10]]);
+    expect(edge(draw(aln([{s:10,e:12}]),v2,200,{colorBy:'strand'}).p)).toEqual([[c.strand.fwdEdge,22.5,1.5,10]]);
+    const px1=draw(aln(Array.from({length:200},(_,i)=>({s:10,e:12,row:i}))),v2,148).p;expect(edge(px1)).toHaveLength(0);
+  });
   it('colorBy strand keeps the strand tints with the same cap',()=>{
     const {p,r}=draw(aln([{s:0,e:50},{s:0,e:50,f:16}]),v7,200,{colorBy:'strand'});
     expect(fills(p,c.strand.fwd,c.strand.rev).map(q=>q.fill)).toEqual([c.strand.fwd,c.strand.rev]);expect(fills(p,c.read.fwd,c.read.rev)).toHaveLength(0);
@@ -228,7 +239,10 @@ describe('reads: bodies, bands and groups',()=>{
     expect(bar(99.5)).toEqual([[c.coverage,6,22.67],[c.deletion,28.67,11.33]]);
     // A column that is not shared stacks no base colors.
     expect(p.rects.filter(q=>q.y<40&&(q.fill===c.base.C||q.x===40||q.x===39.5))).toHaveLength(0);
-    expect(draw(d(),v7,100).p.rects.filter(q=>q.a===0.12).map(q=>[q.x,q.w])).toEqual([[70,7],[206.5,7],[350,7]]);
+    const wide=draw(d(),v7,100).p;expect(wide.rects.filter(q=>q.a===0.12).map(q=>[q.x,q.w])).toEqual([[70,7],[206.5,7],[350,7]]);
+    // The bar stays 3 px at 7 px per base, centered on its column or on the boundary of an insertion.
+    expect(wide.rects.filter(q=>q.y<40&&q.fill!==c.coverage&&q.fill!==c.bg).map(q=>[q.fill,q.x,q.w])).toEqual([[c.base.T,72,3],[c.insertion,208.5,3],[c.deletion,352,3]]);
+    expect(wide.rects.filter(q=>q.y<40&&q.fill===c.coverage).map(q=>q.w)).toEqual([3,3,3]);
     // Coverage only: bars and no bands.
     const dn=draw(d(),v2,100,{mode:'density'});expect(dn.p.rects.filter(q=>q.a===0.12)).toHaveLength(0);expect(dn.p.rects.filter(q=>q.fill===c.base.T)).toHaveLength(1);expect(dn.r.legend).toEqual(['shared']);
   });
@@ -265,6 +279,13 @@ describe('reads: bodies, bands and groups',()=>{
     const low=draw(aln(one,{sh:{50:32,51:32,52:32},delN:{50:3,51:5,52:4}}),v2,100).r.hits.filter(x=>x.key[0]==='@');
     expect(low).toEqual([{x:98.5,y:0,w:9,h:100,key:'@51:d'}]);
     expect(draw(aln(one,{sh:{10:8}}),v7,100,{mode:'density'}).r.hits.map(x=>x.key)).toEqual(['c']);
+  });
+  it('a point on a read inside the hit of a shared column finds the column, and the read 1 px outside it',()=>{
+    // The lookup of browser.ts: the last hit that holds the point.
+    const {r}=draw(aln(one,{sh:{10:8}}),v7,100),at=(x:number,y:number)=>[...r.hits].reverse().find(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)?.key;
+    // The read spans x 0 to 700 in the row at y 48 to 58; the hit of column 10 spans x 69 to 78.
+    expect([at(69,53),at(73.5,53),at(78,53)]).toEqual(['@10:b','@10:b','@10:b']);expect([at(68,53),at(79,53),at(400,53)]).toEqual(['0','0','0']);
+    expect([at(73.5,20),at(400,20),at(400,90)]).toEqual(['@10:b','c',undefined]);
   });
   it('countsText gives the depth and the 6 counts of a column',()=>{
     const d=aln(one,{counts:{10:[1,2,3,4]},insN:{10:5},delN:{10:6}});expect(countsText(d.cov,10)).toBe('depth 10, A 1, C 2, G 3, T 4, ins 5, del 6');
@@ -340,6 +361,11 @@ describe('reads: clicks',()=>{
     // A click on the band, in the read area, groups too.
     await m.settle();m.click(437,150);expect(m.st().group).toBe(3001);
   });
+  it('a click on a read outside the hit of a shared column opens the read',async()=>{
+    const m=await mk({tracks:[rdt],locus:SNV});
+    // The hit of column 3,000 spans x 432.7 to 441.7; x 450 is on a read of the first row, past it.
+    m.click(450,53);await until(()=>m.$('.ak-detail'));expect('group' in m.st()).toBe(false);expect(m.$('.ak-detail')!.textContent).not.toContain('Coverage');
+  });
   it('a click on another shared change moves the grouping, with its kind',async()=>{
     const m=await mk({tracks:[{...rdt,group:3001}],locus:SNV});await m.go(INS);expect(m.st().group).toBe(3001);
     m.click(435,150);expect(m.st()).toMatchObject({group:6001,groupKind:'ins'});
@@ -351,8 +377,12 @@ describe('reads: clicks',()=>{
     const m=await mk({tracks:[{...rdt,group:3001}],locus:SNV}),t=m.track();
     t.focus();key(t,']');key(t,'Enter');await frame();expect(m.$('.ak-detail')).not.toBeNull();
     key(m.root,'Escape');expect(m.$('.ak-detail')).toBeNull();expect(m.st().group).toBe(3001);
-    key(m.root,'Escape');expect(m.st().group).toBe(3001);
-    key(m.root,'Escape');expect('group' in m.st()).toBe(false);
+    key(m.root,'Escape');expect(m.st().group).toBe(3001);expect(m.live()).toBe('');
+    // Esc in the locus field leaves the grouping and says nothing.
+    const input=m.$<HTMLInputElement>('input')!;input.focus();key(input,'Escape');expect(m.st().group).toBe(3001);expect(m.live()).toBe('');
+    key(m.root,'Escape');expect('group' in m.st()).toBe(false);expect(m.live()).toBe('Grouping cleared');
+    // With no grouping left, Esc says nothing more.
+    m.$('div.ak-sr[aria-live=polite]')!.textContent='x';key(m.root,'Escape');expect(m.live()).toBe('x');
     m.click(437,20);expect(m.st().group).toBe(3001);const menu=await m.open();expect(menu.textContent).toContain('Grouped at chr1:3,001');
     [...menu.querySelectorAll('button')].find(x=>x.textContent==='Clear')!.click();expect('group' in m.st()).toBe(false);expect(menu.textContent).not.toContain('Grouped at');
   });
@@ -362,7 +392,8 @@ describe('reads: clicks',()=>{
     await sleep(250);expect(m.states.length).toBe(n+1);expect(m.states[n].locus).toBe('chr2:2,900-3,100');expect(JSON.stringify(m.states[n])).not.toContain('group');
     const s=m.b.getState();m.b.setState({...s,locus:SNV,tracks:s.tracks.map(t=>t.id===m.track().dataset.id?{...t,group:3001}:t)});
     expect(m.st().group).toBe(3001);expect(m.b.getLocus()).toEqual({contig:'chr1',start:2901,end:3100});expect(m.states.length).toBe(n+2);
-    await m.settle();await until(()=>m.live().startsWith('Grouped at')===false);
+    // A grouping that setState brings is not announced: only a click, `g` and the panel button say the groups.
+    await m.settle();expect(m.st().group).toBe(3001);expect(m.live()).toBe('');
   });
 });
 

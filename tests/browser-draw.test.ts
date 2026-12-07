@@ -238,14 +238,14 @@ describe('alignment',()=>{
   it('draws a bar with the share in the base color where cov.shared is set (the rule is in the data layer)',()=>{
     const cov=(bits:number)=>{const counts=new Uint32Array(400),a=new Uint8Array(100);counts.set([8,0,2,0],4*10);a[10]=bits;return {counts,shared:a};};
     const hit=(f:number)=>draw(aln([],{cov:cov(f)}),v7).p.rects.filter(q=>q.y<40&&(q.fill===c.base.A||q.fill===c.base.G||q.fill===c.coverage));
-    expect(hit(4).map(q=>[q.fill,q.x,q.w,+q.h.toFixed(1)])).toEqual([[c.coverage,70.5,6,27.2],[c.base.G,70.5,6,6.8]]);expect(hit(0)).toHaveLength(0);
+    expect(hit(4).map(q=>[q.fill,q.x,q.w,+q.h.toFixed(1)])).toEqual([[c.coverage,72,3,27.2],[c.base.G,72,3,6.8]]);expect(hit(0)).toHaveLength(0);
   });
-  it('reads draw quiet by default and in the strand tints on request, with a 1.5 px cap at the 3\' end of a read 6 px or longer',()=>{
+  it('reads draw quiet by default and in the strand tints on request, with a 1.5 px cap at the 3\' end, also on a 5 px read',()=>{
     const d=aln([{s:0,e:50},{s:0,e:50,f:16},{s:60,e:61}]),a=draw(d,v7,200).p;
     expect(body(a).map(q=>q.fill)).toEqual([c.read.fwd,c.read.rev,c.read.fwd]);expect(body(draw(d,v7,200,{colorBy:'strand'}).p).map(q=>q.fill)).toEqual([c.strand.fwd,c.strand.rev,c.strand.fwd]);
     expect(a.paths.filter(q=>q.fill===c.strand.fwdEdge||q.fill===c.strand.revEdge)).toHaveLength(0);
     expect(a.rects.filter(q=>q.w===1.5&&(q.fill===c.strand.fwdEdge||q.fill===c.strand.revEdge)).map(q=>q.x)).toEqual([348.5,0,425.5]);
-    const sm=draw(aln([{s:0,e:1}]),win(0,100,500),200).p;expect(sm.paths.filter(q=>q.fill&&q.fill!==c.coverage)).toHaveLength(0);expect(sm.rects.filter(q=>q.fill===c.strand.fwdEdge)).toHaveLength(0);
+    const sm=draw(aln([{s:0,e:1}]),win(0,100,500),200).p;expect(sm.paths.filter(q=>q.fill&&q.fill!==c.coverage)).toHaveLength(0);expect(sm.rects.filter(q=>q.fill===c.strand.fwdEdge).map(q=>[q.x,q.w,q.h])).toEqual([[3.5,1.5,10]]);
     const four=draw(aln(Array.from({length:8},(_,i)=>({s:0,e:50,row:i}))),v7,100).p;expect(four.rects.filter(q=>q.fill===c.strand.fwdEdge&&q.w===1.5&&q.h===4)).toHaveLength(8);
   });
   it('reads color by MAPQ on request',()=>{

@@ -19,9 +19,9 @@ export function changeAt(cov:Coverage,j:number):{kind:GroupKind;base:number;n:nu
 /**
  * Coverage over reads. Rows are 10 px (12 px pitch), then 4 (5), then 1.
  *
- * Reads draw quiet, in the `read` tints, unless `colorBy` says otherwise, with a 1.5 px cap at the 3' end; a read with MAPQ 0 is hollow. A change that `cov.shared` marks draws at full color, at least 2 px wide, over a band the height of the read area, with a 3 px bar in the coverage; any other mark draws 1 px wide at 0.3. From 7 px per base tiles keep their size, and one at 0.3 has its letter in `ink`.
+ * Reads draw quiet, in the `read` tints, unless `colorBy` says otherwise, with a cap at the 3' end, 1.5 px or the read's width if narrower, in rows of 4 and 10 px; a read with MAPQ 0 is hollow. A change that `cov.shared` marks draws at full color, at least 2 px wide, over a band the height of the read area, with a 3 px bar in the coverage; any other mark draws 1 px wide at 0.3. From 7 px per base tiles keep their size, and one at 0.3 has its letter in `ink`.
  *
- * Hits: `c` over the coverage area, then the reads, then `@<0-based position>:<b|i|d>` over each shared column, at least 9 px wide; under 3 px per base a run of columns with one change is one hit, at its column with the most reads.
+ * Hits: `c` over the coverage area, then the reads, then `@<0-based position>:<b|i|d>` over each shared column, at least 9 px wide; under 3 px per base a run of columns with one change is one hit, at its column with the most reads. The hit of a shared column is looked up before the reads, so a click on a read inside it groups the reads; the read opens from a click outside it.
  */
 export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,r:Drawn):void{
   const W=v.width,s=W/(v.end-v.start),x=(q:number)=>(q-v.start)*s,cov=d.cov,n=cov.depth.length,used=new Set<LegendKey>(),dens=o.mode==='density',font=`${c.textXs}px ${c.font}`,late:Hit[]=[];
@@ -40,7 +40,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     if(top.length){p.path([top[0],CB,...top,top[top.length-2],CB],null,c.coverage,0.3);p.path(top,c.coverage,null,1,1.25);}
     r.hits.push({x:0,y:0,w:W,h:CB+4,key:'c'});
     // Shared columns: a bar each, and a band and a hit per run. A run is one column from 3 px per base.
-    let lastPx=-1,run:{a:number;z:number;kind:GroupKind;col:string;at:number;n:number}|undefined;const bw=Math.max(3,s-1);
+    let lastPx=-1,run:{a:number;z:number;kind:GroupKind;col:string;at:number;n:number}|undefined;const bw=3;
     const end=()=>{
       const q=run;run=undefined;if(!q||dens)return;const off=q.kind==='ins'?s/2:0,xa=x(cov.start+q.a)-off,w=(q.z-q.a)*s,mid=xa+w/2,b=Math.max(w,3),hw=Math.max(w,9);
       p.rect(mid-b/2,TOP,b,h-TOP,q.col,0.12);late.push({x:mid-hw/2,y:0,w:hw,h,key:`@${cov.start+q.at}:${q.kind[0]}`});
@@ -88,7 +88,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
       }else{
         // MAPQ 0 is hollow; the 3' end is a cap in the edge color.
         if(q)p.rect(xa,yy,w,px,st?re?c.strand.rev:c.strand.fwd:re?c.read.rev:c.read.fwd);else if(px<4)p.rect(xa,yy,w,px,c.softclip);else p.path(box,c.softclip,c.bg,1,1);
-        if(px>=4&&w>=6)p.rect(re?xa:xa+w-1.5,yy,1.5,px,re?c.strand.revEdge:c.strand.fwdEdge);
+        if(px>=4){const cw=Math.min(1.5,w);p.rect(re?xa:xa+w-cw,yy,cw,px,re?c.strand.revEdge:c.strand.fwdEdge);}
         used.add(st?re?'rev':'fwd':re?'quiet-rev':'quiet-fwd');
       }
       r.hits.push({x:xa,y:yy,w,h:px,key:String(i)});if(o.selected===String(i))sel=[xa,yy,w];
