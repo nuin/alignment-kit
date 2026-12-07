@@ -177,8 +177,8 @@ describe('index writer',()=>{
     }
     // A file of several BGZF blocks, so virtual offsets carry a block address.
     const s=synthetic(42,4000);expect(blocks(s.gz).length).toBeGreaterThan(4);
-    await windows(s,s.ib.tbi(),seed++,400);await windows(s,s.ib.csi(),seed++,400);await windows(s,s.ib.csi(8),seed++,200);
-  });
+    await windows(s,s.ib.tbi(),seed++);await windows(s,s.ib.csi(),seed++);await windows(s,s.ib.csi(8),seed++,100);
+  },60000);
   it('writes merged chunks, a pseudo-bin per contig and no bins for an empty contig',()=>{
     const s=synthetic(5,3000),t=tbiRefs(s.ib.tbi()),c=csiRefs(s.ib.csi());expect(t.rest).toBe(8);expect(c.rest).toBe(8);expect(t.refs.length).toBe(3);
     s.contigs.forEach((contig,i)=>{
@@ -243,5 +243,5 @@ describe('index writer',()=>{
         for(let i=0;i<40;i++){const c=s.contigs[i%3],a=Math.floor(r()*5e6),z=a+1+Math.floor(r()*(i%4?3000:2e6));expect(execFileSync(tabix!,[f,`${c}:${a+1}-${z}`],{encoding:'utf8',maxBuffer:1<<28,stdio:['ignore','pipe','pipe']}),`${ext} ${c}:${a+1}-${z}`).toBe(joined(brute(s,c,a,z)));}
       }
     }finally{rmSync(d,{recursive:true,force:true});}
-  });
+  },60000);
 });

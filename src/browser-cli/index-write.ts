@@ -26,14 +26,16 @@ class Out{
 }
 /** Builds a tabix (TBI) or CSI index, min_shift 14, from records added in file order: by contig number, then start. Positions are 0-based half-open; `voff` and `vend` are the virtual offsets of the line start and end. */
 export class IndexBuilder{
-  maxEnd=0;private refs:Ref[];private tid=0;private names:Uint8Array;
+  private top=0;private refs:Ref[];private tid=0;private names:Uint8Array;
+  /** Largest end added so far. */
+  get maxEnd():number {return this.top;}
   constructor(private preset:Preset,contigs:string[]){
     this.refs=contigs.map(()=>({bins:new Map(),re:[],rv:[],n:0,v0:0,v1:0,last:0}));this.names=new TextEncoder().encode(contigs.map(c=>`${c}\0`).join(''));
   }
   add(tid:number,beg:number,end:number,voff:number,vend:number):void {
     const r=this.refs[tid];if(!r)throw new Error(`The contig number ${tid} is outside the list of ${this.refs.length} contigs.`);
     if(tid<this.tid||beg<r.last)throw new Error('Records must be sorted by contig number, then start.');
-    this.tid=tid;r.last=beg;if(end<=beg)end=beg+1;if(end>this.maxEnd)this.maxEnd=end;
+    this.tid=tid;r.last=beg;if(end<=beg)end=beg+1;if(end>this.top)this.top=end;
     let j=0,s=14;while(at(beg,s)!==at(end-1,s)){j++;s+=3;}
     const k=j*K+at(beg,s),c=r.bins.get(k);if(!c)r.bins.set(k,[voff,vend]);else if(c[c.length-1]===voff)c[c.length-1]=vend;else c.push(voff,vend);
     const z=at(end-1,14);if(!r.re.length||z>r.re[r.re.length-1]){r.re.push(z);r.rv.push(voff);}
