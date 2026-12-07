@@ -1,6 +1,7 @@
 /** The colors of Color by insert size and orientation, by class. */
 type Pair=Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;
-const rgb=(c:string)=>{const m=/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);return m&&(m[1].length<6?m[1].replace(/./g,'$&$&'):m[1]).match(/../g)!.map(x=>parseInt(x,16));};
+/** The 3 sRGB channels of a 3 or 6 digit hex color; `null` for any other text. */
+export const rgb=(c:string)=>{const m=/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);return m&&(m[1].length<6?m[1].replace(/./g,'$&$&'):m[1]).match(/../g)!.map(x=>parseInt(x,16));};
 /** Each color of `p` mixed 25% into `bg`, per sRGB channel; `color-mix()` does it for a color that is not hex. */
 const tints=(p:Record<string,string>,bg:string):Record<string,string>=>{
   const b=rgb(bg),o:Record<string,string>={};

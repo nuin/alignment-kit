@@ -91,32 +91,60 @@ All values are custom properties on `.ak-browser`. The first row group has the s
 
 `--ak-strand-fwd` and `--ak-strand-rev` sit at 1.37 and 1.49:1 in light, 1.49 and 1.57:1 in dark. That is under the 3:1 graphic minimum (my call). A pale body lets every mark on a read reach 3:1 or more.
 
-The quiet bodies `--ak-read-fwd` and `--ak-read-rev` (the default look), the 6 pale pair tints (`--ak-pair-*` at 25% over the background) and the 8 tag tints take the same exception, all under 3:1 by design. A pale body keeps every mark on it at 3:1 or more. The table gives the ratio of each mark on each body, in the order A, C, G, T, N, insertion, deletion, mismatch, measured from `src/browser/style.css` by `tests/docs-genome-browser.test.ts`. The last column is a `c.ink` letter on a base tile at 30% opacity over the body, the strength of a single-read tile (ruling C22: a tile below full opacity draws its letter in ink, and a full tile draws it in `bg`). At 30% every letter reaches 4.5:1, and at the 10% floor of quality shading 7.08:1. A shared tile at its quality floor of 60% is the weakest case: its ink letter reads 2.61 to 5.03:1 over these bodies, which is under 4.5:1 for some bases. That case is open. The tag tints host the same marks and sit at 1.27 to 1.39:1 on the background.
+The quiet bodies `--ak-read-fwd` and `--ak-read-rev` (the default look), the 6 pale pair tints (`--ak-pair-*` at 25% over the background) and the 8 tag tints take the same exception, all under 3:1 by design. A pale body keeps every mark on it at 3:1 or more. The table gives the ratio of each mark on each body, in the order A, C, G, T, N, insertion, deletion, mismatch, measured from `src/browser/style.css` by `tests/docs-genome-browser.test.ts`. It has 20 bodies per theme: the 2 quiet bodies, the 2 strand tints, the 6 pair tints, the 8 tag tints, `tag-other` (the gray body of a tag value past the 8th, `--ak-coverage` at 25% over the background) and `bg` (a hollow MAPQ 0 read, or a read without the tag under Color by Tag, which has the background under its tiles). On the tag tints the weakest mark is base A on `tag-7` at 3.30:1 in light and base T on `tag-3` at 3.44:1 in dark.
 
-| Body | Theme | Color | Body against background | A, C, G, T, N, insertion, deletion, mismatch on the body | Ink letter on a 30% tile over the body |
-|---|---|---|---|---|---|
-| `read-fwd` | light | `#e6ebf2` | 1.20 on bg | 3.84 7.39 4.07 7.16 6.84 6.87 10.58 14.67 | 5.85 to 7.29 |
-| `read-rev` | light | `#efe9e3` | 1.20 on bg | 3.82 7.35 4.05 7.12 6.80 6.83 10.52 14.59 | 5.83 to 7.26 |
-| `pair-short` | light | `#c7d4f5` | 1.48 on bg | 3.10 5.97 3.29 5.78 5.53 5.55 8.55 11.85 | 4.81 to 6.18 |
-| `pair-long` | light | `#eddbe3` | 1.33 on bg | 3.47 6.68 3.68 6.47 6.18 6.20 9.56 13.25 | 5.40 to 6.69 |
-| `pair-rl` | light | `#cad9bf` | 1.48 on bg | 3.11 5.99 3.29 5.79 5.54 5.56 8.56 11.87 | 4.84 to 6.16 |
-| `pair-ll` | light | `#c8d6db` | 1.49 on bg | 3.09 5.95 3.27 5.76 5.50 5.52 8.51 11.79 | 4.82 to 6.14 |
-| `pair-rr` | light | `#e9defd` | 1.29 on bg | 3.58 6.89 3.79 6.67 6.37 6.40 9.85 13.66 | 5.51 to 6.87 |
-| `pair-other` | light | `#f2e0c2` | 1.29 on bg | 3.55 6.84 3.76 6.62 6.33 6.35 9.79 13.57 | 5.52 to 6.83 |
-| `read-fwd` | dark | `#26303f` | 1.19 on bg | 7.94 4.04 7.14 4.02 4.35 5.17 11.15 13.32 | 5.70 to 7.90 |
-| `read-rev` | dark | `#332d2b` | 1.17 on bg | 8.07 4.11 7.26 4.08 4.42 5.26 11.34 13.54 | 5.88 to 7.75 |
-| `pair-short` | dark | `#213559` | 1.30 on bg | 7.29 3.71 6.56 3.69 3.99 4.75 10.23 12.22 | 5.31 to 7.61 |
-| `pair-long` | dark | `#473d51` | 1.55 on bg | 6.09 3.10 5.48 3.08 3.34 3.97 8.56 10.22 | 4.83 to 6.37 |
-| `pair-rl` | dark | `#1e3c26` | 1.31 on bg | 7.24 3.68 6.51 3.66 3.97 4.72 10.17 12.14 | 5.20 to 7.61 |
-| `pair-ll` | dark | `#1f3845` | 1.29 on bg | 7.32 3.73 6.59 3.70 4.01 4.77 10.28 12.28 | 5.28 to 7.64 |
-| `pair-rr` | dark | `#453a66` | 1.55 on bg | 6.11 3.11 5.50 3.09 3.34 3.98 8.58 10.24 | 4.92 to 6.40 |
-| `pair-other` | dark | `#3f432b` | 1.55 on bg | 6.11 3.11 5.50 3.09 3.35 3.98 8.58 10.25 | 4.76 to 6.50 |
+The letter of a base tile follows ruling C29, which replaces C22 for the letter color. A tile at full opacity draws its 9 px letter in `bg`. A tile below full opacity is mixed over the body of its read, per sRGB channel. Its letter takes the one of `ink` and `bg` with the higher contrast against that mix, and it draws only when that contrast is 4.5:1 or more. Otherwise the tile draws no letter: its color still gives the base, and the detail panel names it. `letter` in `src/browser/draw/alignment.ts` measures this at draw time from the colors in use, so a host theme gets its own result. A token that is not a 3 or 6 digit hex color cannot be measured, and a tile below full opacity then draws no letter.
+
+The sixth column is the ink letter on a tile at 30%, the strength of a single-read tile. Ink is the better color there on every body, at 4.81:1 or more in light and 4.76:1 or more in dark, and at the 10% floor of quality shading it reads 7.02:1 or more. Every single-read tile keeps its letter. The last column is a shared tile at its quality floor of 60%: for each base the letter color (`ink`, `bg` or `none`) and the higher of the 2 ratios, cut to 2 decimals. At that floor 32 of the 100 cells in light and 50 of the 100 in dark draw a letter. In light, C and N draw none on any body. In dark, N draws one only on `bg`. A shared tile with base quality 20 or more is at full opacity and always has its letter.
+
+| Body | Theme | Color | Body against background | A, C, G, T, N, insertion, deletion, mismatch on the body | Ink letter on a 30% tile over the body | Letter on a 60% tile over the body |
+|---|---|---|---|---|---|---|
+| `read-fwd` | light | `#e6ebf2` | 1.20 on bg | 3.84 7.39 4.07 7.16 6.84 6.87 10.58 14.67 | 5.85 to 7.29 | A ink 4.84, C none 3.73, G ink 4.71, T none 4.26, N none 3.82 |
+| `read-rev` | light | `#efe9e3` | 1.20 on bg | 3.82 7.35 4.05 7.12 6.80 6.83 10.52 14.59 | 5.83 to 7.26 | A ink 4.80, C none 3.77, G ink 4.71, T none 4.23, N none 3.79 |
+| `strand-fwd` | light | `#d0ddf5` | 1.37 on bg | 3.36 6.47 3.56 6.27 5.99 6.01 9.26 12.84 | 5.19 to 6.56 | A ink 4.58, C none 4.01, G none 4.35, T bg 4.65, N none 3.58 |
+| `strand-rev` | light | `#e3d1ba` | 1.49 on bg | 3.09 5.95 3.27 5.76 5.50 5.52 8.51 11.79 | 4.89 to 6.10 | A none 4.30, C none 4.30, G none 4.27, T bg 4.68, N none 3.74 |
+| `pair-short` | light | `#c7d4f5` | 1.48 on bg | 3.10 5.97 3.29 5.78 5.53 5.55 8.55 11.85 | 4.81 to 6.18 | A none 4.38, C none 4.15, G none 4.18, T bg 4.83, N none 3.72 |
+| `pair-long` | light | `#eddbe3` | 1.33 on bg | 3.47 6.68 3.68 6.47 6.18 6.20 9.56 13.25 | 5.40 to 6.69 | A ink 4.57, C none 3.99, G ink 4.51, T none 4.40, N none 3.61 |
+| `pair-rl` | light | `#cad9bf` | 1.48 on bg | 3.11 5.99 3.29 5.79 5.54 5.56 8.56 11.87 | 4.84 to 6.16 | A none 4.38, C none 4.23, G none 4.22, T bg 4.83, N none 3.72 |
+| `pair-ll` | light | `#c8d6db` | 1.49 on bg | 3.09 5.95 3.27 5.76 5.50 5.52 8.51 11.79 | 4.82 to 6.14 | A none 4.37, C none 4.23, G none 4.21, T bg 4.85, N none 3.72 |
+| `pair-rr` | light | `#e9defd` | 1.29 on bg | 3.58 6.89 3.79 6.67 6.37 6.40 9.85 13.66 | 5.51 to 6.87 | A ink 4.65, C none 3.86, G ink 4.55, T none 4.37, N none 3.67 |
+| `pair-other` | light | `#f2e0c2` | 1.29 on bg | 3.55 6.84 3.76 6.62 6.33 6.35 9.79 13.57 | 5.52 to 6.83 | A ink 4.62, C none 3.99, G ink 4.59, T none 4.34, N none 3.66 |
+| `tag-1` | light | `#bfe6ff` | 1.31 on bg | 3.50 6.74 3.71 6.53 6.24 6.26 9.64 13.37 | 5.29 to 6.86 | A ink 4.69, C none 3.89, G none 4.40, T bg 4.64, N none 3.62 |
+| `tag-2` | light | `#ffd3bb` | 1.37 on bg | 3.35 6.45 3.55 6.24 5.97 5.99 9.22 12.79 | 5.34 to 6.55 | A none 4.42, C none 4.14, G none 4.47, T none 4.40, N none 3.61 |
+| `tag-3` | light | `#c1efc9` | 1.28 on bg | 3.61 6.94 3.82 6.72 6.42 6.45 9.93 13.77 | 5.40 to 7.02 | A ink 4.79, C none 3.92, G ink 4.52, T bg 4.59, N none 3.69 |
+| `tag-4` | light | `#fdd1f8` | 1.34 on bg | 3.43 6.60 3.63 6.39 6.11 6.13 9.44 13.10 | 5.40 to 6.61 | A none 4.48, C none 4.00, G ink 4.50, T none 4.34, N none 3.58 |
+| `tag-5` | light | `#f0e2ad` | 1.30 on bg | 3.55 6.83 3.76 6.61 6.32 6.34 9.77 13.54 | 5.49 to 6.81 | A ink 4.63, C none 4.02, G ink 4.57, T none 4.39, N none 3.62 |
+| `tag-6` | light | `#aaf0f4` | 1.27 on bg | 3.61 6.95 3.82 6.73 6.43 6.45 9.94 13.79 | 5.35 to 7.08 | A ink 4.81, C none 3.83, G none 4.42, T bg 4.72, N none 3.68 |
+| `tag-7` | light | `#ffcfce` | 1.39 on bg | 3.30 6.36 3.50 6.15 5.88 5.90 9.09 12.61 | 5.27 to 6.46 | A none 4.37, C none 4.12, G none 4.45, T none 4.41, N none 3.62 |
+| `tag-8` | light | `#dcdcff` | 1.34 on bg | 3.45 6.63 3.65 6.42 6.14 6.16 9.49 13.16 | 5.32 to 6.70 | A ink 4.57, C none 3.93, G none 4.43, T bg 4.51, N none 3.59 |
+| `tag-other` | light | `#dfe3e7` | 1.29 on bg | 3.57 6.87 3.78 6.65 6.35 6.38 9.82 13.62 | 5.48 to 6.85 | A ink 4.68, C none 3.88, G ink 4.54, T none 4.44, N none 3.67 |
+| `bg` | light | `#ffffff` | 1.00 on bg | 4.60 8.86 4.87 8.58 8.20 8.22 12.67 17.57 | 6.87 to 8.42 | A ink 5.32, C none 3.76, G ink 5.20, T none 3.81, N none 4.24 |
+| `read-fwd` | dark | `#26303f` | 1.19 on bg | 7.94 4.04 7.14 4.02 4.35 5.17 11.15 13.32 | 5.70 to 7.90 | A bg 4.56, C ink 4.76, G none 4.19, T ink 5.03, N none 4.45 |
+| `read-rev` | dark | `#332d2b` | 1.17 on bg | 8.07 4.11 7.26 4.08 4.42 5.26 11.34 13.54 | 5.88 to 7.75 | A none 4.48, C ink 4.87, G none 4.22, T ink 4.93, N none 4.46 |
+| `strand-fwd` | dark | `#2b3f5e` | 1.49 on bg | 6.34 3.23 5.70 3.21 3.47 4.13 8.90 10.63 | 4.82 to 6.86 | A bg 4.92, C none 4.33, G none 4.47, T ink 4.73, N none 4.08 |
+| `strand-rev` | dark | `#523d33` | 1.57 on bg | 6.04 3.07 5.43 3.05 3.31 3.93 8.48 10.13 | 4.78 to 6.34 | A bg 4.83, C none 4.42, G bg 4.67, T none 4.39, N none 4.02 |
+| `pair-short` | dark | `#213559` | 1.30 on bg | 7.29 3.71 6.56 3.69 3.99 4.75 10.23 12.22 | 5.31 to 7.61 | A bg 4.70, C ink 4.55, G none 4.24, T ink 4.98, N none 4.31 |
+| `pair-long` | dark | `#473d51` | 1.55 on bg | 6.09 3.10 5.48 3.08 3.34 3.97 8.56 10.22 | 4.83 to 6.37 | A bg 4.87, C none 4.33, G bg 4.61, T none 4.47, N none 4.01 |
+| `pair-rl` | dark | `#1e3c26` | 1.31 on bg | 7.24 3.68 6.51 3.66 3.97 4.72 10.17 12.14 | 5.20 to 7.61 | A bg 4.77, C ink 4.61, G none 4.32, T ink 5.02, N none 4.30 |
+| `pair-ll` | dark | `#1f3845` | 1.29 on bg | 7.32 3.73 6.59 3.70 4.01 4.77 10.28 12.28 | 5.28 to 7.64 | A bg 4.72, C ink 4.54, G none 4.25, T ink 5.01, N none 4.31 |
+| `pair-rr` | dark | `#453a66` | 1.55 on bg | 6.11 3.11 5.50 3.09 3.34 3.98 8.58 10.24 | 4.92 to 6.40 | A bg 4.86, C none 4.35, G bg 4.57, T none 4.49, N none 4.02 |
+| `pair-other` | dark | `#3f432b` | 1.55 on bg | 6.11 3.11 5.50 3.09 3.35 3.98 8.58 10.25 | 4.76 to 6.50 | A bg 4.90, C none 4.38, G bg 4.66, T ink 4.51, N none 4.01 |
+| `tag-1` | dark | `#1e3a56` | 1.35 on bg | 6.98 3.55 6.28 3.53 3.82 4.55 9.80 11.70 | 5.14 to 7.49 | A bg 4.80, C none 4.48, G none 4.30, T ink 4.98, N none 4.24 |
+| `tag-2` | dark | `#512d1c` | 1.32 on bg | 7.19 3.66 6.47 3.64 3.94 4.68 10.09 12.06 | 5.38 to 7.39 | A none 4.49, C ink 4.86, G none 4.43, T ink 4.58, N none 4.32 |
+| `tag-3` | dark | `#1f4127` | 1.39 on bg | 6.79 3.46 6.11 3.44 3.72 4.43 9.54 11.39 | 5.00 to 7.34 | A bg 4.88, C ink 4.50, G none 4.40, T ink 4.92, N none 4.19 |
+| `tag-4` | dark | `#492c47` | 1.31 on bg | 7.22 3.67 6.49 3.65 3.95 4.70 10.14 12.11 | 5.50 to 7.19 | A bg 4.50, C ink 4.71, G none 4.39, T ink 4.62, N none 4.33 |
+| `tag-5` | dark | `#42370d` | 1.35 on bg | 7.02 3.57 6.32 3.55 3.84 4.57 9.86 11.77 | 5.27 to 7.11 | A bg 4.65, C ink 4.74, G none 4.47, T ink 4.66, N none 4.25 |
+| `tag-6` | dark | `#004144` | 1.39 on bg | 6.81 3.46 6.12 3.44 3.73 4.44 9.56 11.42 | 4.95 to 7.90 | A bg 4.91, C none 4.43, G none 4.23, T ink 5.26, N none 4.27 |
+| `tag-7` | dark | `#532a2b` | 1.31 on bg | 7.22 3.67 6.50 3.65 3.96 4.71 10.14 12.11 | 5.43 to 7.39 | A none 4.41, C ink 4.84, G none 4.42, T ink 4.56, N none 4.34 |
+| `tag-8` | dark | `#353356` | 1.33 on bg | 7.12 3.62 6.40 3.60 3.90 4.64 9.99 11.94 | 5.32 to 7.22 | A bg 4.66, C ink 4.54, G none 4.34, T ink 4.78, N none 4.27 |
+| `tag-other` | dark | `#2f3d4e` | 1.43 on bg | 6.60 3.36 5.93 3.34 3.61 4.30 9.26 11.06 | 4.94 to 6.99 | A bg 4.84, C none 4.39, G none 4.44, T ink 4.75, N none 4.14 |
+| `bg` | dark | `#172333` | 1.00 on bg | 9.45 4.81 8.50 4.78 5.18 6.16 13.27 15.85 | 6.51 to 9.13 | A none 4.29, C ink 5.11, G none 3.90, T ink 5.41, N ink 4.80 |
 
 Strand has 2 carriers. Under Color by strand the body tints carry it at every zoom: the "Strand bodies" row below gives their distance, 7.6 in light and 7.7 in dark at the least. In every color mode a read in rows of 4 px and taller draws a 1.5 px cap at its 3' end in `--ak-strand-fwd-edge` or `--ak-strand-rev-edge` (the width of the read if that is narrower), in place of the 5 px point of the first draft. On the quiet bodies the cap is 3.14:1 or more in light and 4.04:1 or more in dark, and on the strand tints 2.54:1 in light, so there the tints are the carrier and the cap repeats them. Under pairs the cap takes the pair color. Depth is carried by the coverage line at 3:1 or more.
 
 ### Base letters in read rows
 
-Read rows are 10 px high (plan default). A mismatch letter in a row is 9 px semibold monospace in the background color on a base tile, at 4.60:1 or more in light and 4.78:1 or more in dark. A tile below full opacity draws its letter in `ink` instead; the exception section gives those ratios. All other text is 11 px or larger.
+Read rows are 10 px high (plan default). A mismatch letter in a row is 9 px semibold monospace in the background color on a base tile, at 4.60:1 or more in light and 4.78:1 or more in dark. A tile below full opacity draws its letter in `ink` or `bg`, the one with the higher contrast on it, and no letter when neither reaches 4.5:1; the exception section gives the rule and the ratios. All other text is 11 px or larger.
 
 ### Color vision
 

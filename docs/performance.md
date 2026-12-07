@@ -105,8 +105,11 @@ Size rows, gzip bytes under Node 22.14 (`browser-worker.js`, `index.js`):
 | after Task 21 | 38,696 | 78,449 |
 | after Task 22 | 38,916 | 79,661 |
 | after the reads fix round (a5085a0) | 38,930 | 80,612 |
+| after the tile letter fix (ruling C29) | 38,930 | 80,955 |
 
 Final rows: `react.js` 81,671, `svelte.js` 81,488, `vue.js` 81,867, `element.js` 82,122, `formats.js` 25,879, `jbrowse.js` 5,337, `cli.js` 25,072 (row 25,600, added now), `genome-browser.global.js` 116,419, `style.css` 5,979. The user caps hold: `browser-worker.js` 38,930 of 41,984 and the five entries at most 82,122 of 94,208. No row needed a raise.
+
+The tile letter fix (ruling C29) adds 343 bytes to `index.js`: the contrast measure of a letter on a base tile. Sizes after it: `react.js` 82,013, `svelte.js` 81,830, `vue.js` 82,210, `element.js` 82,462, `genome-browser.global.js` 116,711; the worker and the other rows keep their size. Three rows rose to the next KiB above their size (R23): `index.js` from 80,896 to 81,920, and `react.js` and `vue.js` from 81,920 to 82,944. The five entries stay at most 82,462 of 94,208.
 
 Aislop (`npm run check:quality`, exit 0): 53 warnings, 0 errors. Accepted by ruling C20: `band()` in `src/browser/draw/util.ts` and `drawSequence` in `src/browser/draw/sequence.ts` take 7 parameters (`complexity/too-many-params`). Added by Tasks 18 to 22: `layoutReads` in `src/browser/data/alignment.ts:132` (too many parameters), `drawAlignment` in `src/browser/draw/alignment.ts:64` (too long and too many parameters), and `ai-slop/hardcoded-url` at the example URLs in `src/browser/config.ts` lines 74, 122 and 123. The other browser-area warnings come from earlier tasks: 3 `too-many-params` in `draw/feature.ts`, `draw/signal.ts` and `draw/variant.ts`, `file-too-large` for `browser.ts`, an unused `LIGHT` import in `browser.ts`, 3 `no-useless-spread` and 3 string-method suggestions.
 

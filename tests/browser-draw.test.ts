@@ -197,7 +197,7 @@ describe('alignment',()=>{
     const {p,r}=one({mm:[[0,10,3]],cov:shG()});
     const t=p.rects.find(q=>q.fill===c.base.G&&q.y===48)!;expect(t).toMatchObject({x:70.5,w:6,h:10,a:1});
     const l=p.texts.find(q=>q.s==='G')!;expect(l.o).toMatchObject({fill:c.bg,align:'center'});expect(l.o.font).toMatch(/^600 9px/);expect(r.legend).toContain('shared');
-    // A tile below alpha 1 has its letter in c.ink (ruling C22).
+    // A 30% G tile over the quiet body has its letter in c.ink: 7.22:1, and bg is far under (ruling C29).
     const q=one({mm:[[0,10,3]]});expect(q.p.rects.find(x=>x.fill===c.base.G)).toMatchObject({x:70.5,w:6,h:10,a:0.3});expect(q.p.texts.find(x=>x.s==='G')!.o.fill).toBe(c.ink);expect(q.r.legend).toContain('single');
   });
   it('draws a mismatch as a tick in c.base[b] from 1 to 7 px per base: shared at least 2 px wide, any other 1 px at 0.3',()=>{

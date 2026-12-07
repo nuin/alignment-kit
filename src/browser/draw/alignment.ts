@@ -1,6 +1,6 @@
 import type {ReadBatch} from '../../formats/bam';
 import {tagText} from '../../formats/tags';
-import type {Colors} from '../colors';
+import {rgb,type Colors} from '../colors';
 import {pairClass} from '../data/pairs';
 import type {AlignmentData,Coverage,GroupKind,ReadGroup,TrackData} from '../data/types';
 import type {Drawn,DrawOpts,Hit,LegendKey,Painter,ViewWindow} from '../painter';
@@ -40,6 +40,17 @@ export function tagKey(d:AlignmentData,tag:string,c:Colors):{label:string;color:
 export const qf=(q:number):number=>q===255?1:Math.min(1,Math.max(0.2,(q-5)/15));
 /** The opacity of a mismatch mark: 1 for a shared one and 0.3 for another; with `on` that times `qf(q)`, to at least 0.6 shared and 0.1 other. */
 export const markAlpha=(sh:boolean,q:number,on:boolean):number=>{const a=sh?1:0.3;return on?Math.max(sh?0.6:0.1,a*qf(q)):a;};
+const lum=(v:number[])=>{const [r,g,b]=v.map(x=>{x/=255;return x<=.03928?x/12.92:((x+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;},LET=new Map<string,string|undefined>();
+/**
+ * The color of the 9 px letter of a base tile in `tile` at opacity `al` over a read body in `body`, or `undefined` for no letter. A tile at 1 has its letter in `c.bg`. Below 1 the tile is mixed over the body per sRGB channel, rounded to 8 bits, and the letter takes the one of `c.ink` and `c.bg` with the higher WCAG contrast against the mix when that reaches 4.5:1. The answer is measured from the given colors, so a themed host gets its own. A color that is not 3 or 6 digit hex cannot be measured and gives no letter.
+ */
+export function letter(tile:string,al:number,body:string,c:{ink:string;bg:string}):string|undefined{
+  if(al===1)return c.bg;
+  const key=[tile,al,body,c.ink,c.bg].join('|');if(LET.has(key))return LET.get(key);
+  const t=rgb(tile),b=rgb(body),i=rgb(c.ink),g=rgb(c.bg);let out:string|undefined;
+  if(t&&b&&i&&g){const l=lum(t.map((x,k)=>Math.round(al*x+(1-al)*b[k]))),r=(v:number[])=>{const y=lum(v);return (Math.max(l,y)+.05)/(Math.min(l,y)+.05);},ri=r(i),rb=r(g);if(Math.max(ri,rb)>=4.5)out=ri>=rb?c.ink:c.bg;}
+  if(LET.size>=512)LET.clear();LET.set(key,out);return out;
+}
 /** The counts of column `j` of a coverage, for the pointer readout. */
 export const countsText=(c:Coverage,j:number):string=>`depth ${c.depth[j]}, A ${c.counts[4*j]}, C ${c.counts[4*j+1]}, G ${c.counts[4*j+2]}, T ${c.counts[4*j+3]}, ins ${c.ins[j]}, del ${c.del[j]}`;
 /** The change a shared column draws and a click picks: a base, then an insertion, then a deletion. `n` is its read count and `of` the reads it is a share of. */
@@ -51,7 +62,7 @@ export function changeAt(cov:Coverage,j:number):{kind:GroupKind;base:number;n:nu
 /**
  * Coverage over reads. Rows are 10 px (12 px pitch), then 4 (5), then 1.
  *
- * Reads draw quiet, in the `read` tints, unless `colorBy` says otherwise, with a cap at the 3' end, 1.5 px or the read's width if narrower, in rows of 4 and 10 px; a read with MAPQ 0 is hollow. A change that `cov.shared` marks draws at full color, at least 2 px wide, over a band the height of the read area, with a 3 px bar in the coverage; any other mark draws 1 px wide at 0.3. From 7 px per base tiles keep their size, and one at 0.3 has its letter in `ink`.
+ * Reads draw quiet, in the `read` tints, unless `colorBy` says otherwise, with a cap at the 3' end, 1.5 px or the read's width if narrower, in rows of 4 and 10 px; a read with MAPQ 0 is hollow. A change that `cov.shared` marks draws at full color, at least 2 px wide, over a band the height of the read area, with a 3 px bar in the coverage; any other mark draws 1 px wide at 0.3. From 7 px per base tiles keep their size. A tile at 1 has its letter in `bg`; a weaker one has the letter `letter` gives against the body of its read (the fill, or `bg` for a hollow or dashed read), and none where neither `ink` nor `bg` reaches 4.5:1.
  *
  * With `colorBy: 'pairs'` a read of a pair class other than quiet has its body in the `pairBody` tint and its cap in the `pair` color. A layout with pairs joins 2 mates by a 1 px line at the middle of the row, and a read with a stub gets 6 px of line from its edge; both are in `lineStrong`, or the `pair` color of the class. The mate of the selected read gets an outline in `accent`.
  *
@@ -109,7 +120,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-rt-6),px=rows*12<=avail?10:rows*5<=avail?4:1,pitch=px===10?12:px===4?5:1,fit=px===1?Math.floor(avail):rows,gap=(pitch-px)/2;
     r.hidden=Math.max(0,rows-fit);
     const y=(row:number)=>rt+row*pitch,show=(k:number)=>L.row[k]>=0&&L.row[k]<fit&&L.row[k]<rows;
-    const tg=o.colorBy==='tag'&&o.colorTag?o.colorTag:undefined,rk=tg?new Map(ranked(d,tg).map((v,i)=>[v,i])):undefined,mq=o.colorBy==='mapq',fp=o.colorBy==='firstOfPair',st=o.colorBy==='strand'||fp,sc=o.softClips===true,qs=o.quality!==false,M=L.mate,S=L.stub;let sel:number[]|undefined,mt:number[]|undefined;
+    const tg=o.colorBy==='tag'&&o.colorTag?o.colorTag:undefined,rk=tg?new Map(ranked(d,tg).map((v,i)=>[v,i])):undefined,mq=o.colorBy==='mapq',fp=o.colorBy==='firstOfPair',st=o.colorBy==='strand'||fp,sc=o.softClips===true,qs=o.quality!==false,M=L.mate,S=L.stub,bod:string[]=[];let sel:number[]|undefined,mt:number[]|undefined;
     // The pair class of each read under Color by insert size and orientation.
     const pc=o.colorBy==='pairs'?Array.from(L.idx,i=>pairClass(b,i,d.tid,o.insert)):undefined;
     // The groups of an allele grouping whose column is in view: a band over the rows of each, 120 px each side of the column.
@@ -129,7 +140,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
       const i=L.idx[k],xa=x(b.start[i]),xb=x(b.end[i]);if(xb<0||xa>W)continue;
       const re=(b.flag[i]&16)!==0,tr=fp&&b.flag[i]&128?!re:re,yy=y(L.row[k]),w=Math.max(xb-xa,1),q=b.mapq[i],box=[xa+0.5,yy+0.5,xa+w-0.5,yy+0.5,xa+w-0.5,yy+px-0.5,xa+0.5,yy+px-0.5];
       if(mq){
-        if(q>=20)p.rect(xa,yy,w,px,c.strand.fwd);
+        if(q>=20)p.rect(xa,yy,w,px,bod[k]=c.strand.fwd);
         else if(px<4)p.rect(xa,yy,w,px,q?c.strand.fwdEdge:c.softclip);
         else p.path(box,q?c.strand.fwdEdge:c.softclip,c.bg,1,1);
       }else{
@@ -140,7 +151,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
         if(q&&rk&&tv===undefined){
           if(px<4)p.rect(xa,yy,w,px,re?c.read.rev:c.read.fwd,0.5);
           else for(const [x1,y1,x2,y2] of [[xa+0.5,yy+0.5,xa+w-0.5,yy+0.5],[xa+0.5,yy+px-0.5,xa+w-0.5,yy+px-0.5],[xa+0.5,yy+0.5,xa+0.5,yy+px-0.5],[xa+w-0.5,yy+0.5,xa+w-0.5,yy+px-0.5]])p.line(x1,y1,x2,y2,c.softclip,1,[2,2]);
-        }else if(q)p.rect(xa,yy,w,px,tv!==undefined?c.tag[rk!.get(tv)??8]??c.tagOther:cl!=='quiet'?c.pairBody[cl]:st?tr?c.strand.rev:c.strand.fwd:re?c.read.rev:c.read.fwd);else if(px<4)p.rect(xa,yy,w,px,c.softclip);else p.path(box,c.softclip,c.bg,1,1);
+        }else if(q)p.rect(xa,yy,w,px,bod[k]=tv!==undefined?c.tag[rk!.get(tv)??8]??c.tagOther:cl!=='quiet'?c.pairBody[cl]:st?tr?c.strand.rev:c.strand.fwd:re?c.read.rev:c.read.fwd);else if(px<4)p.rect(xa,yy,w,px,c.softclip);else p.path(box,c.softclip,c.bg,1,1);
         if(px>=4){const cw=Math.min(1.5,w);p.rect(re?xa:xa+w-cw,yy,cw,px,cl!=='quiet'?c.pair[cl]:tr?c.strand.revEdge:c.strand.fwdEdge);}
         used.add(cl!=='quiet'?`pair-${cl}`:st?tr?'rev':'fwd':re?'quiet-rev':'quiet-fwd');
       }
@@ -157,7 +168,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     for(let j=0;j<L.mm.read.length;j++){
       const k=L.mm.read[j];if(!show(k))continue;const xa=x(L.mm.pos[j]);if(xa+s<0||xa>W)continue;
       const yy=y(L.row[k]),base=L.mm.base[j],col=c.base[BASES[base] as 'A'],sh=base<5&&(shAt(L.mm.pos[j])>>base-1&1)===1,al=markAlpha(sh,L.mm.q[j],qs);used.add(sh?'shared':'single');
-      if(s>=7){p.rect(xa+0.5,yy,s-1,px,col,al);if(px>=10)p.text(BASES[base],xa+s/2,yy+px-1.8,{fill:al===1?c.bg:c.ink,font:`600 9px ${c.mono}`,align:'center'});}
+      if(s>=7){p.rect(xa+0.5,yy,s-1,px,col,al);const lc=px>=10?letter(col,al,bod[k]??c.bg,c):undefined;if(lc)p.text(BASES[base],xa+s/2,yy+px-1.8,{fill:lc,font:`600 9px ${c.mono}`,align:'center'});}
       else if(s>=1){if(sh)p.rect(xa,yy,Math.max(s,2),px,col,al);else p.rect(xa,yy,1,px,col,al);}
       else{const key=L.row[k]*65536+Math.min(65535,Math.max(0,Math.floor(xa))),k2=key*2+(sh?1:0),q0=cq.get(k2);cells.set(key,(cells.get(key)??0)|1<<base+(sh?8:0));if(q0===undefined||qf(L.mm.q[j])<qf(q0))cq.set(k2,L.mm.q[j]);}
     }

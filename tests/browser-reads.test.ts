@@ -5,11 +5,11 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
 import {BamFile,type ReadBatch} from '../src/formats/bam';
 import {budget} from '../src/formats/limits';
-import {LIGHT as c} from '../src/browser/colors';
+import {LIGHT as c,type Colors} from '../src/browser/colors';
 import {ALLOWED,checkConfig,resolveTrack} from '../src/browser/config';
 import {coverage,downsample,gather,keepReads,layoutReads,shared,subset} from '../src/browser/data/alignment';
 import type {AlignmentData,Coverage,ReadGroup} from '../src/browser/data/types';
-import {countsText,groupLabel,markAlpha,qf} from '../src/browser/draw/alignment';
+import {countsText,groupLabel,letter,markAlpha,qf} from '../src/browser/draw/alignment';
 import {TrackHost} from '../src/browser/host';
 import type {FetchJob} from '../src/browser/host-util';
 import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
@@ -617,11 +617,51 @@ describe('reads: base quality',()=>{
     expect(row(draw(d,v2).p,c.base.T).map(q=>[q.x,q.w,q.a])).toEqual([[20,2,0.6],[40,1,0.1]]);
     expect(row(draw(d,v2,100,{quality:false}).p,c.base.T).map(q=>[q.x,q.w,q.a])).toEqual([[20,2,1],[40,1,0.3]]);
   });
-  it('at 7 px per base the tile alpha follows markAlpha and the letter keeps full ink',()=>{
+  it('at 7 px per base the tile alpha follows markAlpha; the 0.6 T on the quiet body has no letter, 0.1 and 0.3 are ink and 0.8 is bg (ruling C29)',()=>{
     const {p}=draw(aln(one,{mm:[[0,10,4,2],[0,20,4,2],[0,30,4,17],[0,40,4]],sh:{10:8,30:8}}),v7),a=row(p,c.base.T).map(q=>q.a!);
     expect(a.map(x=>+x.toFixed(6))).toEqual([0.6,0.1,0.8,0.3]);
-    expect(p.texts.filter(q=>q.s==='T').map(q=>q.o.fill)).toEqual([c.ink,c.ink,c.ink,c.ink]);
+    expect(p.texts.filter(q=>q.s==='T').map(q=>[q.x,q.o.fill])).toEqual([[143.5,c.ink],[213.5,c.bg],[283.5,c.ink]]);
     const full=draw(aln(one,{mm:[[0,10,4,255]],sh:{10:8}}),v7).p;expect(full.texts.find(q=>q.s==='T')!.o.fill).toBe(c.bg);
+  });
+  // Ruling C29: the letter of a tile below alpha 1 is the better of ink and bg against the tile over the read body, and only at 4.5:1 or more.
+  const hex=(n:string)=>[...readFileSync('src/browser/style.css','utf8').matchAll(new RegExp('--ak-'+n+':(#[0-9a-f]{3,6})\\b','g'))][1][1];
+  const dark=():Colors=>({...c,ink:hex('ink'),bg:hex('bg'),base:{A:hex('base-a'),C:hex('base-c'),G:hex('base-g'),T:hex('base-t'),N:hex('base-n')},read:{fwd:hex('read-fwd'),rev:hex('read-rev')},strand:{...c.strand,fwd:hex('strand-fwd'),rev:hex('strand-rev')}});
+  const lets=(d:AlignmentData,o:TrackConfig={},k:Colors=c)=>{const p=new Rec();drawTrack(p,d,v7,100,o,k);return p.texts.filter(q=>/^600 9px/.test(q.o.font??'')).map(q=>[q.s,q.x,q.o.fill]);};
+  it('C29 light: a 60% shared C tile over read-fwd draws no letter, a 30% tile an ink letter and an alpha 1 tile a bg letter',()=>{
+    const d=aln(one,{mm:[[0,10,2,2],[0,20,2],[0,30,2,255]],sh:{10:2,30:2}});
+    expect(row(draw(d,v7).p,c.base.C).map(q=>q.a)).toEqual([0.6,0.3,1]);
+    expect(lets(d)).toEqual([['C',143.5,c.ink],['C',213.5,c.bg]]);
+    // No base but A and G has a letter at the 60% floor on the quiet forward body.
+    expect(lets(aln(one,{mm:[[0,10,1,2],[0,20,2,2],[0,30,3,2],[0,40,4,2]],sh:{10:1,20:2,30:4,40:8}}))).toEqual([['A',73.5,c.ink],['G',213.5,c.ink]]);
+  });
+  it('C29: the body under the tile decides, read by read, and bg is taken when it is the better color',()=>{
+    // Color by strand: a 60% A is 4.58:1 in ink on strand-fwd and 4.31:1 at best on strand-rev; a 60% T is 4.66:1 in bg on strand-fwd.
+    const d=aln([{s:0,e:50,row:0},{s:0,e:50,f:16,row:1}],{mm:[[0,10,1,2],[1,10,1,2],[0,20,4,2],[1,30,4,2]],sh:{10:1,20:8,30:8}});
+    expect(lets(d,{colorBy:'strand'})).toEqual([['A',73.5,c.ink],['T',143.5,c.bg],['T',213.5,c.bg]]);
+    // The same marks on the quiet bodies: A is ink on both, and T has no letter.
+    expect(lets(d)).toEqual([['A',73.5,c.ink],['A',73.5,c.ink]]);
+    // A hollow MAPQ 0 read has the background under its tiles: a 60% T is 3.81:1 at best there and a 60% A 5.33:1 in ink.
+    expect(lets(aln([{s:0,e:50,q:0}],{mm:[[0,10,4,2],[0,20,1,2]],sh:{10:8,20:1}}))).toEqual([['A',143.5,c.ink]]);
+    expect(lets(aln([{s:0,e:50,q:0}],{mm:[[0,10,5]]}))).toEqual([['N',73.5,c.ink]]);
+  });
+  it('C29 dark: a 60% shared G tile over read-fwd draws no letter, a 60% A a bg letter, a 30% G an ink letter and an alpha 1 G a bg letter',()=>{
+    const k=dark();expect([k.bg,k.ink,k.base.G,k.read.fwd]).toEqual(['#172333','#e3ecf5','#fbaf29','#26303f']);
+    expect(lets(aln(one,{mm:[[0,10,3,2],[0,20,1,2],[0,30,3],[0,40,3,255]],sh:{10:4,20:1,40:4}}),{},k)).toEqual([['A',143.5,k.bg],['G',213.5,k.ink],['G',283.5,k.bg]]);
+  });
+  it('letter: measured from the given colors, bg at alpha 1, and no letter for a color that is not hex',()=>{
+    const k={ink:'#000',bg:'#fff'};
+    expect(letter('#777',1,'#fff',k)).toBe('#fff');expect(letter('rgb(1 2 3)',1,'#fff',k)).toBe('#fff');
+    // #000 at 50% over #fff is #808080: 5.32:1 for black, 3.95:1 for white.
+    expect(letter('#000',0.5,'#fff',k)).toBe('#000');expect(letter('#000',0.5,'#fff',k)).toBe('#000');
+    // #000 at 80% over #fff is #333333: 12.63:1 for white.
+    expect(letter('#000',0.8,'#ffffff',k)).toBe('#fff');
+    // #000 at 55% over #fff is #737373: 4.43:1 for black and 4.74:1 for white.
+    expect(letter('#000',0.55,'#fff',k)).toBe('#fff');
+    // A themed host: #808080 is 3.20:1 against #333 and 2.88:1 against #ddd, so the same tile has no letter there.
+    expect(letter('#000',0.5,'#fff',{ink:'#333',bg:'#ddd'})).toBeUndefined();expect(letter('#000',0.5,'#fff',{ink:'#333',bg:'#ddd'})).toBeUndefined();
+    for(const [t,b,i,g] of [['rgb(0 0 0)','#fff','#000','#fff'],['#000','color-mix(in srgb,#000 25%,#fff)','#000','#fff'],['#000','#fff','black','#fff'],['#000','#fff','#000','white']])expect(letter(t,0.3,b,{ink:i,bg:g}),t+b+i+g).toBeUndefined();
+    // Past 512 answers the cache starts again and gives the same answers.
+    for(let j=0;j<600;j++)letter('#000',0.3+j/1e4,'#fff',k);expect(letter('#000',0.5,'#fff',k)).toBe('#000');
   });
   it('insertion and deletion marks keep their alpha with any quality',()=>{
     const d=aln(one,{ins:{read:[0,0],pos:[10,20],len:[3,1]},del:{read:[0],pos:[30],len:[2]},mm:[[0,50,4,2]],sh:{10:16}});

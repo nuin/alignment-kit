@@ -4,6 +4,7 @@ import {checkConfig} from '../src/browser/config';
 import {OPTS as CHECK} from '../src/browser-cli/check';
 import {OPTS as IMPORT} from '../src/browser-cli/import';
 import {OPTS as PREP} from '../src/browser-cli/prep';
+import {letter} from '../src/browser/draw/alignment';
 const read=(p:string)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 describe('genome browser docs',()=>{
   const ref=read('docs/reference/genome-browser.md');
@@ -145,23 +146,45 @@ describe('genome browser release 2a docs',()=>{
     for(const t of ['10 controls','the More menu holds 5 items','245 to 299 px','a single position highlights 100 bp','touch cannot add a highlight','| `--ak-codon-start` |','| `--ak-codon-stop` |','| `--ak-read-fwd` |','| `--ak-read-rev` |','| `--ak-pair-short` |','| `--ak-pair-other` |','| `--ak-tag-1` |','| `--ak-tag-8` |','role=combobox','Shift+drag','`h` now means highlight','`"highlights"`','Read filters and tag values','Sample columns of VCF files','First-of-pair strand','Allele at a position','Shade by base quality','Show junctions','shared change','single-read change','read:{fwd:string;rev:string}','pairBody:Record','tag:string[]','1.5 px cap','`g` on a focused alignment track'])expect(u,t).toContain(t);
     expect(u).not.toContain('a 5 px point at 10 px rows');
   });
-  it('gives the measured ratio of every mark on each quiet body',()=>{
+  it('gives the measured ratio of every mark on each of the 20 bodies, and the letter of a 60% tile by ruling C29',()=>{
     const css=read('src/browser/style.css'),get=(n:string,dark:boolean)=>{const m=[...css.matchAll(new RegExp('--ak-'+n+':(#[0-9a-f]{3,6})\\b','g'))],v=m[dark?1:0][1];return v.length===4?'#'+[...v.slice(1)].map(c=>c+c).join(''):v;};
     const rgb=(h:string)=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),lum=(h:string)=>{const [r,g,b]=rgb(h).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;};
-    const ratio=(a:string,b:string)=>{const x=lum(a),y=lum(b);return ((Math.max(x,y)+.05)/(Math.min(x,y)+.05)).toFixed(2);};
+    const num=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);},ratio=(a:string,b:string)=>num(a,b).toFixed(2);
     const mix=(a:string,b:string,t:number)=>'#'+rgb(a).map((v,i)=>Math.round(t*v+(1-t)*rgb(b)[i]).toString(16).padStart(2,'0')).join('');
-    const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
+    const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md'),B=['a','c','g','t','n'],sum:string[]=[];
     for(const dark of [false,true]){
-      const bg=get('bg',dark),ink=get('ink',dark),bodies:Record<string,string>={'read-fwd':get('read-fwd',dark),'read-rev':get('read-rev',dark)};
-      for(const k of ['short','long','rl','ll','rr','other'])bodies['pair-'+k]=mix(get('pair-'+k,dark),bg,.25);
+      const bg=get('bg',dark),ink=get('ink',dark),k={ink,bg},th=dark?'dark':'light',bodies:Record<string,string>={'read-fwd':get('read-fwd',dark),'read-rev':get('read-rev',dark),'strand-fwd':get('strand-fwd',dark),'strand-rev':get('strand-rev',dark)};
+      for(const p of ['short','long','rl','ll','rr','other'])bodies['pair-'+p]=mix(get('pair-'+p,dark),bg,.25);
+      for(let i=1;i<=8;i++)bodies['tag-'+i]=get('tag-'+i,dark);bodies['tag-other']=mix(get('coverage',dark),bg,.25);bodies.bg=bg;
+      expect(Object.keys(bodies)).toHaveLength(20);
+      let drawn=0,lo30=99,lo10=99,tag=99,at='';const none:Record<string,number>={},some:Record<string,string[]>={};
       for(const [n,b] of Object.entries(bodies)){
-        const marks=[...['a','c','g','t','n'].map(x=>get('base-'+x,dark)),get('insertion',dark),get('deletion',dark),get('mismatch',dark)].map(m=>ratio(m,b)).join(' ');
-        const L=['a','c','g','t','n'].map(x=>+ratio(ink,mix(get('base-'+x,dark),b,.3)));
-        const row=u.split('\n').find(l=>l.startsWith(`| \`${n}\` | ${dark?'dark':'light'} |`));expect(row,`${n} ${dark}`).toBeTruthy();
-        expect(row,`${n} ${dark}`).toContain(marks);expect(row,`${n} ${dark}`).toContain(`${Math.min(...L).toFixed(2)} to ${Math.max(...L).toFixed(2)}`);
-        expect(row).toContain(ratio(b,bg));
+        const id=`${n} ${th}`,base=B.map(x=>get('base-'+x,dark)),marks=[...base,get('insertion',dark),get('deletion',dark),get('mismatch',dark)].map(m=>ratio(m,b)).join(' ');
+        const L=base.map(t=>num(ink,mix(t,b,.3)));
+        const row=u.split('\n').find(l=>l.startsWith(`| \`${n}\` | ${th} | \`${b}\` |`));expect(row,id).toBeTruthy();
+        expect(row,id).toContain(`| ${marks} |`);expect(row,id).toContain(`| ${Math.min(...L).toFixed(2)} to ${Math.max(...L).toFixed(2)} |`);
+        expect(row,id).toContain(`| ${ratio(b,bg)} on bg |`);
+        // The 60% cell: the better of ink and bg against the tile over the body, cut to 2 decimals, and the color `letter` of the source picks.
+        const cell=base.map((t,j)=>{
+          const m=mix(t,b,.6),ri=num(ink,m),rb=num(bg,m),best=Math.max(ri,rb),w=best>=4.5?ri>=rb?'ink':'bg':'none',got=letter(t,.6,b,k);
+          expect(got===ink?'ink':got===bg?'bg':'none',id+B[j]).toBe(w);if(w==='none')none[B[j]]=(none[B[j]]??0)+1;else{drawn++;(some[B[j]]??=[]).push(n);}
+          return `${B[j].toUpperCase()} ${w} ${(Math.floor(best*100)/100).toFixed(2)}`;
+        }).join(', ');
+        expect(row,id).toMatch(new RegExp(` \\| ${cell} \\|$`));
+        // At 30% and at 10% the source picks ink, and a full tile has its letter in bg.
+        for(const t of base){expect(letter(t,.3,b,k),id).toBe(ink);expect(letter(t,.1,b,k),id).toBe(ink);expect(letter(t,1,b,k),id).toBe(bg);lo30=Math.min(lo30,num(ink,mix(t,b,.3)));lo10=Math.min(lo10,num(ink,mix(t,b,.1)));}
+        if(/^tag-\d/.test(n))base.forEach((t,j)=>{const r=num(t,b);if(r<tag){tag=r;at=`base ${B[j].toUpperCase()} on \`${n}\` at ${r.toFixed(2)}:1 in ${th}`;}});
       }
+      expect(u.split('\n').filter(l=>new RegExp('^\\| `tag-[1-8]` \\| '+th+' \\|').test(l)),th).toHaveLength(8);
+      expect(u,th).toContain(at);expect(u,th).toContain(`${drawn} of the 100${dark?'':' cells'} in ${th}`);expect(u,th).toContain(`${(Math.floor(lo30*100)/100).toFixed(2)}:1 or more in ${th}`);
+      sum.push(lo10.toFixed(2),B.filter(x=>none[x]===20).join(''),Object.entries(some).filter(([,v])=>v.length===1).map(([x,v])=>x+' '+v[0]).join(''));
     }
+    // Light: C and N never draw at the 60% floor. Dark: N draws on one body, `bg`.
+    expect(sum[1]).toBe('cn');expect(u).toContain('In light, C and N draw none on any body.');expect(sum[5]).toBe('n bg');expect(u).toContain('In dark, N draws one only on `bg`.');
+    expect(u).toContain(`at the 10% floor of quality shading it reads ${Math.min(+sum[0],+sum[3]).toFixed(2)}:1 or more`);
+    expect(u).not.toContain('That case is open');expect(u).not.toContain('ruling C22: a tile below full opacity draws its letter in ink');
+    for(const t of ['ruling C29, which replaces C22 for the letter color','it draws only when that contrast is 4.5:1 or more','Otherwise the tile draws no letter','A token that is not a 3 or 6 digit hex color cannot be measured','no letter when neither reaches 4.5:1'])expect(u,t).toContain(t);
+    expect(ref).toContain('draws no letter when neither reaches 4.5:1');expect(ref).not.toContain('a tile below full opacity draws its letter in ink');
   });
   it('follows the writing rules in the 2a docs',()=>{
     for(const [n,t] of [['cli',cli],['reference',ref],['ui',read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md')]])expect(t.match(BAN),n).toBeNull();
