@@ -38,6 +38,25 @@ describe('browser fixtures',()=>{
       expect(readdirSync(join(fx,'jbrowse')).sort()).toEqual(['baseuri.json','full.json','session.json','shorthand.json','skips.json','suffix.json','two-assemblies.json']);
     }finally{rmSync(t,{recursive:true,force:true})}
   },60000);
+  it('regenerates the reads inputs',()=>{
+    const t=mkdtempSync(join(tmpdir(),'bf-reads-')),d=join(fx,'reads');
+    try{
+      execFileSync('node',['scripts/browser-fixtures.mjs',t,'--reads',join(fx,'ref.fa')],{stdio:'pipe'});
+      expect(readdirSync(t).sort()).toEqual(['expected','reads.sam']);
+      expect(readdirSync(join(t,'expected'))).toEqual(['planted.json']);
+      expect(readFileSync(join(t,'expected/planted.json')).equals(readFileSync(join(d,'expected/planted.json')))).toBe(true);
+      const[h,f]=readFileSync(join(d,'expected/sam.sha256'),'utf8').trim().split(/\s+/);
+      expect(f).toBe('reads.sam');
+      expect(createHash('sha256').update(readFileSync(join(t,f))).digest('hex')).toBe(h);
+      expect(readdirSync(d).sort()).toEqual(['expected','reads.bam','reads.bam.bai']);
+      expect(readdirSync(join(d,'expected')).sort()).toEqual(['depth-del.txt','depth-ins.txt','depth-snv.txt','planted.json','sam.sha256']);
+      expect(walk(d).reduce((a,x)=>a+statSync(x).size,0)).toBeLessThan(400*1024);
+      const p=JSON.parse(readFileSync(join(d,'expected/planted.json'),'utf8'));
+      expect(p.seed).toBe(20261207);
+      expect(p.junctions.map((j:{count:number})=>j.count)).toEqual([41,12,5]);
+      expect(p.zfzb.reads).toHaveLength(20);expect(p.qualStar.reads).toHaveLength(5);
+    }finally{rmSync(t,{recursive:true,force:true})}
+  },60000);
   it('compares gzip fixtures by member count and content, plain files by bytes',()=>{
     const p=Buffer.from('a\tb\n'.repeat(500)),one=gzipSync(p,{level:9}),two=Buffer.concat([gzipSync(p.subarray(0,10)),gzipSync(p.subarray(10))]),other=gzipSync(p,{level:1});
     expect(members(one)).toBe(1);expect(members(two)).toBe(2);expect(members(Buffer.concat([two,one]))).toBe(3);

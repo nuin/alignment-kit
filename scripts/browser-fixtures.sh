@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
-# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a] <outdir>
+# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a|reads] <outdir>
 # Needs node, samtools, bcftools, bgzip, tabix and the UCSC tools faToTwoBit, twoBitToFa, bedGraphToBigWig, bigWigToBedGraph, bedToBigBed, bigBedToBed.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" LC_ALL=C
-mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a] <outdir>}
-need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"
+mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads] <outdir>}
+need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"; [ "$mode" = reads ] && need="node samtools"
 for t in $need; do command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 1; }; done
 root=$(cd "$(dirname "$0")/.." && pwd); flag=; [ "$mode" = test ] || flag=--$mode
 mkdir -p "$out"; out=$(cd "$out" && pwd)
+if [ "$mode" = reads ]; then
+  # reads fixture: the generator reads the test reference; BAM without @PG, sorted, BAI; depth tables for the 3 planted sites
+  node "$root/scripts/browser-fixtures.mjs" "$out" --reads "$root/tests/fixtures/browser/ref.fa"
+  cd "$out"
+  samtools view --no-PG -b -o reads.unsorted.bam reads.sam; samtools sort --no-PG -o reads.bam reads.unsorted.bam; rm reads.unsorted.bam
+  samtools index reads.bam
+  shasum -a 256 reads.sam > expected/sam.sha256
+  samtools depth -a -g SECONDARY -r chr1:2951-3050 reads.bam > expected/depth-snv.txt
+  samtools depth -a -g SECONDARY -r chr1:5951-6050 reads.bam > expected/depth-ins.txt
+  samtools depth -a -g SECONDARY -r chr1:8951-9064 reads.bam > expected/depth-del.txt
+  rm reads.sam
+  exit 0
+fi
 node "$root/scripts/browser-fixtures.mjs" "$out" $flag
 cd "$out"
 if [ "$mode" = r2a ]; then
