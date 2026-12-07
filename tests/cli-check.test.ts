@@ -43,6 +43,7 @@ beforeAll(async()=>{
   add('/enc.bed.gz',BG,{h:{'Content-Encoding':'gzip'}},['.tbi']);
   add('/pgz.bed.gz',GZ,{},['.tbi']);add('/pgzbig.bed.gz',GZ,{total:MB70},['.tbi']);add('/n.bam',GZ,{},['.bai']);
   add('/pre.bed.gz',BG,{pre:403},['.tbi']);
+  add('/hidx.bed.gz',BG);for(const x of ['.tbi','.csi'])R.set('/hidx.bed.gz'+x,file(BG,{cors:{'Access-Control-Allow-Origin':'*'}}));
   add('/noidx.bed.gz',BG);add('/noidxbig.bed.gz',BG,{total:MB70});
   add('/g.fa',TXT);add('/names.tsv.bgz',BG);add('/p.bed',TXT);add('/tiny.bed.gz',new Uint8Array(1000).fill(1),{},[]);
   add('/thing.xyz',TXT);add('/a.bw',Uint8Array.of(0x26,0xfc,0x8f,0x88,0,0,0,0));add('/a.bb',Uint8Array.of(0xeb,0xf2,0x89,0x87,0,0));add('/a.2bit',Uint8Array.of(0x43,0x27,0x41,0x1a,0,0));
@@ -101,6 +102,11 @@ describe('check',()=>{
   it('a missing index warns up to 64 MiB and fails above, with the tabix command',async()=>{
     let c=row(await one('/noidx.bed.gz'),'index');expect(c.status).toBe('warn');
     c=row(await one('/noidxbig.bed.gz'),'index');expect(c.status).toBe('fail');expect(c.fix).toContain('tabix -p bed');
+  });
+  it('an index that exists but hides Content-Range gives the header fix, not the tabix command',async()=>{
+    let c=row(await one('/hidx.bed.gz'),'index');expect(c.status).toBe('warn');expect(c.detail).toContain('Access-Control-Expose-Headers does not list Content-Range');
+    expect(c.fix).toContain('Access-Control-Expose-Headers: Content-Range, Content-Length');expect(c.fix).not.toContain('tabix');
+    c=row(await one('/noidx.bed.gz'),'index');expect(c.fix).toContain('tabix -p bed');
   });
   it('a missing .fai and a names file without .idx fail',async()=>{
     let c=row(await one('/g.fa'),'index');expect(c.status).toBe('fail');expect(c.fix).toContain('samtools faidx');

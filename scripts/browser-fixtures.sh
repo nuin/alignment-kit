@@ -94,6 +94,7 @@ fi
 # demo: keep what the demo page opens. Vite serves .gz with Content-Encoding, which breaks BGZF, so the bgzip files are renamed .bgz.
 # prep --bgz writes genes and variants with their indexes and the gene-name index; Sample B is the reads generator run on the demo reference
 if [ "$mode" = demo ]; then
+  (cd "$root" && npm run build:packages > /dev/null)
   d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
   node "$root/packages/genome-browser/bin/genome-browser.mjs" prep --bgz --force -o "$d/prep" genes.gff3 variants.vcf > /dev/null
   node "$root/scripts/browser-fixtures.mjs" "$d/reads" --reads "$out/ref.fa"

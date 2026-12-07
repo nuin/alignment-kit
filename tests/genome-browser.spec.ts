@@ -198,6 +198,15 @@ test.describe('release 2a in the demo',()=>{
     await expect(list).toBeHidden();
     expect((await locus(page)).contig).toMatch(/^chr[12]$/);
   });
+  test('clicking an option row of the typeahead goes to it and hides the list',async({page})=>{
+    await open(page);
+    const f=page.getByLabel('Locus or feature name'),v0=await locus(page);
+    await f.click();await f.fill('GENE1');
+    const list=page.getByRole('listbox',{name:'Names'});await expect(list).toBeVisible();
+    await list.getByRole('option').first().click();
+    await expect.poll(async()=>(await locus(page)).start).not.toBe(v0.start);
+    await expect(list).toBeHidden();
+  });
 
   test('a Shift-drag on the ruler adds a band that stays through a pan and shows in the address',async({page})=>{
     await open(page);

@@ -88,7 +88,7 @@ The release 1 gates in the table above were met again in the same run: 100x deco
 
 Method and limits:
 
-- The generator writes one `Name=GENE<n>` per line on 20 contigs in shuffled order, so the index holds 1,000,000 names. An `ID` attribute beside `Name` gives 3 names per gene and about 3,000,000 index lines; a first exact search then fetched 207 KB because its block crossed a 64 KiB page, which is over 200 KB. The worst case for the 1,000,000-name index is the 25 KB index plus 2 pages, 153 KB.
+- The generator writes one `Name=GENE<n>` per line on 20 contigs in shuffled order, so the index holds 1,000,000 names. An `ID` attribute beside `Name` gives 3 names per gene and about 3,000,000 index lines; a first exact search then fetched 207 KB because its block crossed a 64 KiB page, which is over 200 KB. This case is recorded as measured and has no gate; the gate keeps 1,000,000 names with one `Name` per line. The worst case for the 1,000,000-name index is the 25 KB index plus 2 pages, 153 KB.
 - Requests and bytes come from the local server, which sends `cache-control: no-store`; every names scenario runs in a fresh browser context.
 - The prefix search `GE` reads 4 blocks of about 16 KB each in one range, which fits one 64 KiB page. The script counts the blocks from the `.idx` file by the rule in `names.ts` and fails unless the count is 4 and the fetched range covers them. The worst case for 4 blocks is the index plus 3 pages, 217 KB.
 - The sequence track view is the canvas width divided by the pixels per base, rounded down. At 0.5 px per base that is exactly 2 bases per pixel, the limit at which bases still draw.

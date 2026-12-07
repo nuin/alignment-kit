@@ -21,7 +21,7 @@ const FS=fences(guide),h2=[...guide.matchAll(/^## (.+)$/gm)];
 const section=(i:number)=>guide.slice(h2[i].index!,h2[i+1]?.index??guide.length);
 const split=(s:string)=>{const o:string[]=[];let c='',q='';for(const ch of s.trim()){if(q){if(ch===q)q='';else c+=ch;}else if(ch==="'"||ch==='"')q=ch;else if(/\s/.test(ch)){if(c){o.push(c);c='';}}else c+=ch;}if(c)o.push(c);return o;};
 let dir='',srv:http.Server,port=0;
-const norm=(s:string)=>s.replaceAll(dir+'/','./').replaceAll(dir,'.').replace(/\d[\d,]*(?= (?:records?|bytes|names?)\b)/g,'N').replace(/bytes \d+-\d+\/\d+/g,'bytes N').trimEnd();
+const norm=(s:string)=>s.replaceAll(dir,'/home/ana').replace(/\d[\d,]*(?= (?:records?|bytes|names?)\b)/g,'N').replace(/bytes \d+-\d+\/\d+/g,'bytes N').trimEnd();
 const BAD='Access-Control-Expose-Headers';
 // /hg38/ answers as the guide's host settings do; /staging/ is the same files without the expose header.
 const serve=(q:http.IncomingMessage,s:http.ServerResponse)=>{
@@ -56,6 +56,22 @@ describe('genome browser guide',()=>{
   it('names every prep flag',()=>{
     const s=section(2);for(const k of Object.keys(PREP))expect(s,k).toContain('`--'+k);
     expect(s).toContain('`-o`');
+  });
+  it('states the same --header scope as the CLI page, and the fixture demo mode builds first',()=>{
+    const cli=read('docs/reference/genome-browser-cli.md'),row=(t:string)=>t.split('\n').find(l=>l.startsWith('| `--header'))!;
+    for(const r of [row(guide),row(cli)])expect(r).toContain('`--base` and `--config`');
+    const sh=read('scripts/browser-fixtures.sh'),demo=sh.slice(sh.indexOf('if [ "$mode" = demo ]'));
+    expect(demo.indexOf('npm run build:packages')).toBeGreaterThan(-1);
+    expect(demo.indexOf('npm run build:packages')).toBeLessThan(demo.indexOf('genome-browser.mjs'));
+  });
+  it('quotes the benchmark numbers of the results file in the changelog',()=>{
+    const j=JSON.parse(read('docs/genome-browser-benchmark-results.json')),line=read('CHANGELOG.md').split('\n').find(l=>l.includes('Release 2a gates'))!;
+    const g=(n:string)=>j.gates.find((x:{name:string})=>x.name===n).value as number;
+    expect(line).toContain(`(${g('prep 1,000,000-line GFF3 s').toFixed(1)} s,`);
+    expect(line).toContain(`rows ${j.names.typeahead.ms.toFixed(1)} ms`);
+    expect(line).toContain(`p95 ${j.headed.frames6['20pxPerBase'].pan.p95FrameMs.toFixed(1)} and ${j.headed.frames6['0.5pxPerBase'].pan.p95FrameMs.toFixed(1)} ms`);
+    expect(read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md')).toContain('highlight popover named `Highlight`');
+    expect(read('docs/performance.md')).toContain('has no gate');
   });
   it('names every check and import flag',()=>{
     for(const k of Object.keys(CHECK))expect(section(4),k).toContain('`--'+k);

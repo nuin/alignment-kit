@@ -250,8 +250,10 @@ https://data.example.org/staging/genes.gff3.gz
   ok   format    BGZF
   ok   preflight allowed
   warn index     no index found; the browser reads the whole file; tried genes.gff3.gz.tbi: Access-Control-Expose-Headers does not list Content-Range; genes.gff3.gz.csi: answers with status 404
-        Create one next to the file:
-        tabix -p gff 'genes.gff3.gz'
+        Send these headers from the file host:
+        Access-Control-Allow-Origin: *
+        Access-Control-Allow-Headers: Range
+        Access-Control-Expose-Headers: Content-Range, Content-Length
 ```
 
 The `expose` line fails, and the 3 header lines under it are the fix. The `index` line warns for the same reason: `check` asks for `genes.gff3.gz.tbi` with the same rules, and the host hides `Content-Range` from it too. Copy the headers into the host settings and run the command again. The tables in Troubleshooting give the fix for each line.
@@ -265,7 +267,7 @@ genome-browser check out/genes.gff3.gz
 ```text
 origin https://example.com
 
-./out/genes.gff3.gz
+/home/ana/out/genes.gff3.gz
   ok   format    BGZF
   ok   index     genes.gff3.gz.tbi
 ```
@@ -275,7 +277,7 @@ Options of `check`:
 | Option | Meaning |
 |---|---|
 | `--origin <url>` | The origin of the page that loads the files. Default `https://example.com`. A host that allows only listed origins fails with the wrong one |
-| `--header <header>`, `-H` | A request header such as `Authorization: Bearer ...`, repeatable. It goes only to the hosts named on the command line. Values are never printed |
+| `--header <header>`, `-H` | A request header such as `Authorization: Bearer ...`, repeatable. It goes only to the hosts of the URLs named on the command line, `--base` and `--config`. Values are never printed |
 | `--config <file or url>` | Check every URL of a browser config: sequence, names, tracks and their indexes |
 | `--base <url>` | The folder that relative URLs of `--config` resolve against |
 | `--json` | Print the results as JSON: `url` and a `checks` list of `name`, `status`, `detail` and `fix` |

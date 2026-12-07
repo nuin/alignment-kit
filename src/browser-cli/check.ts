@@ -118,17 +118,17 @@ export async function checkUrl(url:string,o:O):Promise<CheckResult>{
   if(f.status==='warn'&&!fm&&!names)return {url,checks};
   const cands=o.index?[o.index]:names?[net?idxUrl(url):url+'.idx']:kind==='plain'||!fm?[]:indexCandidates(E(url),fm).map(D),req2=!!o.index||names||fm==='fasta',big=size!==undefined&&size>MIB64;
   if(!cands.length){checks.push(mk('index','ok','no index file needed'));return {url,checks};}
-  const tried:string[]=[],first:string[]=[];let html:string|undefined;
+  const tried:string[]=[],first:string[]=[];let html:string|undefined,hf:CheckRow|undefined;
   for(const c of cands){
     let why:string|undefined;
-    if(net){const q=await probe(c,o);why=bad(q.rows)?.detail??ixBad(c,names,q.head);}
+    if(net){const q=await probe(c,o),b=bad(q.rows);why=b?.detail??ixBad(c,names,q.head);if(b&&!hf&&!/status 404$/.test(b.detail))hf=b;}
     else why=await open(c,'r').then(async h=>{try{const b=new Uint8Array(CAP),{bytesRead}=await h.read(b,0,CAP,0);return ixBad(c,names,b.subarray(0,bytesRead));}catch(e){return code(e);}finally{await h.close();}},e=>code(e)==='ENOENT'?'no such file':code(e));
     if(why===undefined){if(!req2){checks.push(mk('index','ok',D(leaf(E(c)))));return {url,checks};}tried.push(D(leaf(E(c))));}
     else{first.push(`${D(leaf(E(c)))}: ${why}`);if(why===HTMLWHY&&net&&html===undefined)html=c;}
   }
   if(req2&&!first.length){checks.push(mk('index','ok',tried.join(', ')));return {url,checks};}
   const m=names?html?M.ckIdxHtml(url,html):M.ckIdx(url):M.ckIndex(url,fm,big,req2),row=req2?fail('index',m):(big?fail:warn)('index',m);
-  checks.push({...row,detail:`${m.cause}; tried ${first.join('; ')}`});return {url,checks};
+  checks.push({...row,...hf?.fix?{fix:hf.fix}:{},detail:`${m.cause}; tried ${first.join('; ')}`});return {url,checks};
 }
 const HDR=/^([!#$%&'*+.^_`|~0-9A-Za-z-]+):\s*(.*)$/s;
 const abs=(u:string,base?:string)=>SCHEME.test(u)?(/^https?:\/\//i.test(u)?href(u):u):base?new URL(u,base).href:undefined;
