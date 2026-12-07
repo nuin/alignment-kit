@@ -1,12 +1,12 @@
 import {formatOf} from './config';
 import type {AssemblyConfig,BrowserConfig,Format,TrackConfig,TrackType} from './types';
 export interface Skip{what:string;reason:string}
-const TYPES:Record<string,string>={HicTrack:'Hi-C tracks',GWASTrack:'GWAS tracks',LDTrack:'linkage disequilibrium tracks',MafTrack:'MAF alignment tracks',MultiQuantitativeTrack:'multi-signal tracks',SyntenyTrack:'synteny tracks',GCContentTrack:'GC content tracks'};
+const TYPES:Record<string,string>={HicTrack:'Hi-C tracks',GWASTrack:'GWAS tracks',LDTrack:'linkage disequilibrium tracks',MafTrack:'MAF alignment tracks',MultiQuantitativeTrack:'multi-signal tracks',GCContentTrack:'GC content tracks'};
 const KEEP=(w:string)=>`${w} have no counterpart in the browser; keep this track in JBrowse 2`;
 /** Why a part of a JBrowse 2 config is skipped, one entry per kind. Each reason ends with what the user can do. */
 export const SKIP:Record<string,string>={
   CramAdapter:'CRAM needs the reference sequence to decode and comes in release 3; convert it to BAM with samtools view -b -T ref.fa -o reads.bam reads.cram',
-  LocalPathLocation:'a local path cannot load in a page; upload the file and use its URL',
+  LocalPathLocation:'a local path, a drive letter or a non-http scheme cannot load in a page; upload the file and use its URL',
   BlobLocation:'a browser blob lasts one session; upload the file and use its URL',
   internetAccountId:'the file needs a JBrowse internet account and the browser sends no login; use a public URL or set fetchInit in the browser config',
   ...Object.fromEntries(Object.entries(TYPES).map(([k,v])=>[k,KEEP(v)])),
@@ -15,7 +15,7 @@ export const SKIP:Record<string,string>={
   textSearching:'names are searched through an index file; run genome-browser prep -o out genes.gff3',
   aggregateTextSearchAdapters:'names are searched through an index file; run genome-browser prep -o out genes.gff3',
   cytobands:'the ideogram comes in release 2b; add the cytoband file to the config then',
-  geneticCodes:'translation uses the standard code, NCBI table 1; check codons of other contigs against the code of that contig',
+  geneticCodes:'translation uses the standard code, NCBI table 1; open the contig in JBrowse 2 to read non-standard codons',
   plugins:'the browser has no plugins; load the plugin in JBrowse 2 when you need it',
   connections:'track hubs are not read; add the files of the hub as tracks by URL',
   internetAccounts:'logins are not supported; use public URLs or set fetchInit in the browser config',
@@ -23,7 +23,7 @@ export const SKIP:Record<string,string>={
   category:'the browser has no track folders; name the tracks so that related ones sort together',
   displays:'display settings do not map; set color, height and mode on each track of the browser config',
   displayDefaults:'display settings do not map; set color, height and mode on each track of the browser config',
-  sessionState:'the browser opens at a locus only and drops displayed regions and offsets; set locus in the config',
+  sessionState:'the browser opens at a locus only and drops displayed regions and offsets; set locus in the browser config to open at that region',
   view:'the browser has one linear view; open other view types in JBrowse 2',
   assembly:'the browser shows one assembly; pass --assembly',
   badAssembly:'no assembly has this name or alias, so the first one is used; pass one of the assembly names',
@@ -35,7 +35,7 @@ export const SKIP:Record<string,string>={
   notObject:'is not a JSON object; pass the config.json of JBrowse 2',
   notList:'is not a list; check that it holds an array in the config.json of JBrowse 2'
 };
-const CAP=10000,ABS=/^[a-z][a-z0-9+.-]*:/i;
+const CAP=10000,ABS=/^[a-z][a-z0-9+.-]*:/i,WEB=/^https?:\/\//i;
 type O=Record<string,unknown>;
 const obj=(v:unknown):O|undefined=>v&&typeof v==='object'&&!Array.isArray(v)?v as O:undefined,str=(v:unknown)=>typeof v==='string'&&v?v:undefined;
 const suf=(u:string,s:string)=>{const i=u.search(/[?#]/);return i<0?u+s:u.slice(0,i)+s+u.slice(i);};
@@ -50,9 +50,10 @@ function loc(v:unknown,bu:unknown,x:Ctx):Loc{
     if(o.internetAccountId!==undefined)return {skip:'internetAccountId'};
   }
   if(!s)return undefined;
-  if(ABS.test(s))return {u:s};
+  if(WEB.test(s))return {u:s};
+  if(ABS.test(s))return {skip:'LocalPathLocation'};
   const b=str(o?.baseUri)??str(bu)??x.base;
-  if(b)try{return {u:new URL(s,b).href};}catch{/* stays relative */}
+  if(b)try{const h=new URL(s,b);return /^https?:$/.test(h.protocol)?{u:h.href}:{skip:'LocalPathLocation'};}catch{/* stays relative */}
   x.rel++;return {u:s};
 }
 /** The location slot `key` of an adapter, else its `uri` shorthand. */
@@ -75,11 +76,11 @@ function sequence(a:AssemblyConfig,sa:O,x:Ctx,sk:(w:string,k:string)=>void):void
   const t=SEQ(str(sa.type),str(sa.uri));
   const pick=(k:string)=>{const l=at(sa,k,x);if(l&&'skip' in l){sk('assembly sequence',l.skip);return undefined;}return l?.u;};
   if(t==='IndexedFastaAdapter'||t==='BgzipFastaAdapter'){
-    const u=pick('fastaLocation'),i=sa.faiLocation!==undefined?pick('faiLocation'):u&&suf(u,'.fai'),g=t==='BgzipFastaAdapter'?(sa.gziLocation!==undefined?loc(sa.gziLocation,sa.baseUri,x):u?{u:suf(u,'.gzi')}:undefined):undefined;
-    if(u){const q:TrackConfig={url:u};if(i)q.index=i;if(g&&'u' in g)q.gzi=g.u;a.sequence=q;}
+    const u=pick('fastaLocation'),i=sa.faiLocation!==undefined?pick('faiLocation'):u&&suf(u,'.fai'),g=t==='BgzipFastaAdapter'?(sa.gziLocation!==undefined?pick('gziLocation'):u&&suf(u,'.gzi')):undefined;
+    if(u){const q:TrackConfig={url:u};if(i)q.index=i;if(g)q.gzi=g;a.sequence=q;}
   }else if(t==='TwoBitAdapter'){
-    const u=pick('twoBitLocation'),c=sa.chromSizesLocation!==undefined?loc(sa.chromSizesLocation,sa.baseUri,x):undefined;
-    if(u)a.sequence=u;else if(c&&'u' in c)a.chromSizes=c.u;
+    const u=pick('twoBitLocation'),c=!u&&sa.chromSizesLocation!==undefined?pick('chromSizesLocation'):undefined;
+    if(u)a.sequence=u;else if(c)a.chromSizes=c;
   }else if(t==='ChromSizesAdapter'){const u=pick('chromSizesLocation');if(u)a.chromSizes=u;}
   else if(t)sk('assembly sequence','unknownAdapter');
 }
@@ -121,7 +122,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     const t=obj(v);if(!t){sk(`track ${n+1}`,'notObject');continue;}
     const id=str(t.trackId),w=`track ${id??n+1}`,an=Array.isArray(t.assemblyNames)?t.assemblyNames:undefined;
     if(names.size&&an?.length&&!an.some(a=>names.has(a as string))){sk(w,'otherAssembly');continue;}
-    const ty=str(t.type);if(ty&&TYPES[ty]){sk(`${w} (${ty})`,ty);continue;}
+    const ty=str(t.type);if(ty&&(TYPES[ty]||ty==='SyntenyTrack')){sk(`${w} (${ty})`,ty);continue;}
     const ad=obj(t.adapter);let an2=str(ad?.type),a:O|undefined=ad;
     if(t.adapter!==undefined&&!ad){sk(w,'noAdapter');continue;}
     if(!ad){

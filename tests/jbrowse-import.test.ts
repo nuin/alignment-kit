@@ -38,6 +38,26 @@ describe('assembly rows',()=>{
     expect(r.config.assembly?.aliases).toBeUndefined();expect(r.skipped[0].reason).toBe(SKIP.unknownAdapter);
   });
 });
+describe('skipped locations and schemes',()=>{
+  const sq=(adapter:object)=>fromJBrowseConfig({assemblies:[{name:'x',sequence:{adapter}}]});
+  it('a gziLocation that is a local path is a skipped entry',()=>{
+    const r=sq({type:'BgzipFastaAdapter',fastaLocation:{uri:D+'g.fa.gz'},gziLocation:{localPath:'/a/g.gzi'}});
+    expect(r.config.assembly?.sequence).toEqual({url:D+'g.fa.gz',index:D+'g.fa.gz.fai'});expect(r.skipped).toEqual([{what:'assembly sequence',reason:SKIP.LocalPathLocation}]);
+  });
+  it('a chromSizesLocation that is a local path is a skipped entry',()=>{
+    const r=sq({type:'TwoBitAdapter',chromSizesLocation:{localPath:'/a/x.sizes'}});
+    expect(r.config.assembly).toEqual({name:'x'});expect(r.skipped).toEqual([{what:'assembly sequence',reason:SKIP.LocalPathLocation}]);
+  });
+  it('a drive letter path and a non-http scheme go to the LocalPathLocation skip',()=>{
+    for(const u of ['C:\\x\\a.bw','file:///a.bw','blob:abc','ftp://h/a.bw']){const r=fromJBrowseConfig({tracks:[{trackId:'t',adapter:{type:'BigWigAdapter',bigWigLocation:{uri:u}}}]});expect(r.config.tracks,u).toEqual([]);expect(r.skipped,u).toEqual([{what:'track t (LocalPathLocation)',reason:SKIP.LocalPathLocation}]);}
+  });
+  it('a baseUri with a non-http scheme skips the relative path',()=>{
+    const r=fromJBrowseConfig({tracks:[{trackId:'t',adapter:{type:'BamAdapter',bamLocation:{uri:'a.bam',baseUri:'file:///etc/'}}}]});expect(r.config.tracks).toEqual([]);expect(r.skipped[0].reason).toBe(SKIP.LocalPathLocation);
+  });
+  it('http and https URLs and relative paths with a colon still import',()=>{
+    const r=fromJBrowseConfig({tracks:[{trackId:'a',uri:'HTTP://h.org/a.bw'},{trackId:'b',uri:'x/a:b.bw'}]},{base:'https://h.org/'});expect((r.config.tracks as TrackConfig[]).map(t=>t.url)).toEqual(['HTTP://h.org/a.bw','https://h.org/x/a:b.bw']);
+  });
+});
 describe('track rows',()=>{
   const rows:[string,string,string,string,string|undefined][]=[
     ['bam','alignment','bam','reads.bam','reads.bam.csi'],['vcfgz','variant','vcf','variants.vcf.gz','variants.vcf.gz.tbi'],['vcf','variant','vcf','variants.vcf',undefined],
@@ -110,7 +130,8 @@ describe('skips',()=>{
     expect(x.skipped).toEqual([{what:'category of 3 tracks',reason:SKIP.category}]);
   });
   it('every reason is a table entry with an instruction and passes the word rules',()=>{
-    for(const [k,v] of Object.entries(SKIP)){expect(v,k).not.toMatch(BAN);expect(v,k).not.toMatch(/\.$/);expect(v.length,k).toBeGreaterThan(20);expect(/;|:|use |run |pass |add |set |keep |upload |convert |open |leave |check |name /.test(v),k).toBe(true);}
+    for(const [k,v] of Object.entries(SKIP)){expect(v,k).not.toMatch(BAN);expect(v,k).not.toMatch(/\.$/);expect(v.length,k).toBeGreaterThan(20);expect(v.slice(v.lastIndexOf(';')+1).trim(),k).toMatch(/^(use|run|pass|add|set|keep|upload|convert|open|load|name|split|check)\b/);}
+    expect(SKIP.geneticCodes).toBe('translation uses the standard code, NCBI table 1; open the contig in JBrowse 2 to read non-standard codons');
     for(const s of r.skipped)expect(Object.values(SKIP)).toContain(s.reason);
   });
 });
@@ -184,7 +205,7 @@ describe('import command',()=>{
   beforeAll(async()=>{
     dir=mkdtempSync(join(tmpdir(),'gb-import-'));writeFileSync(join(dir,'full.json'),full);writeFileSync(join(dir,'skips.json'),readFileSync('tests/fixtures/browser/jbrowse/skips.json'));writeFileSync(join(dir,'none.json'),JSON.stringify({tracks:[{trackId:'h',type:'HicTrack',adapter:{type:'HicAdapter'}}]}));
     writeFileSync(join(dir,'bad.json'),'{nope');writeFileSync(join(dir,'big.json'),Buffer.alloc(16777217,32));
-    srv=http.createServer((q,s)=>{if(q.url==='/jb/config.json'){s.writeHead(200,{'Content-Type':'application/json'});s.end(plain);}else if(q.url==='/big.json'){s.writeHead(200,{'Content-Length':String(16777217)});s.end(Buffer.alloc(16777217,32));}else{s.writeHead(404);s.end();}});
+    srv=http.createServer((q,s)=>{if(q.url==='/jb/config.json'){s.writeHead(200,{'Content-Type':'application/json'});s.end(plain);}else if(q.url==='/redir.json'){s.writeHead(302,{Location:'http://127.0.0.1:1/x.json'});s.end();}else if(q.url==='/big.json'){s.writeHead(200,{'Content-Length':String(16777217)});s.end(Buffer.alloc(16777217,32));}else{s.writeHead(404);s.end();}});
     await new Promise<void>(r=>srv.listen(0,'127.0.0.1',r));base=`http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   });
   afterAll(()=>{srv.close();rmSync(dir,{recursive:true,force:true});});
@@ -211,11 +232,22 @@ describe('import command',()=>{
     writeFileSync(join(dir,'rel.json'),plain);let t=io();expect(await run(['import','rel.json','--base','https://h.org/x/'],t.io)).toBe(0);expect(JSON.parse(t.o.join('')).tracks[1].url).toBe('https://h.org/x/data/blocks.bed.gz');
     t=io();await run(['import','rel.json'],t.io);expect(t.e.join('')).toContain('note: ');expect(t.e.join('')).toMatch(/page/);
   });
+  it('a config with a UTF-8 BOM imports, and a syntax error says it is not valid JSON',async()=>{
+    writeFileSync(join(dir,'bom.json'),'\uFEFF'+plain);let t=io();expect(await run(['import','bom.json'],t.io)).toBe(0);expect(JSON.parse(t.o.join('')).tracks.length).toBeGreaterThan(0);
+    writeFileSync(join(dir,'syn.json'),'{"tracks":');t=io();expect(await run(['import','syn.json'],t.io)).toBe(1);expect(t.e.join('')).toContain('is not valid JSON');
+  });
+  it('control characters in a skipped name do not reach stderr',async()=>{
+    writeFileSync(join(dir,'ctl.json'),JSON.stringify({tracks:[{trackId:'a\u001b[31mb',type:'HicTrack'},{trackId:'ok',uri:'https://h.org/a.bw'}]}));const t=io();expect(await run(['import','ctl.json'],t.io)).toBe(0);
+    expect(t.e.join('')).not.toContain('\u001b');expect(t.e.join('')).toContain('skipped track a?[31mb (HicTrack)');
+  });
+  it('a redirect from a config URL is refused',async()=>{
+    const t=io();expect(await run(['import',`${base}/redir.json`],t.io)).toBe(1);expect(t.e.join('')).toContain('redirects to another URL');
+  });
   it('--assembly picks an assembly',async()=>{
     writeFileSync(join(dir,'two.json'),readFileSync('tests/fixtures/browser/jbrowse/two-assemblies.json'));const t=io();expect(await run(['import','two.json','--assembly','GRCh38'],t.io)).toBe(0);expect(JSON.parse(t.o.join('')).assembly.name).toBe('hg38');
   });
   it('input errors are messages with a command in the fix',async()=>{
-    for(const [a,re] of [[['import'],/no config given/],[['import','a.json','b.json'],/one config/],[['import','missing.json'],/no such file/],[['import','bad.json'],/not a JSON object/],[['import','big.json'],/16 MiB/],[['import',`${base}/nope.json`],/answers 404/],[['import',`${base}/big.json`],/16 MiB/],[['import','full.json','--base','x'],/http or https/],[['import','full.json','-o','/nonexistent/dir/o.json'],/cannot write/],[['import','--zz'],/not an option of import/]] as [string[],RegExp][]){
+    for(const [a,re] of [[['import'],/no config given/],[['import','a.json','b.json'],/one config/],[['import','missing.json'],/no such file/],[['import','bad.json'],/not valid JSON/],[['import','big.json'],/16 MiB/],[['import',`${base}/nope.json`],/answers 404/],[['import',`${base}/big.json`],/16 MiB/],[['import','full.json','--base','x'],/http or https/],[['import','full.json','-o','/nonexistent/dir/o.json'],/cannot write/],[['import','--zz'],/not an option of import/]] as [string[],RegExp][]){
       const t=io();expect(await run(a,t.io),a.join(' ')).toBe(1);const e=t.e.join('');expect(e,a.join(' ')).toMatch(re);expect(e).toContain('\n  ');expect(e).not.toMatch(BAN);
     }
   });
