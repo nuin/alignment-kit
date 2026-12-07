@@ -1,0 +1,33 @@
+import {describe,expect,it} from 'vitest';
+import {M,fmt} from '../src/browser-cli/msg';
+import {MSG} from '../src/browser/msgs';
+import {SKIP} from '../src/browser/jbrowse';
+import {FIX} from '../src/formats/errors';
+import type {Msg} from '../src/browser/msg';
+const U='https://data.example.org/genes.gff3.gz?sig=a',F='data/genes.gff3',I='genes.tsv.bgz.idx';
+/** Sample arguments for every message; [args, text that `what` must contain]. */
+const CLI:Record<string,[any[],string]>={
+  notCommand:[['frob'],'frob'],format:[['bam','out',F],F],needFormat:[[F],F],line:[[F,12,'has 3 columns, not 9'],F],tooLarge:[[F,2147483648,'gff3'],F],dropped:[[F,'### lines',3],F],noFile:[[F],F],noRead:[[F,'EACCES'],F],badGzip:[[F,'unexpected end'],F],
+  option:[['prep',{message:"Unknown option '--frob'"}],'--frob'],needOut:[[],'-o'],needInput:[[],'prep'],maxBytes:[['abc'],'abc'],exists:[['out/genes.gff3.gz'],'out/genes.gff3.gz'],sameOut:[['out/a.gz','a/x.gff3','b/x.gff3'],'out/a.gz'],sameIn:[[F],F],cantWrite:[['out/a.gz','EACCES'],'out/a.gz'],
+  ckWhole:[[U,1000],U],ckBig:[[U,1e9],U],ckRange:[[U,'answers 200 to a Range request'],U],ckRedirect:[[U,302,'https://other.example.org/x'],U],ckHttp:[[U,403],U],ckNet:[[U,'ENOTFOUND'],U],ckOrigin:[[U,'https://app.example.org','https://x.example.org'],U],ckExpose:[[U],U],ckStar:[[U],U],ckEnc:[[U,'gzip'],U],ckGzip:[[U,false],U],ckBam:[['https://data.example.org/a.bam'],'a.bam'],ckMagic:[[U,'BAM'],U],ckUnknown:[['https://data.example.org/a.xyz'],'a.xyz'],ckPre:[[U,['Range','Authorization'],false],U],ckIndex:[[U,'gff3',false],U],ckIdx:[['https://data.example.org/names.tsv.bgz.idx'],'names.tsv.bgz.idx'],ckIdxHtml:[[U,'https://data.example.org/names.tsv.bgz.idx'],U],ckRel:[['genes.gff3.gz'],'genes.gff3.gz'],ckLocal:[[F,'EACCES'],F],ckNone:[[],'check'],ckHeader:[[],'-H'],ckOrig:[['ftp://x'],'ftp://x'],ckConfig:[['browser.json','is not valid JSON at position 4',false],'browser.json'],ckBase:[['ftp://x'],'ftp://x'],ckScheme:[['file:///a/b.bam'],'file:///a/b.bam'],ckUserinfo:[['https://u:p@data.example.org/a.bam'],'a.bam'],ckCfgBig:[['browser.json'],'browser.json'],
+  imNone:[[],'import'],imMany:[['config.json'],'config.json'],imBase:[['ftp://x'],'ftp://x'],imRedirect:[['https://x.example.org/config.json','https://y.example.org/config.json',301],'config.json'],imTimeout:[['https://x.example.org/config.json'],'config.json'],ckAuth:[['https://o.example.org',U],'https://o.example.org'],imBig:[['config.json'],'config.json'],imNothing:[['config.json'],'import'],imWrite:[['out/browser.json','EACCES'],'out/browser.json']
+};
+const BRO:Record<string,[any[],string]>={badIdx:[[7,'has 2 columns instead of 3',I],I],idxHtml:[[I,'https://data.example.org/'+I],I],namesUnavailable:[['genes.tsv.bgz','the index lists 0 names'],'genes.tsv.bgz'],namesAlone:[[I],I],badKey:[['tracks[0].frames',5,'0, 3 or 6',"frames: 3"],'tracks[0].frames'],badLocus:[['highlights[1]','chr1'],'highlights[1]'],manyHighlights:[[101],'highlights']};
+const BAD=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
+const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|LC_ALL=C)\b|^\(/;
+const CFG=/^[\w.\[\]'"-]+\s*[:=]\s*\S|^[\w-]+: \S|^[{"]/;
+const ONE=new Set<string>([FIX.format,FIX.query]);
+const check=(m:Msg,w:string)=>{
+  const all=`${m.what}\n${m.cause}\n${m.fix}`;expect(all).not.toMatch(BAD);
+  expect(m.what).toContain(w);expect(['failed','invalid','error']).not.toContain(m.cause.trim().toLowerCase());expect(m.cause.trim().split(/\s+/).length).toBeGreaterThanOrEqual(3);
+  if(ONE.has(m.fix))return;
+  const ls=m.fix.split('\n');expect(ls[0]).toMatch(/^[A-Z].*:$/);expect(ls.slice(1).some(l=>CMD.test(l)||CFG.test(l)),m.fix).toBe(true);
+};
+describe('message audit',()=>{
+  it('has a sample for every message',()=>{expect(Object.keys(CLI).sort()).toEqual(Object.keys(M).sort());expect(Object.keys(BRO).sort()).toEqual(Object.keys(MSG).sort());});
+  for(const [k,[a,w]] of Object.entries(CLI))it(`CLI ${k}`,()=>{check(M[k](...a),w);expect(fmt(M[k](...a))).not.toMatch(BAD);});
+  for(const [k,[a,w]] of Object.entries(BRO))it(`browser ${k}`,()=>check(MSG[k](...a),w));
+  it('checks variants',()=>{check(M.ckConfig('https://x.example.org/c.json','answers with status 404',true),'c.json');check(M.noRead(F,'EISDIR'),F);check(M.format('xyz','out',F),F);check(M.ckLocal(F,'EISDIR'),F);check(M.ckIndex(U,undefined,true),U);});
+  const ACT=/^(add|check|convert|keep|list|load|name|open|pass|pick|run|set|split|upload|use)\b/;
+  for(const [k,r] of Object.entries(SKIP))it(`skip ${k}`,()=>{expect(r).not.toMatch(BAD);expect(r.split(/;\s*/).pop()!,r).toMatch(ACT);});
+});
