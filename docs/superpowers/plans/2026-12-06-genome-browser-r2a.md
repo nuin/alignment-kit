@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** add the `genome-browser` CLI (`prep`, `check`, `import`), gene-name search across tracks that are not loaded, the `./jbrowse` importer, highlights and 3 or 6 frame translation to `@nuin/genome-browser`, with a tested guide.
+**Goal:** add the `genome-browser` CLI (`prep`, `check`, `import`), gene-name search across tracks that are not loaded, the `./jbrowse` importer, highlights, 3 or 6 frame translation and the reads track redesign (shared changes, allele grouping, pairs, SAM tags, base quality, RNA-seq junctions) to `@nuin/genome-browser`, with a tested guide.
 
 **Architecture:** Node-only CLI code lives in `src/browser-cli/` and bundles to `packages/genome-browser/dist/cli.js` behind a `bin` shim. The name index format is defined once in `src/browser/names.ts`, which the CLI writer and the worker reader both import. Browser features extend `src/browser/` (session, toolbar, draw, export) and add `src/browser/jbrowse.ts` as a new entry.
 
 **Tech Stack:** TypeScript, esbuild (browser and `platform: 'node'`), Vitest (jsdom and node), Playwright (Chromium, WebKit), `node:zlib`, `node:http`, `node:https`, `node:util` `parseArgs`. Fixture tools: htslib `bgzip` and `tabix` (installed on the build Mac).
 
-**Spec:** `docs/superpowers/specs/2026-12-06-genome-browser-r2a-design.md`. Release 1 spec `docs/superpowers/specs/2026-12-05-genome-browser-design.md` and the UI spec `docs/superpowers/specs/2026-12-06-genome-browser-ui.md` still bind.
+**Spec:** `docs/superpowers/specs/2026-12-06-genome-browser-r2a-design.md`. Release 1 spec `docs/superpowers/specs/2026-12-05-genome-browser-design.md` and the UI spec `docs/superpowers/specs/2026-12-06-genome-browser-ui.md` still bind. Tasks 18 to 22 follow the reads design `docs/superpowers/specs/2026-12-06-genome-browser-reads-design.md`.
 
 ## Global Constraints
 
@@ -16,7 +16,7 @@
 - Zero runtime dependencies. The CLI uses `node:` built-ins only. `tests/package-entries.test.ts` keeps `dependencies` undefined.
 - `engines` stays `{ "node": ">=22" }`. No `zlib.crc32` (Node 22.2 and later): the BGZF writer carries a CRC32 table.
 - No edits to `src/genome/bgzf.ts`, `tabix.ts`, `contigs.ts` or `source.ts` (ruling R15). Importing them is allowed.
-- Size budgets are measured with `/Users/nuin/.nvm/versions/node/v22.14.0/bin/node scripts/check-size.mjs` (ruling R23). A genome-browser row that grows is raised to the next KiB above its Node 22 size and the PR names it. `genome-browser.global.js` at most 204,800 bytes gzip. Compiled `src/browser/style.css` at most 14,336 bytes gzip.
+- Size budgets are measured with `/Users/nuin/.nvm/versions/node/v22.14.0/bin/node scripts/check-size.mjs` (ruling R23). A genome-browser row that grows is raised to the next KiB above its Node 22 size and the PR names it. User caps: `index.js`, `react.js`, `svelte.js`, `vue.js` and `element.js` at most 94,208 bytes gzip, `browser-worker.js` at most 41,984. `genome-browser.global.js` at most 204,800 bytes gzip. Compiled `src/browser/style.css` at most 14,336 bytes gzip.
 - The CLI and `src/browser/jbrowse.ts` are never imported, statically or dynamically, from `index.js`, `formats.js` or `browser-worker.js`.
 - Coverage floors: statements 90, branches 85, functions 90, lines 95.
 - Source style matches `src/`: dense, short names, few comments. DOM classes are whole string literals with the `gb:` prefix; state lives in attributes; every compiled selector sits under `.ak-browser`.
@@ -36,6 +36,11 @@
 3. A host that answers 200 to a Range request for a names file under 64 MiB must still give search results, from one whole-file read. Test in Task 7.
 4. Pressing Enter while an input method editor is composing (Japanese, Chinese input) must not run `goTo`. Test in Task 8.
 5. The same name on 2 contigs (PAR genes on chrX and chrY) gives 2 hits in contig byte order, and Enter takes the first. Test in Task 7.
+6. A BAM with no base qualities (QUAL `*` on every read, stored as 0xFF) must draw marks at full shading strength, as quality 40. Test in Task 19.
+7. Single-end reads with View as pairs on must draw alone, with no stub and no pair line, and downsample as in release 1. Test in Task 20.
+8. A window with fewer than 1,000 proper pairs under Color by insert size must color orientation and other-contig mates only, and the menu note must ask for 1,000 pairs. Test in Task 20.
+9. A tag stored as a `B` array must never pass the tag filter, never take a tag color, and group as `no <tag>`. Test in Task 21.
+10. A contig the reference sequence lacks, or a browser with no assembly sequence, must set no base bits, keep shared insertions and deletions, show `Load a sequence to mark shared base changes` in the legend, and let `g` group at a shared insertion. Test in Task 18.
 
 ## Shared types
 
@@ -89,8 +94,18 @@ Plan rulings:
 - Wave 1: Task 1, Task 2, then Tasks 3 and 4 in parallel worktrees, then Task 5 (uses the Task 3 writer), then Task 6.
 - Wave 2, 2 tracks in parallel: browser Tasks 7 then 8; CLI Tasks 9 then 10. The CLI track uses only Wave 1 code (`idxUrl` and `NamesConfig` come from Task 5). The browser track merges first; the CLI track rebases on it and keeps both tracks' rows in `packages/genome-browser/size-budget.json`.
 - Wave 3: Task 11, then 12 (both edit `browser.ts`, `session.ts` and `track-view.ts`), then 13.
+- Reads wave, after Wave 3 and before Wave 4: Tasks 18, 19, 20, 21 and 22 in order in one worktree, each committed before the next starts. All 5 edit `data/alignment.ts`, `draw/alignment.ts`, `menu.ts`, `session.ts` and the worker, so none runs in parallel.
 - Wave 4: Tasks 14, 15, 16, 17 in order.
-- Fable 5.2 implements Tasks 3, 7, 8 and 11 (index bins, block search, the combobox state machine, ruler pointer paths). The rest use the default implementer model.
+- Fable 5.2 implements Tasks 3, 7, 8 and 11 (index bins, block search, the combobox state machine, ruler pointer paths) and Task 18 (the shared rule, the group layout, hit tests and painter rules in one coupled change). Opus implements Task 20 (pair packing and the downsampling invariant) and Task 22 (arc hit tests, and the last 700 bytes under the worker cap). Sonnet implements Task 19 (one decode loop and one opacity factor) and Task 21 (the tag decode follows `tagsText`; ranking and the filter are list work). The rest use the default implementer model.
+- Reads wave rules:
+  - Size: after `npm run build`, run `/Users/nuin/.nvm/versions/node/v22.14.0/bin/node scripts/check-size.mjs`, then read exact bytes, because a 0.1 kB table cell cannot resolve a 400-byte share: `/Users/nuin/.nvm/versions/node/v22.14.0/bin/node --input-type=module -e "import {sizeRows} from './scripts/package-tools.mjs';import {readFileSync as r} from 'node:fs';for(const x of sizeRows(JSON.parse(r('packages/genome-browser/size-budget.json','utf8')),p=>r('packages/genome-browser/dist/'+p)))console.log(x.entry,x.gzip)"`. Rows at the plan commit: `browser-worker.js` 36,163, `index.js` 69,291, `react.js` 70,347, `svelte.js` 70,162, `vue.js` 70,544, `element.js` 70,797, `style.css` 5,721.
+  - Worker ceilings from the design shares (2,000, 400, 1,500, 900, 700 bytes): 38,163 after Task 18, 38,563 after 19, 40,063 after 20, 40,963 after 21, 41,663 after 22. A task over its ceiling shrinks its own worker code first. Past 41,984 the task stops and reports the measured rows, because the cap is the user's decision.
+  - Caps: the user caps of Global Constraints and compiled CSS at most 14,336 bytes. A row that grows is raised to the next KiB above its Node 22 size (R23). Each commit body gives the before and after rows of `browser-worker.js` and `index.js`.
+  - A new option key gets a `TrackConfig` field, a place in `STATE_KEYS` and in the `ENUM`, `BOOL` or `NUM` list of `session.ts` (the 3 tag keys get a pattern check there), a `checkConfig` row through `badKey` with an example, a `DRAWN` decision (each task names it), and a row in the menu test at `tests/browser-ui.test.ts:98-104`.
+  - A new browser `Msg` is its own export in `msg.ts`, listed in `MSG` in `msgs.ts`, with a `BRO` sample in `tests/messages.test.ts` (C16). Menu notes, legend lines, group labels and live region text are plain strings.
+  - With `worker:false` the host loads by dynamic import (C17), so jsdom tests wait for each fetch to settle (`vi.waitFor`) before they assert.
+  - R15 holds, and `src/formats/bam.ts` may change. Text from a file (read names, tag values) reaches the DOM through `textContent` only.
+  - Clean room: SAMv1 sections 1.4 and 4.2 and the SAMtags spec are the sources. Never open igv.js, JBrowse 2, `@gmod/*`, htslib or UCSC kent source.
 
 ---
 
@@ -443,6 +458,179 @@ Plan rulings:
 - [ ] **Step 3: Run `npm test`.** Expected: PASS.
 - [ ] **Step 4: Commit** `Audit every release 2a message for what failed, why and the fix`.
 
+### Task 18: Shared changes, quiet reads and allele grouping (Fable 5.2)
+
+**Files:**
+- Create: `tests/browser-reads.test.ts`, `tests/fixtures/browser/reads/` (`reads.bam`, `reads.bam.bai`, `expected/sam.sha256`, `expected/planted.json`, `expected/depth-snv.txt`, `expected/depth-ins.txt`, `expected/depth-del.txt`)
+- Modify: `scripts/browser-fixtures.mjs` (`--reads <ref.fa>`), `scripts/browser-fixtures.sh` (mode `reads`), `src/browser/data/types.ts`, `src/browser/data/alignment.ts`, `src/browser/host.ts` (`readData`), `src/browser/host-util.ts` (R11 comment: 29 bytes per base), `src/browser/draw/alignment.ts`, `src/browser/painter.ts` (`LegendKey`, `drawGlyph`), `src/browser/footer.ts` (`LABEL`, `LegendGroup.note`), `src/browser/track-view.ts` (`KEYS`, `legend`), `src/browser/colors.ts` (`read`), `src/browser/style.css` (`--ak-read-fwd`, `--ak-read-rev` in the light, dark and auto blocks), `src/browser/types.ts`, `src/browser/session.ts`, `src/browser/config.ts` (`checkConfig`), `src/browser/menu.ts`, `src/browser/browser.ts` (`g`, Esc, click, readout, live region, fetch options), `src/browser/detail.ts` (`Group reads here`, coverage panel), `src/browser/dialogs.ts:9` (`g` row)
+- Test: `tests/browser-reads.test.ts`; update `tests/browser-data.test.ts:71-97`, the `describe('alignment')` block of `tests/browser-draw.test.ts` (from :190, with its `cov` builder at :35 and the allele bar test at :235), the `cov.allele` reads at `tests/browser-worker.test.ts:121` and :183, the `cov` builder at `tests/browser-size.test.ts:148`, `tests/browser-ui.test.ts:98-104`, `tests/browser-session.test.ts:298`, `tests/browser-fixtures.test.ts`
+
+**Interfaces:**
+- Consumes: `ReadBatch`, `keepReads`, `downsample`, `layoutReads`, `Hit`, `seg`, `MenuHooks`, `DetailHooks`.
+- Produces:
+  - `Coverage{start;depth;counts;ins:Uint32Array;del:Uint32Array;shared:Uint8Array;insAt:Int32Array;insLen:Uint16Array}`; `allele` is gone. `ins[j]` counts reads with an insertion before base start+j; `del[j]` counts reads whose deletion covers column j; `shared` bits 0 to 3 are A, C, G, T, `SH_INS=16`, `SH_DEL=32`. `insAt` (the columns with a shared insertion, ascending) and `insLen` (each one's most frequent inserted length, the shorter on a tie) are sparse, so coverage costs 29 bytes per base.
+  - `export const shared=(k:number,span:number)=>k>=3&&k*10>=span` in `data/alignment.ts`. `span` is `depth+del` at the column; for an insertion before column j it is `depth+del` at j-1, and at column 0 for j=0.
+  - `export type GroupKind='base'|'ins'|'del'`; `export interface ReadGroup{kind:'alt'|'ref'|'other';key:number;row:number;rows:number;n:number;total:number}` (`key`: base code 1 to 4 for a base change and for `ref`, the length for an insertion or deletion; `n` counts laid-out reads, `total` the reads of `keep`); `ReadLayout` gains `groups?:ReadGroup[]`, `groupAt?:number` (0-based) and `groupKind?:GroupKind`.
+  - `layoutReads(b,idx,ref,refStart,sort?,group?:{at:number;kind:GroupKind},keep?:Uint32Array)`.
+  - `AlignmentData.noRef?:true` when the host read no reference bases for the window.
+  - `TrackConfig.colorBy?:'strand'|'mapq'` (absent draws quiet bodies); `group?:number` (1-based); `groupKind?:'ins'|'del'` (absent means a base change).
+  - In `draw/alignment.ts`: `export function groupLabel(g:ReadGroup,kind:GroupKind,ref?:string):string` and `export function countsText(c:Coverage,j:number):string`.
+  - `LegendKey` gains `quiet-fwd`, `quiet-rev`, `shared`, `single`; `LegendGroup.note?:string`; `Hit` keys `@<0-based pos>:<b|i|d>` for shared columns.
+
+- [ ] **Step 1: Write the reads fixture.** `node scripts/browser-fixtures.mjs <out> --reads <ref.fa>` uses seed `20261207`, reads the FASTA it is given and writes only `reads.sam` and `expected/planted.json`; it runs no code of the other modes, so their outputs and the pinned `reads.sam` hash stay. On the test reference (chr1 40,000 bp, chr2 12,000 bp), with `@RG` lines `sample1` and `sample2`:
+  - 1,200 pairs on chr1:1-12,000: 150 bp mates, fragment 280 to 420, flags 99/147 or 163/83, MAPQ 60 (2% MAPQ 0), `RG:Z:sample1` (70%) or `RG:Z:sample2`, base quality 37 (`F`), and errors at 0.6% per base with quality 2 to 10.
+  - An SNV at chr1:3,001 (alt T, or C where the reference is T) in 40% of the reads over it, tagged `HP:i:1`; the other reads over it `HP:i:2`. A 3 bp insertion before chr1:6,001 in 30% of the reads over it and a 2 bp one in 10%. A 14 bp deletion over chr1:9,001-9,014 in 46%.
+  - On chr1:12,001-14,000, 10 pairs each of: LR at insert 350, short (100), long (2,000), RL, LL, RR, and a mate on chr2. Only the LR pairs carry 0x2.
+  - Single-end spliced reads on chr1:15,001-19,000: 41 over intron chr1:15,901-17,400 with `XS:A:+`; 12 over chr1:16,001-16,500, 9 with `XS:A:-` and 3 with `TS:A:-`; 5 over chr1:18,001-18,200 with no strand tag.
+  - 20 reads each with `ZF:f:0.5` and `ZB:B:c,1,2` on chr1:1,001-2,000, and 5 reads with QUAL `*`.
+  - `planted.json` gives each site's 1-based position, reference and alternate bases, the carriers and the reads over it, the HP 1 and HP 2 counts, each junction's start, end, strand and count, and the pairs per class.
+  - `scripts/browser-fixtures.sh reads tests/fixtures/browser/reads` needs `node` and `samtools`, runs the generator on `tests/fixtures/browser/ref.fa`, writes `reads.bam` (`--no-PG`, sorted, BAI), `expected/sam.sha256`, and `samtools depth -a -g SECONDARY` for chr1:2,951-3,050, chr1:5,951-6,050 and chr1:8,951-9,064 into the 3 `depth-*.txt` files, then deletes `reads.sam`. `tests/browser-fixtures.test.ts` gains `it('regenerates the reads inputs')`: `planted.json` is byte-equal, the SAM hash matches, the folder is under 400 KB, and `keeps the fixture set under 3 MB` still passes (1,863,864 bytes before this task).
+- [ ] **Step 2: Write the failing tests** (`tests/browser-reads.test.ts`; data in node, the rest in jsdom with `worker:false`, the reads fixture and `ref.fa`):
+  - `the shared rule`: `shared(2,20)`, `shared(3,20)`, `shared(3,40)` give false, true, false. Through `coverage` with reference `C`: piles of 20 reads with 2 and 3 T at one column, and of 40 with 3, give `shared` 0, 8, 0 there; the same counts of `1M3I2M` and `1M1D1M` reads give 16 and 32 at 3 of 20 only; without `ref` the base piles give 0 and the indel piles keep 16 and 32.
+  - `denominators are depth plus del`: 17 aligned reads and 3 deleted ones over a column give `depth` 17 and `del` 3, and 3 T of the 17 are shared (3 of 20); an insertion before column 5 divides by column 4; one before column 0 by column 0.
+  - `counts insertions, deletions and lengths`: `2M3I3M`, `2M2D3M` and `4M` reads give `ins`, `del` and `depth` in full; 5 reads `+3` and 5 reads `+2` over 20 give `insAt` `[j]` and `insLen` `[2]`.
+  - `matches the planted fixture`: coverage of `reads.bam` gives the `depth-*.txt` depths and the planted carrier counts, with bit 8 or 2 at chr1:3,001, 16 before chr1:6,001 and 32 over chr1:9,001-9,014.
+  - Groups, hand-built, reference `C`: 9 T, 2 G, 11 C, 1 N and 1 deletion over the column give `alt` T, `alt` G, `ref`, `other` in that order and in row order, with reads that miss the column packed below the last group; labels `T: 9 reads`, `G: 2 reads`, `reference C: 11 reads`, `other: 2 reads`. Insertion: 5 reads `+3`, 2 reads `+2`, 6 plain reads and 1 read with a deletion there give `+3 insertion: 5 reads`, `+2 insertion: 2 reads`, `reference C: 6 reads`, `other: 1 read`. Deletion: 14 bp deletions that start at 3 points over the column give `14 bp deletion: 6 reads`. A read with an insertion and a base change at the position joins the group of the clicked kind. Downsampling: 200 reads of one start, 60 with T, give `T: <n> of 60 reads` with n under 60, and `total` equals `cov.counts` for T.
+  - Painter (`Rec`, no `colorBy`): at 2 px per base a shared T mark is a rect 2 px wide in `c.base.T` at alpha 1 and a single-read mark 1 px wide at 0.3; under 1 px per base a pixel holding a shared mark draws it, and others draw 1 px at 0.3; a shared insertion is 2 px wide and a shared deletion line 2 px high at full color, others 1 px at 0.3. At 7 px per base tiles keep x+0.5, width s-1 and letters in `c.bg`, with fill alpha 1 shared and 0.3 other.
+  - Painter, bodies and bands: bodies use `c.read.fwd` and `c.read.rev` with a 1.5 px cap in `c.strand.fwdEdge` or `revEdge` at rows of 4 and 10 px and none at 1 px, and no 5 px point; `colorBy:'strand'` keeps the strand tints with the same cap; MAPQ 0 reads draw hollow (stroke `c.softclip`, fill `c.bg`) with no `colorBy` and with `strand`, and as today with `mapq`. Each shared column draws a band `Math.max(3,s)` px wide at alpha 0.12 over the read area and a 3 px coverage bar whose share is in the change color; a column that is not shared stacks no base colors. Under 7 px per base the labels `+3` and `14 bp` sit at the top of the coverage area on a `c.bg` chip, and a 1-read insertion gets none. With groups, hairlines in `c.line` run 120 px each side of the column, `alt` bands are the change color at 0.08 and the `ref` band `c.accentSoft`. Hits with key `@<pos>:b` follow the read hits, so a click on a shared mark finds them first.
+  - Tokens: `--ak-base-a` to `--ak-base-n`, `--ak-insertion`, `--ak-deletion` and `--ak-mismatch` are at least 3:1 on `--ak-read-fwd` and `--ak-read-rev` in light, dark and auto (the contrast helper of `tests/browser-frames.test.ts:151`).
+  - Clicks: a click on the coverage bar at chr1:3,001 sets `group: 3001` with no `groupKind`, emits `state`, and the live region says `Grouped at chr1:3,001: ` then each group as `<name> <count>` joined by `, ` (names `T`, `+3 insertion`, `14 bp deletion`, `reference`, `other`; counts `5 reads`, `1 read`, `9 of 36 reads`), from the planted counts. The same click again clears; a click on the band or a shared mark at chr1:6,001 moves it with `groupKind: 'ins'`; Esc clears it when no panel is open and no item is current (a panel closes first, then the current item); `Clear` in the menu clears it.
+  - `g`: on the focused track at chr1:5,901-6,100 it sets `group: 6001, groupKind: 'ins'` and the live region text above; `g` again clears; a view with no shared change says `No shared change in view`; `g` in the locus field types a g.
+  - `the grouping holds while panning`: the fetch job carries `group` only while chr1:3,001 is in view. Panning it out lays rows out ungrouped and hides the labels, panning back groups again, and the state keeps `group` throughout.
+  - Readout: over the coverage at chr1:3,001 the tip shows the position and `countsText`, `depth <d>, A <a>, C <c>, G <g>, T <t>, ins <i>, del <x>`, with the planted counts; over the reads it shows the position only.
+  - Panels: the variant panel shows `Group reads here` when an alignment track holds the position; it sets `group` to POS for an SNV, and POS+1 with `groupKind` for an insertion or a deletion. A click on a coverage column that is not shared opens the detail panel `Coverage chr1:2,001` with rows Depth, A, C, G, T, Insertions and Deletions.
+  - Legend: no `colorBy` gives `quiet-fwd`, `quiet-rev`, `shared`, `single`, `insertion`, `deletion`, `softclip`; `strand` puts `fwd`, `rev` first; density gives `shared`.
+  - Review Focus 10: with no assembly sequence, and with a sequence that holds only chr2, the chr1 data has `noRef`, no base bits, bits 16 and 32 at the planted indels, the legend note `Load a sequence to mark shared base changes`, and `g` groups at chr1:6,001.
+  - Menu: the rows at `tests/browser-ui.test.ts:101` become `[...,'Display','Color by','Group by','Sort at center',...]`; `Color by` is `None`, `Strand`, `MAPQ` with `None` checked; `Group by` is `None`, `Allele at a position`, and picking the latter acts as `g`. With `group` set the menu shows `Grouped at chr1:3,001` and a `Clear` button. Setting `group` deletes `sortBy`; setting `sortBy` deletes `group` and `groupKind`.
+  - State: `group`, `groupKind` and `colorBy` round-trip through `getState`, the hash and `setState`; `cleanState` drops `group: 0`, `group: 1.5`, `group: '3001'` and `groupKind: 'snv'`; `checkConfig` reports `tracks[0].group: -1` and `tracks[0].colorBy: 'x'` through `badKey`.
+  - Pinned: the test at `tests/browser-data.test.ts:84` becomes `marks a base shared at 3 of 20 reads and not at 2 of 20 or 3 of 40`, and its `c.allele` assertion at :80 checks `c.shared` all 0; the shortcuts sheet at `tests/browser-session.test.ts:298` lists 14 rows with `Group reads at the nearest shared changeg`.
+- [ ] **Step 3: Run `npx vitest run tests/browser-reads.test.ts tests/browser-data.test.ts tests/browser-fixtures.test.ts`.** Expected: FAIL.
+- [ ] **Step 4: Implement the worker side.** `coverage` walks each CIGAR once: aligned bases add `depth` and `counts` as today, `I` adds `ins` at the next reference column and keeps its length per column, `D` adds `del` over its span. A second pass sets `shared` and fills `insAt` and `insLen`. `layoutReads` with `group` gives each read over `at` its own row, ordered by group (each `alt` by `total` descending, ties by key, then `ref`, then `other`), packs the other reads first fit below the last group, and counts `total` over `keep`. `readData` passes `group` and `groupKind` from `j.options`, and sets `noRef` when `ref` is undefined.
+- [ ] **Step 5: Implement the main thread.** Drawing follows the base view rules of the reads design; `--ak-read-fwd` and `--ak-read-rev` get light and dark values (faint blue and brown tints) that pass the token test. `Color by` and `Group by` use a new `radios(label,opts,on,pick)` in `menu.ts`: a vertical `role=radiogroup` of `ak-item` rows with `role=radio` and the `ak-check` mark, where Up and Down move, select and wrap, since the 6 Color by options of Task 22 do not fit a 324 px segmented row. `browser.ts` sends `group` in the job options only while the position is in view, handles `g` in the focused-track block, routes `@` hits to grouping before `itemsFor`, and writes the readout line. `group` and `groupKind` load again; `colorBy` stays in `DRAWN`.
+- [ ] **Step 6: Run `npx vitest run tests/browser-*.test.ts tests/messages.test.ts`, `npm run check`, `npm run sync:tokens -- --check`, `npm run build:browser-css`, `npm run build` and the 2 size commands of Reads wave rules.** Expected: PASS; worker share 2,000 bytes, so `browser-worker.js` at most 38,163; `index.js`, the 4 wrappers and `formats.js` (25,399 of 25,600 at the plan commit) within their rows or raised per R23.
+- [ ] **Step 7: Commit** `Draw reads quiet with shared changes marked, and group reads by allele`, with the size rows in the body.
+
+### Task 19: Base quality decode and shading (Sonnet)
+
+**Files:**
+- Modify: `src/formats/bam.ts` (`ReadBatch.qual`), `src/browser/data/alignment.ts` (`gather`, `layoutReads` `mm.q`), `src/browser/data/types.ts`, `src/browser/host.ts` (`noReads`), `src/browser/draw/alignment.ts`, `src/browser/menu.ts`, `src/browser/types.ts`, `src/browser/session.ts` (`BOOL`), `src/browser/config.ts`, `src/browser/browser.ts` (`DRAWN` adds `quality`)
+- Test: `tests/formats-bam.test.ts` (the :13 comment and a QUAL test), `tests/browser-reads.test.ts`; `qual` joins the batch builders in `tests/browser-data.test.ts`, `tests/browser-draw.test.ts` and `tests/browser-worker.test.ts`
+
+**Interfaces:**
+- Consumes: the Task 18 mark rule (shared or not, alpha 1 or 0.3).
+- Produces: `ReadBatch.qual:Uint8Array` (SAMv1 4.2 `qual` bytes as stored, offsets `seqOff`, 0xFF where QUAL is `*`); `ReadLayout.mm.q:Uint8Array` (the quality of each mismatch base); in `draw/alignment.ts` `export const qf=(q:number)=>q===255?1:Math.min(1,Math.max(0.2,(q-5)/15))` and `export const markAlpha=(sh:boolean,q:number,on:boolean)=>on?Math.max(sh?0.6:0.1,(sh?1:0.3)*qf(q)):sh?1:0.3`; `TrackConfig.quality?:boolean` (`false` turns shading off; absent means on).
+
+- [ ] **Step 1: Write the failing tests:**
+  - `decodes QUAL as samtools view prints it`: for every record of `reads.bam` chr1:5001-6000, the `qual` bytes plus 33 equal column 11 of `tests/fixtures/browser/expected/reads.chr1_5001-6000.txt`; the field-by-field `same` helper covers `qual`.
+  - `QUAL * gives 0xFF for every base`: the 5 planted reads of the reads fixture.
+  - `gather, subset and whole keep qual`: a window whose `whole()` adds left buckets gives the same `qual` per read as one wide read.
+  - `markAlpha`: q 2 gives 0.6 shared and 0.1 other; q 11 gives 0.6 and 0.12; q 17 gives 0.8 and 0.24; q 20 and q 255 give 1 and 0.3; `on` false gives 1 and 0.3 at q 2 (`toBeCloseTo`).
+  - Painter: at 2 px per base a shared mismatch of q 2 draws at alpha 0.6 and a single-read one at 0.1; at 7 px per base the tile fill alpha follows `markAlpha` and the letter keeps full ink; insertion and deletion marks keep their Task 18 alpha.
+  - `quality never changes counts or the shared rule`: `coverage` of a batch with every q at 2 equals that of the same batch at q 40.
+  - Review Focus 6: a batch whose reads all have QUAL `*` draws shared marks at alpha 1 and others at 0.3 with shading on.
+  - Menu: `Shade by base quality`, a checkbox after `Sort at center`, is checked by default; unchecking sets `quality: false`, checking deletes the key, and neither makes a fetch.
+  - State: `quality: false` survives `cleanState`, the hash and `setState`; `quality: 'no'` is dropped; `checkConfig` reports `tracks[0].quality: 'no'`.
+- [ ] **Step 2: Run `npx vitest run tests/formats-bam.test.ts tests/browser-reads.test.ts`.** Expected: FAIL.
+- [ ] **Step 3: Implement.** In `BamFile.read` the QUAL bytes follow SEQ at `sq+Math.floor((ls+1)/2)` for `ls` bytes; copy them into a growing `QL` array beside `SQ`. `gather` runs `qual` over `seqOff` like `seq`; `noReads` gets an empty `qual`. `layoutReads` stores the quality of each mismatch in `mm.q`.
+- [ ] **Step 4: Run `npx vitest run tests/browser-*.test.ts tests/formats-*.test.ts`, `npm run check`, `npm run build` and the 2 size commands of Reads wave rules.** Expected: PASS; worker share 400 bytes, so `browser-worker.js` at most 38,563; `formats.js` (25,399 of 25,600 at the plan commit, and this task edits `bam.ts`) and `index.js` within their rows or raised per R23.
+- [ ] **Step 5: Commit** `Decode base qualities and fade low-quality mismatch marks`, with the size rows in the body.
+
+### Task 20: Pairs (Opus)
+
+**Files:**
+- Create: `src/browser/data/pairs.ts` (main thread), `tests/browser-pairs.test.ts`
+- Modify: `src/browser/data/alignment.ts` (`downsample` pair key, `layoutReads` pairs and pair groups, `orient`), `src/browser/data/types.ts` (`ReadLayout.mate`, `stub`, `AlignmentData.tid`), `src/browser/host.ts` (`readData` passes `pairs` and the contig index), `src/browser/draw/alignment.ts`, `src/browser/colors.ts` (`pair`, `pairBody`), `src/browser/style.css` (`--ak-pair-short`, `--ak-pair-long`, `--ak-pair-rl`, `--ak-pair-ll`, `--ak-pair-rr`, `--ak-pair-other` in 3 blocks), `src/browser/track-view.ts` (`insert`), `src/browser/painter.ts`, `src/browser/footer.ts`, `src/browser/menu.ts`, `src/browser/types.ts`, `src/browser/session.ts`, `src/browser/config.ts`, `src/browser/browser.ts` (`DRAWN`, mate outline)
+
+**Interfaces:**
+- Consumes: Task 18 groups and hits; `ReadBatch.flag`, `mateRef`, `matePos`, `tlen`.
+- Produces:
+  - `downsample(b,keep,bucket=100,max=100,tid?:number)`: with `tid`, a read with 0x1 whose `mateRef` is `tid` is bucketed by `Math.floor(Math.min(start,matePos)/bucket)`. The reads of one name form a unit, ranked by name hash, then leftmost start, then name bytes. A paired unit counts 2 reads whether or not its mate is in the batch, and a bucket keeps whole units while it holds fewer than `max` reads, so it may end at `max+1`.
+  - `export function orient(flag:number,start:number,matePos:number):'LR'|'RL'|'LL'|'RR'` from SAMv1 flags 0x10 and 0x20 with the leftmost mate first (by position, then the 0x40 mate).
+  - `ReadLayout.mate?:Int32Array` (layout index of the mate on the same row, else -1); `ReadLayout.stub?:Int8Array` (-1 left, 1 right, 0 none); `AlignmentData.tid:number` (the contig's index in the BAM header).
+  - In `data/pairs.ts`: `export function insertRange(b:ReadBatch):{min:number;max:number;n:number}|undefined` (reads with 0x2 and TLEN above 0, one per pair; with v the sorted TLEN values, `min=v[Math.ceil(0.005*n)-1]` and `max=v[Math.ceil(0.995*n)-1]`; undefined under 1,000 pairs); `export type PairClass='quiet'|'short'|'long'|'rl'|'ll'|'rr'|'other'`; `export function pairClass(b:ReadBatch,i:number,tid:number,r?:{min:number;max:number}):PairClass` (another contig first, then orientation, then size; no `r` leaves size quiet).
+  - `TrackConfig.pairs?:boolean`, `colorBy` gains `'pairs'`, `insertMin?:number`, `insertMax?:number`; `TrackView.insert?:{min:number;max:number;n:number}`; `Colors.pair` and `Colors.pairBody` (`Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>`, each body the color mixed 25% into `--ak-bg` in `readColors`); `LegendKey` gains `pair-short`, `pair-long`, `pair-rl`, `pair-ll`, `pair-rr`, `pair-other`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `pair downsampling keeps or drops both mates`: 300 pairs whose leftmost mates start in one bucket: every kept name has both mates, 50 names (100 reads) are kept, and a window that holds only the right mates keeps the same 50 names.
+  - `without tid the release 1 choice stays`: the `downsample` tests at `tests/browser-data.test.ts:99-127` pass unchanged.
+  - `orient`: flag 99 with the mate to the right gives LR; a reverse leftmost mate with a forward mate gives RL; both forward LL; both reverse RR; equal positions take the 0x40 mate as leftmost.
+  - `packs a pair on one row`: mates in the window and on one contig share a row, `mate` points each to the other, a 1 px `c.lineStrong` line joins them, and the pair packs as one unit.
+  - `draws a 6 px stub toward a mate outside the window`, and toward a mate that Minimum MAPQ, Hide secondary or Hide supplementary removed, with no pair line.
+  - `insertRange`: 1,000 proper pairs with TLEN 1 to 1,000 give `{min:5,max:995,n:1000}`; 999 give undefined; reads without 0x2 and mates with TLEN of 0 or below are not counted.
+  - The range: the first fetch with 1,000 or more pairs sets `tv.insert`, which stays across a contig change; `insertMin` and `insertMax` override it. Menu notes: `Expected insert 5 to 995 bp, from 1,000 pairs`, `Expected insert 250 to 450 bp, from insertMin and insertMax`, and `Insert size needs 1,000 proper pairs in view, or insertMin and insertMax`.
+  - Colors: the fixture pairs on chr1:12,001-14,000 with `colorBy: 'pairs', insertMin: 250, insertMax: 450` draw quiet bodies for LR and bodies in `c.pairBody.short`, `long`, `rl`, `ll`, `rr` and `other` for the rest, with caps and pair lines in `c.pair.*`.
+  - Contrast: the Task 18 mark colors are at least 3:1 on each `pairBody` tint in light, dark and auto.
+  - Legend: `colorBy: 'pairs'` lists `shorter insert`, `longer insert`, `RL orientation`, `LL orientation`, `RR orientation` and `mate on another contig` after the quiet bodies; other modes list none of them.
+  - Groups with pairs: a pair joins the `alt` group when either mate carries the change at the position, and the `ref` group when a mate covers it without the change.
+  - `a clicked read outlines its mate in c.accent when the mate is in view`.
+  - Review Focus 7: single-end reads (no 0x1) with `pairs: true` draw alone with no stub and no line, and `downsample` with `tid` keeps the release 1 choice for them.
+  - Review Focus 8: on chr1:12,001-14,000 (10 proper pairs) `colorBy: 'pairs'` without the keys colors orientation and other-contig mates only, and the menu note asks for 1,000 pairs.
+  - Menu: `View as pairs`, a checkbox, comes before `Shade by base quality`; `Color by` gains `Insert size and orientation` after `MAPQ`.
+  - State: `pairs`, `colorBy: 'pairs'`, `insertMin` and `insertMax` round-trip; `cleanState` drops `pairs: 1` and `insertMin: 'x'`; `checkConfig` reports an `insertMin` that is not a whole number of 0 or more, and an `insertMin` above `insertMax`.
+- [ ] **Step 2: Run `npx vitest run tests/browser-pairs.test.ts`.** Expected: FAIL.
+- [ ] **Step 3: Implement.** The worker pairs mates by name among the reads `downsample` kept. A mate is joined only when both are in the window, on contig `tid`, and pass the filters; secondary and supplementary reads always draw alone. The stub points toward the mate's position, and toward the read's 3' end when the mate is on another contig. `pairs` loads again (layout and downsampling run in the worker); `colorBy`, `insertMin` and `insertMax` stay in `DRAWN`. `insertRange` runs on the main thread over `d.batch`.
+- [ ] **Step 4: Run `npx vitest run tests/browser-*.test.ts`, `npm run check`, `npm run sync:tokens -- --check`, `npm run build:browser-css`, `npm run build` and the 2 size commands of Reads wave rules.** Expected: PASS; worker share 1,500 bytes, so `browser-worker.js` at most 40,063; `index.js` and the 4 wrappers within their rows or raised per R23.
+- [ ] **Step 5: Commit** `Add View as pairs and Color by insert size and orientation`, with the size rows in the body.
+
+### Task 21: SAM tags (Sonnet)
+
+**Files:**
+- Create: `src/formats/tags.ts`, `tests/browser-tags.test.ts`
+- Modify: `src/formats/bam.ts` (imports `tagEnd` and the float printer from `tags.ts`), `src/browser/data/types.ts` (`ReadFilter.tag`, `ReadGroup`), `src/browser/data/alignment.ts` (`keepReads` tag filter, tag groups), `src/browser/host.ts` (`readData` filter and `groupBy`), `src/browser/draw/alignment.ts`, `src/browser/colors.ts` (`tag`), `src/browser/style.css` (`--ak-tag-1` to `--ak-tag-8` in 3 blocks), `src/browser/footer.ts` (`LegendGroup.values`), `src/browser/menu.ts` (tag fields), `src/browser/types.ts`, `src/browser/session.ts`, `src/browser/config.ts`, `src/browser/browser.ts` (`DRAWN`), `src/browser/dialogs.ts:82` (Share lists)
+
+**Interfaces:**
+- Consumes: `layoutReads` groups (Task 18), `ReadBatch.tags` and `tagOff`.
+- Produces:
+  - `src/formats/tags.ts` imports nothing, so the worker and `index.js` each bundle it alone: `export function tagEnd(t:Uint8Array,p:number,e:number):number` (moved from `bam.ts`); `export function tagText(t:Uint8Array,from:number,to:number,tag:string):string|undefined` (A, Z and H as text; c, C, s, S, i and I as integer text; f as `tagsText` prints it; B and an absent tag give undefined); `export function parseTagFilter(s:string):{tag:string;values:string[]}|undefined` (`^[A-Za-z][A-Za-z0-9]:`, then values split on `,`, each trimmed and not empty).
+  - `ReadFilter.tag?:{tag:string;values:string[]}` in `keepReads`, so coverage, junction counts and groups follow it.
+  - `ReadGroup.kind` gains `'tag'` and `'none'` with `value?:string`; the `group` argument of `layoutReads` may be `{tag:string}`.
+  - `export function rankTags(b:ReadBatch,idx:Uint32Array,tag:string):string[]` in `draw/alignment.ts` (values by read count in the layout, ties by text order).
+  - `TrackConfig.colorBy` gains `'tag'`; `colorTag?:string`, `groupBy?:'tag'`, `groupTag?:string`, `filterTag?:string`; `Colors.tag:string[]` (8 tints); `LegendGroup.values?:{label:string;color:string}[]`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `tagText reads each type`: hand-built bytes for `HP:C:1`, `HP:c:-1`, `ZS:s:-300`, `ZI:I:4000000000`, `XS:A:+`, `RG:Z:sample1`, `ZH:H:1AE3` and `ZF:f:0.5` give `1`, `-1`, `-300`, `4000000000`, `+`, `sample1`, `1AE3` and `0.5`; `ZB:B:c,1,2` and an absent tag give undefined; `tagsText` output for the fixtures is unchanged after the move.
+  - `parseTagFilter`: `RG:sample1` gives `{tag:'RG',values:['sample1']}`; `HP:1,2` gives values `['1','2']`; `HP`, `H:1`, `HP:` and `1P:2` give undefined.
+  - `the tag filter applies to coverage`: `filterTag: 'HP:1'` gives the planted HP 1 count as depth at chr1:3,001; `RG:sample2` over chr1:1-12,000 keeps only sample2 reads.
+  - `Color by Tag`: with 10 values of `ZV` held by 10 down to 1 reads, the top 8 take `c.tag[0]` to `c.tag[7]`, the other 2 a gray body (`c.coverage` mixed 25% into `c.bg`), and reads without the tag a dashed outline; the legend lists the 8 values, `other values` and `no ZV`, each set with `textContent`.
+  - `Group by Tag`: `groupTag: 'HP'` over chr1:2,901-3,100 gives groups `HP 1` and `HP 2`, largest first, and `no HP` last, labelled at the left edge as `HP 1: <n> reads` and `no HP: <n> reads` from the planted counts.
+  - `a mate the tag filter removed draws alone with the 6 px stub`, with `pairs: true` and `filterTag: 'HP:1'`.
+  - Contrast: the Task 18 mark colors are at least 3:1 on the 8 `c.tag` tints and the gray body in light, dark and auto.
+  - Review Focus 9: with the `ZB` B array, `colorTag: 'ZB'` colors no read, `groupTag: 'ZB'` puts every read in `no ZB`, and `filterTag: 'ZB:1'` keeps no read.
+  - `the 3 groupings clear each other`: `groupBy: 'tag'` deletes `group`, `groupKind` and `sortBy`, and setting either of those deletes `groupBy` and `groupTag`.
+  - Share: the link carries `colorTag`, `groupTag` and `filterTag`; the Share panel's `In the link` list ends with `Read filters and tag values`, and the `Never in the link` item `Sample names` becomes `Sample columns of VCF files`.
+  - Menu: `Color by` gains `Tag` last, with a 2-character field `Color tag`; `Group by` gains `Tag` with a field `Group tag`; the Filters section gains a `Tag` field with placeholder `RG:sample1`; a value that is not 2 characters, or does not parse, is refused and the field shows the stored value.
+  - State: the 5 keys round-trip; `cleanState` drops `colorTag: 'HPX'`, `groupBy: 'x'` and `filterTag: 'HP'`; `checkConfig` reports `tracks[0].filterTag: 'HP'` with the example `filterTag: 'RG:sample1'`.
+- [ ] **Step 2: Run `npx vitest run tests/browser-tags.test.ts`.** Expected: FAIL.
+- [ ] **Step 3: Implement.** `colorTag` stays in `DRAWN`; `groupBy`, `groupTag` and `filterTag` load again. The 8 tints get light and dark values that pass the Task 18 mark contrast test. If the worker row passes 40,963 after shrinking this task's worker code, tag grouping moves to the main thread, which sorts the transferred rows by `tagText` (`groupBy` and `groupTag` then join `DRAWN`); the filter stays in the worker.
+- [ ] **Step 4: Run `npx vitest run tests/browser-*.test.ts tests/formats-*.test.ts`, `npm run check`, `npm run sync:tokens -- --check`, `npm run build:browser-css`, `npm run build` and the 2 size commands of Reads wave rules.** Expected: PASS; worker share 900 bytes, so `browser-worker.js` at most 40,963; `formats.js` (this task edits `bam.ts`), `index.js` and the 4 wrappers within their rows or raised per R23.
+- [ ] **Step 5: Commit** `Add SAM tag color, grouping and filter to the reads track`, with the size rows in the body.
+
+### Task 22: RNA-seq junctions and first-of-pair strand (Opus)
+
+**Files:**
+- Create: `tests/browser-junctions.test.ts`
+- Modify: `src/browser/data/types.ts` (`Junctions`, `AlignmentData.junctions`), `src/browser/data/alignment.ts` (`junctions`), `src/browser/host.ts` (`readData`), `src/browser/draw/alignment.ts` (band, arcs, hits), `src/browser/detail.ts` (junction panel), `src/browser/browser.ts` (arc click, `DRAWN`), `src/browser/painter.ts`, `src/browser/footer.ts`, `src/browser/track-view.ts` (legend), `src/browser/menu.ts`, `src/browser/types.ts`, `src/browser/session.ts`, `src/browser/config.ts`
+
+**Interfaces:**
+- Consumes: `tagText` (Task 21) for `XS` and `TS`; `keepReads` with the tag filter.
+- Produces: `export interface Junctions{start:Int32Array;end:Int32Array;count:Uint32Array;strand:Uint8Array}` (0-based half-open intron; strand 0 `?`, 1 `+`, 2 `-`); `AlignmentData.junctions:Junctions`; `export function junctions(b:ReadBatch,keep:Uint32Array):Junctions` (one entry per distinct start and end of an `N` operation over the reads of `keep`, ordered by start, then end; strand `+` or `-` when every read with `XS:A` or `TS:A` agrees, else `?`); `export const arc=(n:number,max:number)=>{const t=Math.log(n)/Math.log(Math.max(2,max));return {w:1+3*t,h:10+26*t};}`; `TrackConfig.junctions?:'on'|'off'`; `colorBy` gains `'firstOfPair'`; `Hit` keys `j<index>`; `LegendKey` gains `junction-fwd`, `junction-rev`, `junction-none`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `counts junctions against hand-built batches`: from start 0, 3 reads `10M100N10M` with `XS:A:+`, 1 with no tag, and 2 reads `10M50N10M` with `TS:A:-` give `start [10,10]`, `end [60,110]`, `count [2,4]` and `strand [2,1]`; one more `10M100N10M` read with `XS:A:-` makes that entry `?`.
+  - `matches the planted fixture`: chr1:15,001-19,000 gives 41 `+` over 15,901-17,400 (0-based 15,900 to 17,400), 12 `-` over 16,001-16,500 and 5 `?` over 18,001-18,200.
+  - `follows the filters`: `filterTag` and `minMapq` lower the junction counts as they lower depth.
+  - `arc` gives `{w:1,h:10}` for 1 read and `{w:4,h:36}` for the largest count.
+  - Painter: Auto shows the 40 px band between coverage and reads only when the window holds a junction, `on` always and `off` never, and the reads start 40 px lower when it shows; arcs run from start to end in `c.strand.fwdEdge`, `c.strand.revEdge` and `c.muted`; the count label draws when an arc is 24 px wide or more; each arc has a `j<i>` hit.
+  - `a click on an arc opens the junction panel`: `Junction chr1:15,901-17,400`, `Reads 41`, `Strand +`, `Intron 1,500 bp`.
+  - `First-of-pair strand`: flags 99 and 147 draw forward tints, 83 and 163 reverse tints (0x80 flips the strand).
+  - Legend: with the band shown, `junction, plus strand`, `junction, minus strand` and `junction, no strand tag` for the strands in view.
+  - Menu: `Show junctions`, a segmented Auto, On, Off, comes after `Shade by base quality`; `Color by` reads `None`, `Strand`, `First-of-pair strand`, `MAPQ`, `Insert size and orientation`, `Tag`.
+  - State: `junctions: 'on'` and `'off'` round-trip, Auto deletes the key, `cleanState` drops `junctions: 'auto'`, `colorBy: 'firstOfPair'` round-trips, and `checkConfig` reports `tracks[0].junctions: 'yes'`.
+- [ ] **Step 2: Run `npx vitest run tests/browser-junctions.test.ts`.** Expected: FAIL.
+- [ ] **Step 3: Implement.** `readData` calls `junctions(w,keepReads(w,f))` beside `coverage`, so counts see every passing read before downsampling. Arcs are `p.path` polylines of 16 segments. `junctions` and `colorBy` stay in `DRAWN`. The detail panel builds the junction rows on the main thread from the data in hand, with no fetch.
+- [ ] **Step 4: Run `npx vitest run tests/browser-*.test.ts tests/messages.test.ts`, `npm run check`, `npm run build` and the 2 size commands of Reads wave rules.** Expected: PASS; worker share 700 bytes, so `browser-worker.js` at most 41,663 and never past 41,984; `index.js` and the 4 wrappers at most 94,208.
+- [ ] **Step 5: Commit** `Add RNA-seq junction arcs and first-of-pair strand to the reads track`, with the size rows in the body.
+
 ### Task 14: UI spec, reference docs and changelog
 
 **Files:**
@@ -451,7 +639,10 @@ Plan rulings:
 - Test: `tests/docs-genome-browser.test.ts`
 
 - [ ] **Step 1: Extend the docs test:** every new option (`names`, `highlights`, `frames`) has a row in `genome-browser.md` with type, default, an example and its error message text from `MSG`; every API name (`search`, `goTo`, `getHighlights`, `setHighlights`) appears with its signature as written in `browser.ts`; the `./jbrowse` entry is in `## Entries`; the keyboard table has `h` and Shift-drag rows; `genome-browser-cli.md` lists every option of `prep`, `check` and `import` from their exported `OPTS`; the README table links both new pages; CHANGELOG Unreleased has the 2a lines under `### Added: \`@nuin/genome-browser\`` and no `0.7.0`.
+  - Reads (Tasks 18 to 22): every reads option (`colorBy` with `strand`, `firstOfPair`, `mapq`, `pairs` and `tag`; `colorTag`, `group`, `groupKind`, `groupBy`, `groupTag`, `pairs`, `quality`, `junctions`, `filterTag`, `insertMin`, `insertMax`) has a row with type, default, an example and its `checkConfig` message text; the keyboard table has the `g` row; CHANGELOG Unreleased has a `### Changed: \`@nuin/genome-browser\`` list with the 6 release 1 behavior changes of the reads design.
 - [ ] **Step 2: Write the docs.** UI spec: the combobox (section 4), highlight bands, popover and panel, translation rows and the 2 tokens (sections 2 and 4), the `h` and Shift-drag rows and a line that `h` now means highlight (section 7), the `"highlights"` line in Share rules. CLAUDE.md: the CLI, `src/browser-cli/`, the `./jbrowse` entry, and the count of files in `src/formats/` and `src/browser/` that import `src/genome/` (Task 7 set it to 11; check it).
+  - Reads, UI spec: section 1 extends the read bodies exception to the quiet bodies `--ak-read-fwd` and `--ak-read-rev` and to the 6 pale pair tints, all under 3:1 by design, with the measured ratio of every mark on each; it adds token rows for `--ak-read-*`, `--ak-pair-*` and `--ak-tag-1` to `--ak-tag-8`, light and dark, and replaces the 5 px point with the 1.5 px cap. Section 4: the Alignment menu row lists Display, Color by (None, Strand, First-of-pair strand, MAPQ, Insert size and orientation, Tag), Group by (None, Allele at a position, Tag), Sort at center, View as pairs, Shade by base quality, Show junctions and the Filters with Tag; legend rows name shared change, single-read change, the 2 quiet bodies, the pair colors, tag values and junction strands; Share rules list `Read filters and tag values` in the link and the Task 21 change to `Never in the link`. Section 5 gains `read`, `pair`, `pairBody` and `tag`. Section 7 gains `g` on a focused alignment track.
+  - Reads, reference: R11 coverage now costs 29 bytes per base, with `READS_MAX` still 1 Mb; the allele grouping, `g`, the readout counts and the junction panel each get a paragraph.
 - [ ] **Step 3: Run `npx vitest run tests/docs-genome-browser.test.ts` and `npm run build:guide`.** Expected: PASS.
 - [ ] **Step 4: Commit** `Document release 2a: UI spec, reference, CLI page and changelog`.
 
@@ -466,9 +657,10 @@ Plan rulings:
 - Consumes: `run` and `Io.connect` (Task 2), `OPTS` (Tasks 6, 9, 10), `ErrorCode`, `CheckName` (Task 9), `createBrowser`, fixture files.
 
 - [ ] **Step 1: Write the test** (node for CLI blocks, jsdom for configs):
-  - `has the 12 sections in order`: the H2 texts are `What you need`, `Install`, `Prepare files with prep`, `Host the files`, `Check the host with check`, `Write the config`, `Gene-name search`, `Highlights`, `Translation`, `Share a view`, `Move from JBrowse 2 with import`, `Troubleshooting`.
+  - `has the 13 sections in order`: the H2 texts are `What you need`, `Install`, `Prepare files with prep`, `Host the files`, `Check the host with check`, `Write the config`, `Gene-name search`, `Highlights`, `Translation`, `Read display options`, `Share a view`, `Move from JBrowse 2 with import`, `Troubleshooting`.
+  - `shows a read display config`: section 10 holds a `json config` block with `reads.bam` and `colorBy: 'tag'`, `colorTag: 'HP'`, `pairs: true`, `quality: false`, `junctions: 'on'` and `filterTag: 'RG:sample1'`, and names the click and `g` grouping and each Alignment menu row; `loads every config block` runs it with `fetch` mapped to `tests/fixtures/browser/reads/` and `ref.fa`.
   - `names every prep flag`: section 3 holds each option of the `prep` `OPTS`.
-  - `troubleshoots every code`: section 12 has a table row for each `ErrorCode` of `src/formats/errors.ts` and each `CheckName`, each with a fix.
+  - `troubleshoots every code`: section 13 has a table row for each `ErrorCode` of `src/formats/errors.ts` and each `CheckName`, each with a fix.
   - `runs every sh block`: each fenced `sh` block's lines starting with `genome-browser` run through `run()` in a temp dir holding the fixture files under the names the guide uses (`genes.gff3`, `variants.vcf`, `config.json` from the JBrowse fixtures); exit codes match the guide (a block whose first line is `# exits 1` expects 1). `check` blocks run with `io.connect` mapping `data.example.org` to a local `node:http` server (127.0.0.1, tls false) that serves the guide's paths with the headers the guide describes, plus one route for the failing example; printed URLs stay `https://data.example.org/...`.
   - `matches every text block after an sh block`: the real output, with byte and record counts replaced by `N` and temp paths by `./`, equals the block.
   - `loads every config block`: each block fenced `json config` loads through `createBrowser` in jsdom with `worker:false` and `fetch` mapped from `https://data.example.org/` to the fixtures; no `error` event.
@@ -481,22 +673,23 @@ Plan rulings:
 ### Task 16: Demo, fixture script and browser tests
 
 **Files:**
-- Modify: `scripts/browser-fixtures.sh` (demo mode runs `npm run build:packages`, then `prep --bgz` for genes and variants; keep list adds `names.tsv.bgz` and `.idx`), `demo/public/browser/*`, `examples/browser/` (config `names`, one highlight)
+- Modify: `scripts/browser-fixtures.sh` (demo mode runs `npm run build:packages`, then `prep --bgz` for genes and variants, then the Task 18 reads generator over the demo `ref.fa` into `sample-b.bam`; keep list adds `names.tsv.bgz`, `.idx`, `sample-b.bam` and `sample-b.bam.bai`), `demo/public/browser/*`, `examples/browser/` (config `names`, one highlight, track `Sample B`)
 - Test: `tests/genome-browser.spec.ts`
 
-- [ ] **Step 1: Rebuild the demo data** with `scripts/browser-fixtures.sh demo demo/public/browser`. Expected: total under 10 MB; `names.tsv.bgz` column 7 names `genes.gff3.bgz`.
-- [ ] **Step 2: Add Playwright tests** (Chromium and WebKit): type `GENE1` in the locus field, see the row, press ArrowDown and Enter, and the view moves; Shift-drag on the ruler adds a band that stays through a pan and appears in the hash; the `Highlights` toolbar button at 1280 px and the More menu item at a 500 px viewport open the panel, which removes it; the sequence menu `Translation` 6 frames shows 8 rows; axe has no violations with the listbox, popover and panel open.
+- [ ] **Step 1: Rebuild the demo data** with `scripts/browser-fixtures.sh demo demo/public/browser`. Expected: total under 10 MB; `names.tsv.bgz` column 7 names `genes.gff3.bgz`. Decision: the demo gains a second BAM. The release 1 `reads.bam` has one read group, no HP tag, no `N` operation and no planted shared change, so click-to-group and `g` would find no target. `Sample B` is the reads generator run on the demo reference; the page text calls it synthetic.
+- [ ] **Step 2: Add Playwright tests** (Chromium and WebKit): type `GENE1` in the locus field, see the row, press ArrowDown and Enter, and the view moves; Shift-drag on the ruler adds a band that stays through a pan and appears in the hash; the `Highlights` toolbar button at 1280 px and the More menu item at a 500 px viewport open the panel, which removes it; the sequence menu `Translation` 6 frames shows 8 rows; a click on the Sample B coverage bar at chr1:3,001 shows the group labels and puts `group` in the hash, and a second click clears it; `g` on the focused Sample B track at chr1:5,901-6,100 groups at the insertion, the live region starts `Grouped at chr1:6,001: +3 insertion`, and `g` again clears it; axe has no violations with the listbox, popover and panel open, and with Sample B grouped and its junction band shown.
 - [ ] **Step 3: Run `npm run build && AK_PORT=4175 npx playwright test tests/genome-browser.spec.ts`.** Expected: all pass in both browsers.
-- [ ] **Step 4: Commit** `Show name search, highlights and translation in the demo`.
+- [ ] **Step 4: Commit** `Show name search, highlights, translation and grouped reads in the demo`.
 
 ### Task 17: Gates, budgets and audit
 
 **Files:**
-- Modify: `scripts/genome-browser-benchmark.mjs`, `docs/genome-browser-benchmark-results.json`, `docs/performance.md`, `packages/genome-browser/size-budget.json`, `scripts/similarity-corpora-browser.json` (if new globs are needed), `docs/source-similarity-audit.md`
+- Modify: `scripts/genome-browser-benchmark.mjs`, `docs/genome-browser-benchmark-results.json`, `docs/performance.md`, `packages/genome-browser/size-budget.json`, `scripts/similarity-corpora-browser.json` (if new globs are needed), `docs/source-similarity-audit.md`, `CHANGELOG.md` (C20 warnings)
 
 - [ ] **Step 1: Extend the benchmark.** A seeded generator writes a 1,000,000-line GFF3 into a temp dir; Node times `prep` on it (gate at most 20 s); the names gate builds a 1,000,000-name index and, in headed Chromium, counts requests and bytes for a first search of the exact name `GENE500000` (at most 2 requests and 200 KB), a first 2-character prefix search on a fresh page that reads 4 blocks (at most 2 requests and 256 KB), and a second exact search (at most 1 request) and the time from the last keystroke to rows (at most 300 ms); the translation gate pans a 6-frame sequence track at 20 and 0.5 px per base (p95 at most 16 ms). Results go to the JSON file with the Mac model; exit 1 on a failed gate.
 - [ ] **Step 2: Run `npm run benchmark:genome-browser`.** Expected: every gate met; record results in `docs/performance.md`.
-- [ ] **Step 3: Budgets.** Run the Node 22 size check; raise each failing genome-browser row to the next KiB above its Node 22 size and add `cli.js` from its first measurement.
-- [ ] **Step 4: Similarity audit.** Run `scripts/similarity-audit.mjs` with the browser corpora over `src/browser-cli/`, `src/browser/names.ts`, `src/browser/jbrowse.ts` and `src/browser/codons.ts`; record the result.
-- [ ] **Step 5: Full gate under Node 22:** `npm run release:check` and `npm run test:browser`. Expected: exit 0; a WebKit `page.goto` timeout is rerun 3 times before it counts.
-- [ ] **Step 6: Commit** `Record release 2a gates, budgets and the similarity audit`.
+- [ ] **Step 3: Budgets.** Run the Node 22 size check; raise each failing genome-browser row to the next KiB above its Node 22 size and add `cli.js` from its first measurement. Confirm the reads wave rows under the user caps: `browser-worker.js` at most 41,984 bytes, and `index.js`, `react.js`, `svelte.js`, `vue.js` and `element.js` at most 94,208. `docs/performance.md` records the worker and `index.js` rows before Task 18 and after each of Tasks 18 to 22, from their commit bodies.
+- [ ] **Step 4: C20 warnings.** Add the warnings that controller ruling C20 names to `docs/performance.md` and the CHANGELOG. The ruling text is not in the repository at the plan commit; the controller supplies it before Wave 4.
+- [ ] **Step 5: Similarity audit.** Run `scripts/similarity-audit.mjs` with the browser corpora over `src/browser-cli/`, `src/browser/names.ts`, `src/browser/jbrowse.ts`, `src/browser/codons.ts`, `src/browser/data/alignment.ts`, `src/browser/data/pairs.ts`, `src/browser/draw/alignment.ts` and `src/formats/tags.ts`; record the result. The reads files are the ones whose features igv.js and JBrowse 2 also have.
+- [ ] **Step 6: Full gate under Node 22:** `npm run release:check` and `npm run test:browser`. Expected: exit 0; a WebKit `page.goto` timeout is rerun 3 times before it counts.
+- [ ] **Step 7: Commit** `Record release 2a gates, budgets and the similarity audit`.
