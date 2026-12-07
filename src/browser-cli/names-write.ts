@@ -1,38 +1,49 @@
-import {NAMES,cmpKey,fold,formatLine} from '../browser/names';
+import {NAMES,cmpKey,fold,formatLine,type NameLine} from '../browser/names';
+import {dc,gff3Attrs,gtfAttrs} from '../formats/gff';
 import {BgzfWriter} from './bgzf-write';
 import type {Sorted} from './input';
-export interface NameRec{name:string;contig:string;start:number;end:number;type:string;file:string}
+export type NameRec=Omit<NameLine,'key'>;
 /** GFF3 attributes that give names, in the order they are tried. */
 const ATTRS=['Name','ID','Alias','gene','gene_name','gene_id','transcript_id','transcript_name','locus_tag'];
 const SKIP=new Set(['exon','CDS','five_prime_UTR','three_prime_UTR','UTR','start_codon','stop_codon','intron']),td=new TextDecoder(),te=new TextEncoder();
-const dc=(s:string)=>{try{return decodeURIComponent(s);}catch{return s;}};
 const ok=(n:string)=>n.length>0&&te.encode(n).length<=NAMES.NAME&&!/[\x00-\x1f]/.test(n);
-interface Ft{contig:string;type:string;s:number;e:number;attrs:Map<string,string>;parents:Set<string>;id?:string}
-function gff3(s:Sorted,file:string,attrs:string[]):NameRec[]{
-  const by=new Map<string,Ft>(),all:Ft[]=[];
-  for(let i=0;i<s.n;i++){
-    const f=td.decode(s.line(i)).split('\t'),contig=f[0],at=new Map<string,string>(),par:string[]=[];
-    if(f[8]&&f[8]!=='.')for(const x of f[8].split(';')){const j=x.indexOf('=');if(j<1)continue;const k=x.slice(0,j).trim(),v=x.slice(j+1);at.set(k,v);if(k==='Parent')for(const p of v.split(','))if(p)par.push(dc(p));}
-    const id=at.has('ID')?dc(at.get('ID')!):undefined,key=id?`${contig}\0${id}`:undefined,o=key?by.get(key):undefined;
-    if(o){o.s=Math.min(o.s,s.beg[i]+1);o.e=Math.max(o.e,s.end[i]);for(const p of par)o.parents.add(p);continue;}
-    const t:Ft={contig,type:f[2],s:s.beg[i]+1,e:s.end[i],attrs:at,parents:new Set(par),id};all.push(t);if(key)by.set(key,t);
+interface Ft{contig:string;type:string;s:number;e:number;names:string[];parents:string[];id?:string}
+const dict=():Record<string,string>=>Object.create(null),sk=(l:string)=>{const a=l.indexOf('\t'),b=l.indexOf('\t',a+1);return SKIP.has(l.slice(b+1,l.indexOf('\t',b+1)));};
+/** Names of one feature line in `attrs` order; Alias splits on commas and a `type:`, `gene:` or `transcript:` prefix of an ID is also a name. */
+function namesOf(at:Record<string,string>,type:string,id:string|undefined,attrs:string[]):string[]{
+  const names=new Set<string>();
+  for(const a of attrs){
+    const v=at[a];if(v===undefined)continue;
+    if(a==='Alias')for(const x of v.split(','))names.add(dc(x));else names.add(dc(v));
+    if(a==='ID'&&id){const c=id.indexOf(':');if(c>0&&[type,'gene','transcript'].includes(id.slice(0,c)))names.add(id.slice(c+1));}
   }
-  const out:NameRec[]=[];
+  return [...names];
+}
+// Lines of a skipped type (exon, CDS, UTR) are not kept: only the ID to Parent link of those that a kept feature names as its Parent is read, in a second pass.
+function gff3(s:Sorted,file:string,attrs:string[]):NameRec[]{
+  const by=new Map<string,Ft>(),all:Ft[]=[],K=(c:string,id:string)=>`${c}\0${id}`;
+  for(let i=0;i<s.n;i++){
+    const l=td.decode(s.line(i));if(sk(l))continue;
+    const f=l.split('\t'),contig=f[0],at=dict(),par=f[8]&&f[8]!=='.'?gff3Attrs(f[8],at,x=>x):[];
+    const id=at.ID?dc(at.ID):undefined,key=id?K(contig,id):undefined,o=key?by.get(key):undefined;
+    if(o){o.s=Math.min(o.s,s.beg[i]+1);o.e=Math.max(o.e,s.end[i]);for(const p of par)if(!o.parents.includes(p))o.parents.push(p);continue;}
+    const t:Ft={contig,type:f[2],s:s.beg[i]+1,e:s.end[i],names:namesOf(at,f[2],id,attrs),parents:[...new Set(par)],id};all.push(t);if(key)by.set(key,t);
+  }
+  const need=new Set<string>(),link=new Map<string,string[]>();
+  for(const t of all)for(const p of t.parents){const k=K(t.contig,p);if(!by.has(k))need.add(k);}
+  if(need.size)for(let i=0;i<s.n;i++){
+    const l=td.decode(s.line(i));if(!sk(l))continue;
+    const f=l.split('\t'),at=dict(),par=f[8]&&f[8]!=='.'?gff3Attrs(f[8],at,x=>x):[],k=at.ID?K(f[0],dc(at.ID)):'';
+    if(need.has(k)){const o=link.get(k);if(o)for(const p of par)o.includes(p)||o.push(p);else link.set(k,[...new Set(par)]);}
+  }
+  const up=(c:string,p:string)=>{const k=K(c,p);return (by.get(k)?.parents??link.get(k))?.length??0;},out:NameRec[]=[];
   for(const t of all){
-    if(SKIP.has(t.type))continue;
     // Level 1 has no Parent; level 2 has a Parent that has none. A Parent that is not in the file counts as having none.
-    if(t.parents.size&&![...t.parents].some(p=>!by.get(`${t.contig}\0${p}`)?.parents.size))continue;
-    const names=new Set<string>();
-    for(const a of attrs){
-      const v=t.attrs.get(a);if(v===undefined)continue;
-      if(a==='Alias')for(const x of v.split(','))names.add(dc(x));else names.add(dc(v));
-      if(a==='ID'&&t.id){const c=t.id.indexOf(':');if(c>0&&[t.type,'gene','transcript'].includes(t.id.slice(0,c)))names.add(t.id.slice(c+1));}
-    }
-    for(const n of names)if(ok(n))out.push({name:n,contig:t.contig,start:t.s,end:t.e,type:t.type,file});
+    if(SKIP.has(t.type)||t.parents.length&&!t.parents.some(p=>!up(t.contig,p)))continue;
+    for(const n of t.names)if(ok(n))out.push({name:n,contig:t.contig,start:t.s,end:t.e,type:t.type,file});
   }
   return out;
 }
-const AT=/(\w+)\s+(?:"([^"]*)"|([^;\s]+))/g;
 function gtf(s:Sorted,file:string):NameRec[]{
   const g=new Map<string,{contig:string;s:number;e:number;names:Set<string>;type:string}>();
   const add=(contig:string,type:string,id:string,names:(string|undefined)[],b:number,e:number)=>{
@@ -40,8 +51,7 @@ function gtf(s:Sorted,file:string):NameRec[]{
     r.s=Math.min(r.s,b);r.e=Math.max(r.e,e);for(const n of names)if(n)r.names.add(n);
   };
   for(let i=0;i<s.n;i++){
-    const f=td.decode(s.line(i)).split('\t'),a:Record<string,string>={};let m:RegExpExecArray|null;AT.lastIndex=0;
-    while(m=AT.exec(f[8]??''))a[m[1]]=m[2]??m[3];
+    const f=td.decode(s.line(i)).split('\t'),a=dict();gtfAttrs(f[8]??'',a);
     if(a.gene_id)add(f[0],'gene',a.gene_id,[a.gene_name,a.gene_id],s.beg[i]+1,s.end[i]);
     if(a.transcript_id)add(f[0],'transcript',a.transcript_id,[a.transcript_name,a.transcript_id],s.beg[i]+1,s.end[i]);
   }

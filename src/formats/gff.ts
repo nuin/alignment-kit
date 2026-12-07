@@ -4,10 +4,10 @@ import {TREE_DEPTH} from './limits';
 import type {QueryOptions} from './types';
 export interface Feature{id:string;contig:string;start:number;end:number;strand:1|-1|0;type:string;name:string;attrs:Record<string,string>;parts:[number,number][];children:Feature[]}
 interface Ln{contig:string;type:string;s:number;e:number;strand:1|-1|0;attrs:Record<string,string>;parents:string[]}
-const dc=(s:string)=>{try{return decodeURIComponent(s);}catch{return s;}};
+export const dc=(s:string)=>{try{return decodeURIComponent(s);}catch{return s;}};
 const dict=():Record<string,string>=>Object.create(null);
 /** GTF attributes `key value; key "value";` in one pass: a key, then spaces, then a quoted value or a word; repeated keys join with commas. */
-function gtfAttrs(s:string,a:Record<string,string>){
+export function gtfAttrs(s:string,a:Record<string,string>){
   const n=s.length,sp=(c:string)=>c===' '||c==='\t';
   for(let i=0;i<n;){
     while(i<n&&(sp(s[i])||s[i]===';'))i++;let j=i;while(j<n&&!sp(s[j])&&s[j]!==';')j++;const k=s.slice(i,j);i=j;
@@ -16,12 +16,18 @@ function gtfAttrs(s:string,a:Record<string,string>){
     a[k]=k in a?a[k]+','+v:v;
   }
 }
+/** GFF3 attributes `key=value;` into `a`, each value through `f` (percent-decoding by default); returns the decoded Parent list. */
+export function gff3Attrs(s:string,a:Record<string,string>,f:(v:string)=>string=dc):string[]{
+  let parents:string[]=[];
+  for(const x of s.split(';')){const i=x.indexOf('=');if(i<1)continue;const k=x.slice(0,i).trim(),v=x.slice(i+1);a[k]=f(v);if(k==='Parent')parents=v.split(',').map(dc).filter(Boolean);}
+  return parents;
+}
 function parse(l:string,gtf:boolean):Ln|undefined{
   const f=l.split('\t');if(f.length<8)return undefined;
   const s=+f[3]-1,e=+f[4];if(!Number.isFinite(s)||!Number.isFinite(e)||s<0||e<s+1)return undefined;
   const attrs=dict();let parents:string[]=[];
   if(gtf)gtfAttrs(f[8]||'',attrs);
-  else if(f[8]&&f[8]!=='.')for(const x of f[8].split(';')){const i=x.indexOf('=');if(i<1)continue;const k=x.slice(0,i).trim(),v=x.slice(i+1);attrs[k]=dc(v);if(k==='Parent')parents=v.split(',').map(dc).filter(Boolean);}
+  else if(f[8]&&f[8]!=='.')parents=gff3Attrs(f[8],attrs);
   return {contig:f[0],type:f[2],s,e,strand:f[6]==='+'?1:f[6]==='-'?-1:0,attrs,parents};
 }
 const mk=(id:string,l:Ln,name=''):Feature=>({id,contig:l.contig,start:l.s,end:l.e,strand:l.strand,type:l.type,name,attrs:l.attrs,parts:[[l.s,l.e]],children:[]});

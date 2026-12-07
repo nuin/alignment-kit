@@ -25,10 +25,10 @@ export function parseLine(l:string):NameLine|undefined{
   return {key:f[0],name:f[1],contig:f[2],start,end,type:f[5],file:f[6]};
 }
 export const formatLine=(n:Omit<NameLine,'key'>):string=>`${fold(n.name)}\t${n.name}\t${n.contig}\t${n.start}\t${n.end}\t${n.type}\t${n.file}`;
-const bad=(n:number,cause:string):BrowserTrackError=>err('format',MSG.badIdx(n,cause),'names');
+const te=new TextEncoder(),bad=(n:number,cause:string):BrowserTrackError=>err('format',MSG.badIdx(n,cause),'names');
 /** Reads the text of `names.tsv.bgz.idx`; throws a `format` error that names the line. */
 export function parseIdx(text:string):NameIdx{
-  const ls=text.split('\n');if(ls[ls.length-1]==='')ls.pop();
+  const ls=text.split('\n');if(ls[ls.length-1]==='')ls.pop();for(let i=0;i<ls.length;i++)if(ls[i].endsWith('\r'))ls[i]=ls[i].slice(0,-1);
   if(ls.length>NAMES.IDX_LINES+1)throw bad(NAMES.IDX_LINES+2,`the index has more than ${NAMES.IDX_LINES.toLocaleString('en-US')} lines`);
   const h=ls[0]?.split('\t');
   if(!h||h[0]!==NAMES.HEAD||h.length!==4)throw bad(1,`the first line is not "${NAMES.HEAD}", a version, a block count and a name count separated by tabs`);
@@ -38,8 +38,11 @@ export function parseIdx(text:string):NameIdx{
   const blocks:IdxBlock[]=[];
   for(let i=1;i<ls.length;i++){
     const f=ls[i].split('\t'),off=int(f[1]),size=int(f[2]);
-    if(ls[i].length>NAMES.IDX_LINE)throw bad(i+1,`line is longer than ${NAMES.IDX_LINE} bytes`);
+    if(ls[i].length>NAMES.IDX_LINE||ls[i].length*3>NAMES.IDX_LINE&&te.encode(ls[i]).length>NAMES.IDX_LINE)throw bad(i+1,`line is longer than ${NAMES.IDX_LINE} bytes`);
     if(f.length!==3||!Number.isSafeInteger(off)||!Number.isSafeInteger(size)||!size)throw bad(i+1,`needs a key, a block offset and a block size separated by tabs; got "${ls[i].slice(0,40)}"`);
+    const p=blocks[blocks.length-1];
+    if(p&&cmpKey(f[0],p.key)<0)throw bad(i+1,`key "${f[0].slice(0,40)}" is below the key "${p.key.slice(0,40)}" on line ${i}; block keys must be in byte order`);
+    if(p&&off<p.off)throw bad(i+1,`offset ${off} is below the offset ${p.off} on line ${i}; block offsets must rise`);
     blocks.push({key:f[0],off,size});
   }
   return {blocks,names};
