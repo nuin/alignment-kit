@@ -10,7 +10,7 @@ import {parseCsi,readIndex} from '../src/genome/tabix';
 const fx='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(fx+n));
 const rows=(f:string)=>readFileSync(fx+'expected/'+f,'utf8').trim().split('\n').map(l=>l.split('\t'));
 const OPS='MIDNSHP=X',td=new TextDecoder(),te=new TextEncoder();
-/** SAM columns 1 to 10 without QUAL (which ReadBatch does not carry): QNAME FLAG RNAME POS MAPQ CIGAR RNEXT PNEXT TLEN SEQ. */
+/** SAM columns 1 to 10 without QUAL (`qual` is checked on its own): QNAME FLAG RNAME POS MAPQ CIGAR RNEXT PNEXT TLEN SEQ. */
 const sam=(b:ReadBatch,i:number,contig:string,refs:{name:string}[])=>{
   let cg='';for(let k=b.cigarOff[i];k<b.cigarOff[i+1];k++)cg+=(b.cigar[k]>>>4)+OPS[b.cigar[k]&15];
   const m=b.mateRef[i],tid=refs.findIndex(r=>r.name===contig);
@@ -60,6 +60,16 @@ describe('BamFile on the fixtures',()=>{
     expect(h.text).toBe(want);
     expect(h.refs).toEqual(want.split('\n').filter(l=>l.startsWith('@SQ')).map(l=>({name:/SN:(\S+)/.exec(l)![1],length:+/LN:(\d+)/.exec(l)![1]})));
     expect(h.refs).toEqual([{name:'chr1',length:40000},{name:'chr2',length:12000}]);
+  });
+  it('decodes QUAL as samtools view prints it',async()=>{
+    const b=await open('bai').read('chr1',5000,6000),want=rows('reads.chr1_5001-6000.txt');
+    expect(b.qual.length).toBe(b.seq.length);
+    want.forEach((w,i)=>expect(String.fromCharCode(...Array.from(b.qual.subarray(b.seqOff[i],b.seqOff[i+1]),x=>x+33))).toBe(w[10]));
+  });
+  it('QUAL * gives 0xFF for every base',async()=>{
+    const f=new BamFile(raw('reads/reads.bam'),raw('reads/reads.bam.bai')),b=await f.read('chr1',10500,10950),at=Array.from({length:b.n},(_,i)=>td.decode(b.names.subarray(b.nameOff[i],b.nameOff[i+1]))).map((n,i)=>[n,i] as const).filter(([n])=>/^q[0-4]$/.test(n));
+    expect(at.map(x=>x[0]).sort()).toEqual(['q0','q1','q2','q3','q4']);
+    for(const [,i] of at){const q=b.qual.subarray(b.seqOff[i],b.seqOff[i+1]);expect(q.length).toBeGreaterThan(0);expect(q.every(x=>x===255)).toBe(true);}
   });
   for(const ix of ['bai','csi'])it(`reads match samtools view with ${ix.toUpperCase()}`,async()=>{
     const f=open(ix),{refs}=await f.header(),b=await f.read('chr1',5000,6000),want=rows('reads.chr1_5001-6000.txt');

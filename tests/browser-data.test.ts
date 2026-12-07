@@ -26,7 +26,7 @@ const mk=(rs:R[]):ReadBatch=>{
     sq.push(...te.encode(r.seq??'A'.repeat(q)));nm.push(...te.encode(r.name??'r'+i));
     b.cigarOff[i+1]=cg.length;b.seqOff[i+1]=sq.length;b.nameOff[i+1]=nm.length;
   });
-  return {...b,cigar:Uint32Array.from(cg),seq:Uint8Array.from(sq),names:Uint8Array.from(nm)};
+  return {...b,cigar:Uint32Array.from(cg),seq:Uint8Array.from(sq),qual:new Uint8Array(sq.length).fill(255),names:Uint8Array.from(nm)};
 };
 const all=(b:ReadBatch)=>keepReads(b,ALL);
 const name=(b:ReadBatch,i:number)=>td.decode(b.names.subarray(b.nameOff[i],b.nameOff[i+1]));

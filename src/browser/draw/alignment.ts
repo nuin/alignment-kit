@@ -8,6 +8,10 @@ export function groupLabel(g:ReadGroup,kind:GroupKind,ref?:string):string{
   const name=g.kind==='other'?'other':g.kind==='ref'?ref?`reference ${ref}`:'reference':kind==='base'?BASES[g.key]:kind==='ins'?`+${g.key} insertion`:`${g.key} bp deletion`;
   return `${name}: ${g.n===g.total?`${g.n} read${g.n===1?'':'s'}`:`${g.n} of ${g.total} reads`}`;
 }
+/** The quality factor of a base: 1 at 255 (QUAL `*`), else (q minus 5) over 15 held between 0.2 and 1. */
+export const qf=(q:number):number=>q===255?1:Math.min(1,Math.max(0.2,(q-5)/15));
+/** The opacity of a mismatch mark: 1 for a shared one and 0.3 for another; with `on` that times `qf(q)`, to at least 0.6 shared and 0.1 other. */
+export const markAlpha=(sh:boolean,q:number,on:boolean):number=>{const a=sh?1:0.3;return on?Math.max(sh?0.6:0.1,a*qf(q)):a;};
 /** The counts of column `j` of a coverage, for the pointer readout. */
 export const countsText=(c:Coverage,j:number):string=>`depth ${c.depth[j]}, A ${c.counts[4*j]}, C ${c.counts[4*j+1]}, G ${c.counts[4*j+2]}, T ${c.counts[4*j+3]}, ins ${c.ins[j]}, del ${c.del[j]}`;
 /** The change a shared column draws and a click picks: a base, then an insertion, then a deletion. `n` is its read count and `of` the reads it is a share of. */
@@ -70,7 +74,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-TOP-6),px=rows*12<=avail?10:rows*5<=avail?4:1,pitch=px===10?12:px===4?5:1,fit=px===1?Math.floor(avail):rows,gap=(pitch-px)/2;
     r.hidden=Math.max(0,rows-fit);
     const y=(row:number)=>TOP+row*pitch,show=(k:number)=>L.row[k]>=0&&L.row[k]<fit&&L.row[k]<rows;
-    const mq=o.colorBy==='mapq',st=o.colorBy==='strand',sc=o.softClips===true;let sel:number[]|undefined;
+    const mq=o.colorBy==='mapq',st=o.colorBy==='strand',sc=o.softClips===true,qs=o.quality!==false;let sel:number[]|undefined;
     // The groups of an allele grouping whose column is in view: a band over the rows of each, 120 px each side of the column.
     const G=L.groups,gk=L.groupKind??'base',GX=G&&L.groupAt!==undefined?x(L.groupAt+(gk==='ins'?0:0.5)):-1,gs=G&&GX>=0&&GX<=W?G.filter(g=>g.rows&&g.row<fit):[];
     for(const g of gs){
@@ -102,9 +106,9 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     const cells=new Map<number,number>();
     for(let j=0;j<L.mm.read.length;j++){
       const k=L.mm.read[j];if(!show(k))continue;const xa=x(L.mm.pos[j]);if(xa+s<0||xa>W)continue;
-      const yy=y(L.row[k]),base=L.mm.base[j],col=c.base[BASES[base] as 'A'],sh=base<5&&(shAt(L.mm.pos[j])>>base-1&1)===1;used.add(sh?'shared':'single');
-      if(s>=7){p.rect(xa+0.5,yy,s-1,px,col,sh?1:0.3);if(px>=10)p.text(BASES[base],xa+s/2,yy+px-1.8,{fill:sh?c.bg:c.ink,font:`600 9px ${c.mono}`,align:'center'});}
-      else if(s>=1){if(sh)p.rect(xa,yy,Math.max(s,2),px,col);else p.rect(xa,yy,1,px,col,0.3);}
+      const yy=y(L.row[k]),base=L.mm.base[j],col=c.base[BASES[base] as 'A'],sh=base<5&&(shAt(L.mm.pos[j])>>base-1&1)===1,al=markAlpha(sh,L.mm.q[j],qs);used.add(sh?'shared':'single');
+      if(s>=7){p.rect(xa+0.5,yy,s-1,px,col,al);if(px>=10)p.text(BASES[base],xa+s/2,yy+px-1.8,{fill:al===1?c.bg:c.ink,font:`600 9px ${c.mono}`,align:'center'});}
+      else if(s>=1){if(sh)p.rect(xa,yy,Math.max(s,2),px,col,al);else p.rect(xa,yy,1,px,col,al);}
       else{const key=L.row[k]*65536+Math.min(65535,Math.max(0,Math.floor(xa)));cells.set(key,(cells.get(key)??0)|1<<base+(sh?8:0));}
     }
     for(const [key,m] of cells){

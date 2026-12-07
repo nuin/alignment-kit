@@ -5,11 +5,11 @@ import {HEIGHT_MAX,HEIGHT_MIN} from './track-view';
 import type {NamesConfig} from './names';
 import type {BrowserState,Highlight,ResolvedTrack,TrackConfig,TrackState} from './types';
 /** The options of a track that `getState` keeps. */
-export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','sortBy','group','groupKind','softClips','frames'] as const;
+export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','sortBy','group','groupKind','softClips','quality','frames'] as const;
 /** The hash key of the state, and the longest hash `readHash` decodes. */
 const KEY='gb',MAX=65536;
 const ENUM:Record<string,string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','mapq'],sortBy:['base','strand','mapq'],groupKind:['ins','del']};
-const FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips'],NUM=['min','max','minMapq','visibilityWindow'];
+const FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips','quality'],NUM=['min','max','minMapq','visibilityWindow'];
 const obj=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
 /** A state from untrusted input (a link, a page's `state`): only the known keys with the right types stay, a height is clamped to 24 to 1,000 px, and anything else is dropped. Of `highlights`, when it is a list, the first 100 entries with a locus of 1 to 500 characters stay, each without a color that breaks the color rule; whether a locus lies on the assembly is for the browser to check. Undefined when it is not a state of version 1. */
 export function cleanState(x:unknown):BrowserState|undefined{

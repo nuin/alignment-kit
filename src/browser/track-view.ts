@@ -81,7 +81,7 @@ export class TrackView{
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
     // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort.
-    if(!okGroup(o.group))delete o.group;if(o.group===undefined||o.groupKind!=='ins'&&o.groupKind!=='del')delete o.groupKind;if(o.colorBy!=='strand'&&o.colorBy!=='mapq')delete o.colorBy;if(o.group!==undefined)delete o.sortBy;
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||o.groupKind!=='ins'&&o.groupKind!=='del')delete o.groupKind;if(o.colorBy!=='strand'&&o.colorBy!=='mapq')delete o.colorBy;if(typeof o.quality!=='boolean')delete o.quality;if(o.group!==undefined)delete o.sortBy;
     this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));

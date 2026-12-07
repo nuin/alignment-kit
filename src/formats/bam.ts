@@ -9,8 +9,8 @@ import {once} from './once';
 import {count,quota,take} from './quota';
 import {BlockCache,open,type Input,type OpenOptions,type Reader} from './source';
 import type {Contig,QueryOptions} from './types';
-/** Reads of one query as flat arrays. Offsets have n+1 entries; `seq` holds ASCII bases, `cigar` holds len<<4|op, `tags` holds the BAM tag bytes, `start` and `end` are 0-based half-open. */
-export interface ReadBatch{n:number;start:Int32Array;end:Int32Array;flag:Uint16Array;mapq:Uint8Array;cigarOff:Uint32Array;cigar:Uint32Array;seqOff:Uint32Array;seq:Uint8Array;nameOff:Uint32Array;names:Uint8Array;mateRef:Int32Array;matePos:Int32Array;tlen:Int32Array;tagOff:Uint32Array;tags:Uint8Array;truncated:boolean}
+/** Reads of one query as flat arrays. Offsets have n+1 entries; `seq` holds ASCII bases, `qual` the QUAL bytes as stored (0xFF where QUAL is `*`) at the `seqOff` offsets, `cigar` holds len<<4|op, `tags` holds the BAM tag bytes, `start` and `end` are 0-based half-open. */
+export interface ReadBatch{n:number;start:Int32Array;end:Int32Array;flag:Uint16Array;mapq:Uint8Array;cigarOff:Uint32Array;cigar:Uint32Array;seqOff:Uint32Array;seq:Uint8Array;qual:Uint8Array;nameOff:Uint32Array;names:Uint8Array;mateRef:Int32Array;matePos:Int32Array;tlen:Int32Array;tagOff:Uint32Array;tags:Uint8Array;truncated:boolean}
 interface Head{text:string;refs:Contig[];ids:Map<string,number>}
 type Arr=Uint8Array|Uint16Array|Int32Array|Uint32Array;
 type Chunks=(tid:number,start:number,end:number)=>{start:VirtualOffset;end:VirtualOffset}[];
@@ -87,7 +87,7 @@ export class BamFile{
     start=Math.max(0,Math.floor(start));end=Math.min(h.refs[tid].length,Math.ceil(end));
     const bd=quota(o.budget);let n=0,cap=64,nc=0,ns=0,nn=0,nt=0;
     let S=new Int32Array(cap),E=new Int32Array(cap),F=new Uint16Array(cap),Q=new Uint8Array(cap),MR=new Int32Array(cap),MP=new Int32Array(cap),TL=new Int32Array(cap),CO=new Uint32Array(cap+1),SO=new Uint32Array(cap+1),NO=new Uint32Array(cap+1),TO=new Uint32Array(cap+1);
-    let C=new Uint32Array(256),SQ=new Uint8Array(4096),N=new Uint8Array(1024),T=new Uint8Array(1024);
+    let C=new Uint32Array(256),SQ=new Uint8Array(4096),QL=new Uint8Array(4096),N=new Uint8Array(1024),T=new Uint8Array(1024);
     const cs=end>start?ix(tid,start,end):[];o.progress?.plan(chunkSpan(cs));
     scan:for(const c of cs){
       const s=new Stream(this.z,c.start,bd,o);
@@ -119,11 +119,12 @@ export class BamFile{
         const nl=Math.max(0,ln-1);N=fit(N,nn+nl);N.set(b.subarray(p+32,p+32+nl),nn);nn+=nl;
         C=fit(C,nc+ck);for(let i=0;i<ck;i++)C[nc++]=u32(b,co+4*i);
         SQ=fit(SQ,ns+ls);for(let i=0;i<ls;i++){const x=b[sq+(i>>1)];SQ[ns++]=BASES[i&1?x&15:x>>4];}
+        const qo=sq+((ls+1)>>1);QL=fit(QL,ns);QL.set(b.subarray(qo,qo+ls),ns-ls);
         const tl=eor-tq-(g1-g0);T=fit(T,nt+tl);T.set(b.subarray(tq,g0||eor),nt);if(g1)T.set(b.subarray(g1,eor),nt+g0-tq);nt+=tl;
         n++;CO[n]=nc;SO[n]=ns;NO[n]=nn;TO[n]=nt;
       }
     }
-    return {n,start:S.slice(0,n),end:E.slice(0,n),flag:F.slice(0,n),mapq:Q.slice(0,n),cigarOff:CO.slice(0,n+1),cigar:C.slice(0,nc),seqOff:SO.slice(0,n+1),seq:SQ.slice(0,ns),nameOff:NO.slice(0,n+1),names:N.slice(0,nn),mateRef:MR.slice(0,n),matePos:MP.slice(0,n),tlen:TL.slice(0,n),tagOff:TO.slice(0,n+1),tags:T.slice(0,nt),truncated:bd.truncated};
+    return {n,start:S.slice(0,n),end:E.slice(0,n),flag:F.slice(0,n),mapq:Q.slice(0,n),cigarOff:CO.slice(0,n+1),cigar:C.slice(0,nc),seqOff:SO.slice(0,n+1),seq:SQ.slice(0,ns),qual:QL.slice(0,ns),nameOff:NO.slice(0,n+1),names:N.slice(0,nn),mateRef:MR.slice(0,n),matePos:MP.slice(0,n),tlen:TL.slice(0,n),tagOff:TO.slice(0,n+1),tags:T.slice(0,nt),truncated:bd.truncated};
   }
   /** The tags of read `i` as SAM text fields, such as `NM:i:2`. Every integer type prints as `i`. */
   tagsText(b:ReadBatch,i:number):string[]{

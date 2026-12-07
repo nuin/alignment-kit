@@ -7,9 +7,9 @@ import {BamFile,type ReadBatch} from '../src/formats/bam';
 import {budget} from '../src/formats/limits';
 import {LIGHT as c} from '../src/browser/colors';
 import {checkConfig,resolveTrack} from '../src/browser/config';
-import {coverage,downsample,keepReads,layoutReads,shared} from '../src/browser/data/alignment';
+import {coverage,downsample,gather,keepReads,layoutReads,shared,subset} from '../src/browser/data/alignment';
 import type {AlignmentData,Coverage,ReadGroup} from '../src/browser/data/types';
-import {countsText,groupLabel} from '../src/browser/draw/alignment';
+import {countsText,groupLabel,markAlpha,qf} from '../src/browser/draw/alignment';
 import {TrackHost} from '../src/browser/host';
 import type {FetchJob} from '../src/browser/host-util';
 import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
@@ -21,18 +21,18 @@ const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(
 const planted=JSON.parse(readFileSync(dir+'reads/expected/planted.json','utf8'));
 const fa=readFileSync(dir+'ref.fa','utf8'),CHR1=fa.slice(fa.indexOf('\n')+1,fa.indexOf('>chr2')).replace(/\n/g,'');
 const want=(f:string)=>readFileSync(dir+'reads/expected/'+f,'utf8').trim().split('\n').map(l=>+l.split('\t')[2]);
-const OPS='MIDNSHP=X';
-interface R{start:number;cigar:string;seq?:string;flag?:number;mapq?:number;name?:string}
+const OPS='MIDNSHP=X',td=new TextDecoder();
+interface R{start:number;cigar:string;seq?:string;flag?:number;mapq?:number;name?:string;qual?:number}
 /** A ReadBatch from SAM-like fields; `seq` defaults to C for every query base. */
 const mkb=(rs:R[]):ReadBatch=>{
-  const n=rs.length,cg:number[]=[],sq:number[]=[],nm:number[]=[],b={n,start:new Int32Array(n),end:new Int32Array(n),flag:new Uint16Array(n),mapq:new Uint8Array(n),cigarOff:new Uint32Array(n+1),seqOff:new Uint32Array(n+1),nameOff:new Uint32Array(n+1),mateRef:new Int32Array(n).fill(-1),matePos:new Int32Array(n).fill(-1),tlen:new Int32Array(n),tagOff:new Uint32Array(n+1),tags:new Uint8Array(0),truncated:false};
+  const n=rs.length,cg:number[]=[],sq:number[]=[],ql:number[]=[],nm:number[]=[],b={n,start:new Int32Array(n),end:new Int32Array(n),flag:new Uint16Array(n),mapq:new Uint8Array(n),cigarOff:new Uint32Array(n+1),seqOff:new Uint32Array(n+1),nameOff:new Uint32Array(n+1),mateRef:new Int32Array(n).fill(-1),matePos:new Int32Array(n).fill(-1),tlen:new Int32Array(n),tagOff:new Uint32Array(n+1),tags:new Uint8Array(0),truncated:false};
   rs.forEach((r,i)=>{
     let ref=0,q=0;for(const m of r.cigar.matchAll(/(\d+)([MIDNSHP=X])/g)){const l=+m[1],op=OPS.indexOf(m[2]);cg.push(l<<4|op);if('MDN=X'.includes(m[2]))ref+=l;if('MIS=X'.includes(m[2]))q+=l;}
     b.start[i]=r.start;b.end[i]=r.start+Math.max(ref,1);b.flag[i]=r.flag??0;b.mapq[i]=r.mapq??60;
-    sq.push(...te.encode(r.seq??'C'.repeat(q)));nm.push(...te.encode(r.name??'r'+i));
+    sq.push(...te.encode(r.seq??'C'.repeat(q)));ql.push(...new Array(sq.length-ql.length).fill(r.qual??255));nm.push(...te.encode(r.name??'r'+i));
     b.cigarOff[i+1]=cg.length;b.seqOff[i+1]=sq.length;b.nameOff[i+1]=nm.length;
   });
-  return {...b,cigar:Uint32Array.from(cg),seq:Uint8Array.from(sq),names:Uint8Array.from(nm)};
+  return {...b,cigar:Uint32Array.from(cg),seq:Uint8Array.from(sq),qual:Uint8Array.from(ql),names:Uint8Array.from(nm)};
 };
 const all=(b:ReadBatch)=>keepReads(b,{hideSecondary:false,hideSupplementary:false,minMapq:0});
 /** `n` reads, the first `alt` of them made by `f(true)`. */
@@ -149,12 +149,12 @@ class Rec implements Painter{
 const win=(start:number,end:number,width:number):ViewWindow=>({contig:'c',start,end,width});
 interface Mk{read:number[];pos:number[];len:number[]}
 const marks=(m?:Mk)=>({read:Uint32Array.from(m?.read??[]),pos:Int32Array.from(m?.pos??[]),len:Int32Array.from(m?.len??[])});
-interface Opt{mm?:[number,number,number][];ins?:Mk;del?:Mk;rows?:number;sh?:Record<number,number>;counts?:Record<number,number[]>;insN?:Record<number,number>;delN?:Record<number,number>;insLen?:Record<number,number>;depth?:number;groups?:ReadGroup[];at?:number;kind?:'base'|'ins'|'del';n?:number}
+interface Opt{mm?:[number,number,number,number?][];ins?:Mk;del?:Mk;rows?:number;sh?:Record<number,number>;counts?:Record<number,number[]>;insN?:Record<number,number>;delN?:Record<number,number>;insLen?:Record<number,number>;depth?:number;groups?:ReadGroup[];at?:number;kind?:'base'|'ins'|'del';n?:number}
 function aln(reads:{s:number;e:number;f?:number;q?:number;row?:number}[],o:Opt={}):AlignmentData{
   const n=o.n??100,cov:Coverage={start:0,depth:new Uint32Array(n).fill(o.depth??10),counts:new Uint32Array(4*n),ins:new Uint32Array(n),del:new Uint32Array(n),shared:new Uint8Array(n),insAt:Int32Array.from(Object.keys(o.insLen??{}),Number),insLen:Uint16Array.from(Object.values(o.insLen??{}))};
   for(const [j,v] of Object.entries(o.sh??{}))cov.shared[+j]=v;for(const [j,v] of Object.entries(o.counts??{}))cov.counts.set(v,4*+j);for(const [j,v] of Object.entries(o.insN??{}))cov.ins[+j]=v;for(const [j,v] of Object.entries(o.delN??{}))cov.del[+j]=v;
   return {type:'alignment',start:0,end:n,truncated:false,cov,batch:{n:reads.length,start:Int32Array.from(reads,x=>x.s),end:Int32Array.from(reads,x=>x.e),flag:Uint16Array.from(reads,x=>x.f??0),mapq:Uint8Array.from(reads,x=>x.q??60)} as never,
-    layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(x,i)=>x.row??i),rows:o.rows??reads.length,mm:{read:Uint32Array.from(o.mm?.map(m=>m[0])??[]),pos:Int32Array.from(o.mm?.map(m=>m[1])??[]),base:Uint8Array.from(o.mm?.map(m=>m[2])??[])},ins:marks(o.ins),del:marks(o.del),clip:marks(),skip:marks(),
+    layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(x,i)=>x.row??i),rows:o.rows??reads.length,mm:{read:Uint32Array.from(o.mm?.map(m=>m[0])??[]),pos:Int32Array.from(o.mm?.map(m=>m[1])??[]),base:Uint8Array.from(o.mm?.map(m=>m[2])??[]),q:Uint8Array.from(o.mm?.map(m=>m[3]??255)??[])},ins:marks(o.ins),del:marks(o.del),clip:marks(),skip:marks(),
       ...(o.groups?{groups:o.groups,groupAt:o.at,groupKind:o.kind??'base'}:{})}};
 }
 const draw=(d:AlignmentData,v:ViewWindow,h=100,o:TrackConfig={})=>{const p=new Rec(),r=drawTrack(p,d,v,h,o,c);return {p,r};};
@@ -540,5 +540,70 @@ describe('reads: without reference bases (Review Focus 10)',()=>{
     await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toBe(`Grouped at chr1:6,001: ${T_INS}`);
     // With a sequence the note is absent.
     expect((await mk({tracks:[rdt],locus:INS})).$('.ak-legend')!.textContent).not.toContain('Load a sequence');
+  });
+});
+
+describe('reads: base quality',()=>{
+  it('markAlpha: the floors, the ramp and 0xFF',()=>{
+    const f=(sh:boolean,q:number,on=true)=>markAlpha(sh,q,on);
+    for(const [q,s,o] of [[2,0.6,0.1],[11,0.6,0.12],[17,0.8,0.24],[20,1,0.3],[255,1,0.3]]){expect(f(true,q)).toBeCloseTo(s,6);expect(f(false,q)).toBeCloseTo(o,6);}
+    expect([f(true,2,false),f(false,2,false)]).toEqual([1,0.3]);expect([qf(255),qf(0),qf(5),qf(40)]).toEqual([1,0.2,0.2,1]);expect(qf(12.5)).toBeCloseTo(0.5,6);
+  });
+  it('gather, subset and whole keep qual per read; the batch of AlignmentData has an empty qual',async()=>{
+    const f=rd(),wide=await f.read('chr1',5000,6000),nm=(b:ReadBatch,i:number)=>td.decode(b.names.subarray(b.nameOff[i],b.nameOff[i+1])),q=(b:ReadBatch,i:number)=>Array.from(b.qual.subarray(b.seqOff[i],b.seqOff[i+1]));
+    const by=new Map(Array.from({length:wide.n},(_,i)=>[nm(wide,i)+'@'+wide.start[i],q(wide,i)]));expect(wide.qual.some(x=>x!==255)).toBe(true);
+    const nar=await f.read('chr1',5500,6000),left=await f.read('chr1',5300,5500),pick=Uint32Array.from(Array.from({length:left.n},(_,i)=>i).filter(i=>left.start[i]>=5300&&left.end[i]<=5500)),g=gather([[nar,Uint32Array.from(nar.start,(_,i)=>i)],[left,pick]]);
+    expect(g.qual.length).toBe(g.seq.length);expect(g.n).toBeGreaterThan(nar.n);
+    for(let i=0;i<g.n;i++)expect(q(g,i),nm(g,i)).toEqual(by.get(nm(g,i)+'@'+g.start[i]));
+    const s=subset(wide,Uint32Array.from([0,1,3]));for(let i=0;i<3;i++)expect(q(s,i)).toEqual(q(wide,[0,1,3][i]));
+    const h=new TrackHost(),t=resolveTrack({file:new File([raw('reads/reads.bam')],'reads.bam'),index:new File([raw('reads/reads.bam.bai')],'reads.bam.bai')});await h.open(t,{});
+    const fr=resolveTrack({file:new File([raw('ref.fa')],'ref.fa'),index:new File([raw('ref.fa.fai')],'ref.fa.fai')});await h.open(fr,{});h.assembly({ref:fr.id});
+    const d=await h.fetch({track:t.id,contig:'chr1',start:2950,end:3050,bpPerPx:1,options:{}},new AbortController().signal) as AlignmentData;
+    expect(d.batch.qual.length).toBe(0);expect(d.layout.mm.q.length).toBe(d.layout.mm.base.length);expect(d.layout.mm.q.length).toBeGreaterThan(0);expect(d.layout.mm.q.some(x=>x!==255)).toBe(true);
+  });
+  it('layoutReads stores the quality of each mismatch in mm.q',()=>{
+    const b=mkb([{start:0,cigar:'4M',seq:'CTCA',qual:9},{start:0,cigar:'3M',seq:'CCC',qual:30}]),L=layoutReads(b,all(b),'CCCC',0);
+    expect([...L.mm.pos]).toEqual([1,3]);expect([...L.mm.q]).toEqual([9,9]);
+    const s=mkb([{start:0,cigar:'4M',seq:'CTCA'}]);expect([...layoutReads(s,all(s),'CCCC',0).mm.q]).toEqual([255,255]);
+  });
+  it('quality never changes counts or the shared rule',()=>{
+    const f=(q:number)=>pile(20,5,a=>({start:0,cigar:'3M',seq:a?'CTC':'CCC',qual:q})),lo=cv(f(2),0,3,'CCC'),hi=cv(f(40),0,3,'CCC');
+    for(const k of ['depth','counts','ins','del','shared'] as const)expect([...lo[k]],k).toEqual([...hi[k]]);expect(lo.shared[1]).toBe(8);
+  });
+  const row=(p:Rec,fill:string)=>p.rects.filter(q=>q.fill===fill&&q.y>=47&&q.h<=12&&q.a!==0.12&&q.a!==0.08);
+  it('at 2 px per base a shared mismatch of q 2 draws at 0.6 and a single-read one at 0.1; shading off gives 1 and 0.3',()=>{
+    const d=aln(one,{mm:[[0,10,4,2],[0,20,4,2]],sh:{10:8}});
+    expect(row(draw(d,v2).p,c.base.T).map(q=>[q.x,q.w,q.a])).toEqual([[20,2,0.6],[40,1,0.1]]);
+    expect(row(draw(d,v2,100,{quality:false}).p,c.base.T).map(q=>[q.x,q.w,q.a])).toEqual([[20,2,1],[40,1,0.3]]);
+  });
+  it('at 7 px per base the tile alpha follows markAlpha and the letter keeps full ink',()=>{
+    const {p}=draw(aln(one,{mm:[[0,10,4,2],[0,20,4,2],[0,30,4,17],[0,40,4]],sh:{10:8,30:8}}),v7),a=row(p,c.base.T).map(q=>q.a!);
+    expect(a.map(x=>+x.toFixed(6))).toEqual([0.6,0.1,0.8,0.3]);
+    expect(p.texts.filter(q=>q.s==='T').map(q=>q.o.fill)).toEqual([c.ink,c.ink,c.ink,c.ink]);
+    const full=draw(aln(one,{mm:[[0,10,4,255]],sh:{10:8}}),v7).p;expect(full.texts.find(q=>q.s==='T')!.o.fill).toBe(c.bg);
+  });
+  it('insertion and deletion marks keep their alpha with any quality',()=>{
+    const d=aln(one,{ins:{read:[0,0],pos:[10,20],len:[3,1]},del:{read:[0],pos:[30],len:[2]},mm:[[0,50,4,2]],sh:{10:16}});
+    for(const o of [{},{quality:false}]){const p=draw(d,v2,100,o).p;expect(row(p,c.insertion).map(q=>al(q))).toEqual([1,0.3]);expect(row(p,c.deletion).map(q=>al(q))).toEqual([0.3]);}
+  });
+  it('a batch whose reads all have QUAL * draws shared marks at 1 and others at 0.3 with shading on (Review Focus 6)',()=>{
+    const b=mkb(Array.from({length:20},(_,i)=>({start:0,cigar:'3M',seq:i<5?'CTC':'CCC'}))),L=layoutReads(b,all(b),'CCC',0),cov=cv(b,0,3,'CCC');
+    expect(L.mm.q.length).toBe(5);expect(L.mm.q.every(x=>x===255)).toBe(true);expect(cov.shared[1]).toBe(8);
+    const p=draw(aln(one,{mm:[[0,1,4,255],[0,2,4,255]],sh:{1:8}}),v7).p;expect(row(p,c.base.T).map(q=>q.a)).toEqual([1,0.3]);
+  });
+  it('Shade by base quality is a checkbox after Sort at center, on by default; it sets quality false, deletes the key and makes no fetch',async()=>{
+    const m=await mk({tracks:[rdt],locus:SNV}),menu=await m.open(),fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),n0=fetch.mock.calls.length;
+    const rows=[...menu.querySelectorAll('[role=radiogroup],[role=checkbox]')].map(x=>x.getAttribute('aria-label')??x.textContent);expect(rows.indexOf('Shade by base quality')).toBe(rows.indexOf('Sort at center')+1);
+    const c1=[...menu.querySelectorAll<HTMLElement>('[role=checkbox]')].find(x=>x.textContent==='Shade by base quality')!;
+    expect(c1.getAttribute('aria-checked')).toBe('true');c1.click();expect(m.st().quality).toBe(false);expect(c1.getAttribute('aria-checked')).toBe('false');
+    c1.click();expect('quality' in m.st()).toBe(false);await frame();expect(fetch.mock.calls.length).toBe(n0);
+  });
+  it('quality false survives cleanState, the hash and setState; a bad value is dropped and reported',async()=>{
+    const t=(o:Record<string,unknown>)=>cleanState({v:1,locus:'chr1',tracks:[{id:'a',visible:true,height:100,...o}]})!.tracks[0];
+    expect(t({quality:false}).quality).toBe(false);expect('quality' in t({quality:'no'})).toBe(false);
+    const m=await mk({tracks:[{...rdt,quality:false}],locus:SNV}),s=m.b.getState();expect(m.st().quality).toBe(false);expect(readHash(writeHash(s,''))).toEqual(s);
+    const bare={...s,tracks:s.tracks.map(({quality:_q,...x})=>x)};m.b.setState(bare as BrowserState);expect('quality' in m.st()).toBe(false);m.b.setState(s);expect(m.b.getState()).toEqual(s);
+    const e=checkConfig({tracks:[{url:'a.bam',quality:'no' as never}]});expect(e.map(x=>x.message)).toEqual(['tracks[0].quality: "no" is not true or false']);expect(e[0].fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', quality: false }]");
+    expect('quality' in (await mk({tracks:[{...rdt,quality:'no' as never}],locus:SNV})).st()).toBe(false);
   });
 });

@@ -61,8 +61,8 @@ export function gather(p:[ReadBatch,Uint32Array][]):ReadBatch{
     const o=new Uint32Array(n+1);let m=0;for(const [b,x] of p){const f=off(b);for(const i of x){o[m+1]=o[m]+f[i+1]-f[i];m++;}}
     const v=new (d(p[0][0]).constructor as new(n:number)=>T)(o[n]);m=0;for(const [b,x] of p){const f=off(b),a=d(b);for(const i of x)v.set(a.subarray(f[i],f[i+1]),o[m++]);}return [o,v];
   };
-  const [cigarOff,cigar]=runs(b=>b.cigarOff,b=>b.cigar),[seqOff,seq]=runs(b=>b.seqOff,b=>b.seq),[nameOff,names]=runs(b=>b.nameOff,b=>b.names),[tagOff,tags]=runs(b=>b.tagOff,b=>b.tags);
-  return {n,start:one('start'),end:one('end'),flag:one('flag'),mapq:one('mapq'),cigarOff,cigar,seqOff,seq,nameOff,names,mateRef:one('mateRef'),matePos:one('matePos'),tlen:one('tlen'),tagOff,tags,truncated:p[0][0].truncated};
+  const [cigarOff,cigar]=runs(b=>b.cigarOff,b=>b.cigar),[seqOff,seq]=runs(b=>b.seqOff,b=>b.seq),[,qual]=runs(b=>b.seqOff,b=>b.qual),[nameOff,names]=runs(b=>b.nameOff,b=>b.names),[tagOff,tags]=runs(b=>b.tagOff,b=>b.tags);
+  return {n,start:one('start'),end:one('end'),flag:one('flag'),mapq:one('mapq'),cigarOff,cigar,seqOff,seq,qual,nameOff,names,mateRef:one('mateRef'),matePos:one('matePos'),tlen:one('tlen'),tagOff,tags,truncated:p[0][0].truncated};
 }
 class Mk{
   r:number[]=[];p:number[]=[];v:number[]=[];
@@ -118,7 +118,7 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
     while(r<last.length&&!(s>last[r]&&(r>=ps.length||e<ps[r]||s>pe[r])))r++;
     row[k]=r;last[r]=e;
   }
-  const mr:number[]=[],mp:number[]=[],mb:number[]=[],ins=new Mk(),del=new Mk(),clip=new Mk(),skip=new Mk();
+  const mr:number[]=[],mp:number[]=[],mb:number[]=[],mq:number[]=[],ins=new Mk(),del=new Mk(),clip=new Mk(),skip=new Mk();
   for(let k=0;k<n;k++){
     const i=idx[k],se=b.seqOff[i+1];let p=b.start[i],q=b.seqOff[i],lead=true;
     for(let c=b.cigarOff[i];c<b.cigarOff[i+1];c++){
@@ -126,13 +126,13 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
       if(ALIGNED[op])for(let j=0;j<l&&q+j<se;j++){
         const x=b.seq[q+j],at=p+j-refStart;if(x===61)continue;
         if(ref&&at>=0&&at<ref.length){const r=CODE[ref.charCodeAt(at)];if(!r||r===CODE[x])continue;}else if(op!==8)continue;
-        mr.push(k);mp.push(p+j);mb.push(CODE[x]||5);
+        mr.push(k);mp.push(p+j);mb.push(CODE[x]||5);mq.push(b.qual[q+j]);
       }
       else if(op===1)ins.add(k,p,l);else if(op===2)del.add(k,p,l);else if(op===3)skip.add(k,p,l);else if(op===4)clip.add(k,lead?p-l:p,l);
       if(REF[op]){p+=l;lead=false;}if(QRY[op])q+=l;
     }
   }
-  return {idx,row,rows:last.length,mm:{read:Uint32Array.from(mr),pos:Int32Array.from(mp),base:Uint8Array.from(mb)},ins:ins.marks,del:del.marks,clip:clip.marks,skip:skip.marks,...(groups?{groups,groupAt:at,groupKind:group!.kind}:{})};
+  return {idx,row,rows:last.length,mm:{read:Uint32Array.from(mr),pos:Int32Array.from(mp),base:Uint8Array.from(mb),q:Uint8Array.from(mq)},ins:ins.marks,del:del.marks,clip:clip.marks,skip:skip.marks,...(groups?{groups,groupAt:at,groupKind:group!.kind}:{})};
 }
 /** Row height for `rows` rows in `avail` px: 10, then 4, then 1; `hidden` counts the rows that do not fit at 1 px. */
 export function rowFit(rows:number,avail:number):{px:10|4|1;hidden:number}{
