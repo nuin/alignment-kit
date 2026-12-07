@@ -7,7 +7,7 @@ const tints=(p:Pair,bg:string):Pair=>{
   for(const [k,v] of Object.entries(p)){const a=rgb(v);o[k]=a&&b?'#'+a.map((x,i)=>Math.round(.25*x+.75*b[i]).toString(16).padStart(2,'0')).join(''):`color-mix(in srgb,${v} 25%,${bg})`;}
   return o as Pair;
 };
-const PAIR:Pair={short:'#1f78e0',long:'#e0405c',rl:'#4f9a0c',ll:'#0a97a6',rr:'#b34fe8',other:'#c27408'};
+const PAIR:Pair={short:'#2051d6',long:'#b86e8d',rl:'#2c6600',ll:'#225970',rr:'#a77af5',other:'#cc820a'};
 /** Data palette of the painter: one field per `--ak-*` token of UI spec section 5. `pairBody` is derived: each `pair` color mixed 25% into `bg`, the body of a read of that class. `textXs` and `textSm` are the px of `--ak-text-xs` and `--ak-text-sm`, the canvas label and base letter sizes. */
 export interface Colors{ink:string;muted:string;bg:string;panel:string;line:string;lineStrong:string;controlLine:string;accent:string;accentSoft:string;warn:string;base:Record<'A'|'C'|'G'|'T'|'N',string>;strand:{fwd:string;rev:string;fwdEdge:string;revEdge:string};read:{fwd:string;rev:string};pair:Pair;pairBody:Pair;coverage:string;allele:string;mismatch:string;insertion:string;deletion:string;softclip:string;signal:{pos:string;neg:string};variant:Record<'snv'|'mnv'|'ins'|'del'|'sv'|'bnd',string>;gene:string;cds:string;utr:string;selection:string;highlight:string;codon:{start:string;stop:string};font:string;mono:string;textXs:number;textSm:number}
 /** The light values, used for every token the element does not define (jsdom, a page without the stylesheet). @public */

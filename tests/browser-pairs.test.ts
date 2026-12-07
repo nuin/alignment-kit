@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
 import type {ReadBatch} from '../src/formats/bam';
-import {LIGHT as c} from '../src/browser/colors';
+import {LIGHT as c,readColors} from '../src/browser/colors';
 import {checkConfig,resolveTrack} from '../src/browser/config';
 import {coverage,downsample,keepReads,layoutReads} from '../src/browser/data/alignment';
 import {insertRange,orient,pairClass} from '../src/browser/data/pairs';
@@ -91,11 +91,12 @@ describe('pairs: orient, insertRange and pairClass',()=>{
   });
   it('pairClass',()=>{
     const b=mkb([...pair('a',0,330),...pair('s',0,180),...pair('l',0,980),...pair('rl',0,330,{f1:81,f2:161}),...pair('ll',0,330,{f1:65,f2:129}),...pair('rr',0,330,{f1:113,f2:177}),...pair('oc',0,3000,{f1:65,f2:129,mref:1}),
-      {start:0,cigar:'20M',flag:0},{start:0,cigar:'20M',flag:73,mref:0,mpos:0},{start:0,cigar:'20M',flag:97,mref:0,mpos:300,tlen:0}]),r={min:250,max:450};
+      {start:0,cigar:'20M',flag:0},{start:0,cigar:'20M',flag:73,mref:0,mpos:0},{start:0,cigar:'20M',flag:97,mref:0,mpos:300,tlen:0},{start:0,cigar:'20M',flag:65}]),r={min:250,max:450};
     const cls=(q?:{min:number;max:number})=>Array.from({length:b.n},(_,i)=>pairClass(b,i,0,q));
-    expect(cls(r)).toEqual(['quiet','quiet','short','short','long','long','rl','rl','ll','ll','rr','rr','other','other','quiet','quiet','quiet']);
-    // No range leaves size quiet.
-    expect(cls()).toEqual(['quiet','quiet','quiet','quiet','quiet','quiet','rl','rl','ll','ll','rr','rr','other','other','quiet','quiet','quiet']);
+    expect(cls(r)).toEqual(['quiet','quiet','short','short','long','long','rl','rl','ll','ll','rr','rr','other','other','quiet','quiet','quiet','quiet']);
+    // A read with 0x1 and no mate contig (RNEXT *) is quiet, as the layout gives it no stub. No range leaves size quiet.
+    expect(cls()).toEqual(['quiet','quiet','quiet','quiet','quiet','quiet','rl','rl','ll','ll','rr','rr','other','other','quiet','quiet','quiet','quiet']);
+    expect([...layoutReads(b,all(b),undefined,0,undefined,undefined,undefined,P0).stub!].slice(-1)).toEqual([0]);
     // The limits are inside the range.
     expect(pairClass(mkb(pair('e',0,230)),0,0,r)).toBe('quiet');expect(pairClass(mkb(pair('e',0,229)),0,0,r)).toBe('short');expect(pairClass(mkb(pair('e',0,430)),0,0,r)).toBe('quiet');expect(pairClass(mkb(pair('e',0,431)),0,0,r)).toBe('long');
   });
@@ -274,6 +275,25 @@ describe('pairs: tokens',()=>{
   it('Colors.pair holds the tokens and Colors.pairBody each color mixed 25% into the background',()=>{
     for(const k of K){expect(c.pair[k]).toBe(get('pair-'+k,0));expect(c.pairBody[k]).toBe(tint(c.pair[k],'#ffffff'));}
     expect(new Set([...Object.values(c.pair),...Object.values(c.pairBody)]).size).toBe(12);
+  });
+  it('readColors reads the pair tokens and mixes the bodies into --ak-bg; a color that is not hex goes to color-mix()',()=>{
+    const el=document.createElement('div');el.style.setProperty('--ak-pair-short','#ff0000');el.style.setProperty('--ak-pair-long','rgb(10 20 30)');el.style.setProperty('--ak-bg','#000');
+    const k=readColors(el);expect(k.pair.short).toBe('#ff0000');expect(k.pairBody.short).toBe('#400000');expect(k.pair.rl).toBe(c.pair.rl);expect(k.pairBody.rl).toBe(tint(c.pair.rl,'#000000'));
+    expect(k.pairBody.long).toBe('color-mix(in srgb,rgb(10 20 30) 25%,#000)');
+    const e2=document.createElement('div');e2.style.setProperty('--ak-pair-short','#ff0000');e2.style.setProperty('--ak-bg','Canvas');expect(readColors(e2).pairBody.short).toBe('color-mix(in srgb,#ff0000 25%,Canvas)');
+  });
+  // Smallest pairwise distance of the 6 pair colors, OKLab x 100, after Machado 2009 simulation at severity 1: the method of UI spec section 1, Color vision.
+  it('the 6 pair colors are 11 or more apart in normal, deuteranopia and protanopia vision, light and dark',()=>{
+    const SIM:(number[][]|undefined)[]=[undefined,[[0.367322,0.860646,-0.227968],[0.280085,0.672501,0.047413],[-0.011820,0.042940,0.968881]],[[0.152286,1.052583,-0.204868],[0.114503,0.786281,0.099216],[-0.003882,-0.048116,1.051998]]];
+    const lin=(h:string)=>hex(h).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+    const lab=(h:string,M?:number[][])=>{
+      const q=lin(h),[r,g,b]=M?M.map(m=>Math.min(1,Math.max(0,m[0]*q[0]+m[1]*q[1]+m[2]*q[2]))):q,l=Math.cbrt(0.4122214708*r+0.5363325363*g+0.0514459929*b),m=Math.cbrt(0.2119034982*r+0.6806995451*g+0.1073969566*b),s=Math.cbrt(0.0883024619*r+0.2817188376*g+0.6299787005*b);
+      return [0.2104542553*l+0.7936177850*m-0.0040720468*s,1.9779984951*l-2.4285922050*m+0.4505937099*s,0.0259040371*l+0.7827717662*m-0.8086757660*s];
+    };
+    const least=(cols:string[],M?:number[][])=>{let d=Infinity;cols.forEach((a,i)=>cols.slice(i+1).forEach(b=>{const x=lab(a,M),y=lab(b,M);d=Math.min(d,100*Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]));}));return +d.toFixed(1);};
+    // The method gives the UI spec's row for the strand edges in light.
+    expect(SIM.map(M=>least(['#6583b4','#b0764f'],M))).toEqual([16.9,16.4,14.9]);
+    expect(SIM.map(M=>least(K.map(k=>get('pair-'+k,0)),M))).toEqual([15.5,14.5,13]);expect(SIM.map(M=>least(K.map(k=>get('pair-'+k,dark)),M))).toEqual([13.6,13.3,13.2]);
   });
 });
 

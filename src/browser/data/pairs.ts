@@ -11,9 +11,9 @@ export function insertRange(b:ReadBatch):{min:number;max:number;n:number}|undefi
   return {min:v[Math.ceil(0.005*n)-1],max:v[Math.ceil(0.995*n)-1],n};
 }
 export type PairClass='quiet'|'short'|'long'|'rl'|'ll'|'rr'|'other';
-/** What Color by insert size and orientation shows of read `i`, on the contig of index `tid`: `quiet` without 0x1 or with 0x8, then a mate on another contig, then an orientation other than LR, then a TLEN outside `r`. No `r`, or a TLEN of 0, leaves the size quiet. */
+/** What Color by insert size and orientation shows of read `i`, on the contig of index `tid`: `quiet` without 0x1, with 0x8 or with no mate contig, then a mate on another contig, then an orientation other than LR, then a TLEN outside `r`. No `r`, or a TLEN of 0, leaves the size quiet. */
 export function pairClass(b:ReadBatch,i:number,tid:number,r?:{min:number;max:number}):PairClass{
-  const f=b.flag[i],t=Math.abs(b.tlen[i]);if((f&9)!==1)return 'quiet';if(b.mateRef[i]!==tid)return 'other';
+  const f=b.flag[i],t=Math.abs(b.tlen[i]);if((f&9)!==1||b.mateRef[i]<0)return 'quiet';if(b.mateRef[i]!==tid)return 'other';
   const o=orient(f,b.start[i],b.matePos[i]);
   return o!=='LR'?o.toLowerCase() as 'rl':r&&t?t<r.min?'short':t>r.max?'long':'quiet':'quiet';
 }
