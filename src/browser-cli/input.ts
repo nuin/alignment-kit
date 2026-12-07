@@ -41,7 +41,7 @@ export async function readSorted(path:string,o:{format?:PrepFormat;maxBytes:numb
   };
   // Strip a CR at the end of a line; a BOM at the start of the file is skipped by the first line.
   const put=(c:number,off:number,len:number)=>{const b=chunks[c];if(len&&b[off+len-1]===13)len--;if(n===0&&len>=3&&b[off]===0xef&&b[off+1]===0xbb&&b[off+2]===0xbf){off+=3;len-=3;}add(c,off,len);};
-  for await(const raw of await bytes(path)){
+  try{for await(const raw of await bytes(path)){
     total+=raw.length;if(total>o.maxBytes)throw new CliError(M.tooLarge(file,o.maxBytes,o.format??formatOf(file)));
     let s=0;const k=raw.indexOf(10,s);
     if(plen&&k>=0){pend.push(raw.subarray(0,k));plen+=k;chunks.push(Buffer.concat(pend));pend=[];plen=0;put(chunks.length-1,0,chunks[chunks.length-1].length);s=k+1;}
@@ -49,6 +49,10 @@ export async function readSorted(path:string,o:{format?:PrepFormat;maxBytes:numb
     const c=chunks.length;chunks.push(raw);let e:number;
     while(s<raw.length&&(e=raw.indexOf(10,s))>=0){put(c,s,e-s);s=e+1;}
     if(s<raw.length){pend=[raw.subarray(s)];plen=raw.length-s;if(plen>LINE_MAX)add(0,0,plen);}
+  }}catch(e){
+    if(e instanceof CliError)throw e;const c=(e as NodeJS.ErrnoException)?.code??'';
+    if(c==='ENOENT')throw new CliError(M.noFile(path));if(c==='EACCES'||c==='EPERM'||c==='EISDIR')throw new CliError(M.noRead(path,c));
+    if(c.startsWith('Z_'))throw new CliError(M.badGzip(path,(e as Error).message));throw e;
   }
   if(plen){chunks.push(Buffer.concat(pend));put(chunks.length-1,0,plen);}
   const L=(i:number)=>chunks[co[i]].subarray(of[i],of[i]+ln[i]);
@@ -73,7 +77,7 @@ export async function readSorted(path:string,o:{format?:PrepFormat;maxBytes:numb
     const i=di[j],f=td.decode(L(i)).split('\t');
     if(f.length<need)throw new CliError(M.line(file,i+1,`line has ${f.length} ${f.length===1?'column':'columns'}; ${lab} needs ${need}, separated by tabs`));
     let b:number,e:number;
-    if(format==='vcf'){num(f,sc,i,sn);[b,e]=vcfSpan(f);}else{b=num(f,sc,i,sn);e=num(f,ec,i,en);if(format==='gff3'||format==='gtf')b--;}
+    if(format==='vcf'){num(f,sc,i,sn);[b,e]=vcfSpan(f);}else{b=num(f,sc,i,sn);e=num(f,ec,i,en);if(format==='gff3'||format==='gtf'){if(b<1)throw new CliError(M.line(file,i+1,`column ${sc+1} is "${f[sc]}"; ${lab} start must be at least 1`));b--;}}
     let t=ids.get(f[cc]);
     if(t===undefined){if(names.length>=REFS)throw new CliError(M.line(file,i+1,`more than ${REFS.toLocaleString('en-US')} contigs; prep reads at most 1,000,000`));t=names.length;ids.set(f[cc],t);names.push(f[cc]);}
     tid0[j]=t;beg0[j]=b;end0[j]=Math.max(e,b+1);

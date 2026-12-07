@@ -15,14 +15,14 @@ describe('cli main',()=>{
     expect(t.e.join('')).toBe('genome-browser: frob: not a command\n  Use one of these commands:\n  genome-browser prep -o out genes.gff3\n  genome-browser check https://data.example.org/genes.gff3.gz\n  genome-browser import config.json -o browser.json\n');
   });
   it('says a known command is not built yet until its task adds it',async()=>{
-    const t=io();expect(await run(['prep'],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: prep: ');
+    const t=io();expect(await run(['check'],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: check: ');
   });
   it('prints no stack trace unless --debug',async()=>{
-    CMDS.prep=async()=>{throw new Error('boom');};
+    const real=CMDS.prep;CMDS.prep=async()=>{throw new Error('boom');};
     try{
       let t=io();expect(await run(['prep'],t.io)).toBe(1);expect(t.e.join('')).toBe('genome-browser: boom\n');
       t=io();expect(await run(['prep','--debug'],t.io)).toBe(1);expect(t.e.join('')).toMatch(/^genome-browser: boom\n.*at /s);
-    }finally{delete CMDS.prep;}
+    }finally{CMDS.prep=real;}
   });
   it('prints a CliError through fmt and passes the rest of argv to the handler',async()=>{
     let got:string[]=[];CMDS.check=async a=>{got=a;throw new CliError({what:'w',cause:'c',fix:'f1\nf2'});};

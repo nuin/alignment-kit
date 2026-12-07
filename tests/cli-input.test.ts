@@ -1,5 +1,6 @@
 // @vitest-environment node
-import {mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import {chmodSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import {gzipSync} from 'node:zlib';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {describe,expect,it} from 'vitest';
@@ -82,6 +83,30 @@ describe('readSorted',()=>{
   it('uses vcfSpan for VCF records',async()=>{
     const s=await readSorted(fx('unsorted.vcf'),{maxBytes:1e9}),i=lines(s).findIndex(l=>l.includes('\tdel\t'));
     expect([s.beg[i],s.end[i]]).toEqual([5999,6500]);
+  });
+});
+describe('readSorted input errors',()=>{
+  it('stops on a GFF3 or GTF start of 0 with the file and line',async()=>{
+    for(const [n,ext] of [['z.gff3','ID=x'],['z.gtf','gene_id "x"']]){
+      const e=await rej(readSorted(w(n,`##gff-version 3\nchr1\ts\tgene\t0\t20\t.\t+\t.\t${ext}\n`),{maxBytes:1e9}));
+      expect(e.m).toEqual(M.line(n,2,`column 4 is "0"; ${n.endsWith('gff3')?'GFF3':'GTF'} start must be at least 1`));
+    }
+  });
+  it('names a missing file, the cause and a fix',async()=>{
+    const p=join(tmp,'missing.bed'),e=await rej(readSorted(p,{maxBytes:1e9}));
+    expect(e.m).toEqual(M.noFile(p));expect(e.m.fix.split('\n')[1]).toContain(p);
+  });
+  it('names a file without read permission',async()=>{
+    const p=w('locked.bed','chr1\t1\t2\n');chmodSync(p,0);
+    try{if(process.getuid?.()===0)return;const e=await rej(readSorted(p,{maxBytes:1e9}));expect(e.m).toEqual(M.noRead(p,'EACCES'));expect(e.m.fix).toContain('chmod u+r');}finally{chmodSync(p,0o644);}
+  });
+  it('names a folder given as input',async()=>{const e=await rej(readSorted(tmp,{maxBytes:1e9}));expect(e.m).toEqual(M.noRead(tmp,'EISDIR'));});
+  it('names a truncated gzip',async()=>{
+    const z=gzipSync('chr1\t1\t2\n'.repeat(5000)),p=w('cut.bed.gz',z.subarray(0,z.length-20)),e=await rej(readSorted(p,{maxBytes:1e9}));
+    expect(e.m.what).toBe(p);expect(e.m.cause).toContain('gzip data ends early');expect(e.m.fix).toContain('gzip -t');
+  });
+  it('names damaged gzip data',async()=>{
+    const z=Buffer.from(gzipSync('chr1\t1\t2\n'));z[12]^=255;z[13]^=255;const e=await rej(readSorted(w('bad.bed.gz',z),{maxBytes:1e9}));expect(e.m.cause).toContain('gzip data');
   });
 });
 describe('outName',()=>{
