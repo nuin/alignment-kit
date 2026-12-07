@@ -35,7 +35,7 @@ describe('assembly rows',()=>{
   it('a refNameAliases uri and a RefNameAliasAdapter location both give aliases',()=>{
     expect(fromJBrowseConfig({assemblies:[{name:'a',refNameAliases:{uri:D+'a.txt'}}]}).config.assembly?.aliases).toBe(D+'a.txt');
     const r=fromJBrowseConfig({assemblies:[{name:'a',refNameAliases:{adapter:{type:'NcbiSequenceReportAliasAdapter',location:{uri:D+'a.txt'}}}}]});
-    expect(r.config.assembly?.aliases).toBeUndefined();expect(r.skipped[0].reason).toBe(SKIP.unknownAdapter);
+    expect(r.config.assembly?.aliases).toBeUndefined();expect(r.skipped[0]).toEqual({what:'refNameAliases',reason:SKIP.unknownAliases});
   });
 });
 describe('skipped locations and schemes',()=>{
@@ -163,7 +163,7 @@ describe('assemblies',()=>{
     const r=imp('two-assemblies',{assembly:'GRCh38'});expect(r.config.assembly?.name).toBe('hg38');expect((r.config.tracks as TrackConfig[]).map(t=>t.id)).toEqual(['new','both']);expect(r.skipped).toContainEqual({what:'assembly hg19',reason:SKIP.assembly});
   });
   it('a name that no assembly has falls back to the first and says so',()=>{
-    const r=imp('two-assemblies',{assembly:'mm39'});expect(r.config.assembly?.name).toBe('hg19');expect(r.skipped[0]).toEqual({what:'mm39',reason:SKIP.badAssembly});
+    const r=imp('two-assemblies',{assembly:'mm39'});expect(r.config.assembly?.name).toBe('hg19');expect(r.skipped[0]).toEqual({what:'mm39 (assemblies: hg19, hg38)',reason:SKIP.badAssembly});
   });
 });
 describe('format',()=>{
@@ -234,7 +234,7 @@ describe('import command',()=>{
   });
   it('--base resolves relative URLs of a file, and a file with none says the page resolves them',async()=>{
     writeFileSync(join(dir,'rel.json'),plain);let t=io();expect(await run(['import','rel.json','--base','https://h.org/x/'],t.io)).toBe(0);expect(JSON.parse(t.o.join('')).tracks[1].url).toBe('https://h.org/x/data/blocks.bed.gz');
-    t=io();await run(['import','rel.json'],t.io);expect(t.e.join('')).toContain('note: ');expect(t.e.join('')).toMatch(/page/);
+    t=io();await run(['import','rel.json'],t.io);expect(t.e.join('')).toContain('note: ');expect(t.e.join('')).toMatch(/page/);expect(t.e.join('')).toContain('pass --base <url> to resolve');
   });
   it('a config with a UTF-8 BOM imports, and a syntax error says it is not valid JSON',async()=>{
     writeFileSync(join(dir,'bom.json'),'\uFEFF'+plain);let t=io();expect(await run(['import','bom.json'],t.io)).toBe(0);expect(JSON.parse(t.o.join('')).tracks.length).toBeGreaterThan(0);
@@ -260,4 +260,36 @@ describe('import command',()=>{
     for(const k of Object.keys(OPTS))expect(h).toContain(`--${k}`);expect(h).toContain('-o, --out <file>');expect(h).toContain('-h, --help');expect(h.split('\n').filter(l=>l.trim().startsWith('genome-browser import'))).toHaveLength(2);expect(h).not.toMatch(BAN);
   });
   it('importCmd is the command in the table',async()=>{const {CMDS}=await import('../src/browser-cli/main');expect(CMDS.import).toBe(importCmd);});
+});
+describe('importer gaps',()=>{
+  const asm=(as:object)=>fromJBrowseConfig({assemblies:[as]});
+  it('a chrom.sizes or .sizes assembly uri gives chromSizes',()=>{
+    expect(asm({name:'hg38',uri:'hg38.chrom.sizes'}).config.assembly).toEqual({name:'hg38',chromSizes:'hg38.chrom.sizes'});
+    expect(asm({name:'a',uri:D+'a.sizes?sig=1'}).config.assembly).toEqual({name:'a',chromSizes:D+'a.sizes?sig=1'});
+    expect(asm({name:'a',uri:D+'a.chrom.sizes'}).skipped).toEqual([]);
+  });
+  it('an assembly uri or location with no adapter inferred is skipped with an action',()=>{
+    for(const as of [{name:'a',uri:D+'sakai.gbk'},{name:'a',sequence:{adapter:{fastaLocation:{uri:D+'x.dat'}}}},{name:'a',sequence:{adapter:{type:'UnindexedFastaAdapter',fastaLocation:{uri:D+'x.fa'}}}}]){
+      const r=asm(as);expect(r.skipped).toEqual([{what:'assembly sequence',reason:SKIP.unknownSequence}]);expect(r.config.assembly).toEqual({name:'a'});
+    }
+    expect(SKIP.unknownSequence).toMatch(/convert the sequence to FASTA and run samtools faidx on it$/);expect(asm({name:'a'}).skipped).toEqual([]);
+  });
+  it('an unknown aliases adapter says to write an alias file',()=>{expect(SKIP.unknownAliases).toMatch(/; set assembly\.aliases to the url of one$/);expect(SKIP.unknownAliases).not.toBe(SKIP.unknownAdapter);});
+  it('a .cram or .hic track uri gets the CramAdapter or Hi-C reason',()=>{
+    const r=fromJBrowseConfig({tracks:[{trackId:'c',uri:D+'a.cram'},{trackId:'h',uri:D+'a.hic?x=1'}]});
+    expect(r.skipped).toEqual([{what:'track c (CramAdapter)',reason:SKIP.CramAdapter},{what:'track h (HicTrack)',reason:SKIP.HicTrack}]);
+  });
+  it('the session view is the Linear view of the chosen assembly',()=>{
+    const j=J('two-assemblies');j.defaultSession={views:[{type:'LinearGenomeView',assembly:'hg19',loc:'chr1:1-10'},{type:'LinearGenomeView',assembly:'hg38',loc:'chr2:5-9'}]};
+    expect(fromJBrowseConfig(j,{assembly:'hg38'}).config.locus).toBe('chr2:5-9');expect(fromJBrowseConfig(j,{assembly:'hg19'}).config.locus).toBe('chr1:1-10');
+  });
+  it('when no view matches the assembly the session is skipped and no track is hidden', ()=>{
+    const j=J('two-assemblies');j.defaultSession={views:[{type:'LinearGenomeView',assembly:'hg19',loc:'chr1:1-10',tracks:[]}]};
+    const r=fromJBrowseConfig(j,{assembly:'hg38'});expect(r.config.locus).toBeUndefined();expect((r.config.tracks as TrackConfig[]).some(t=>t.visible===false)).toBe(false);expect(r.skipped).toContainEqual({what:'defaultSession',reason:SKIP.badView});
+    expect(SKIP.badView).toMatch(/set locus in browser\.json/);
+  });
+  it('the CLI note says --base <url> and the library says base',()=>{
+    expect(fromJBrowseConfig({tracks:[{trackId:'a',uri:'a.bw'}]}).notes[0]).toContain('pass base to resolve');
+    expect(fromJBrowseConfig({tracks:[{trackId:'a',uri:'a.bw'}]},{baseFlag:'--base <url>'}).notes[0]).toContain('pass --base <url> to resolve');
+  });
 });

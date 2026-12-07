@@ -38,7 +38,7 @@ export async function importCmd(argv:string[],io:Io):Promise<number>{
   const text=await load(src,io);let j:unknown;
   try{j=JSON.parse(text.replace(/^\uFEFF/,''));}catch{throw new CliError(M.ckConfig(src,'is not valid JSON',HTTP.test(src)));}
   if(!j||typeof j!=='object'||Array.isArray(j))throw new CliError(M.ckConfig(src,'is not a JSON object',HTTP.test(src)));
-  const r=fromJBrowseConfig(j,{assembly:o.assembly,base}),tracks=(r.config.tracks??[]).length;
+  const r=fromJBrowseConfig(j,{assembly:o.assembly,base,baseFlag:'--base <url>'}),tracks=(r.config.tracks??[]).length;
   for(const s of r.skipped)io.err(`skipped ${clean(s.what)}: ${s.reason}\n`);
   for(const n of r.notes)io.err(`note: ${n}\n`);
   if(!tracks&&!r.config.assembly?.sequence)throw new CliError(M.imNothing(src));

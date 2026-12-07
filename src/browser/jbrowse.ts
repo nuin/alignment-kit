@@ -10,6 +10,9 @@ export const SKIP:Record<string,string>={
   BlobLocation:'a browser blob lasts one session; upload the file and use its URL',
   internetAccountId:'the file needs a JBrowse internet account and the browser sends no login; use a public URL or set fetchInit in the browser config',
   ...TYPES,
+  unknownSequence:'the browser reads indexed FASTA, bgzipped FASTA, 2bit and chrom.sizes sequences; convert the sequence to FASTA and run samtools faidx on it',
+  unknownAliases:'the browser reads a tab-separated alias file; set assembly.aliases to the url of one',
+  badView:'the session view belongs to another assembly than the one imported; set locus in browser.json to the region to open, for example chr1:100-200',
   unknownAdapter:'the browser has no reader for this adapter; convert the data to BAM, VCF, GFF3, GTF, BED, bedGraph, BigWig or BigBed',
   textSearching:'names are searched through an index file; run genome-browser prep -o out genes.gff3',
   aggregateTextSearchAdapters:'names are searched through an index file; run genome-browser prep -o out genes.gff3',
@@ -69,8 +72,8 @@ const ADS:Record<string,Ad>={
 const FMT_AD:Partial<Record<Format,string>>={bam:'BamAdapter',vcf:'VcfAdapter',gff3:'Gff3Adapter',gtf:'GtfAdapter',bed:'BedAdapter',bigbed:'BigBedAdapter',bigwig:'BigWigAdapter',bedgraph:'BedGraphAdapter'};
 const TABIX:Partial<Record<Format,string>>={vcf:'VcfTabixAdapter',gff3:'Gff3TabixAdapter',gtf:'GtfTabixAdapter',bed:'BedTabixAdapter',bedgraph:'BedGraphTabixAdapter'};
 /** The adapter a bare `uri` implies, from the suffix. */
-const infer=(u:string):string|undefined=>{const f=formatOf(u);return f&&(/\.b?gz(?:[?#]|$)/i.test(u)&&TABIX[f]?TABIX[f]:FMT_AD[f]);};
-const SEQ=(t:string|undefined,u:string|undefined)=>t??(u&&(formatOf(u)==='twobit'?'TwoBitAdapter':/\.b?gz(?:[?#]|$)/i.test(u)?'BgzipFastaAdapter':formatOf(u)==='fasta'?'IndexedFastaAdapter':undefined));
+const infer=(u:string):string|undefined=>{if(/\.cram(?:[?#]|$)/i.test(u))return 'CramAdapter';if(/\.hic(?:[?#]|$)/i.test(u))return 'HicTrack';const f=formatOf(u);return f&&(/\.b?gz(?:[?#]|$)/i.test(u)&&TABIX[f]?TABIX[f]:FMT_AD[f]);};
+const SEQ=(t:string|undefined,u:string|undefined)=>t??(u&&(/\.sizes(?:[?#]|$)/i.test(u)?'ChromSizesAdapter':formatOf(u)==='twobit'?'TwoBitAdapter':/\.b?gz(?:[?#]|$)/i.test(u)?'BgzipFastaAdapter':formatOf(u)==='fasta'?'IndexedFastaAdapter':undefined));
 function sequence(a:AssemblyConfig,sa:O,x:Ctx,sk:(w:string,k:string)=>void):void{
   const t=SEQ(str(sa.type),str(sa.uri));
   const pick=(k:string)=>{const l=at(sa,k,x);if(l&&'skip' in l){sk('assembly sequence',l.skip);return undefined;}return l?.u;};
@@ -81,14 +84,14 @@ function sequence(a:AssemblyConfig,sa:O,x:Ctx,sk:(w:string,k:string)=>void):void
     const u=pick('twoBitLocation'),c=!u&&sa.chromSizesLocation!==undefined?pick('chromSizesLocation'):undefined;
     if(u)a.sequence=u;else if(c)a.chromSizes=c;
   }else if(t==='ChromSizesAdapter'){const u=pick('chromSizesLocation');if(u)a.chromSizes=u;}
-  else if(t)sk('assembly sequence','unknownAdapter');
+  else if(t||sa.uri!==undefined||Object.keys(sa).some(k=>/Location$/.test(k)))sk('assembly sequence','unknownSequence');
 }
 const IDS=(l:string[])=>l.length>1?`${l.length} tracks`:`track ${l[0]}`;
 /**
  * Turns a JBrowse 2 `config.json` into a browser config. It reads the shapes of the jbrowse.org/jb2/docs pages and never throws: a part it cannot map becomes an entry of `skipped`. `notes` holds lines about what it left as written.
  * `opts.assembly` matches an assembly name or alias; `opts.base` resolves relative URLs that carry no baseUri.
  */
-export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:string}={}):{config:BrowserConfig;skipped:Skip[];notes:string[]}{
+export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:string;baseFlag?:string}={}):{config:BrowserConfig;skipped:Skip[];notes:string[]}{
   const config:BrowserConfig={},skipped:Skip[]=[],notes:string[]=[],x:Ctx={base:opts.base,rel:0},seen=new Set<string>(),sk=(what:string,kind:string)=>{if(!seen.has(what+kind)){seen.add(what+kind);skipped.push({what,reason:SKIP[kind]});}};
   const kinds=new Map<string,string[]>(),many=(kind:string,id:string)=>{const l=kinds.get(kind)??[];l.push(id);kinds.set(kind,l);};
   const r=obj(json);
@@ -99,7 +102,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   const as=(Array.isArray(r.assemblies)?r.assemblies:[]).map(obj).filter((a):a is O=>!!a);
   if(as.length){
     let i=0;
-    if(opts.assembly!==undefined){const j=as.findIndex(a=>a.name===opts.assembly||(Array.isArray(a.aliases)&&a.aliases.includes(opts.assembly)));if(j>=0)i=j;else sk(opts.assembly,'badAssembly');}
+    if(opts.assembly!==undefined){const j=as.findIndex(a=>a.name===opts.assembly||(Array.isArray(a.aliases)&&a.aliases.includes(opts.assembly)));if(j>=0)i=j;else sk(`${opts.assembly} (assemblies: ${as.map((o,j)=>str(o.name)??`#${j+1}`).join(', ')})`,'badAssembly');}
     const a=as[i],out:AssemblyConfig={},nm=str(a.name);
     names=new Set([...nm?[nm]:[],...(Array.isArray(a.aliases)?a.aliases.filter((v):v is string=>typeof v==='string'):[])]);
     if(nm)out.name=nm;
@@ -108,7 +111,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     const ra=obj(a.refNameAliases);
     if(ra){
       const ad=obj(ra.adapter),t=str(ad?.type),l=ra.uri!==undefined?loc(ra,undefined,x):ad?loc(ad.location??(ad.uri!==undefined?{uri:ad.uri,baseUri:ad.baseUri}:undefined),ad.baseUri,x):undefined;
-      if(t&&t!=='RefNameAliasAdapter')sk('refNameAliases','unknownAdapter');else if(l&&'u' in l)out.aliases=l.u;else if(l)sk('refNameAliases',l.skip);
+      if(t&&t!=='RefNameAliasAdapter')sk('refNameAliases','unknownAliases');else if(l&&'u' in l)out.aliases=l.u;else if(l)sk('refNameAliases',l.skip);
     }
     for(const k of ['cytobands','geneticCodes'])if(a[k]!==undefined)sk(k,k);
     as.forEach((o,j)=>{if(j!==i)sk(`assembly ${str(o.name)??j+1}`,'assembly');});
@@ -128,6 +131,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
       const u=str(t.uri);if(!u){sk(w,'noAdapter');continue;}
       an2=infer(u);if(!an2){sk(w,'noFormat');continue;}a={uri:u,baseUri:t.baseUri};
     }else if(!an2&&str(ad.uri))an2=infer(ad.uri as string);
+    if(an2==='HicTrack'){sk(`${w} (HicTrack)`,'HicTrack');continue;}
     if(an2==='CramAdapter'){sk(`${w} (CramAdapter)`,'CramAdapter');continue;}
     const d=an2&&ADS[an2];
     if(!d||!a){sk(an2?`${w} (${an2})`:w,an2?'unknownAdapter':'noAdapter');continue;}
@@ -144,7 +148,8 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   for(const [k,l] of kinds)sk(`${k} of ${IDS(l)}`,k);
   const ds=obj(r.defaultSession),vs=ds?(Array.isArray(ds.views)?ds.views:ds.view!==undefined?[ds.view]:[]):[];
   if(ds&&vs.length){
-    const lg=vs.map(obj).find(v=>v&&v.type==='LinearGenomeView');
+    const lgs=vs.map(obj).filter((v):v is O=>v?.type==='LinearGenomeView'),lg=lgs.find(v=>{const a=str(v.assembly);return !a||!names.size||names.has(a);});
+    if(lgs.length&&!lg)sk('defaultSession','badView');
     for(const v of vs){const o=obj(v);if(!o||o.type!=='LinearGenomeView')sk(`defaultSession view ${str(o?.type)??'of unknown type'}`,'view');}
     if(lg){
       const lc=str(lg.loc);if(lc)config.locus=lc;
@@ -155,7 +160,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
       }
     }
   }
-  if(x.rel)notes.push(`${x.rel} relative ${x.rel===1?'URL stays':'URLs stay'} as written, so the page URL resolves ${x.rel===1?'it':'them'}; pass base to resolve ${x.rel===1?'it':'them'} now`);
+  if(x.rel)notes.push(`${x.rel} relative ${x.rel===1?'URL stays':'URLs stay'} as written, so the page URL resolves ${x.rel===1?'it':'them'}; pass ${opts.baseFlag??'base'} to resolve ${x.rel===1?'it':'them'} now`);
   if(Array.isArray(ts)||config.assembly)config.tracks=out;
   return {config,skipped,notes};
 }
