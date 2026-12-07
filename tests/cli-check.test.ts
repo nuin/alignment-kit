@@ -1,0 +1,150 @@
+// @vitest-environment node
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import http from 'node:http';
+import type {AddressInfo} from 'node:net';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {gzipSync} from 'node:zlib';
+import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import {bgzf} from '../src/browser-cli/bgzf-write';
+import {OPTS,check,checkUrl,type CheckResult} from '../src/browser-cli/check';
+import {run} from '../src/browser-cli/main';
+const BG=bgzf(new TextEncoder().encode('hello\n'.repeat(100))),TXT=new TextEncoder().encode('chr1\t1\t2\n'),GZ=gzipSync(TXT),MB70=70e6;
+const CORS={'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Content-Range, Content-Length'};
+type Fn=(q:http.IncomingMessage,s:http.ServerResponse)=>void;
+interface O{range?:boolean;cors?:Record<string,string>;h?:Record<string,string>;total?:number;pre?:number;status?:number;whole?:number}
+const R=new Map<string,Fn>(),LOG:{m:string;url:string;h:http.IncomingHttpHeaders}[]=[];
+const file=(b:Uint8Array,o:O={}):Fn=>(q,s)=>{
+  LOG.push({m:q.method!,url:q.url!,h:q.headers});
+  if(q.method==='OPTIONS'){s.writeHead(o.pre??204,o.pre?{}:{...CORS,'Access-Control-Allow-Headers':'Range, Authorization'});s.end();return;}
+  const h={...(o.cors??CORS),...o.h};
+  if(o.whole){s.writeHead(200,{...h,'Content-Length':o.whole});s.write(Buffer.alloc(100000));return;}
+  if(o.status){s.writeHead(o.status,h);s.end();return;}
+  if(o.range===false||!q.headers.range){s.writeHead(200,{...h,'Content-Length':b.length});s.end(b);return;}
+  s.writeHead(206,{...h,'Content-Range':`bytes 0-${b.length-1}/${o.total??b.length}`,'Content-Length':b.length});s.end(b);
+};
+const add=(p:string,b:Uint8Array,o:O={},idx:string[]=[])=>{R.set(p,file(b,o));for(const x of idx)R.set(p+x,file(BG,o));};
+let srv:http.Server,port=0,base='',dir='';
+const row=(r:CheckResult,n:string)=>r.checks.find(c=>c.name===n)!,U=(p:string)=>base+p,one=(p:string,h:Record<string,string>={},origin='https://example.com')=>checkUrl(U(p),{origin,headers:h});
+const io=()=>{const o:string[]=[],e:string[]=[];return {o,e,io:{out:(s:string)=>{o.push(s);},err:(s:string)=>{e.push(s);},cwd:dir}};};
+beforeAll(async()=>{
+  dir=mkdtempSync(join(tmpdir(),'gbcheck-'));
+  srv=http.createServer((q,s)=>{const f=R.get(q.url!.replace(/\?.*$/,''));if(f)f(q,s);else{s.writeHead(404);s.end();}});
+  await new Promise<void>(r=>srv.listen(0,'127.0.0.1',r));port=(srv.address() as AddressInfo).port;base=`http://127.0.0.1:${port}`;
+  add('/good.bed.gz',BG,{},['.tbi']);add('/whole.bed.gz',BG,{range:false},['.tbi']);add('/bigwhole.bed.gz',BG,{whole:MB70},['.tbi']);
+  R.set('/r.bed.gz',(q,s)=>{s.writeHead(302,{Location:'/elsewhere.bed.gz'});s.end();});
+  add('/noorigin.bed.gz',BG,{cors:{'Access-Control-Expose-Headers':'Content-Range'}},['.tbi']);
+  add('/other.bed.gz',BG,{cors:{'Access-Control-Allow-Origin':'https://other.org','Access-Control-Expose-Headers':'Content-Range'}},['.tbi']);
+  add('/noexpose.bed.gz',BG,{cors:{'Access-Control-Allow-Origin':'*'}},['.tbi']);
+  add('/star.bed.gz',BG,{cors:{'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'*'}},['.tbi']);
+  add('/enc.bed.gz',BG,{h:{'Content-Encoding':'gzip'}},['.tbi']);
+  add('/pgz.bed.gz',GZ,{},['.tbi']);add('/pgzbig.bed.gz',GZ,{total:MB70},['.tbi']);add('/n.bam',GZ,{},['.bai']);
+  add('/pre.bed.gz',BG,{pre:403},['.tbi']);
+  add('/noidx.bed.gz',BG);add('/noidxbig.bed.gz',BG,{total:MB70});
+  add('/g.fa',TXT);add('/names.tsv.bgz',BG);add('/p.bed',TXT);add('/tiny.bed.gz',new Uint8Array(1000).fill(1),{},[]);
+  add('/thing.xyz',TXT);add('/a.bw',Uint8Array.of(0x26,0xfc,0x8f,0x88,0,0,0,0));add('/a.bb',Uint8Array.of(0xeb,0xf2,0x89,0x87,0,0));add('/a.2bit',Uint8Array.of(0x43,0x27,0x41,0x1a,0,0));
+  add('/bad.bw',TXT);
+  add('/h/genome.fa',TXT,{},['.fai']);add('/h/sizes.txt',TXT);add('/h/aliases.txt',TXT);add('/h/names.tsv.bgz',BG,{},['.idx']);add('/h/t.bed.gz',BG,{},['.tbi']);
+  R.set('/h/browser.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:'genome.fa',chromSizes:'sizes.txt',aliases:'aliases.txt'},names:'names.tsv.bgz',tracks:['t.bed.gz']})),{}));
+  add('/h/abs.json',new TextEncoder().encode(JSON.stringify({tracks:[`${base}/good.bed.gz`]})));
+});
+afterAll(async()=>{srv.closeAllConnections();await new Promise(r=>srv.close(r));rmSync(dir,{recursive:true,force:true});});
+describe('check',()=>{
+  it('passes a good host',async()=>{
+    const r=await one('/good.bed.gz');expect(r.checks.map(c=>c.name)).toEqual(['ranges','origin','expose','encoding','format','preflight','index']);
+    expect(r.checks.map(c=>c.status)).toEqual(Array(7).fill('ok'));
+    const t=io();expect(await check([U('/good.bed.gz')],t.io)).toBe(0);expect(t.o.join('')).toContain('ok   ');
+  });
+  it('200 under 64 MiB warns, above 64 MiB fails',async()=>{
+    let r=await one('/whole.bed.gz');expect(row(r,'ranges').status).toBe('warn');expect(row(r,'ranges').fix).toContain('curl');
+    r=await one('/bigwhole.bed.gz');expect(row(r,'ranges').status).toBe('fail');expect(r.checks).toHaveLength(1);
+  });
+  it('302 fails and shows Location; 404 fails',async()=>{
+    let r=await one('/r.bed.gz');expect(row(r,'ranges').status).toBe('fail');expect(row(r,'ranges').detail).toContain('/elsewhere.bed.gz');expect(row(r,'ranges').fix).toContain('curl');
+    r=await one('/nope.bed.gz');expect(row(r,'ranges').status).toBe('fail');expect(row(r,'ranges').detail).toContain('404');
+  });
+  it('a refused connection fails with the error code and no CORS text',async()=>{
+    const s=http.createServer();await new Promise<void>(r=>s.listen(0,'127.0.0.1',r));const p=(s.address() as AddressInfo).port;await new Promise(r=>s.close(r));
+    const r=await checkUrl(`http://127.0.0.1:${p}/x.bed.gz`,{origin:'https://example.com',headers:{}}),c=row(r,'ranges');
+    expect(c.status).toBe('fail');expect(c.detail).toContain('ECONNREFUSED');expect(c.fix).not.toMatch(/Access-Control/);expect(r.checks).toHaveLength(1);
+  });
+  it('a missing or other allow-origin fails and the fix names --origin',async()=>{
+    let c=row(await one('/noorigin.bed.gz'),'origin');expect(c.status).toBe('fail');expect(c.fix).toContain('--origin <page origin>');
+    c=row(await one('/other.bed.gz'),'origin');expect(c.status).toBe('fail');expect(c.detail).toContain('https://other.org');
+    expect(row(await one('/other.bed.gz',{},'https://other.org'),'origin').status).toBe('ok');
+  });
+  it('a missing expose header fails; * warns when -H sends credentials',async()=>{
+    expect(row(await one('/noexpose.bed.gz'),'expose').status).toBe('fail');
+    expect(row(await one('/star.bed.gz',{Authorization:'Bearer x'}),'expose').status).toBe('warn');expect(row(await one('/star.bed.gz'),'expose').status).toBe('ok');
+  });
+  it('Content-Encoding gzip fails',async()=>{const c=row(await one('/enc.bed.gz'),'encoding');expect(c.status).toBe('fail');expect(c.detail).toContain('gzip');});
+  it('plain gzip warns up to 64 MiB and fails above; a BAM that is not BGZF fails',async()=>{
+    let c=row(await one('/pgz.bed.gz'),'format');expect(c.status).toBe('warn');expect(c.fix).toContain('genome-browser prep');
+    expect(row(await one('/pgzbig.bed.gz'),'format').status).toBe('fail');
+    expect(row(await one('/n.bam'),'format').status).toBe('fail');
+  });
+  it('a refused preflight warns without -H and fails with -H',async()=>{
+    expect(row(await one('/pre.bed.gz'),'preflight').status).toBe('warn');
+    const c=row(await one('/pre.bed.gz',{Authorization:'x'}),'preflight');expect(c.status).toBe('fail');expect(c.fix).toContain('Access-Control-Allow-Headers: range, authorization');
+  });
+  it('a missing index warns up to 64 MiB and fails above, with the tabix command',async()=>{
+    let c=row(await one('/noidx.bed.gz'),'index');expect(c.status).toBe('warn');
+    c=row(await one('/noidxbig.bed.gz'),'index');expect(c.status).toBe('fail');expect(c.fix).toContain('tabix -p bed');
+  });
+  it('a missing .fai and a names file without .idx fail',async()=>{
+    let c=row(await one('/g.fa'),'index');expect(c.status).toBe('fail');expect(c.fix).toContain('samtools faidx');
+    c=row(await one('/names.tsv.bgz'),'index');expect(c.status).toBe('fail');expect(c.detail).toContain('names.tsv.bgz.idx');expect(c.fix).toContain('genome-browser prep');
+  });
+  it('a plain .bed has no index to find',async()=>{const r=await one('/p.bed');expect(row(r,'format').status).toBe('ok');expect(row(r,'index').status).toBe('ok');expect(row(r,'index').detail).toContain('no index');});
+  it('a file smaller than the range passes',async()=>{const c=row(await one('/tiny.bed.gz'),'ranges');expect(c.status).toBe('ok');expect(c.detail).toContain('0-999/1000');});
+  it('format is ok for BGZF, bbi, 2bit and plain text',async()=>{
+    for(const p of ['/good.bed.gz','/a.bw','/a.bb','/a.2bit','/p.bed'])expect(row(await one(p),'format').status,p).toBe('ok');
+    expect(row(await one('/bad.bw'),'format').status).toBe('fail');
+  });
+  it('an unknown format warns and skips the index check',async()=>{const r=await one('/thing.xyz');expect(row(r,'format').status).toBe('warn');expect(row(r,'format').fix).toContain('"format"');expect(r.checks.some(c=>c.name==='index')).toBe(false);});
+  it('sends Origin and -H headers and Accept-Encoding, follows no redirect, and never prints header values',async()=>{
+    LOG.length=0;const t=io();const code=await check(['--origin','https://page.example','-H','Authorization: Bearer s3cret',U('/r.bed.gz'),U('/good.bed.gz')],t.io);
+    const g=LOG.find(l=>l.url==='/good.bed.gz'&&l.m==='GET')!;expect(g.h.origin).toBe('https://page.example');expect(g.h.authorization).toBe('Bearer s3cret');expect(g.h['accept-encoding']).toBe('gzip, deflate, br');expect(g.h.range).toBe('bytes=0-65535');
+    expect(LOG.some(l=>l.url==='/elsewhere.bed.gz')).toBe(false);expect(code).toBe(1);expect(t.o.join('')+t.e.join('')).not.toContain('s3cret');
+  });
+  it('checks a local path for format and index only',async()=>{
+    writeFileSync(join(dir,'a.bed.gz'),BG);writeFileSync(join(dir,'a.bed.gz.tbi'),BG);writeFileSync(join(dir,'b.bed.gz'),BG);
+    let r=await checkUrl(join(dir,'a.bed.gz'),{origin:'https://example.com',headers:{}});expect(r.checks.map(c=>c.name)).toEqual(['format','index']);expect(r.checks.every(c=>c.status==='ok')).toBe(true);
+    r=await checkUrl(join(dir,'b.bed.gz'),{origin:'https://example.com',headers:{}});expect(row(r,'index').status).toBe('warn');
+    r=await checkUrl(join(dir,'none.bed.gz'),{origin:'https://example.com',headers:{}});expect(row(r,'format').status).toBe('fail');
+  });
+  it('--config checks every URL of a browser config',async()=>{
+    const t=io();expect(await check(['--config',U('/h/browser.json'),'--base',`${base}/h/`,'--json'],t.io)).toBe(0);
+    const r=JSON.parse(t.o.join('')) as CheckResult[],u=r.map(x=>x.url);
+    expect(u).toEqual(['genome.fa','sizes.txt','aliases.txt','names.tsv.bgz','t.bed.gz'].map(x=>`${base}/h/${x}`));
+    for(const x of r)expect(x.checks.every(c=>c.status!=='fail'),x.url).toBe(true);
+  });
+  it('--config reports a relative URL as fail without --base',async()=>{
+    writeFileSync(join(dir,'browser.json'),JSON.stringify({tracks:['t.bed.gz']}));
+    const t=io();expect(await check(['--config','browser.json'],t.io)).toBe(1);const o=t.o.join('');
+    expect(o).toContain('Pass the folder URL the files were uploaded to:');expect(o).toContain('genome-browser check --config browser.json --base https://data.example.org/hg38/');
+    const t2=io();expect(await check(['--config','browser.json','--base',`${base}/h/`],t2.io)).toBe(0);expect(t2.o.join('')).toContain(`${base}/h/t.bed.gz`);
+  });
+  it('the report header names the origin',async()=>{
+    let t=io();await check([U('/noorigin.bed.gz')],t.io);expect(t.o.join('')).toContain('https://example.com');expect(t.o.join('')).toContain('--origin <page origin>');
+    t=io();await check(['--origin','https://page.example/x',U('/good.bed.gz')],t.io);expect(t.o.join('')).toContain('https://page.example\n');
+  });
+  it('connect sends the request to the mapped host and port, keeps Host and prints the original URL',async()=>{
+    LOG.length=0;const t=io();const code=await check(['http://files.example.test/good.bed.gz'],{...t.io,connect:()=>({host:'127.0.0.1',port,tls:false})});
+    expect(code).toBe(0);expect(LOG[0].h.host).toBe('files.example.test');expect(t.o.join('')).toContain('http://files.example.test/good.bed.gz');
+  });
+  it('--json prints the CheckResult list and exit is 1 when any row fails',async()=>{
+    const t=io();expect(await check(['--json',U('/good.bed.gz'),U('/noorigin.bed.gz')],t.io)).toBe(1);
+    const r=JSON.parse(t.o.join(''));expect(r).toHaveLength(2);expect(r[0].url).toBe(U('/good.bed.gz'));expect(r[1].checks.find((c:any)=>c.name==='origin').status).toBe('fail');
+  });
+  it('--help, bad options and missing input are CLI messages',async()=>{
+    let t=io();expect(await run(['check','--help'],t.io)).toBe(0);const h=t.o.join('');for(const k of Object.keys(OPTS))expect(h).toContain(`--${k}`);
+    t=io();expect(await run(['check'],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: check: ');
+    t=io();expect(await run(['check','-H','nocolon','x'],t.io)).toBe(1);expect(t.e.join('')).not.toContain('nocolon\n  ');
+    t=io();expect(await run(['check','--zz'],t.io)).toBe(1);t=io();expect(await run(['check','--origin','ftp','x'],t.io)).toBe(1);
+    t=io();expect(await run(['check','--config',join(dir,'missing.json')],t.io)).toBe(1);
+    writeFileSync(join(dir,'bad.json'),'{');t=io();expect(await run(['check','--config',join(dir,'bad.json')],t.io)).toBe(1);
+    t=io();expect(await run(['check','--config',U('/nope.json')],t.io)).toBe(1);
+  });
+  it('an absolute URL in a config needs no --base',async()=>{const t=io();expect(await check(['--config',U('/h/abs.json')],t.io)).toBe(0);expect(t.o.join('')).toContain(U('/good.bed.gz'));});
+});

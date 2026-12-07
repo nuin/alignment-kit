@@ -6,7 +6,7 @@ import {OPTS} from '../src/browser-cli/prep';
 import {MSG} from '../src/browser/msg';
 import {parseIdx} from '../src/browser/names';
 const io=()=>{const o:string[]=[],e:string[]=[];return {o,e,io:{out:(s:string)=>{o.push(s);},err:(s:string)=>{e.push(s);},cwd:'/'}};};
-const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|LC_ALL=C|\()/,BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
+const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|python3|Access-Control-|\{|LC_ALL=C|\()/,BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
 const ERR=(code:string,message:string)=>({code,message});
 const SAMPLES:Record<string,any[][]>={
   notCommand:[['frob']],format:[['x'],['x','out dir'],['bam','out','a.bam'],['fasta','out','a.fa'],['bigwig','out','a.bw'],['bigbed','out','a.bb'],['twobit','out','a.2bit'],['gtf9','out','a.txt']],needFormat:[['a b']],line:[['a.gff3',3,'cause']],
@@ -14,7 +14,11 @@ const SAMPLES:Record<string,any[][]>={
   dropped:[['a.gff3','### lines',2],['a.gff3','##FASTA section',1],['a.bed','track lines',1],['a.bed','browser lines',3]],
   noFile:[['a.gff3']],noRead:[['a.gff3','EACCES'],['d','EISDIR'],['my dir/','EISDIR','my out']],badGzip:[['a.gz','unexpected end']],
   option:[['prep',ERR('ERR_PARSE_ARGS_UNKNOWN_OPTION',"Unknown option '--zz'. To specify")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument missing")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument is ambiguous.\nDid you forget to specify the option argument for '-o, --out <value>'?\nTo specify an option argument starting with a dash use '--out=-XYZ'.")]],
-  needOut:[[]],needInput:[[]],maxBytes:[['x']],exists:[['out/a.gz']],sameOut:[['out/a.gz','a/a.gff3','b/a.gff3'],['out/a.gz','a.gff3','b/a.gff3']],sameIn:[['out/a.gz']],cantWrite:[['out/a.gz','ENOSPC']],notYet:[['check']]
+  needOut:[[]],needInput:[[]],maxBytes:[['x']],exists:[['out/a.gz']],sameOut:[['out/a.gz','a/a.gff3','b/a.gff3'],['out/a.gz','a.gff3','b/a.gff3']],sameIn:[['out/a.gz']],cantWrite:[['out/a.gz','ENOSPC']],notYet:[['check']],
+  ckWhole:[['http://h/a.gz',100],['http://h/a.gz']],ckBig:[['http://h/a.gz',7e7]],ckRange:[['http://h/a.gz','why']],ckRedirect:[['http://h/a.gz',302,'/b.gz'],['http://h/a.gz',301]],ckHttp:[['http://h/a.gz',404]],ckNet:[['http://h/a.gz','ECONNREFUSED']],
+  ckOrigin:[['http://h/a.gz','https://example.com'],['http://h/a.gz','https://example.com','https://o.org']],ckExpose:[['http://h/a.gz']],ckStar:[['http://h/a.gz']],ckEnc:[['http://h/a.gz','gzip']],ckGzip:[['http://h/a.gz',false],['http://h/a.gz',true]],ckBam:[['http://h/a.bam']],ckMagic:[['http://h/a.bw','BigWig']],
+  ckUnknown:[['http://h/a.xyz']],ckPre:[['http://h/a.gz',['range'],false],['http://h/a.gz',['range','authorization'],true]],ckIndex:[['http://h/a.bed.gz','bed',false],['http://h/a.bam','bam',true],['http://h/a.fa','fasta',true],['http://h/a.vcf.gz','vcf',false],['http://h/a.gff3.gz','gff3',true]],ckIdx:[['http://h/names.tsv.bgz']],ckRel:[['t.bed.gz']],ckLocal:[['a b.gz']],
+  ckNone:[[]],ckHeader:[[]],ckOrig:[['ftp']],ckConfig:[['a.json','is not a JSON object',false],['http://h/a.json','answers 404',true]]
 };
 const shape=(m:{what:string;cause:string;fix:string})=>{
   const l=m.fix.split('\n');expect(m.what).not.toBe('');expect(m.cause).not.toBe('');

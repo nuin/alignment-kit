@@ -1,10 +1,11 @@
 import {parseArgs} from 'node:util';
 import {CliError,fmt,M,T} from './msg';
+import {check} from './check';
 import {prep} from './prep';
 export interface Io{out:(s:string)=>void;err:(s:string)=>void;cwd:string;connect?:(u:URL)=>{host:string;port:number;tls:boolean}}
 type Cmd=(argv:string[],io:Io)=>Promise<number>;
-/** Command table; Tasks 9 and 10 add `check` and `import`. */
-export const CMDS:Record<string,Cmd>={prep};
+/** Command table; Task 10 adds `import`. */
+export const CMDS:Record<string,Cmd>={prep,check};
 /** Task 10 deletes NAMES and M.notYet together once CMDS holds all three commands. */
 const NAMES=['prep','check','import'];
 export async function run(argv:string[],io:Io):Promise<number>{
