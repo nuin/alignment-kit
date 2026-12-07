@@ -5,7 +5,7 @@ import {formatOf} from '../browser/config';
 import type {Io} from './main';
 import {BgzfWriter,bgzf} from './bgzf-write';
 import {IndexBuilder,depthFor,type Preset} from './index-write';
-import {outName,readSorted,type PrepFormat} from './input';
+import {detect,outName,readSorted,type PrepFormat} from './input';
 import {CliError,HELP_OPT,M,T,fmt,helpText} from './msg';
 import {extract,writeNames,type NameRec} from './names-write';
 /** Options of `genome-browser prep`; the docs tests read them. */
@@ -33,7 +33,7 @@ export async function prep(argv:string[],io:Io):Promise<number>{
     const f=join(dir,n),p=owner.get(n);if(p!==undefined)throw new CliError(M.sameOut(`${shown}/${n}`,p,from));
     if(ins.includes(f))throw new CliError(M.sameIn(`${shown}/${n}`));owner.set(n,from);
   };
-  ins.forEach((p,i)=>{const b=basename(p),f=forced??formatOf(b);if(f)claim(outName(b,f as PrepFormat,ext),v.positionals[i]);});
+  ins.forEach((p,i)=>{const b=basename(p),f=forced??formatOf(b);if(f)claim(outName(b,detect(v.positionals[i],'',forced,od),ext),v.positionals[i]);});
   const seen=new Set(owner.keys()),tmps:string[]=[],stale:string[]=[],finals:string[]=[],fail=(f:string,e:unknown)=>new CliError(M.cantWrite(`${shown}/${f}`,(e as NodeJS.ErrnoException)?.code??String(e)));
   let made=false;
   const put=async(name:string,data:Uint8Array)=>{
@@ -58,8 +58,9 @@ export async function prep(argv:string[],io:Io):Promise<number>{
       await put(name,data);await put(xn,x);tracks.push(name);info.push(T.wrote(name,s.n,data.length,xn));
       if(!o['no-names']&&NAMED.has(s.format)){named=true;for(const x of extract(s,name,attrs))recs.push(x);}
     }
-    if(named){const r=writeNames(recs);await put('names.tsv.bgz',r.data);await put('names.tsv.bgz.idx',new TextEncoder().encode(r.idx));info.push(T.wroteNames('names.tsv.bgz',r.names,r.data.length,'names.tsv.bgz.idx'));}
-    const json=JSON.stringify(named?{names:'names.tsv.bgz',tracks}:{tracks},null,2)+'\n';await put('browser.json',new TextEncoder().encode(json));
+    if(named&&!recs.length)info.push(T.noNames());
+    else if(named){const r=writeNames(recs);await put('names.tsv.bgz',r.data);await put('names.tsv.bgz.idx',new TextEncoder().encode(r.idx));info.push(T.wroteNames('names.tsv.bgz',r.names,r.data.length,'names.tsv.bgz.idx'));}
+    const json=JSON.stringify(named&&recs.length?{names:'names.tsv.bgz',tracks}:{tracks},null,2)+'\n';await put('browser.json',new TextEncoder().encode(json));
     for(let i=0;i<finals.length;i++){try{await rename(tmps[i],finals[i]);}catch(e){throw fail(basename(finals[i]),e);}}
     for(const f of stale)await rm(f,{force:true});
     for(const l of info)io.err(l+'\n');io.err(T.next(shown)+'\n');io.out(json);return 0;

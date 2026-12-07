@@ -14,11 +14,11 @@ export type PrepFormat='gff3'|'gtf'|'bed'|'bedgraph'|'vcf';
 export interface Sorted{format:PrepFormat;header:Uint8Array[];contigs:string[];n:number;line(i:number):Uint8Array;tid:Int32Array;beg:Float64Array;end:Float64Array;warnings:Msg[]}
 const FORMATS:PrepFormat[]=['gff3','gtf','bed','bedgraph','vcf'],td=new TextDecoder(),LABEL:Record<PrepFormat,string>={gff3:'GFF3',gtf:'GTF',bed:'BED',bedgraph:'bedGraph',vcf:'VCF'};
 const COLS:Record<PrepFormat,[number,number,number,string,string]>={gff3:[0,3,4,'start','end'],gtf:[0,3,4,'start','end'],bed:[0,1,2,'start','end'],bedgraph:[0,1,2,'start','end'],vcf:[0,1,1,'position','position']};
-const SPAN=2**44,NEED:Record<PrepFormat,number>={gff3:9,gtf:9,bed:3,bedgraph:4,vcf:8};
+const OPENS=new Set(['bam','fasta','bigwig','bigbed','twobit']),SPAN=2**44,NEED:Record<PrepFormat,number>={gff3:9,gtf:9,bed:3,bedgraph:4,vcf:8};
 /** @public The format from a forced value, the suffix (after .gz or .bgz), then the first line. */
 export function detect(path:string,first:string,forced?:PrepFormat,out='out'):PrepFormat{
-  const f=basename(path);if(forced){if(!FORMATS.includes(forced))throw new CliError(M.format(forced,out));return forced;}
-  const s=formatOf(f);if(s){if(!FORMATS.includes(s as PrepFormat))throw new CliError(M.format(s,out));return s as PrepFormat;}
+  const f=basename(path);if(forced){if(!FORMATS.includes(forced))throw new CliError(M.format(forced,out,OPENS.has(forced)?path:undefined));return forced;}
+  const s=formatOf(f);if(s){if(!FORMATS.includes(s as PrepFormat))throw new CliError(M.format(s,out,path));return s as PrepFormat;}
   const h=first.replace(/^﻿/,'');if(/^##gff-version/.test(h))return 'gff3';if(/^##fileformat=VCF/i.test(h))return 'vcf';
   throw new CliError(M.needFormat(path,out));
 }
@@ -54,7 +54,7 @@ export async function readSorted(path:string,o:{format?:PrepFormat;maxBytes:numb
     if(s<raw.length){pend=[raw.subarray(s)];plen=raw.length-s;if(plen>LINE_MAX)add(0,0,plen);}
   }}catch(e){
     if(e instanceof CliError)throw e;const c=(e as NodeJS.ErrnoException)?.code??'';
-    if(c==='ENOENT')throw new CliError(M.noFile(abs));if(c==='EACCES'||c==='EPERM'||c==='EISDIR')throw new CliError(M.noRead(abs,c));
+    if(c==='ENOENT')throw new CliError(M.noFile(abs));if(c==='EACCES'||c==='EPERM'||c==='EISDIR')throw new CliError(M.noRead(abs,c,out));
     if(c.startsWith('Z_'))throw new CliError(M.badGzip(abs,(e as Error).message));throw e;
   }
   if(plen){chunks.push(Buffer.concat(pend));put(chunks.length-1,0,plen);}
@@ -84,7 +84,7 @@ export async function readSorted(path:string,o:{format?:PrepFormat;maxBytes:numb
     let t=ids.get(f[cc]);
     if(t===undefined){if(names.length>=REFS)throw new CliError(M.line(file,i+1,`more than ${REFS.toLocaleString('en-US')} contigs; prep reads at most 1,000,000`));t=names.length;ids.set(f[cc],t);names.push(f[cc]);}
     if(b<0)throw new CliError(M.line(file,i+1,`column ${sc+1} is "${f[sc]}"; ${lab} ${sn} must be at least 1`));
-    e=Math.max(e,b+1);if(!(e<SPAN))throw new CliError(M.line(file,i+1,`the record ends at ${e.toLocaleString('en-US')}; prep indexes positions below 17,592,186,044,415 (2^44)`));
+    e=Math.max(e,b+1);if(!(e<SPAN))throw new CliError(M.line(file,i+1,`the record ends at ${e.toLocaleString('en-US')}; prep indexes ends up to 17,592,186,044,415 (2^44 minus 1)`));
     tid0[j]=t;beg0[j]=b;end0[j]=e;
   }
   const ord=names.map((_,k)=>k).sort((a,b)=>(rank.get(names[a])??1/0)-(rank.get(names[b])??1/0)||a-b),map=new Int32Array(names.length);ord.forEach((k,r)=>{map[k]=r;});

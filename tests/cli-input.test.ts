@@ -124,14 +124,14 @@ describe('readSorted range and format checks',()=>{
   it('stops on an end past 2^44 in GFF3, BED, VCF END and VCF SVLEN',async()=>{
     const cases:[string,string,number][]=[['big.gff3','##gff-version 3\nchr1\ts\tgene\t5\t99999999999999\t.\t+\t.\tID=x\n',2],['big.bed','chr1\t5\t99999999999999\n',1],
       ['end.vcf','##fileformat=VCFv4.2\nchr1\t5\t.\tA\t<DEL>\t.\t.\tEND=99999999999999\n',2],['len.vcf','##fileformat=VCFv4.2\nchr1\t5\t.\tA\t<DEL>\t.\t.\tSVTYPE=DEL;SVLEN=-99999999999999\n',2]];
-    for(const [n,t,l] of cases){const e=await rej(readSorted(w(n,t),{maxBytes:1e9}));expect(e.m.what,n).toBe(`${n} line ${l}`);expect(e.m.cause,n).toContain('2^44');expect(e.m.fix,n).toBe(FIX.line(n,l));}
+    for(const [n,t,l] of cases){const e=await rej(readSorted(w(n,t),{maxBytes:1e9}));expect(e.m.what,n).toBe(`${n} line ${l}`);expect(e.m.cause,n).toContain('(2^44 minus 1)');expect(e.m.fix,n).toBe(FIX.line(n,l));}
   });
   it('accepts an end of 2^44 - 1',async()=>{const s=await readSorted(w('ok.bed',`chr1\t5\t${2**44-1}\n`),{maxBytes:1e9});expect(s.end[0]).toBe(2**44-1);});
   it('stops a .bam on its suffix before reading it',async()=>{
-    const e=await rej(readSorted(join(tmp,'absent.bam'),{maxBytes:10}));expect(e.m).toEqual(M.format('bam'));
+    const e=await rej(readSorted(join(tmp,'absent.bam'),{maxBytes:10}));expect(e.m).toEqual(M.format('bam','out','absent.bam'));
   });
   it('stops a gzip .bam on its suffix before it is unpacked, not at --max-bytes',async()=>{
-    const e=await rej(readSorted(w('big.bam',gzipSync('x'.repeat(5000))),{maxBytes:10}));expect(e.m.cause).toBe('not a format prep reads');
+    const e=await rej(readSorted(w('big.bam',gzipSync('x'.repeat(5000))),{maxBytes:10}));expect(e.m.cause).toBe('bam loads in the browser without prep');
   });
   it('knows the format of a file with no suffix before --max-bytes stops it',async()=>{
     const e=await rej(readSorted(w('plain.txt','##gff-version 3\nchr1\ts\tgene\t1\t2\t.\t+\t.\tID=x\n'),{maxBytes:10}));

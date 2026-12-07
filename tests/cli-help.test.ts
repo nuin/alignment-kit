@@ -9,11 +9,11 @@ const io=()=>{const o:string[]=[],e:string[]=[];return {o,e,io:{out:(s:string)=>
 const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|LC_ALL=C|\()/,BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
 const ERR=(code:string,message:string)=>({code,message});
 const SAMPLES:Record<string,any[][]>={
-  notCommand:[['frob']],format:[['x'],['x','out dir']],needFormat:[['a b']],line:[['a.gff3',3,'cause']],
+  notCommand:[['frob']],format:[['x'],['x','out dir'],['bam','out','a.bam'],['fasta','out','a.fa'],['bigwig','out','a.bw'],['bigbed','out','a.bb'],['twobit','out','a.2bit'],['gtf9','out','a.txt']],needFormat:[['a b']],line:[['a.gff3',3,'cause']],
   tooLarge:[['a.gff3',10,'gff3'],['a.gtf.gz',10,'gtf'],['a.bed',10,'bed'],['a.bedgraph',10,'bedgraph'],['a.vcf.gz',10,'vcf']],
   dropped:[['a.gff3','### lines',2],['a.gff3','##FASTA section',1],['a.bed','track lines',1],['a.bed','browser lines',3]],
-  noFile:[['a.gff3']],noRead:[['a.gff3','EACCES'],['d','EISDIR']],badGzip:[['a.gz','unexpected end']],
-  option:[['prep',ERR('ERR_PARSE_ARGS_UNKNOWN_OPTION',"Unknown option '--zz'. To specify")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument missing")]],
+  noFile:[['a.gff3']],noRead:[['a.gff3','EACCES'],['d','EISDIR'],['my dir/','EISDIR','my out']],badGzip:[['a.gz','unexpected end']],
+  option:[['prep',ERR('ERR_PARSE_ARGS_UNKNOWN_OPTION',"Unknown option '--zz'. To specify")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument missing")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument is ambiguous.\nDid you forget to specify the option argument for '-o, --out <value>'?\nTo specify an option argument starting with a dash use '--out=-XYZ'.")]],
   needOut:[[]],needInput:[[]],maxBytes:[['x']],exists:[['out/a.gz']],sameOut:[['out/a.gz','a/a.gff3','b/a.gff3'],['out/a.gz','a.gff3','b/a.gff3']],sameIn:[['out/a.gz']],cantWrite:[['out/a.gz','ENOSPC']],notYet:[['check']]
 };
 const shape=(m:{what:string;cause:string;fix:string})=>{
@@ -40,6 +40,17 @@ describe('cli help',()=>{
     let t=io();await run(['prep','-o'],t.io);expect(t.e.join('')).toContain('-o, --out: needs a value');
     t=io();await run(['prep','--force=1','-o','out','x'],t.io);expect(t.e.join('')).toContain('--force: takes no value');
   });
+  it('an ambiguous value names the option and keeps the cause on one line',async()=>{
+    const t=io();expect(await run(['prep','-o','--force','x'],t.io)).toBe(1);const e=t.e.join('');
+    expect(e.split('\n')[0]).toMatch(/^genome-browser: -o(, --out)?: needs a value; the next word starts with -$/);
+  });
+  it('format messages name the file and give the way to load formats the browser opens',()=>{
+    expect(M.format('bam','out','a b.bam')).toEqual({what:'a b.bam',cause:'bam loads in the browser without prep',fix:"Leave it out of prep and index it:\nsamtools index 'a b.bam'"});
+    expect(M.format('fasta','out','g.fa').fix).toContain('samtools faidx g.fa');
+    for(const [k,f] of [['bigwig','a.bw'],['bigbed','a.bb'],['twobit','a.2bit']])expect(M.format(k,'out',f).fix).toContain(`("tracks": ["${f}"])`);
+    expect(M.format('bam','out','a.bam').fix).not.toContain('--format gff3');
+  });
+  it('a folder input quotes -o and the folder as typed',()=>{expect(M.noRead('my dir/','EISDIR','my out').fix).toContain("genome-browser prep -o 'my out' 'my dir'/<file>");});
   it('helpText is generic: flags come from the options and descriptions',()=>{
     const h=helpText('check','Test a URL.',{base:{type:'string',short:'b'},json:{type:'boolean'}},{base:['url','base URL'],json:['','print JSON']},['genome-browser check u']);
     expect(h).toContain('-b, --base <url>  base URL');expect(h).toContain('    --json        print JSON');expect(h).toContain('-h, --help');expect(HELP_OPT.help.short).toBe('h');

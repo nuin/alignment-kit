@@ -80,6 +80,20 @@ describe('prep',()=>{
     r=await go(d,['-o','out','--nope','x']);expect(r.c).toBe(1);expect(r.e).toContain('--help');
     r=await go(d,['-o','out','--max-bytes','x','y']);expect(r.c).toBe(1);expect(r.e).toContain('--max-bytes');
   });
+  it('rejects a bad input before it reads any file',async()=>{
+    const d=dir();cp(d,'unsorted.gff3');writeFileSync(join(d,'reads.bam'),'x');const r=await go(d,['-o','o7','unsorted.gff3','reads.bam']);
+    expect(r.c).toBe(1);expect(r.e).toContain('reads.bam: bam loads in the browser without prep');expect(r.e).toContain('samtools index reads.bam');expect(existsSync(join(d,'o7'))).toBe(false);
+    const q=await go(d,['-o','o8','--format','xyz','unsorted.gff3']);expect(q.c).toBe(1);expect(q.e).toContain('xyz: not a format prep reads');
+  });
+  it('names a folder input with the typed -o and folder',async()=>{
+    const d=dir();mkdirSync(join(d,'data dir'));const r=await go(d,['-o','my out','data dir']);expect(r.c).toBe(1);expect(r.e).toContain("genome-browser prep -o 'my out' 'data dir'/<file>");
+  });
+  it('writes no names files and no names key when there are no names',async()=>{
+    const d=dir();writeFileSync(join(d,'r.bed'),'chr1\t1\t5\nchr1\t9\t12\n');let r=await go(d,['-o','out','r.bed']);
+    expect(r.c).toBe(0);expect(ls(join(d,'out'))).toEqual(['browser.json','r.bed.gz','r.bed.gz.tbi']);expect(JSON.parse(r.o)).toEqual({tracks:['r.bed.gz']});expect(r.e).toContain('no gene names found');
+    cp(d,'unsorted.gff3');r=await go(d,['-o','o2','--name-attrs','Nothing','unsorted.gff3']);
+    expect(r.c).toBe(0);expect(r.e).toContain('no gene names found');expect(ls(join(d,'o2'))).not.toContain('names.tsv.bgz');
+  });
   it('--max-bytes stops a large input',async()=>{
     const d=dir();cp(d,'unsorted.gff3');const r=await go(d,['-o','out','--max-bytes','50','unsorted.gff3']);expect(r.c).toBe(1);expect(r.e).toContain('--max-bytes');
   });
