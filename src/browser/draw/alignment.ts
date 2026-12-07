@@ -12,8 +12,9 @@ export function groupLabel(g:ReadGroup,kind:GroupKind,ref?:string):string{
   return `${name}: ${count(g)}`;
 }
 const count=(g:ReadGroup)=>g.n===g.total?`${g.n} read${g.n===1?'':'s'}`:`${g.n} of ${g.total} reads`;
+const cut=(v:string)=>v.length>32?v.slice(0,31)+'\u2026':v;
 /** The label of a group of a tag grouping: `HP 1: 214 reads`, `no HP: 3 reads`; where downsampling dropped reads, `HP 1: 90 of 214 reads`. */
-export const tagLabel=(g:ReadGroup,tag:string):string=>`${g.kind==='none'?`no ${tag}`:`${tag} ${g.value}`}: ${count(g)}`;
+export const tagLabel=(g:ReadGroup,tag:string):string=>`${g.kind==='none'?`no ${tag}`:g.kind==='other'?'other values':`${tag} ${cut(g.value!)}`}: ${count(g)}`;
 /** The values of tag `tag` among the reads `keep`, the one with the most reads first and ties in text order. A `B` array has no value. */
 export function rankTags(b:ReadBatch,keep:Uint32Array,tag:string):string[]{
   const m=new Map<string,number>();for(const i of keep){const v=tagText(b.tags,b.tagOff[i],b.tagOff[i+1],tag);if(v!==undefined)m.set(v,(m.get(v)??0)+1);}
@@ -27,7 +28,7 @@ const ranked=(d:AlignmentData,tag:string):string[]=>{
 };
 /** The legend of Color by Tag: the 8 top values with their tints, `other values` when there are more, and `no <tag>`, which draws as a dashed outline. */
 export function tagKey(d:AlignmentData,tag:string,c:Colors):{label:string;color:string}[]{
-  const r=ranked(d,tag);return [...r.slice(0,8).map((v,i)=>({label:v,color:c.tag[i]})),...(r.length>8?[{label:'other values',color:c.tagOther}]:[]),{label:`no ${tag}`,color:c.bg}];
+  const r=ranked(d,tag);return [...r.slice(0,8).map((v,i)=>({label:cut(v),color:c.tag[i]})),...(r.length>8?[{label:'other values',color:c.tagOther}]:[]),{label:`no ${tag}`,color:c.bg}];
 }
 /** The quality factor of a base: 1 at 255 (QUAL `*`), else (q minus 5) over 15 held between 0.2 and 1. */
 export const qf=(q:number):number=>q===255?1:Math.min(1,Math.max(0.2,(q-5)/15));

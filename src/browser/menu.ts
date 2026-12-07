@@ -93,7 +93,7 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
       h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Filters'),
       check('Hide secondary reads',!!o.hideSecondary,v=>hk.set({hideSecondary:v||undefined})),check('Hide supplementary reads',!!o.hideSupplementary,v=>hk.set({hideSupplementary:v||undefined})),check('Show soft clips',!!o.softClips,v=>hk.set({softClips:v||undefined})));
     const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));
-    const tf=text('Tag',o.filterTag??'','132px',s=>{if(!s)hk.set({filterTag:undefined});else if(okFilter(s))hk.set({filterTag:s});},()=>tv.options.filterTag??'','RG:sample1');
+    const tf=text('Tag',o.filterTag??'','132px',s=>{if(!s)hk.set({filterTag:undefined});else if(okFilter(s))hk.set({filterTag:s});},()=>tv.options.filterTag??'','RG:sample1',200);
     kids.push(mrow(h('span','gb:text-ink gb:pl-6',undefined,'Minimum MAPQ'),mq),mrow(h('span','gb:text-ink gb:pl-6',undefined,'Tag'),tf),note('Unmapped, QC-fail and duplicate reads are never drawn.'));
   }else if(type==='sequence'){
     kids.push(mrow('Translation',seg('Translation',[['0','Off'],['3','3 frames'],['6','6 frames']],String(o.frames??0),v=>hk.set({frames:v==='0'?undefined:+v as 3|6}))));

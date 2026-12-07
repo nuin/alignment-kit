@@ -98,7 +98,7 @@ function seen(b:ReadBatch,i:number,at:number,kind:number,ref:string|undefined,re
   }
   return kind?-1:6;
 }
-const KIND:GroupKind[]=['base','ins','del'];
+const KIND:GroupKind[]=['base','ins','del'],TAGS=64;
 /**
  * Packs the reads `idx` into rows, first fit in start order with one free base between reads of a row. `ref` is the reference from `refStart` on; without it only X operations give mismatches.
  *
@@ -106,7 +106,7 @@ const KIND:GroupKind[]=['base','ins','del'];
  *
  * With `group`, the reads over `group.at` take the top rows, one each, by group: each alternate allele with the most reads first (equal totals by key), then the reference, then other. The rest pack below the last group. `total` counts the reads `keep` (the reads that pass the filter, before downsampling), and the laid-out reads without it.
  *
- * With `group` a `{tag}`, every read goes to the group of its tag value, which is a block of rows of its own: the groups of `keep` by read count (ties by text), then the reads without the tag, a `B` array tag included. `n` counts the laid-out reads of a group by their own value and `total` those of `keep`; rows follow the unit.
+ * With `group` a `{tag}`, every read goes to the group of its tag value, which is a block of rows of its own: the groups of `keep` by read count (ties by text), then the reads without the tag, a `B` array tag included. Past 64 values the rest share one `other` group before the reads without the tag. `n` counts the laid-out reads of a group by their own value and `total` those of `keep`; rows follow the unit.
  *
  * With `pairs`, 2 primary reads of one name on contig `tid`, each at the mate position of the other, are a pair: one unit on one row, from the leftmost start to the rightmost end. Any other read with 0x1, without 0x8, that is neither secondary nor supplementary gets a stub: toward its mate's position, or toward its own 3' end when the mate is on another contig or at its own start. A unit with a mate over the column of `sort` or `group` takes one top row, by the leftmost mate over it. In a grouping a pair with both mates over the column is in the group of an alternate when either carries it, else of the reference when either has it, and `n` and `total` count its 2 reads; `rows` counts units.
  */
@@ -160,12 +160,14 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
   if(tg){
     const val=(i:number)=>tagText(b.tags,b.tagOff[i],b.tagOff[i+1],tg),tot=new Map<string|undefined,number>();
     for(const i of keep??idx){const v=val(i);tot.set(v,(tot.get(v)??0)+1);}
-    const L=[...tot].sort((x,y)=>+(x[0]===undefined)-+(y[0]===undefined)||y[1]-x[1]||(x[0]!<y[0]!?-1:x[0]!>y[0]!?1:0)),gx=new Map(L.map((x,g)=>[x[0],g]));
-    groups=L.map(([v,total])=>({kind:v===undefined?'none':'tag',key:0,row:0,rows:0,n:0,total,...(v===undefined?{}:{value:v})}));
+    const L=[...tot].sort((x,y)=>+(x[0]===undefined)-+(y[0]===undefined)||y[1]-x[1]||(x[0]!<y[0]!?-1:x[0]!>y[0]!?1:0)),nv=L.length-+tot.has(undefined),cut=Math.min(nv,TAGS),ot=nv>cut,gx=new Map(L.map((x,j)=>[x[0],j<cut?j:j<nv?cut:cut+ +ot]));
+    groups=L.slice(0,cut).map(([v,total])=>({kind:'tag',key:0,row:0,rows:0,n:0,total,value:v}));
+    if(ot)groups.push({kind:'other',key:0,row:0,rows:0,n:0,total:L.slice(cut,nv).reduce((a,x)=>a+x[1],0)});
+    if(nv<L.length)groups.push({kind:'none',key:0,row:0,rows:0,n:0,total:L[nv][1]});
     gi=Array.from(idx,(_,k)=>{const m=mate[k],l=m>=0&&(b.start[idx[m]]<b.start[idx[k]]||b.start[idx[m]]===b.start[idx[k]]&&m<k)?m:k,v=val(idx[l])??(m>=0?val(idx[l===k?m:k]):undefined),g=gx.get(v)??0;groups![gx.get(val(idx[k]))??0].n++;return g;});
   }
   const ord=Array.from(idx,(_,k)=>k);if(ord.some((k,j)=>j>0&&b.start[idx[k]]<b.start[idx[k-1]]))ord.sort((x,y)=>b.start[idx[x]]-b.start[idx[y]]||x-y);
-  (gi?groups!.map((_,g)=>ord.filter(k=>gi![k]===g)):[ord]).forEach((part,g)=>{
+  (gi?ord.reduce((a,k)=>(a[gi![k]].push(k),a),groups!.map(()=>[] as number[])):[ord]).forEach((part,g)=>{
     if(gi)low=groups![g].row=last.length;
     for(const k of part){
       if(row[k]>=0)continue;const s=b.start[idx[k]],e=end(k);let r=low;

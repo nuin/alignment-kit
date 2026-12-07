@@ -9,7 +9,7 @@ import {LIGHT as c} from '../src/browser/colors';
 import {checkConfig,resolveTrack} from '../src/browser/config';
 import {coverage,downsample,keepReads,layoutReads} from '../src/browser/data/alignment';
 import type {AlignmentData,ReadLayout} from '../src/browser/data/types';
-import {rankTags,tagLabel} from '../src/browser/draw/alignment';
+import {rankTags,tagKey,tagLabel} from '../src/browser/draw/alignment';
 import {TrackHost} from '../src/browser/host';
 import type {FetchJob} from '../src/browser/host-util';
 import {drawTrack,type DrawOpts,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
@@ -209,6 +209,26 @@ describe('tags: Group by Tag',()=>{
     expect(g[0].total).toBe(100);expect(g[1].total).toBe(50);expect(g[0].n+g[1].n).toBe(100);expect(tagLabel(g[0],'HP')).toBe(`HP 1: ${g[0].n} of 100 reads`);
     expect(tagLabel({kind:'tag',key:0,row:0,rows:1,n:1,total:1,value:'7'},'HP')).toBe('HP 7: 1 read');expect(tagLabel({kind:'none',key:0,row:0,rows:1,n:3,total:3},'HP')).toBe('no HP: 3 reads');
   });
+  it('5,000 unique values make 64 groups, one other values group and no tag, in linear time',()=>{
+    const n=5000,rs=Array.from({length:n+3},(_,i)=>i<n?{start:i%200,cigar:'20M',name:'u'+i,tags:['XI:Z:u'+i]}:{start:i%200,cigar:'20M',name:'u'+i}),m=mkb(rs),t0=performance.now(),e=dat(m,{group:'XI',end:300}),ms=performance.now()-t0,L=e.layout,g=L.groups!;
+    expect(ms).toBeLessThan(2000);expect(g).toHaveLength(66);expect(g.slice(0,64).every(x=>x.kind==='tag'&&x.total===1&&x.n===1)).toBe(true);
+    expect(g[64]).toMatchObject({kind:'other',n:n-64,total:n-64});expect(g[65]).toMatchObject({kind:'none',n:3,total:3});expect(tagLabel(g[64],'XI')).toBe(`other values: ${n-64} reads`);
+    // Ties are in text order; the groups follow each other from row 0 and every read sits in the rows of its group.
+    expect(g.slice(0,3).map(x=>x.value)).toEqual(['u0','u1','u10']);let at=0;for(const x of g){expect(x.row).toBe(at);at+=x.rows;}expect(at).toBe(L.rows);
+    expect(g.reduce((a,x)=>a+x.n,0)).toBe(n+3);expect(L.row.every(r=>r>=0&&r<L.rows)).toBe(true);
+    const by=new Map<number,[number,number][]>();L.idx.forEach((i,k)=>by.set(L.row[k],[...(by.get(L.row[k])??[]),[m.start[i],m.end[i]]]));
+    for(const a of by.values()){a.sort((x,y)=>x[0]-y[0]);for(let i=1;i<a.length;i++)expect(a[i][0]).toBeGreaterThan(a[i-1][1]);}
+  });
+  it('65 values keep the 65th in the other values group; 64 have none',()=>{
+    const mk2=(k:number)=>mkb(Array.from({length:k},(_,i)=>({start:i,cigar:'5M',tags:['ZV:Z:v'+i]})));
+    expect(dat(mk2(64),{group:'ZV'}).layout.groups!.map(g=>g.kind)).not.toContain('other');
+    expect(dat(mk2(65),{group:'ZV'}).layout.groups!.slice(63).map(g=>[g.kind,g.n])).toEqual([['tag',1],['other',1]]);
+  });
+  it('a value past 32 characters shows cut with an ellipsis in the label and the legend, and the whole value stays in the group',()=>{
+    const v='A'.repeat(300),m=mkb([{start:0,cigar:'5M',tags:['ZV:Z:'+v]},{start:1,cigar:'5M',tags:['ZV:Z:'+v]}]),e=dat(m,{group:'ZV'}),g=e.layout.groups![0];
+    expect(g.value).toBe(v);expect(tagLabel(g,'ZV')).toBe(`ZV ${'A'.repeat(31)}\u2026: 2 reads`);expect(tagLabel({...g,value:'B'.repeat(32)},'ZV')).toBe(`ZV ${'B'.repeat(32)}: 2 reads`);
+    expect(tagKey(e,'ZV',c)[0].label).toBe('A'.repeat(31)+'\u2026');
+  });
   it('a B array groups as no tag (Review Focus 9)',()=>{
     const m=mkb([{start:0,cigar:'5M',tags:['ZB:B:c,1']},{start:0,cigar:'5M',tags:['ZB:B:C,1,2']}]),e=dat(m,{group:'ZB'});
     expect(e.layout.groups!.map(g=>[g.kind,g.n])).toEqual([['none',2]]);expect(tagLabel(e.layout.groups![0],'ZB')).toBe('no ZB: 2 reads');
@@ -389,6 +409,13 @@ describe('tags: menu, state, config, share',()=>{
     const e=checkConfig({tracks:[{url:'https://h.test/a.bam',filterTag:'HP'}]})[0];expect(e.fix).toContain("filterTag: 'RG:sample1'");
     expect(r({colorTag:'HPX'})[0]).toContain('tracks[0].colorTag');expect(r({groupTag:'1'})[0]).toContain('tracks[0].groupTag');expect(r({groupBy:'x'})[0]).toContain('tracks[0].groupBy');expect(r({colorBy:'x'})[0]).toContain('tracks[0].colorBy');
     expect(r({colorBy:'tag',colorTag:'HP',groupBy:'tag',groupTag:'RG',filterTag:'RG:a,b'})).toEqual([]);
+  });
+  it('a filterTag past 200 characters is refused by the state, the config check and the menu field',async()=>{
+    const ok='RG:'+'a'.repeat(197),long='RG:'+'a'.repeat(198),t=(o:Record<string,unknown>)=>cleanState({v:1,locus:'chr1',tracks:[{id:'a',visible:true,height:100,...o}]})!.tracks[0];
+    expect(ok).toHaveLength(200);expect(t({filterTag:ok})).toMatchObject({filterTag:ok});expect('filterTag' in t({filterTag:long})).toBe(false);
+    const e=checkConfig({tracks:[{url:'https://h.test/a.bam',filterTag:long}]});expect(e).toHaveLength(1);expect(e[0].message).toContain('tracks[0].filterTag');
+    expect(checkConfig({tracks:[{url:'https://h.test/a.bam',filterTag:ok}]})).toEqual([]);
+    const m=await mk({tracks:[rdt],locus:PAIRS}),menu=await m.open(),ft=input(menu,'Tag')!;expect(ft.maxLength).toBe(200);type(ft,long);expect('filterTag' in m.st()).toBe(false);type(ft,ok);expect(m.st().filterTag).toBe(ok);
   });
   it('the TrackView drops a tag value checkConfig reports',async()=>{
     const m=await mk({tracks:[{...rdt,colorTag:'HPX',groupBy:'x' as 'tag',filterTag:'HP',groupTag:'??'}],locus:PAIRS});
