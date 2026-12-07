@@ -7,9 +7,9 @@ const q=(f:string)=>/^[\w.\/+=@%:,-]+$/.test(f)?f:`'${f.replace(/'/g,`'\\''`)}'`
 const DROP:Record<string,(f:string)=>string>={'### lines':f=>`grep -c '^###$' ${f}`,'##FASTA section':f=>`grep -n '^##FASTA' ${f}`,'track lines':f=>`grep -c '^track' ${f}`,'browser lines':f=>`grep -c '^browser' ${f}`};
 /** The -h flag every command takes; parseArgs sees it beside the command's own options. */
 export const HELP_OPT={help:{type:'boolean',short:'h'}} as const;
-/** Help text of one command: a usage line, the summary, one line per flag from the command's options and a description [value name, text] each, then the examples. Tasks 9 and 10 call it for check and import. */
-export const helpText=(cmd:string,sum:string,opts:Record<string,{type:string;short?:string}>,desc:Record<string,[string,string]>,ex:string[]):string=>{
-  const rows=[...Object.entries(opts).map(([k,o])=>[`${o.short?`-${o.short}, `:'    '}--${k}${desc[k]?.[0]?` <${desc[k][0]}>`:''}`,desc[k]?.[1]??'']),['-h, --help','print this text']],w=Math.max(...rows.map(r=>r[0].length));
+/** Help text of one command: a usage line, the summary, one line per flag from the command's options and a description [value name, text, true to print a short flag with no long form] each, then the examples. Tasks 9 and 10 call it for check and import. */
+export const helpText=(cmd:string,sum:string,opts:Record<string,{type:string;short?:string}>,desc:Record<string,[string,string,boolean?]>,ex:string[]):string=>{
+  const rows=[...Object.entries(opts).map(([k,o])=>{const v=desc[k]?.[0]?` <${desc[k][0]}>`:'';return [desc[k]?.[2]&&o.short?`-${o.short}${v}`:`${o.short?`-${o.short}, `:'    '}--${k}${v}`,desc[k]?.[1]??''];}),['-h, --help','print this text']],w=Math.max(...rows.map(r=>r[0].length));
   return `Usage: genome-browser ${cmd} [options]\n\n${sum}\n\nOptions:\n${rows.map(r=>`  ${r[0].padEnd(w)}  ${r[1]}`).join('\n')}\n\nExamples:\n${ex.map(e=>`  ${e}`).join('\n')}\n`;
 };
 const OPENS:Record<string,(f:string)=>string>={bam:f=>`Leave it out of prep and index it:\nsamtools index ${q(f)}`,fasta:f=>`Leave it out of prep and index it:\nsamtools faidx ${q(f)}`};
@@ -55,10 +55,10 @@ export const M:Record<string,(...a:any[])=>Msg>={
   ckMagic:(u:string,kind:string)=>({what:u,cause:`does not start with the ${kind} signature`,fix:`Check that the file is complete and matches its extension:\ncurl -s -r 0-15 ${shq(u)} | xxd`}),
   ckUnknown:(u:string)=>({what:u,cause:'the suffix names no format, so the format and the index were not checked',fix:`Name the format in the config, or rename the file with a known suffix:\n{"url": ${JSON.stringify(u)}, "format": "bed"}`}),
   ckPre:(u:string,names:string[],hasH:boolean)=>({what:u,cause:`refuses the OPTIONS request that asks to send ${names.join(', ')}${hasH?'':'; only browsers older than Chrome 99, Firefox 117 and Safari 16.0 send it for a byte range'}`,fix:`Answer OPTIONS requests with 204 and this header:\nAccess-Control-Allow-Headers: ${names.join(', ')}`}),
-  ckIndex:(u:string,format:string|undefined,big:boolean)=>({what:u,cause:`no index found; ${big?'the file is above 64 MiB':'the browser reads the whole file'}`,fix:FIX.noIndex(fileName(u),format)}),
+  ckIndex:(u:string,format:string|undefined,big:boolean,req=false)=>({what:u,cause:`no index found; ${big?'the file is above 64 MiB':req?'the browser needs the index of this format':'the browser reads the whole file'}`,fix:FIX.noIndex(fileName(u),format)}),
   ckIdx:(u:string)=>({what:u,cause:'the names index file is missing',fix:'Write the index again with prep, then upload both names files:\ngenome-browser prep -o out <file>'}),
   ckRel:(u:string)=>({what:u,cause:'is a relative URL and no --base was given',fix:'Pass the folder URL the files were uploaded to:\ngenome-browser check --config browser.json --base https://data.example.org/hg38/'}),
-  ckLocal:(f:string)=>({what:f,cause:'no such file',fix:`Check the path, then run check again:\nls -l ${q(f)}`}),
+  ckLocal:(f:string,c='ENOENT')=>({what:f,cause:c==='ENOENT'?'no such file (ENOENT)':c==='EISDIR'?'is a folder (EISDIR)':c==='EACCES'||c==='EPERM'?`no permission to read it (${c})`:`cannot read it (${c})`,fix:c==='EISDIR'?`Name a file inside the folder, then run check again:\nls -l ${q(f)}`:c==='EACCES'||c==='EPERM'?`Give your user read permission, then run check again:\nchmod u+r ${q(f)}`:`Check the path, then run check again:\nls -l ${q(f)}`}),
   ckNone:()=>({what:'check',cause:'no URL, path or --config given',fix:'Name at least one URL:\ngenome-browser check https://data.example.org/genes.gff3.gz'}),
   ckHeader:()=>({what:'-H',cause:'needs a header as name: value',fix:"Give a header name, a colon and a value:\ngenome-browser check -H 'Authorization: Bearer <token>' <url>"}),
   ckOrig:(v:string)=>({what:v,cause:'--origin needs an http or https origin',fix:'Give the origin of the page that loads the files:\ngenome-browser check --origin https://example.com <url>'}),

@@ -18,7 +18,7 @@ const SAMPLES:Record<string,any[][]>={
   imNone:[[]],imMany:[['b.json'],['dir/b']],imBase:[['x']],imBig:[['c.json']],imRedirect:[['http://h/c.json','http://h/d.json',302]],imTimeout:[['http://h/c.json']],ckAuth:[['http://h:80','http://h/a.bed.gz']],imNothing:[['c.json']],imWrite:[['out/o.json','EACCES']],
   ckWhole:[['http://h/a.gz',100],['http://h/a.gz']],ckBig:[['http://h/a.gz',7e7]],ckRange:[['http://h/a.gz','why']],ckRedirect:[['http://h/a.gz',302,'/b.gz'],['http://h/a.gz',301]],ckHttp:[['http://h/a.gz',404]],ckNet:[['http://h/a.gz','ECONNREFUSED']],
   ckOrigin:[['http://h/a.gz','https://example.com'],['http://h/a.gz','https://example.com','https://o.org']],ckExpose:[['http://h/a.gz']],ckStar:[['http://h/a.gz']],ckEnc:[['http://h/a.gz','gzip']],ckGzip:[['http://h/a.gz',false],['http://h/a.gz',true]],ckBam:[['http://h/a.bam']],ckMagic:[['http://h/a.bw','BigWig']],
-  ckUnknown:[['http://h/a.xyz']],ckPre:[['http://h/a.gz',['range'],false],['http://h/a.gz',['range','authorization'],true]],ckIndex:[['http://h/a.bed.gz','bed',false],['http://h/a.bam','bam',true],['http://h/a.fa','fasta',true],['http://h/a.vcf.gz','vcf',false],['http://h/a.gff3.gz','gff3',true]],ckIdx:[['http://h/names.tsv.bgz']],ckRel:[['t.bed.gz']],ckLocal:[['a b.gz']],
+  ckUnknown:[['http://h/a.xyz']],ckPre:[['http://h/a.gz',['range'],false],['http://h/a.gz',['range','authorization'],true]],ckIndex:[['http://h/a.bed.gz','bed',false],['http://h/a.bam','bam',true],['http://h/a.fa','fasta',true],['http://h/a.vcf.gz','vcf',false],['http://h/a.gff3.gz','gff3',true],['http://h/a.fa','fasta',false,true]],ckIdx:[['http://h/names.tsv.bgz']],ckRel:[['t.bed.gz']],ckLocal:[['a b.gz'],['a','EISDIR'],['a','EACCES'],['a','EIO']],
   ckNone:[[]],ckHeader:[[]],ckOrig:[['ftp']],ckConfig:[['a.json','is not a JSON object',false],['http://h/a.json','answers 404',true]]
 };
 const shape=(m:{what:string;cause:string;fix:string})=>{
@@ -58,6 +58,9 @@ describe('cli help',()=>{
   it('a folder input quotes -o and the folder as typed',()=>{expect(M.noRead('my dir/','EISDIR','my out').fix).toContain("genome-browser prep -o 'my out' 'my dir'/<file>");});
   it('helpText is generic: flags come from the options and descriptions',()=>{
     const h=helpText('check','Test a URL.',{base:{type:'string',short:'b'},json:{type:'boolean'}},{base:['url','base URL'],json:['','print JSON']},['genome-browser check u']);
+    const s=helpText('check','Test a URL.',{header:{type:'string',short:'H'},json:{type:'boolean'}},{header:['header','request header',true],json:['','print JSON']},['x']);
+    expect(s).toContain('-H <header>');expect(s).not.toContain('--header');
+    expect(helpText('check','Test.',{header:{type:'string',short:'H'}},{header:['header','request header']},['x'])).toContain('-H, --header <header>');
     expect(h).toContain('-b, --base <url>  base URL');expect(h).toContain('    --json        print JSON');expect(h).toContain('-h, --help');expect(HELP_OPT.help.short).toBe('h');
   });
   it('every M entry has an instruction line ending in a colon, then a command, and passes the word rules',()=>{

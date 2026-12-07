@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {chmodSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
@@ -46,6 +46,14 @@ beforeAll(async()=>{
   add('/bad.bw',TXT);
   add('/h/genome.fa',TXT,{},['.fai']);add('/h/sizes.txt',TXT);add('/h/aliases.txt',TXT);add('/h/names.tsv.bgz',BG,{},['.idx']);add('/h/t.bed.gz',BG,{},['.tbi']);
   R.set('/h/browser.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:'genome.fa',chromSizes:'sizes.txt',aliases:'aliases.txt'},names:'names.tsv.bgz',tracks:['t.bed.gz']})),{}));
+  add('/err500.bed.gz',BG,{status:500});
+  R.set('/off.bed.gz',(q,s)=>{s.writeHead(206,{...CORS,'Content-Range':'bytes 10-19/100','Content-Length':10});s.end(Buffer.alloc(10));});
+  R.set('/chunk.bed.gz',(q,s)=>{s.writeHead(200,CORS);s.write(Buffer.alloc(100000));});
+  R.set('/chunksmall.bed.gz',(q,s)=>{s.writeHead(200,CORS);s.write(BG.subarray(0,10));setTimeout(()=>s.end(BG.subarray(10)),20);});
+  R.set('/cut.bed.gz',(q,s)=>{s.writeHead(200,{...CORS,'Content-Length':1000});s.write(Buffer.alloc(100));setTimeout(()=>s.destroy(),20);});
+  add('/gz.fa.gz',BG,{},['.fai']);
+  add('/h/g2.fa',TXT);add('/h/g2.custom.fai',BG);add('/h/g2.gzi',TXT);add('/h/n2.tsv.bgz',BG);add('/h/n2.custom.idx',BG);add('/h/t2.bed.gz',BG);add('/h/t2.custom.tbi',BG);add('/h/x.dat',TXT,{},['.bai']);add('/h/miss.bed.gz',BG);
+  R.set('/h/forms.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:{url:'g2.fa',index:'g2.custom.fai',gzi:'g2.gzi'}},names:{url:'n2.tsv.bgz',index:'n2.custom.idx'},tracks:[{url:'t2.bed.gz',index:'t2.custom.tbi'},{url:'x.dat',format:'bam'},{url:'miss.bed.gz',index:'miss.custom.tbi'}]})),{}));
   add('/h/abs.json',new TextEncoder().encode(JSON.stringify({tracks:[`${base}/good.bed.gz`]})));
 });
 afterAll(async()=>{srv.closeAllConnections();await new Promise(r=>srv.close(r));rmSync(dir,{recursive:true,force:true});});
@@ -140,11 +148,51 @@ describe('check',()=>{
   it('--help, bad options and missing input are CLI messages',async()=>{
     let t=io();expect(await run(['check','--help'],t.io)).toBe(0);const h=t.o.join('');for(const k of Object.keys(OPTS))expect(h).toContain(`--${k}`);
     t=io();expect(await run(['check'],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: check: ');
-    t=io();expect(await run(['check','-H','nocolon','x'],t.io)).toBe(1);expect(t.e.join('')).not.toContain('nocolon\n  ');
+    t=io();expect(await run(['check','-H','nocolon','x'],t.io)).toBe(1);expect(t.e.join('')).toContain('needs a header as name: value');
     t=io();expect(await run(['check','--zz'],t.io)).toBe(1);t=io();expect(await run(['check','--origin','ftp','x'],t.io)).toBe(1);
     t=io();expect(await run(['check','--config',join(dir,'missing.json')],t.io)).toBe(1);
     writeFileSync(join(dir,'bad.json'),'{');t=io();expect(await run(['check','--config',join(dir,'bad.json')],t.io)).toBe(1);
     t=io();expect(await run(['check','--config',U('/nope.json')],t.io)).toBe(1);
+  });
+  it('a 5xx fails with the status',async()=>{const c=row(await one('/err500.bed.gz'),'ranges');expect(c.status).toBe('fail');expect(c.detail).toContain('500');});
+  it('a 206 whose Content-Range does not start at byte 0 fails',async()=>{const r=await one('/off.bed.gz'),c=row(r,'ranges');expect(c.status).toBe('fail');expect(c.detail).toContain('byte 0');expect(r.checks).toHaveLength(1);});
+  it('a 200 with no Content-Length fails when more than the cap is pending and warns with the size when the body ends',async()=>{
+    const r=await one('/chunk.bed.gz');let c=row(r,'ranges');expect(c.status).toBe('fail');expect(c.detail).toContain('size is unknown');expect(r.checks).toHaveLength(1);
+    c=row(await one('/chunksmall.bed.gz'),'ranges');expect(c.status).toBe('warn');expect(c.detail).toContain(`all ${BG.length} bytes`);
+  });
+  it('a body that closes before it ends is a connection error, not a result',async()=>{const c=row(await one('/cut.bed.gz'),'ranges');expect(c.status).toBe('fail');expect(c.detail).toContain('ECONNRESET');});
+  it('a missing small .fai says why; a fasta needs its .gzi too',async()=>{
+    let c=row(await one('/g.fa'),'index');expect(c.detail).toContain('no index found');expect(c.detail).toContain('g.fa.fai: ');expect(c.detail).not.toContain('64 MiB');
+    c=row(await one('/gz.fa.gz'),'index');expect(c.status).toBe('fail');expect(c.detail).toContain('gz.fa.gz.gzi');expect(c.detail).not.toContain('gz.fa.gz.fai');
+    c=row(await one('/noidxbig.bed.gz'),'index');expect(c.detail).toContain('64 MiB');
+  });
+  it('config object forms use their own index, gzi and explicit format',async()=>{
+    LOG.length=0;const t=io();expect(await check(['--config',U('/h/forms.json'),'--base',`${base}/h/`,'--json'],t.io)).toBe(1);
+    const r=JSON.parse(t.o.join('')) as CheckResult[],by=(n:string)=>r.find(x=>x.url===`${base}/h/${n}`)!;
+    expect(r.map(x=>x.url)).toEqual(['g2.fa','g2.gzi','n2.tsv.bgz','t2.bed.gz','x.dat','miss.bed.gz'].map(x=>`${base}/h/${x}`));
+    for(const n of ['g2.fa','g2.gzi','n2.tsv.bgz','t2.bed.gz'])expect(by(n).checks.every(c=>c.status!=='fail'),n).toBe(true);
+    expect(by('g2.fa').checks.find(c=>c.name==='index')!.detail).toContain('g2.custom.fai');
+    expect(by('x.dat').checks.find(c=>c.name==='format')!.status).toBe('fail');expect(LOG.some(l=>l.url==='/h/x.dat.bai')).toBe(true);
+    const m=by('miss.bed.gz').checks.find(c=>c.name==='index')!;expect(m.status).toBe('fail');expect(m.detail).toContain('miss.custom.tbi');
+    expect(LOG.some(l=>l.url==='/h/t2.custom.tbi')).toBe(true);expect(LOG.some(l=>l.url==='/h/t2.bed.gz.tbi')).toBe(false);
+  });
+  it('connect decides tls from the mapping',async()=>{
+    const t=io();expect(await check(['https://files.example.test/good.bed.gz'],{...t.io,connect:()=>({host:'127.0.0.1',port,tls:false})})).toBe(0);
+    const r=await checkUrl('http://files.example.test/good.bed.gz',{origin:'https://example.com',headers:{},connect:()=>({host:'127.0.0.1',port,tls:true})});
+    expect(row(r,'ranges').status).toBe('fail');expect(row(r,'ranges').detail).toContain('no response');
+  });
+  it('a local folder, an unreadable file and a name with ? or # report their own cause',async()=>{
+    mkdirSync(join(dir,'fold.bed.gz'),{recursive:true});
+    let c=row(await checkUrl(join(dir,'fold.bed.gz'),{origin:'https://example.com',headers:{}}),'format');expect(c.status).toBe('fail');expect(c.detail).toContain('EISDIR');expect(c.detail).not.toContain('no such file');
+    if(process.getuid?.()!==0){writeFileSync(join(dir,'lock.bed.gz'),BG);chmodSync(join(dir,'lock.bed.gz'),0);c=row(await checkUrl(join(dir,'lock.bed.gz'),{origin:'https://example.com',headers:{}}),'format');expect(c.detail).toContain('EACCES');expect(c.fix).toContain('chmod u+r');}
+    c=row(await checkUrl(join(dir,'none.bed.gz'),{origin:'https://example.com',headers:{}}),'format');expect(c.detail).toContain('ENOENT');
+    writeFileSync(join(dir,'q?x#1.bed.gz'),BG);writeFileSync(join(dir,'q?x#1.bed.gz.tbi'),BG);
+    const r=await checkUrl(join(dir,'q?x#1.bed.gz'),{origin:'https://example.com',headers:{}});expect(r.checks.every(x=>x.status==='ok')).toBe(true);expect(row(r,'index').detail).toBe('q?x#1.bed.gz.tbi');
+  });
+  it('--header and -H are the same option and --H is not an option',async()=>{
+    LOG.length=0;let t=io();expect(await run(['check','--header','Authorization: Bearer k',U('/good.bed.gz')],t.io)).toBe(0);expect(LOG.find(l=>l.m==='GET')!.h.authorization).toBe('Bearer k');
+    t=io();expect(await run(['check','--H','a: b','x'],t.io)).toBe(1);expect(t.e.join('')).toContain('--H');
+    t=io();await run(['check','--help'],t.io);expect(t.o.join('')).toContain('-H, --header <header>');expect(t.o.join('')).not.toContain('--H ');
   });
   it('an absolute URL in a config needs no --base',async()=>{const t=io();expect(await check(['--config',U('/h/abs.json')],t.io)).toBe(0);expect(t.o.join('')).toContain(U('/good.bed.gz'));});
 });
