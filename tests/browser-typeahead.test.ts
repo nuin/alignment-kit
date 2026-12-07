@@ -99,6 +99,13 @@ describe('locus field typeahead',()=>{
     // A message from the hook closes the list and shows.
     go.mockReturnValueOnce(Promise.resolve('Name search unavailable'));key(input,'Enter');await tick(0);expect(shown()).toBe(false);expect(input.getAttribute('aria-invalid')).toBe('true');
   });
+  it('rows of an older text neither stay open nor keep their active row',async()=>{
+    const {input,go,pick,find,shown,note}=bar({go:()=>Promise.resolve(false)});await find('ge');key(input,'ArrowDown');
+    // New text clears the active row, so Enter inside the wait goes to the text.
+    type(input,'chr1:5-10');expect(input.hasAttribute('aria-activedescendant')).toBe(false);key(input,'Enter');expect(pick).not.toHaveBeenCalled();expect(go).toHaveBeenCalledTimes(1);expect(go.mock.calls[0][0]).toBe('chr1:5-10');
+    // The rows answered `ge`, so they close and the error line names the new text.
+    await tick(0);expect(shown()).toBe(false);expect(input.getAttribute('aria-invalid')).toBe('true');expect(note().textContent).toBe('No contig or feature named chr1:5-10');
+  });
   it('the error line shows when there are no rows',async()=>{
     rows=[];const {input,find,shown,note}=bar({go:()=>Promise.resolve(false)});await find('zz');expect(shown()).toBe(false);
     key(input,'Enter');await tick(0);expect(input.getAttribute('aria-invalid')).toBe('true');expect(note().textContent).toBe('No contig or feature named zz');expect(note().hidden).toBe(false);expect(note().hasAttribute('data-sr')).toBe(false);
@@ -148,12 +155,14 @@ describe('locus field typeahead',()=>{
     const off=bar({names:false});off.input.value='chr1:5-10';key(off.input,'Enter',{isComposing:true});expect(off.go).not.toHaveBeenCalled();key(off.input,'Enter');expect(off.go).toHaveBeenCalledTimes(1);
   });
   it('announces "<n> names found" in the live line',async()=>{
-    const {input,find,note}=bar();expect(note().getAttribute('aria-live')).toBe('polite');await find('ge');
+    const {input,find,note}=bar();expect(note().getAttribute('aria-live')).toBe('polite');expect(note().hidden).toBe(false);expect(note().hasAttribute('data-sr')).toBe(true);await find('ge');
     // The count is rendered for assistive technology and clipped from view.
     expect(note().textContent).toBe('4 names found');expect(note().hidden).toBe(false);expect(note().hasAttribute('data-sr')).toBe(true);
     rows=[];await find('gez');expect(note().textContent).toBe('0 names found');
     rows=Array.from({length:30},(_,i)=>row('G'+i));await find('ge');expect(note().textContent).toBe('10 names found');
-    key(input,'Escape');expect(note().textContent).toBe('');expect(note().hidden).toBe(true);
+    // Empty, the line stays rendered and clipped, so the next count is a change to a live region in the tree.
+    key(input,'Escape');expect(note().textContent).toBe('');expect(note().hidden).toBe(false);expect(note().hasAttribute('data-sr')).toBe(true);
+    const off=bar({names:false});expect(off.note().hidden).toBe(true);
   });
   it('keeps release 1 behavior without names',async()=>{
     const {root,input,go,find,note}=bar({names:false,go:t=>t==='chr1:5-10'});
@@ -166,7 +175,7 @@ describe('locus field typeahead',()=>{
   it('names() turns the list on and off as the hooks come and go',async()=>{
     const {root,tb,hk,input,find,shown,suggest,pick}=bar(),p=later<boolean>();
     await find('ge');expect(shown()).toBe(true);key(input,'ArrowDown');pick.mockReturnValueOnce(p.p);key(input,'Enter');expect(input.getAttribute('aria-busy')).toBe('true');
-    hk.suggest=hk.pick=undefined;tb.names();expect(root.querySelector('[role=listbox]')).toBeNull();expect(input.hasAttribute('role')).toBe(false);expect(input.hasAttribute('aria-expanded')).toBe(false);expect(input.hasAttribute('aria-activedescendant')).toBe(false);expect(input.hasAttribute('aria-busy')).toBe(false);
+    hk.suggest=hk.pick=undefined;tb.names();expect(root.querySelector('[role=listbox]')).toBeNull();expect(document.getElementById(input.getAttribute('aria-describedby')!)!.hidden).toBe(true);expect(input.hasAttribute('role')).toBe(false);expect(input.hasAttribute('aria-expanded')).toBe(false);expect(input.hasAttribute('aria-activedescendant')).toBe(false);expect(input.hasAttribute('aria-busy')).toBe(false);
     p.done(true);await tick(0);expect(input.value).toBe('ge');
     await find('gen');expect(suggest).toHaveBeenCalledTimes(1);tb.names();
     hk.suggest=suggest;hk.pick=pick;tb.names();tb.names();expect(root.querySelectorAll('[role=listbox]')).toHaveLength(1);expect(input.getAttribute('role')).toBe('combobox');await find('gene');expect(shown()).toBe(true);

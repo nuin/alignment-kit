@@ -107,28 +107,28 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{fiel
     h('label','ak-field gb:w-full',undefined,h('span','gb:text-muted',undefined,icon('search',14)),input,chip,h('span','gb:@max-mid:hidden',undefined,kbd('/'))),note);
   let bad=false,cur='';
   // One counter for the name searches and the lookups of Enter: typing, Enter and a pick each pass what was pending.
-  let gen=0,list:HTMLElement|undefined,rows:NameRow[]=[],act=-1,timer:ReturnType<typeof setTimeout>|undefined;
+  let gen=0,list:HTMLElement|undefined,rows:NameRow[]=[],asked='',act=-1,timer:ReturnType<typeof setTimeout>|undefined;
   const lid=`ak-names-${uid}`,COMBO={role:'combobox','aria-autocomplete':'list','aria-controls':lid,'aria-expanded':'false'};
-  // The line under the field: an error in view, or a count that only assistive technology gets (`data-sr`).
-  const say=(text:string,sr=false)=>{note.textContent=text;note.hidden=!text;note.toggleAttribute('data-sr',sr);};
+  // The line under the field: an error in view, or a count that only assistive technology gets (`data-sr`). With a name list it stays rendered while empty, so a count written into it is announced.
+  const say=(text:string,sr=false)=>{note.textContent=text;note.hidden=!text&&!list;note.toggleAttribute('data-sr',sr||!text);};
   const invalid=(t?:string,msg?:string)=>{bad=t!==undefined;if(bad)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');say(bad?msg??`No contig or feature named ${t}`:'');};
   const open=()=>!!list&&!list.hidden;
   const mark=(i:number)=>{
     act=i;[...list!.children].forEach((o,j)=>o.setAttribute('aria-selected',String(j===i)));
     if(i<0)input.removeAttribute('aria-activedescendant');else{input.setAttribute('aria-activedescendant',`${lid}-${i}`);list!.children[i].scrollIntoView?.({block:'nearest'});}
   };
-  const shut=()=>{clearTimeout(timer);if(!list)return;if(note.hasAttribute('data-sr'))say('');rows=[];list.replaceChildren();list.hidden=true;input.setAttribute('aria-expanded','false');mark(-1);};
-  // The end of a lookup: the field shows the new locus and lets go of focus, or the error line shows. `stay` keeps an open list open in place of the error.
+  const shut=()=>{clearTimeout(timer);if(!list)return;if(note.hasAttribute('data-sr'))say('');rows=[];asked='';list.replaceChildren();list.hidden=true;input.setAttribute('aria-expanded','false');mark(-1);};
+  // The end of a lookup: the field shows the new locus and lets go of focus, or the error line shows. `stay` keeps the open list of the same text open in place of the error.
   const settle=(n:number,t:string,x:boolean|string,stay=false)=>{
     if(n!==gen)return;input.removeAttribute('aria-busy');
-    if(x===true){shut();invalid();input.blur();input.value=cur;}else if(!(stay&&x===false&&open())){shut();invalid(t,x||undefined);}
+    if(x===true){shut();invalid();input.blur();input.value=cur;}else if(!(stay&&x===false&&open()&&asked===t)){shut();invalid(t,x||undefined);}
   };
   const choose=(i:number)=>{
     const r=rows[i];if(!r||r.missing||!hk.pick)return;
     const n=++gen;clearTimeout(timer);input.setAttribute('aria-busy','true');void hk.pick(r).then(x=>settle(n,r.name,x),()=>settle(n,r.name,false));
   };
-  const show=(hs:NameRow[])=>{
-    rows=hs.slice(0,10);
+  const show=(q:string,hs:NameRow[])=>{
+    rows=hs.slice(0,10);asked=q;
     list!.replaceChildren(...rows.map((r,i)=>{
       const o=h('div','ak-item',{role:'option',id:`${lid}-${i}`,'aria-selected':'false','aria-disabled':r.missing&&'true'},h('span','gb:semibold gb:truncate',undefined,r.name),h('span','gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,r.type),h('span','gb:flex-1'),
         ...(r.missing?[h('span','gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,`${r.contig} is not in this assembly`)]:[h('span','gb:font-mono gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,formatLocus(r)),h('span','gb:text-xs gb:text-muted gb:truncate gb:max-w-[250px] gb:@max-narrow:hidden',undefined,r.label)]));
@@ -143,6 +143,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{fiel
       list=h('div','ak-pop gb:absolute gb:left-0 gb:top-full gb:mt-1 gb:z-30 gb:p-1 gb:min-w-full gb:w-max gb:max-w-[520px] gb:@max-narrow:max-w-[calc(100cqw-16px)] gb:max-h-[320px] gb:overflow-auto',{role:'listbox',id:lid,'aria-label':'Names',hidden:true});
       list.addEventListener('mousedown',e=>e.preventDefault());field.append(list);for(const [k,v] of Object.entries(COMBO))input.setAttribute(k,v);
     }else{shut();gen++;input.removeAttribute('aria-busy');list!.remove();list=undefined;for(const k in COMBO)input.removeAttribute(k);}
+    if(!bad)say('');
   };
   input.addEventListener('keydown',e=>{
     // A key that belongs to an input method editor: Enter there commits the composed text.
@@ -160,10 +161,10 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{fiel
   });
   input.addEventListener('input',()=>{
     gen++;input.removeAttribute('aria-busy');invalid();clearTimeout(timer);if(!list)return;
-    const q=input.value.trim(),n=gen;if(q.length<2){shut();return;}
+    mark(-1);const q=input.value.trim(),n=gen;if(q.length<2){shut();return;}
     timer=setTimeout(()=>{
       const p=hk.suggest?.(q);if(!p){shut();return;}
-      void p.then(hs=>{if(n===gen&&list&&document.activeElement===input)show(hs);},()=>{if(n===gen)shut();});
+      void p.then(hs=>{if(n===gen&&list&&document.activeElement===input)show(q,hs);},()=>{if(n===gen)shut();});
     },150);
   });
   input.addEventListener('blur',()=>shut());
