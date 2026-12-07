@@ -39,7 +39,7 @@ const COL_PX=7;
 /** The single keys of UI spec section 7 that this module handles. They act while focus is inside the root, outside a text field, with no panel open. Left and Right stay with a command box, which they scroll. */
 const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'|'mark'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys',h:'mark'};
 /** The options that only change how the data in hand is drawn; any other change loads the window again. */
-const DRAWN=new Set<string>(['colorBy','colorTag','style','min','max','color','softClips','quality','insertMin','insertMax','height','frames']);
+const DRAWN=new Set<string>(['colorBy','colorTag','style','min','max','color','softClips','quality','junctions','insertMin','insertMax','height','frames']);
 const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?matchMedia(q):undefined;
 type OnProgress=(read:number,total:number)=>void;
 /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
@@ -480,6 +480,7 @@ export class GenomeBrowser{
     const r=tv.body.getBoundingClientRect(),px=x-r.left,py=y-r.top,hit=[...tv.hits].reverse().find(b=>px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h);if(!hit)return;
     const d=this.reads(tv),at=/^@(\d+):(.)/.exec(hit.key);
     if(d&&at){this.groupAt(tv,+at[1],at[2]==='i'?'ins':at[2]==='d'?'del':'base',true);return;}
+    const jn=/^j(\d+)$/.exec(hit.key);if(d&&jn){this.junction(tv,d,+jn[1]);return;}
     // The coverage area: a shared column groups there, any other opens its counts.
     if(d&&hit.key==='c'){
       const v=this.view,pos=Math.floor(v.start+px/this.width()*(v.end-v.start)),j=pos-d.cov.start,g=j>=0&&j<d.cov.depth.length?changeAt(d.cov,j):undefined;
@@ -549,6 +550,11 @@ export class GenomeBrowser{
   private coverage(tv:TrackView,d:AlignmentData,j:number):void{
     const v=this.view,pos=d.cov.start+j,f:DetailFor={name:`Coverage ${v.contig}:${num(pos+1)}`,what:'coverage',kind:tv.name,contig:v.contig,file:'',start:pos,end:pos+1,canonical:n=>this.asm.canonical(n)};
     this.showDetail(tv,f,false)[0].coverage(f,d.cov,j);
+  }
+  /** Junction `i` of the data in hand: no item becomes current and nothing is read. */
+  private junction(tv:TrackView,d:AlignmentData,i:number):void{
+    const v=this.view,J=d.junctions,s=J.start[i],e=J.end[i],f:DetailFor={name:`Junction ${v.contig}:${num(s+1)}-${num(e)}`,what:'junction',kind:tv.name,contig:v.contig,file:'',start:s,end:e,canonical:n=>this.asm.canonical(n)};
+    this.showDetail(tv,f,false)[0].junction(f,J.count[i],J.strand[i]);
   }
   private openDetail(tv:TrackView,it:Item,focus:boolean):void{
     const v=this.view,f:DetailFor={name:it.name,what:tv.type==='feature'?'feature':tv.type==='variant'?'variant':'read',kind:it.kind,contig:v.contig,file:tv.t?fileOf(tv.t):tv.name,start:it.start,end:it.end,canonical:n=>this.asm.canonical(n)};

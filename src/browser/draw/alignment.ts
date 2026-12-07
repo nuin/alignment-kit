@@ -2,10 +2,16 @@ import type {ReadBatch} from '../../formats/bam';
 import {tagText} from '../../formats/tags';
 import type {Colors} from '../colors';
 import {pairClass} from '../data/pairs';
-import type {AlignmentData,Coverage,GroupKind,ReadGroup} from '../data/types';
+import type {AlignmentData,Coverage,GroupKind,ReadGroup,TrackData} from '../data/types';
 import type {Drawn,DrawOpts,Hit,LegendKey,Painter,ViewWindow} from '../painter';
 import {BASES,ring,scaleLabel} from './util';
-const TOP=48,CB=40,CH=34;
+const TOP=48,CB=40,CH=34,JB=40;
+/** The legend keys of the junction band: all 3 whenever it shows, whatever strands the window holds. */
+export const JKEYS=['junction-fwd','junction-rev','junction-none'] as const;
+/** The line width and the height in px of the arc of a junction with `n` reads, where `max` is the largest count of the window: 1 and 10 for 1 read, 4 and 36 for the largest, by the log of the count. */
+export const arc=(n:number,max:number)=>{const t=Math.log(n)/Math.log(Math.max(2,max));return {w:1+3*t,h:10+26*t};};
+/** True when an alignment track shows its junction band: with `junctions: 'on'`, and without the option when the data holds a junction. The answer follows the fetched window, so a pan inside it keeps the band. */
+export const bandOn=(o:{junctions?:'on'|'off'},d?:TrackData):boolean=>o.junctions==='on'||o.junctions!=='off'&&d?.type==='alignment'&&d.junctions.start.length>0;
 /** The label of a group: `T: 9 reads`, `+3 insertion: 5 reads`, `14 bp deletion: 6 reads`, `reference C: 11 reads`, `other: 1 read`. `ref` is the reference base letter. Where downsampling dropped reads the count reads `9 of 36 reads`. */
 export function groupLabel(g:ReadGroup,kind:GroupKind,ref?:string):string{
   const name=g.kind==='other'?'other':g.kind==='ref'?ref?`reference ${ref}`:'reference':kind==='base'?BASES[g.key]:kind==='ins'?`+${g.key} insertion`:`${g.key} bp deletion`;
@@ -49,11 +55,16 @@ export function changeAt(cov:Coverage,j:number):{kind:GroupKind;base:number;n:nu
  *
  * With `colorBy: 'pairs'` a read of a pair class other than quiet has its body in the `pairBody` tint and its cap in the `pair` color. A layout with pairs joins 2 mates by a 1 px line at the middle of the row, and a read with a stub gets 6 px of line from its edge; both are in `lineStrong`, or the `pair` color of the class. The mate of the selected read gets an outline in `accent`.
  *
- * Hits: `c` over the coverage area, then the reads, then `@<0-based position>:<b|i|d>` over each shared column, at least 9 px wide; under 3 px per base a run of columns with one change is one hit, at its column with the most reads. The hit of a shared column is looked up before the reads, so a click on a read inside it groups the reads; the read opens from a click outside it.
+ * With `colorBy: 'firstOfPair'` the strand tints follow the strand of the first mate: the read's own strand, flipped for a second mate (0x80). The cap stays at the read's own 3' end.
+ *
+ * When `bandOn`, a band of 40 px sits between the coverage and the reads, in `Coverage only` too, and the reads start 40 px lower. Each junction is an arc of 16 segments from its start to its end, sized by `arc` against the largest count of the data, in `strand.fwdEdge` for `+`, `strand.revEdge` for `-` and `muted` without a strand. An arc of 24 px or wider has its count at its top.
+ *
+ * Hits: `c` over the coverage area, then the reads, then `@<0-based position>:<b|i|d>` over each shared column, at least 9 px wide; under 3 px per base a run of columns with one change is one hit, at its column with the most reads. The hit of a shared column is looked up before the reads, so a click on a read inside it groups the reads; the read opens from a click outside it. Last come the hits `j<index in junctions>` of the arcs, the widest arc first, so the narrower of 2 arcs is found first from the end: one box of 9 px or wider for an arc under 16 px, else a box around each segment, 3 px each side of the line.
  */
 export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,r:Drawn):void{
   const W=v.width,s=W/(v.end-v.start),x=(q:number)=>(q-v.start)*s,cov=d.cov,n=cov.depth.length,used=new Set<LegendKey>(),dens=o.mode==='density',font=`${c.textXs}px ${c.font}`,late:Hit[]=[];
   if(d.zoom)return;
+  const jb=bandOn(o,d)?JB:0,rt=TOP+jb;
   const hue=(kind:GroupKind,base:number)=>kind==='base'?c.base[BASES[base] as 'A']:kind==='ins'?c.insertion:c.deletion,shAt=(pos:number)=>{const j=pos-cov.start;return j>=0&&j<n?cov.shared[j]:0;};
   if(n){
     let mx=1;const i0=Math.max(0,Math.floor(v.start-cov.start)),i1=Math.min(n,Math.ceil(v.end-cov.start));
@@ -71,7 +82,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     let lastPx=-1,run:{a:number;z:number;kind:GroupKind;col:string;at:number;n:number}|undefined;const bw=3;
     const end=()=>{
       const q=run;run=undefined;if(!q||dens)return;const off=q.kind==='ins'?s/2:0,xa=x(cov.start+q.a)-off,w=(q.z-q.a)*s,mid=xa+w/2,b=Math.max(w,3),hw=Math.max(w,9);
-      p.rect(mid-b/2,TOP,b,h-TOP,q.col,0.12);late.push({x:mid-hw/2,y:0,w:hw,h,key:`@${cov.start+q.at}:${q.kind[0]}`});
+      p.rect(mid-b/2,rt,b,h-rt,q.col,0.12);late.push({x:mid-hw/2,y:0,w:hw,h,key:`@${cov.start+q.at}:${q.kind[0]}`});
     };
     for(let i=i0;i<i1;i++){
       const g=changeAt(cov,i);if(!g){end();continue;}
@@ -95,10 +106,10 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     }
   }
   if(!dens){
-    const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-TOP-6),px=rows*12<=avail?10:rows*5<=avail?4:1,pitch=px===10?12:px===4?5:1,fit=px===1?Math.floor(avail):rows,gap=(pitch-px)/2;
+    const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-rt-6),px=rows*12<=avail?10:rows*5<=avail?4:1,pitch=px===10?12:px===4?5:1,fit=px===1?Math.floor(avail):rows,gap=(pitch-px)/2;
     r.hidden=Math.max(0,rows-fit);
-    const y=(row:number)=>TOP+row*pitch,show=(k:number)=>L.row[k]>=0&&L.row[k]<fit&&L.row[k]<rows;
-    const tg=o.colorBy==='tag'&&o.colorTag?o.colorTag:undefined,rk=tg?new Map(ranked(d,tg).map((v,i)=>[v,i])):undefined,mq=o.colorBy==='mapq',st=o.colorBy==='strand',sc=o.softClips===true,qs=o.quality!==false,M=L.mate,S=L.stub;let sel:number[]|undefined,mt:number[]|undefined;
+    const y=(row:number)=>rt+row*pitch,show=(k:number)=>L.row[k]>=0&&L.row[k]<fit&&L.row[k]<rows;
+    const tg=o.colorBy==='tag'&&o.colorTag?o.colorTag:undefined,rk=tg?new Map(ranked(d,tg).map((v,i)=>[v,i])):undefined,mq=o.colorBy==='mapq',fp=o.colorBy==='firstOfPair',st=o.colorBy==='strand'||fp,sc=o.softClips===true,qs=o.quality!==false,M=L.mate,S=L.stub;let sel:number[]|undefined,mt:number[]|undefined;
     // The pair class of each read under Color by insert size and orientation.
     const pc=o.colorBy==='pairs'?Array.from(L.idx,i=>pairClass(b,i,d.tid,o.insert)):undefined;
     // The groups of an allele grouping whose column is in view: a band over the rows of each, 120 px each side of the column.
@@ -116,7 +127,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     for(let k=0;k<L.idx.length;k++){
       if(!show(k))continue;
       const i=L.idx[k],xa=x(b.start[i]),xb=x(b.end[i]);if(xb<0||xa>W)continue;
-      const re=(b.flag[i]&16)!==0,yy=y(L.row[k]),w=Math.max(xb-xa,1),q=b.mapq[i],box=[xa+0.5,yy+0.5,xa+w-0.5,yy+0.5,xa+w-0.5,yy+px-0.5,xa+0.5,yy+px-0.5];
+      const re=(b.flag[i]&16)!==0,tr=fp&&b.flag[i]&128?!re:re,yy=y(L.row[k]),w=Math.max(xb-xa,1),q=b.mapq[i],box=[xa+0.5,yy+0.5,xa+w-0.5,yy+0.5,xa+w-0.5,yy+px-0.5,xa+0.5,yy+px-0.5];
       if(mq){
         if(q>=20)p.rect(xa,yy,w,px,c.strand.fwd);
         else if(px<4)p.rect(xa,yy,w,px,q?c.strand.fwdEdge:c.softclip);
@@ -129,9 +140,9 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
         if(q&&rk&&tv===undefined){
           if(px<4)p.rect(xa,yy,w,px,re?c.read.rev:c.read.fwd,0.5);
           else for(const [x1,y1,x2,y2] of [[xa+0.5,yy+0.5,xa+w-0.5,yy+0.5],[xa+0.5,yy+px-0.5,xa+w-0.5,yy+px-0.5],[xa+0.5,yy+0.5,xa+0.5,yy+px-0.5],[xa+w-0.5,yy+0.5,xa+w-0.5,yy+px-0.5]])p.line(x1,y1,x2,y2,c.softclip,1,[2,2]);
-        }else if(q)p.rect(xa,yy,w,px,tv!==undefined?c.tag[rk!.get(tv)??8]??c.tagOther:cl!=='quiet'?c.pairBody[cl]:st?re?c.strand.rev:c.strand.fwd:re?c.read.rev:c.read.fwd);else if(px<4)p.rect(xa,yy,w,px,c.softclip);else p.path(box,c.softclip,c.bg,1,1);
-        if(px>=4){const cw=Math.min(1.5,w);p.rect(re?xa:xa+w-cw,yy,cw,px,cl!=='quiet'?c.pair[cl]:re?c.strand.revEdge:c.strand.fwdEdge);}
-        used.add(cl!=='quiet'?`pair-${cl}`:st?re?'rev':'fwd':re?'quiet-rev':'quiet-fwd');
+        }else if(q)p.rect(xa,yy,w,px,tv!==undefined?c.tag[rk!.get(tv)??8]??c.tagOther:cl!=='quiet'?c.pairBody[cl]:st?tr?c.strand.rev:c.strand.fwd:re?c.read.rev:c.read.fwd);else if(px<4)p.rect(xa,yy,w,px,c.softclip);else p.path(box,c.softclip,c.bg,1,1);
+        if(px>=4){const cw=Math.min(1.5,w);p.rect(re?xa:xa+w-cw,yy,cw,px,cl!=='quiet'?c.pair[cl]:tr?c.strand.revEdge:c.strand.fwdEdge);}
+        used.add(cl!=='quiet'?`pair-${cl}`:st?tr?'rev':'fwd':re?'quiet-rev':'quiet-fwd');
       }
       r.hits.push({x:xa,y:yy,w,h:px,key:String(i)});if(o.selected===String(i))sel=[xa,yy,w];else if(o.mate===String(i))mt=[xa,yy,w];
     }
@@ -193,5 +204,22 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     }
     r.hits.push(...late);
   }
+  if(jb){
+    // The widest arc first, and the labels over every arc.
+    const J=d.junctions,yb=rt-4,ord=Array.from(J.start,(_,i)=>i).sort((a,z)=>J.end[z]-J.start[z]-J.end[a]+J.start[a]||a-z),lab:[string,number,number][]=[];let mx=1;
+    for(const n of J.count)if(n>mx)mx=n;
+    p.line(0,yb+0.5,W,yb+0.5,c.line);
+    for(const i of ord){
+      const xa=x(J.start[i]),w=(J.end[i]-J.start[i])*s;if(xa+w<0||xa>W)continue;
+      const g=arc(J.count[i],mx),pts:number[]=[],key='j'+i;
+      for(let k=0;k<17;k++)pts.push(xa+w*k/16,yb-g.h*k*(16-k)/64);
+      p.path(pts,J.strand[i]===1?c.strand.fwdEdge:J.strand[i]===2?c.strand.revEdge:c.muted,null,1,g.w);
+      if(w<16){const hw=Math.max(w,9);r.hits.push({x:xa+w/2-hw/2,y:yb-g.h-3,w:hw,h:g.h+6,key});}
+      else for(let k=0;k<32;k+=2){const x0=pts[k]-3,hw=w/16+6;if(x0+hw>=0&&x0<=W)r.hits.push({x:x0,y:Math.min(pts[k+1],pts[k+3])-3,w:hw,h:Math.abs(pts[k+1]-pts[k+3])+6,key});}
+      if(w>=24)lab.push([String(J.count[i]),xa+w/2,yb-g.h]);
+    }
+    for(const [t,X,Y] of lab){const tw=p.measure(t,font)+4,by=Y+c.textXs/2-1;p.rect(X-tw/2,by-c.textXs+1,tw,c.textXs+2,c.bg);p.text(t,X,by,{fill:c.ink,font,align:'center'});}
+  }
   for(const k of ['fwd','rev','quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','shared','single','insertion','deletion','softclip'] as const)if(used.has(k))r.legend.push(k);
+  if(jb)r.legend.push(...JKEYS);
 }

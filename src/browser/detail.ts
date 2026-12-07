@@ -7,7 +7,7 @@ import {sm} from './track-view';
 type Res=Record<string,unknown>;
 type Fe=Feature|BedRecord;
 /** What the panel needs of the item and the page around it. `contig` is the assembly's name for the item's contig; `file` the name of the track's file. */
-export interface DetailFor{name:string;what:'feature'|'variant'|'read'|'coverage';kind:string;contig:string;file:string;start:number;end:number;canonical(name:string):string|undefined}
+export interface DetailFor{name:string;what:'feature'|'variant'|'read'|'coverage'|'junction';kind:string;contig:string;file:string;start:number;end:number;canonical(name:string):string|undefined}
 export interface DetailHooks{
   close():void;
   /** Zoom to the extent of the item. */
@@ -63,6 +63,11 @@ export class DetailPanel{
   coverage(f:DetailFor,c:Coverage,j:number):void{
     this.begin(f);this.subtitle.textContent=f.kind;
     this.body.replaceChildren(dl([['Depth',c.depth[j]],...['A','C','G','T'].map((b,i)=>[b,c.counts[4*j+i]] as [string,number]),['Insertions',c.ins[j]],['Deletions',c.del[j]]].map(([k,n])=>[k as string,num(n as number)])));
+  }
+  /** A junction of an alignment track, from the data in hand: its reads, its strand (1 `+`, 2 `-`, 0 not known) and the length of the intron `f.start` to `f.end`. */
+  junction(f:DetailFor,reads:number,strand:number):void{
+    this.begin(f);this.subtitle.textContent=f.kind;
+    this.body.replaceChildren(dl([['Reads',num(reads)],['Strand',strand===1?'+':strand===2?'-':'not known: no XS or TS tag, or the tags differ'],['Intron',`${num(f.end-f.start)} bp`]]));
   }
   /** Shows what the worker read back: `{kind:'feature'|'variant'|'alignment',...}`. */
   fill(f:DetailFor,r:Res):void{

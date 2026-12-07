@@ -181,7 +181,7 @@ interface Rd{s:number;e:number;f?:number;q?:number;row?:number;mr?:number;mp?:nu
 /** Alignment data over [0,n) on contig 0 with one row per read unless `row` says otherwise. */
 function aln(reads:Rd[],o:{mate?:number[];stub?:number[];n?:number;rows?:number}={}):AlignmentData{
   const n=o.n??100,cov:Coverage={start:0,depth:new Uint32Array(n).fill(10),counts:new Uint32Array(4*n),ins:new Uint32Array(n),del:new Uint32Array(n),shared:new Uint8Array(n),insAt:new Int32Array(0),insLen:new Uint16Array(0)};
-  return {type:'alignment',start:0,end:n,truncated:false,tid:0,cov,batch:{n:reads.length,start:Int32Array.from(reads,x=>x.s),end:Int32Array.from(reads,x=>x.e),flag:Uint16Array.from(reads,x=>x.f??0),mapq:Uint8Array.from(reads,x=>x.q??60),mateRef:Int32Array.from(reads,x=>x.mr??-1),matePos:Int32Array.from(reads,x=>x.mp??-1),tlen:Int32Array.from(reads,x=>x.tl??0)} as never,
+  return {type:'alignment',start:0,end:n,truncated:false,tid:0,junctions:{start:new Int32Array(0),end:new Int32Array(0),count:new Uint32Array(0),strand:new Uint8Array(0)},cov,batch:{n:reads.length,start:Int32Array.from(reads,x=>x.s),end:Int32Array.from(reads,x=>x.e),flag:Uint16Array.from(reads,x=>x.f??0),mapq:Uint8Array.from(reads,x=>x.q??60),mateRef:Int32Array.from(reads,x=>x.mr??-1),matePos:Int32Array.from(reads,x=>x.mp??-1),tlen:Int32Array.from(reads,x=>x.tl??0)} as never,
     layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(x,i)=>x.row??i),rows:o.rows??reads.length,mm:{read:new Uint32Array(0),pos:new Int32Array(0),base:new Uint8Array(0),q:new Uint8Array(0)},ins:none(),del:none(),clip:none(),skip:none(),
       ...(o.mate?{mate:Int32Array.from(o.mate),stub:Int8Array.from(o.stub??o.mate.map(()=>0))}:{})}};
 }
@@ -420,7 +420,8 @@ describe('pairs: legend, menu and clicks',()=>{
   const keys=(m:{$$:(s:string)=>HTMLElement[]})=>m.$$('.ak-legend [data-key]').map(x=>x.dataset.key).filter(k=>k!=='seq');
   it('colorBy pairs lists the 6 pair colors after the quiet bodies, and other modes none of them',async()=>{
     const m=await mk({tracks:[{...rdt,colorBy:'pairs'}],locus:PAIRS});
-    expect(keys(m)).toEqual(['quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','shared','single','insertion','deletion','softclip']);
+    // The fetch of chr1:12,001-14,000 reaches chr1:16,000 and its first junction, so the junction band and its 3 keys show.
+    expect(keys(m)).toEqual(['quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','shared','single','insertion','deletion','softclip','junction-fwd','junction-rev','junction-none']);
     expect(m.$$('.ak-legend [data-key^=pair-]').map(x=>x.textContent)).toEqual(['shorter insert','longer insert','RL orientation','LL orientation','RR orientation','mate on another contig']);
     for(const o of [{},{colorBy:'strand'},{colorBy:'mapq'},{pairs:true},{colorBy:'pairs',mode:'density'}] as TrackConfig[])expect(keys(await mk({tracks:[{...rdt,...o}],locus:PAIRS})).some(k=>k!.startsWith('pair-')),JSON.stringify(o)).toBe(false);
   });
@@ -428,7 +429,7 @@ describe('pairs: legend, menu and clicks',()=>{
     const m=await mk({tracks:[rdt],locus:PAIRS}),menu=await m.open();
     const rows=[...menu.querySelectorAll('[role=radiogroup],[role=checkbox]')].map(x=>x.getAttribute('aria-label')??x.textContent);
     expect(rows.indexOf('View as pairs')).toBe(rows.indexOf('Sort at center')+1);expect(rows.indexOf('Shade by base quality')).toBe(rows.indexOf('View as pairs')+1);
-    expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','MAPQ','Insert size and orientation','Tag']);
+    expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','First-of-pair strand','MAPQ','Insert size and orientation','Tag']);
     const vp=box(menu,'View as pairs');expect(vp.getAttribute('aria-checked')).toBe('false');expect(m.jobs()).toHaveLength(1);expect('pairs' in m.jobs()[0].j.options).toBe(false);expect((await m.data(0)).layout.mate).toBeUndefined();
     vp.click();expect(m.st().pairs).toBe(true);expect(vp.getAttribute('aria-checked')).toBe('true');await m.settle();expect(m.jobs()).toHaveLength(2);expect(m.jobs()[1].j.options.pairs).toBe(true);expect((await m.data(1)).layout.mate).toBeDefined();
     pick(menu,'Color by','Insert size and orientation');expect(m.st().colorBy).toBe('pairs');await m.settle();expect(m.jobs()).toHaveLength(2);
@@ -437,7 +438,9 @@ describe('pairs: legend, menu and clicks',()=>{
   it('a clicked read outlines its mate when the mate is in view',async()=>{
     const m=await mk({tracks:[{...rdt,height:1000}],locus:PAIRS}),d=await m.data(0),b=d.batch,L=d.layout,at=(n:string,f:number)=>{const i=Array.from({length:b.n},(_,k)=>k).find(k=>name(b,k)===n&&b.flag[k]===f)!;return {i,k:L.idx.indexOf(i)};};
     expect(L.rows*12).toBeLessThan(900);
-    const tap=async(q:{i:number;k:number})=>{m.click((b.start[q.i]+75-12000)*870/2000,48+12*L.row[q.k]+5);await until(()=>m.tv().selected===String(q.i));};
+    // The reads start at 88: the fetched window holds a junction, so the 40 px junction band shows.
+    expect(d.junctions.start.length).toBeGreaterThan(0);
+    const tap=async(q:{i:number;k:number})=>{m.click((b.start[q.i]+75-12000)*870/2000,88+12*L.row[q.k]+5);await until(()=>m.tv().selected===String(q.i));};
     const a=at('lr350_0',99),z=at('lr350_0',147);await tap(a);expect(m.tv().mate).toBe(String(z.i));await tap(z);expect(m.tv().mate).toBe(String(a.i));
     // A mate on another contig is not in view.
     await tap(at('oc_0',65));expect(m.tv().mate).toBeUndefined();

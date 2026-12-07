@@ -1,6 +1,6 @@
 import type {ReadBatch} from '../../formats/bam';
 import {tagText} from '../../formats/tags';
-import type {Coverage,GroupKind,Marks,ReadFilter,ReadGroup,ReadLayout} from './types';
+import type {Coverage,GroupKind,Junctions,Marks,ReadFilter,ReadGroup,ReadLayout} from './types';
 // Base codes: A 1, C 2, G 3, T 4, either case; 0 for anything else.
 const CODE=new Uint8Array(256);'ACGT'.split('').forEach((c,i)=>{CODE[c.charCodeAt(0)]=CODE[c.toLowerCase().charCodeAt(0)]=i+1;});
 // CIGAR operations M I D N S H P = X: which consume the reference and the query (SAMv1 1.4).
@@ -39,6 +39,23 @@ export function coverage(b:ReadBatch,keep:Uint32Array,start:number,end:number,re
   // The most frequent length of each shared insertion, the shorter on a tie.
   if(cols.length){const top=new Map<number,number>();for(const [key,v] of len){const j=Math.floor(key/65536),t=top.get(j);if(t===undefined||v>len.get(t)!||v===len.get(t)&&key<t)top.set(j,key);}cols.forEach((j,i)=>{il[i]=top.get(j)!&65535;});}
   return {start,depth,counts,ins,del,shared:sh,insAt:Int32Array.from(cols),insLen:Uint16Array.from(il)};
+}
+/** The junctions of the reads `keep`: one entry per distinct start and end of an `N` operation, ordered by start, then end. The strand is `+` or `-` when every read with `XS:A` or `TS:A` agrees, else `?`. With `start` and `end`, only the entries that overlap that window: a read that does not reach it was not read, so any other count would be short. */
+export function junctions(b:ReadBatch,keep:Uint32Array,start=-Infinity,end=Infinity):Junctions{
+  const m=new Map<string,number[]>();
+  for(const i of keep){
+    let p=b.start[i],s=-1;
+    for(let k=b.cigarOff[i];k<b.cigarOff[i+1];k++){
+      const op=b.cigar[k]&15,l=b.cigar[k]>>>4;
+      if(op===3&&p<end&&p+l>start){
+        if(s<0){const t=tagText(b.tags,b.tagOff[i],b.tagOff[i+1],'XS')??tagText(b.tags,b.tagOff[i],b.tagOff[i+1],'TS');s=t==='+'?1:t==='-'?2:0;}
+        const key=p+','+l,e=m.get(key);if(e){e[2]++;e[3]|=s;}else m.set(key,[p,p+l,1,s]);
+      }
+      if(REF[op])p+=l;
+    }
+  }
+  const a=[...m.values()].sort((x,y)=>x[0]-y[0]||x[1]-y[1]),col=(k:number)=>a.map(x=>x[k]);
+  return {start:Int32Array.from(col(0)),end:Int32Array.from(col(1)),count:Uint32Array.from(col(2)),strand:Uint8Array.from(col(3),x=>x>2?0:x)};
 }
 const fnv=(b:ReadBatch,i:number)=>{let h=0x811c9dc5;for(let p=b.nameOff[i];p<b.nameOff[i+1];p++)h=Math.imul(h^b.names[p],0x01000193);return h>>>0;};
 const name=(b:ReadBatch,i:number)=>String.fromCharCode(...b.names.subarray(b.nameOff[i],b.nameOff[i+1]));

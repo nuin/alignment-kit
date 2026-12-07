@@ -21,9 +21,9 @@ export interface Painter{
 }
 /** A window in CSS pixels: `start` and `end` are 0-based half-open positions on `contig`, `width` the pixels they span. `len` is the contig length, which the reverse frames of a translation need. */
 export interface ViewWindow{contig:string;start:number;end:number;width:number;len?:number}
-/** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. An alignment track also gives `c` for its coverage area and `@<0-based position>:<b|i|d>` for a shared base change, insertion or deletion. */
+/** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. An alignment track also gives `c` for its coverage area and `@<0-based position>:<b|i|d>` for a shared base change, insertion or deletion, and `j<index>` for the arc of entry `index` of its junctions. */
 export interface Hit{x:number;y:number;w:number;h:number;key:string}
-export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'quiet-fwd'|'quiet-rev'|'pair-short'|'pair-long'|'pair-rl'|'pair-ll'|'pair-rr'|'pair-other'|'shared'|'single'|'seq'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'start'|'stop'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
+export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'quiet-fwd'|'quiet-rev'|'pair-short'|'pair-long'|'pair-rl'|'pair-ll'|'pair-rr'|'pair-other'|'junction-fwd'|'junction-rev'|'junction-none'|'shared'|'single'|'seq'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'start'|'stop'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
 export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[]}
 /** `highlights` are the highlighted regions on the contig of the window, in its 0-based half-open positions. Of an alignment track: `mate` is the key of the mate of the selected read, and `insert` the expected insert range in bp that `colorBy: 'pairs'` colors sizes by; without it no size is colored. */
 export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number}};
@@ -92,6 +92,7 @@ export function drawGlyph(p:Painter,key:LegendKey,x:number,y:number,c:Colors):vo
   else if(key==='quiet-fwd'){p.rect(x,y-4,16,8,c.read.fwd);p.rect(x+14.5,y-4,1.5,8,c.strand.fwdEdge);}
   else if(key==='quiet-rev'){p.rect(x,y-4,16,8,c.read.rev);p.rect(x,y-4,1.5,8,c.strand.revEdge);}
   else if(key.startsWith('pair-')){const k=key.slice(5) as 'short';p.rect(x,y-4,16,8,c.pairBody[k]);p.rect(x+14.5,y-4,1.5,8,c.pair[k]);}
+  else if(key.startsWith('junction-'))p.path([x,y+4,x+2,y-1,x+5,y-4,x+8,y-5,x+11,y-4,x+14,y-1,x+16,y+4],key==='junction-fwd'?c.strand.fwdEdge:key==='junction-rev'?c.strand.revEdge:c.muted,null,1,1.5);
   else if(key==='shared'){p.rect(x+3,y-5,3,10,c.base.T,0.12);p.rect(x+3.5,y-4,2,8,c.base.T);}
   else if(key==='single')p.rect(x+4,y-4,1,8,c.base.T,0.3);
   else if(key==='seq'||key==='bases')(['A','C','G','T'] as const).forEach((b,i)=>p.rect(x+i*5,y-4,4,8,c.base[b]));

@@ -114,7 +114,7 @@ const win=(start:number,end:number,width:number):ViewWindow=>({contig:'c',start,
 /** The data of a window over `b` as `readData` builds it: coverage and `keep` from the filter, the layout of the downsampled reads. */
 function dat(b:ReadBatch,o:{f?:string;group?:string;pairs?:boolean;ds?:boolean;start?:number;end?:number}={}):AlignmentData{
   const start=o.start??0,end=o.end??300,f={...NOF,tag:o.f?tf(o.f):undefined},keep=keepReads(b,f),idx=o.ds?downsample(b,keep,100,100,o.pairs?0:undefined):keep;
-  return {type:'alignment',start,end,truncated:false,tid:0,cov:coverage(b,keep,start,end),layout:layoutReads(b,idx,undefined,start,undefined,o.group?{tag:o.group}:undefined,keep,o.pairs?{tid:0}:undefined),batch:b,keep};
+  return {type:'alignment',start,end,truncated:false,tid:0,junctions:{start:new Int32Array(0),end:new Int32Array(0),count:new Uint32Array(0),strand:new Uint8Array(0)},cov:coverage(b,keep,start,end),layout:layoutReads(b,idx,undefined,start,undefined,o.group?{tag:o.group}:undefined,keep,o.pairs?{tid:0}:undefined),batch:b,keep};
 }
 const draw=(d:AlignmentData,v:ViewWindow,h=2000,o:DrawOpts={})=>{const p=new Rec();return {p,r:drawTrack(p,d,v,h,o,c)};};
 const v7=win(0,100,700);
@@ -353,7 +353,7 @@ describe('tags: the fixture through the host',()=>{
 describe('tags: menu, state, config, share',()=>{
   it('the menu: Color by gains Tag last with a Color tag field, Group by gains Tag with Group tag, the filters a Tag field',async()=>{
     const m=await mk({tracks:[rdt],locus:PAIRS}),menu=await m.open();
-    expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','MAPQ','Insert size and orientation','Tag']);expect(radios(menu,'Group by').map(x=>x.textContent)).toEqual(['None','Allele at a position','Tag']);
+    expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','First-of-pair strand','MAPQ','Insert size and orientation','Tag']);expect(radios(menu,'Group by').map(x=>x.textContent)).toEqual(['None','Allele at a position','Tag']);
     expect(input(menu,'Color tag')).toBeNull();expect(input(menu,'Group tag')).toBeNull();
     const ft=input(menu,'Tag')!;expect(ft.placeholder).toBe('RG:sample1');expect(ft.value).toBe('');
     // Color by Tag shows its field; a 2-character tag is stored.

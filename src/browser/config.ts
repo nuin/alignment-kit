@@ -122,7 +122,7 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
   if(Array.isArray(c.tracks))c.tracks.forEach((t,i)=>{
     if(typeof t!=='object'||t===null)return;const p=`tracks[${i}].`;fr(t.frames,p+'frames');
     if(t.group!==undefined&&!okGroup(t.group))no(p+'group',t.group,'a whole number of 1 or more',B+'group: 3001 }]');
-    en(t.groupKind,p+'groupKind',['ins','del'],"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',['strand','mapq','pairs','tag'],"colorBy: 'strand'");en(t.groupBy,p+'groupBy',['tag'],"groupBy: 'tag', groupTag: 'HP'");
+    en(t.groupKind,p+'groupKind',['ins','del'],"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',['strand','firstOfPair','mapq','pairs','tag'],"colorBy: 'strand'");en(t.junctions,p+'junctions',['on','off'],"junctions: 'on'");en(t.groupBy,p+'groupBy',['tag'],"groupBy: 'tag', groupTag: 'HP'");
     for(const k of ['colorTag','groupTag'] as const)if(t[k]!==undefined&&!okTag(t[k]))no(p+k,t[k],'a tag of 2 characters, a letter and a letter or digit',B+(k==='colorTag'?"colorBy: 'tag', colorTag: 'HP' }]":"groupBy: 'tag', groupTag: 'HP' }]"));
     if(t.filterTag!==undefined&&!okFilter(t.filterTag))no(p+'filterTag',t.filterTag,'a tag and its values, as TAG:value or TAG:value1,value2, in at most 200 characters',B+"filterTag: 'RG:sample1' }]");
     if(t.quality!==undefined&&typeof t.quality!=='boolean')no(p+'quality',t.quality,'true or false',B+'quality: false }]');
