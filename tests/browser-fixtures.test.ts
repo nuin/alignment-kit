@@ -4,7 +4,12 @@ import {createHash} from 'node:crypto';
 import {mkdtempSync,readFileSync,readdirSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {gunzipSync,gzipSync,inflateRawSync} from 'node:zlib';
 const fx='tests/fixtures/browser',gen=(d:string)=>execFileSync('node',['scripts/browser-fixtures.mjs',d],{stdio:'pipe'});
+/** Number of gzip members: each header is skipped, the deflate stream length comes from the inflater, then the 8-byte trailer. */
+const members=(b:Buffer):number=>{let n=0,o=0;while(o<b.length){let e=o+10;const fl=b[o+3];if(fl&4)e+=2+b.readUInt16LE(e);for(const m of [8,16])if(fl&m)while(b[e++]!==0);if(fl&2)e+=2;const r=inflateRawSync(b.subarray(e),{info:true}) as unknown as {engine:{bytesWritten:number}};o=e+r.engine.bytesWritten+8;n++;}return n;};
+/** Gzip bytes differ between zlib builds: compare the member count and the content, and plain files byte for byte. */
+const same=(f:string,a:Buffer,b:Buffer):boolean=>f.endsWith('.gz')?members(a)===members(b)&&gunzipSync(a).equals(gunzipSync(b)):a.equals(b);
 const walk=(d:string):string[]=>readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(join(d,e.name)):[join(d,e.name)]);
 describe('browser fixtures',()=>{
   it('regenerates byte-identical text inputs',()=>{
@@ -25,7 +30,7 @@ describe('browser fixtures',()=>{
       execFileSync('node',['scripts/browser-fixtures.mjs',t,'--r2a'],{stdio:'pipe'});
       const names=readdirSync(t).sort();
       expect(names).toEqual(['long.bed','long.vcf','multi.gff3.gz','noheader.txt','unsorted.bed','unsorted.bedgraph','unsorted.gff3','unsorted.gtf','unsorted.vcf']);
-      for(const f of names)expect(readFileSync(join(t,f)).equals(readFileSync(join(d,f))),f).toBe(true);
+      for(const f of names)expect(same(f,readFileSync(join(t,f)),readFileSync(join(d,f))),f).toBe(true);
       const ex=readdirSync(join(d,'expected'));
       for(const f of names.filter(f=>f!=='multi.gff3.gz'))expect(ex,f).toContain(`sorted-${f}.txt`);
       expect(ex.filter(f=>f.startsWith('tabix-')).length).toBeGreaterThan(15);
@@ -33,6 +38,14 @@ describe('browser fixtures',()=>{
       expect(readdirSync(join(fx,'jbrowse')).sort()).toEqual(['baseuri.json','full.json','session.json','shorthand.json','skips.json','suffix.json','two-assemblies.json']);
     }finally{rmSync(t,{recursive:true,force:true})}
   },60000);
+  it('compares gzip fixtures by member count and content, plain files by bytes',()=>{
+    const p=Buffer.from('a\tb\n'.repeat(500)),one=gzipSync(p,{level:9}),two=Buffer.concat([gzipSync(p.subarray(0,10)),gzipSync(p.subarray(10))]),other=gzipSync(p,{level:1});
+    expect(members(one)).toBe(1);expect(members(two)).toBe(2);expect(members(Buffer.concat([two,one]))).toBe(3);
+    const stamped=Buffer.from(one);stamped[8]=stamped[8]===2?4:2;stamped[9]=3;
+    expect(same('a.gz',one,stamped)).toBe(true);expect(same('a.gz',one,other)).toBe(true);
+    expect(same('a.gz',one,two)).toBe(false);expect(same('a.gz',one,gzipSync(Buffer.from('x')))).toBe(false);
+    expect(same('a.txt',p,Buffer.from(p))).toBe(true);expect(same('a.txt',p,Buffer.concat([p,Buffer.from('\n')]))).toBe(false);
+  });
   it('keeps the fixture set under 3 MB',()=>{
     const fs=walk(fx).filter(f=>!f.endsWith('.sam'));
     expect(fs.reduce((a,f)=>a+statSync(f).size,0)).toBeLessThan(3*1024*1024);

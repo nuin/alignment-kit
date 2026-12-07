@@ -38,6 +38,9 @@
             "locationType": "UriLocation"
           }
         }
+      },
+      "geneticCodes": {
+        "chrM": 2
       }
     }
   ],
@@ -308,54 +311,25 @@
         }
       ],
       "textSearching": {
-        "textSearchAdapter": {
-          "type": "TrixTextSearchAdapter",
-          "textSearchAdapterId": "cat-index",
-          "ixFilePath": {
-            "uri": "https://example.org/data/cat.ix",
-            "locationType": "UriLocation"
-          },
-          "ixxFilePath": {
-            "uri": "https://example.org/data/cat.ixx",
-            "locationType": "UriLocation"
-          },
-          "metaFilePath": {
-            "uri": "https://example.org/data/cat_meta.json",
-            "locationType": "UriLocation"
-          },
-          "assemblyNames": [
-            "hg38"
-          ]
-        }
+        "textSearchAdapter": "https://example.org/data/cat.ix",
+        "indexingAttributes": [
+          "Name",
+          "ID"
+        ]
+      },
+      "displayDefaults": {
+        "color": "red"
       }
     }
   ],
   "aggregateTextSearchAdapters": [
     {
-      "type": "TrixTextSearchAdapter",
-      "textSearchAdapterId": "agg",
-      "ixFilePath": {
-        "uri": "https://example.org/data/agg.ix",
-        "locationType": "UriLocation"
-      },
-      "ixxFilePath": {
-        "uri": "https://example.org/data/agg.ixx",
-        "locationType": "UriLocation"
-      },
-      "metaFilePath": {
-        "uri": "https://example.org/data/agg_meta.json",
-        "locationType": "UriLocation"
-      },
+      "uri": "https://example.org/data/agg.ix",
       "assemblyNames": [
         "hg38"
       ]
     }
   ],
-  "geneticCodes": {
-    "1": {
-      "name": "standard"
-    }
-  },
   "plugins": [
     {
       "name": "Example",

@@ -6,15 +6,20 @@ import {OPTS} from '../src/browser-cli/prep';
 import {MSG} from '../src/browser/msg';
 import {parseIdx} from '../src/browser/names';
 const io=()=>{const o:string[]=[],e:string[]=[];return {o,e,io:{out:(s:string)=>{o.push(s);},err:(s:string)=>{e.push(s);},cwd:'/'}};};
-const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|LC_ALL=C|\()/,BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
+const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|python3|Access-Control-|\{|LC_ALL=C|"\w+": |\()/,BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
 const ERR=(code:string,message:string)=>({code,message});
 const SAMPLES:Record<string,any[][]>={
-  notCommand:[['frob']],format:[['x'],['x','out dir']],needFormat:[['a b']],line:[['a.gff3',3,'cause']],
+  notCommand:[['frob']],format:[['x'],['x','out dir'],['bam','out','a.bam'],['fasta','out','a.fa'],['bigwig','out','a.bw'],['bigbed','out','a.bb'],['twobit','out','a.2bit'],['gtf9','out','a.txt']],needFormat:[['a b']],line:[['a.gff3',3,'cause']],
   tooLarge:[['a.gff3',10,'gff3'],['a.gtf.gz',10,'gtf'],['a.bed',10,'bed'],['a.bedgraph',10,'bedgraph'],['a.vcf.gz',10,'vcf']],
   dropped:[['a.gff3','### lines',2],['a.gff3','##FASTA section',1],['a.bed','track lines',1],['a.bed','browser lines',3]],
-  noFile:[['a.gff3']],noRead:[['a.gff3','EACCES'],['d','EISDIR']],badGzip:[['a.gz','unexpected end']],
-  option:[['prep',ERR('ERR_PARSE_ARGS_UNKNOWN_OPTION',"Unknown option '--zz'. To specify")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument missing")]],
-  needOut:[[]],needInput:[[]],maxBytes:[['x']],exists:[['out/a.gz']],sameOut:[['out/a.gz','a/a.gff3','b/a.gff3'],['out/a.gz','a.gff3','b/a.gff3']],sameIn:[['out/a.gz']],cantWrite:[['out/a.gz','ENOSPC']],notYet:[['check']]
+  noFile:[['a.gff3']],noRead:[['a.gff3','EACCES'],['d','EISDIR'],['my dir/','EISDIR','my out']],badGzip:[['a.gz','unexpected end']],
+  option:[['prep',ERR('ERR_PARSE_ARGS_UNKNOWN_OPTION',"Unknown option '--zz'. To specify")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument missing")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument is ambiguous.\nDid you forget to specify the option argument for '-o, --out <value>'?\nTo specify an option argument starting with a dash use '--out=-XYZ'.")]],
+  needOut:[[]],needInput:[[]],maxBytes:[['x']],exists:[['out/a.gz']],sameOut:[['out/a.gz','a/a.gff3','b/a.gff3'],['out/a.gz','a.gff3','b/a.gff3']],sameIn:[['out/a.gz']],cantWrite:[['out/a.gz','ENOSPC']],
+  imNone:[[]],imMany:[['b.json'],['dir/b']],imBase:[['x']],imBig:[['c.json']],imRedirect:[['http://h/c.json','http://h/d.json',302]],imTimeout:[['http://h/c.json']],ckAuth:[['http://h:80','http://h/a.bed.gz']],imNothing:[['c.json']],imWrite:[['out/o.json','EACCES']],
+  ckWhole:[['http://h/a.gz',100],['http://h/a.gz']],ckBig:[['http://h/a.gz',7e7]],ckRange:[['http://h/a.gz','why']],ckRedirect:[['http://h/a.gz',302,'/b.gz'],['http://h/a.gz',301]],ckHttp:[['http://h/a.gz',404]],ckNet:[['http://h/a.gz','ECONNREFUSED']],
+  ckOrigin:[['http://h/a.gz','https://example.com'],['http://h/a.gz','https://example.com','https://o.org']],ckExpose:[['http://h/a.gz']],ckStar:[['http://h/a.gz']],ckEnc:[['http://h/a.gz','gzip']],ckGzip:[['http://h/a.gz',false],['http://h/a.gz',true]],ckBam:[['http://h/a.bam']],ckMagic:[['http://h/a.bw','BigWig']],
+  ckUnknown:[['http://h/a.xyz']],ckPre:[['http://h/a.gz',['range'],false],['http://h/a.gz',['range','authorization'],true]],ckIndex:[['http://h/a.bed.gz','bed',false],['http://h/a.bam','bam',true],['http://h/a.fa','fasta',true],['http://h/a.vcf.gz','vcf',false],['http://h/a.gff3.gz','gff3',true],['http://h/a.fa','fasta',false,true]],ckIdx:[['http://h/names.tsv.bgz']],ckRel:[['t.bed.gz']],ckLocal:[['a b.gz'],['a','EISDIR'],['a','EACCES'],['a','EIO']],
+  ckNone:[[]],ckHeader:[[]],ckOrig:[['ftp']],ckConfig:[['a.json','is not a JSON object',false],['http://h/a.json','answers 404',true]]
 };
 const shape=(m:{what:string;cause:string;fix:string})=>{
   const l=m.fix.split('\n');expect(m.what).not.toBe('');expect(m.cause).not.toBe('');
@@ -40,8 +45,22 @@ describe('cli help',()=>{
     let t=io();await run(['prep','-o'],t.io);expect(t.e.join('')).toContain('-o, --out: needs a value');
     t=io();await run(['prep','--force=1','-o','out','x'],t.io);expect(t.e.join('')).toContain('--force: takes no value');
   });
+  it('an ambiguous value names the option and keeps the cause on one line',async()=>{
+    const t=io();expect(await run(['prep','-o','--force','x'],t.io)).toBe(1);const e=t.e.join('');
+    expect(e.split('\n')[0]).toMatch(/^genome-browser: -o(, --out)?: needs a value; the next word starts with -$/);
+  });
+  it('format messages name the file and give the way to load formats the browser opens',()=>{
+    expect(M.format('bam','out','a b.bam')).toEqual({what:'a b.bam',cause:'bam loads in the browser without prep',fix:"Leave it out of prep and index it:\nsamtools index 'a b.bam'"});
+    expect(M.format('fasta','out','g.fa').fix).toContain('samtools faidx g.fa');
+    for(const [k,f] of [['bigwig','a.bw'],['bigbed','a.bb'],['twobit','a.2bit']])expect(M.format(k,'out',f).fix).toBe(`Leave it out of prep and add it to the tracks of browser.json:\n"tracks": ["${f}"]`);
+    expect(M.format('bam','out','a.bam').fix).not.toContain('--format gff3');
+  });
+  it('a folder input quotes -o and the folder as typed',()=>{expect(M.noRead('my dir/','EISDIR','my out').fix).toContain("genome-browser prep -o 'my out' 'my dir'/<file>");});
   it('helpText is generic: flags come from the options and descriptions',()=>{
     const h=helpText('check','Test a URL.',{base:{type:'string',short:'b'},json:{type:'boolean'}},{base:['url','base URL'],json:['','print JSON']},['genome-browser check u']);
+    const s=helpText('check','Test a URL.',{header:{type:'string',short:'H'},json:{type:'boolean'}},{header:['header','request header',true],json:['','print JSON']},['x']);
+    expect(s).toContain('-H <header>');expect(s).not.toContain('--header');
+    expect(helpText('check','Test.',{header:{type:'string',short:'H'}},{header:['header','request header']},['x'])).toContain('-H, --header <header>');
     expect(h).toContain('-b, --base <url>  base URL');expect(h).toContain('    --json        print JSON');expect(h).toContain('-h, --help');expect(HELP_OPT.help.short).toBe('h');
   });
   it('every M entry has an instruction line ending in a colon, then a command, and passes the word rules',()=>{

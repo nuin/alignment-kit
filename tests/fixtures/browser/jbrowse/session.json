@@ -111,40 +111,20 @@
   ],
   "defaultSession": {
     "name": "My session",
-    "view": {
-      "id": "lgv1",
-      "type": "LinearGenomeView",
-      "offsetPx": 0,
-      "bpPerPx": 10,
-      "loc": "chr1:5,000-6,000",
-      "displayedRegions": [
-        {
-          "refName": "chr1",
-          "start": 4999,
-          "end": 6000,
-          "assemblyName": "hg38"
-        }
-      ],
-      "tracks": [
-        {
-          "id": "v1",
-          "type": "FeatureTrack",
-          "configuration": "t1",
-          "displays": [
-            {
-              "id": "d1",
-              "type": "LinearBasicDisplay",
-              "configuration": "t1-LinearBasicDisplay"
-            }
-          ]
-        },
-        {
-          "id": "v2",
-          "type": "VariantTrack",
-          "configuration": "t2",
-          "displays": []
-        }
-      ]
-    }
+    "views": [
+      {
+        "id": "lgv1",
+        "type": "LinearGenomeView",
+        "assembly": "hg38",
+        "loc": "chr1:5,000-6,000",
+        "tracks": [
+          "t1",
+          {
+            "trackId": "t2",
+            "height": 100
+          }
+        ]
+      }
+    ]
   }
 }

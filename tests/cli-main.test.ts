@@ -14,8 +14,9 @@ describe('cli main',()=>{
     const t=io();expect(await run(['frob'],t.io)).toBe(1);
     expect(t.e.join('')).toBe('genome-browser: frob: not a command\n  Use one of these commands:\n  genome-browser prep -o out genes.gff3\n  genome-browser check https://data.example.org/genes.gff3.gz\n  genome-browser import config.json -o browser.json\n');
   });
-  it('says a known command is not built yet until its task adds it',async()=>{
-    const t=io();expect(await run(['check'],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: check: ');
+  it('routes prep, check and import to their handlers',async()=>{
+    expect(Object.keys(CMDS).sort()).toEqual(['check','import','prep']);
+    for(const c of ['prep','check','import']){const t=io();expect(await run([c],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: ');expect(t.e.join('')).not.toContain('not a command');}
   });
   it('prints no stack trace unless --debug',async()=>{
     const real=CMDS.prep;CMDS.prep=async()=>{throw new Error('boom');};
@@ -25,12 +26,12 @@ describe('cli main',()=>{
     }finally{CMDS.prep=real;}
   });
   it('prints a CliError through fmt and passes the rest of argv to the handler',async()=>{
-    let got:string[]=[];CMDS.check=async a=>{got=a;throw new CliError({what:'w',cause:'c',fix:'f1\nf2'});};
-    try{const t=io();expect(await run(['--debug','check','u'],t.io)).toBe(1);expect(got).toEqual(['u']);expect(t.e.join('')).toBe('genome-browser: w: c\n  f1\n  f2\n');}finally{delete CMDS.check;}
+    const real=CMDS.check;let got:string[]=[];CMDS.check=async a=>{got=a;throw new CliError({what:'w',cause:'c',fix:'f1\nf2'});};
+    try{const t=io();expect(await run(['--debug','check','u'],t.io)).toBe(1);expect(got).toEqual(['u']);expect(t.e.join('')).toBe('genome-browser: w: c\n  f1\n  f2\n');}finally{CMDS.check=real;}
   });
   it('keeps --debug after -- as an argument and strips --debug before it',async()=>{
-    let got:string[]=[];CMDS.check=async a=>{got=a;return 0;};
-    try{expect(await run(['check','--debug','--','--debug','x'],io().io)).toBe(0);expect(got).toEqual(['--','--debug','x']);}finally{delete CMDS.check;}
+    const real=CMDS.check;let got:string[]=[];CMDS.check=async a=>{got=a;return 0;};
+    try{expect(await run(['check','--debug','--','--debug','x'],io().io)).toBe(0);expect(got).toEqual(['--','--debug','x']);}finally{CMDS.check=real;}
   });
   it('fmt prints no fix line for an empty fix',()=>{expect(fmt({what:'a',cause:'b',fix:''})).toBe('genome-browser: a: b');});
   it('fmt indents fix lines by 2 spaces',()=>{expect(fmt({what:'a',cause:'b',fix:'x\ny'})).toBe('genome-browser: a: b\n  x\n  y');});

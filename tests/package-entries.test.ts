@@ -52,7 +52,7 @@ it('builds and exports the synteny worker and global bundle',()=>{
 const split={
   'genome-canvas':{exports:['.','./react','./svelte','./svelte/GenomeViewer.svelte','./vue','./element','./genome-worker.js','./genome-canvas.global.js','./style.css'],worker:'genome-worker.js',global:'genome-canvas.global.js',globalName:'MsaGenome',view:'ak-genome'},
   'synteny-canvas':{exports:['.','./react','./svelte','./vue','./element','./msa','./synteny-worker.js','./synteny-canvas.global.js','./style.css'],worker:'synteny-worker.js',global:'synteny-canvas.global.js',globalName:'MsaSynteny',view:'ak-synteny'},
-  'genome-browser':{exports:['.','./react','./svelte','./svelte/GenomeBrowser.svelte','./vue','./element','./formats','./browser-worker.js','./genome-browser.global.js','./style.css'],worker:'browser-worker.js',global:'genome-browser.global.js',globalName:'MsaBrowser',view:'ak-browser'}
+  'genome-browser':{exports:['.','./react','./svelte','./svelte/GenomeBrowser.svelte','./vue','./element','./formats','./jbrowse','./browser-worker.js','./genome-browser.global.js','./style.css'],worker:'browser-worker.js',global:'genome-browser.global.js',globalName:'MsaBrowser',view:'ak-browser'}
 };
 const exported=(manifest:any)=>Object.entries(manifest.exports as Record<string,any>).flatMap(([name,target])=>(typeof target==='string'?[target]:Object.values(target as Record<string,string>)).map(file=>[name,file]));
 beforeAll(()=>{if(Object.keys(split).some(name=>!existsSync(`packages/${name}/dist/style.css`)))execFileSync('node',['scripts/build-packages.mjs'],{stdio:'ignore'});},120000);

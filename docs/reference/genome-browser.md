@@ -260,6 +260,7 @@ Shared code is bundled into each package, so installing two packages duplicates 
 | `/svelte/GenomeBrowser.svelte` | Svelte component source |
 | `/element` | `<msa-browser>`: set `.config` and `.locus`; events `browser-ready`, `browser-locus`, `browser-select`, `browser-error`, `browser-state` |
 | `/formats` | The readers |
+| `/jbrowse` | `fromJBrowseConfig`, `orderConfig` and `SKIP`: turn a JBrowse 2 `config.json` into a browser config and list each part it skips. Uses no DOM or Node API |
 | `/browser-worker.js` | The module worker. The ESM build loads it from the package URL; set `worker` to give another source |
 | `/genome-browser.global.js` | One script tag, global `MsaBrowser`, worker inlined |
 | `/style.css` | Styles and theme tokens |

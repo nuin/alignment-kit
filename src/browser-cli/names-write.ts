@@ -34,7 +34,7 @@ function gff3(s:Sorted,file:string,attrs:string[]):NameRec[]{
   if(need.size)for(let i=0;i<s.n;i++){
     const l=td.decode(s.line(i));if(!sk(l))continue;
     const f=l.split('\t'),at=dict(),par=f[8]&&f[8]!=='.'?gff3Attrs(f[8],at,x=>x):[],k=at.ID?K(f[0],dc(at.ID)):'';
-    if(need.has(k)){const o=link.get(k);if(o)for(const p of par)o.includes(p)||o.push(p);else link.set(k,[...new Set(par)]);}
+    if(need.has(k)){const o=link.get(k);if(o){for(const p of par)if(!o.includes(p))o.push(p);}else link.set(k,[...new Set(par)]);}
   }
   const up=(c:string,p:string)=>{const k=K(c,p);return (by.get(k)?.parents??link.get(k))?.length??0;},out:NameRec[]=[];
   for(const t of all){
