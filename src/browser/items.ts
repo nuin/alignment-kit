@@ -1,6 +1,6 @@
 import type {TrackData} from './data/types';
 import {variantKey as drawKey} from './draw/variant';
-import {featureKey,readKey,readName,variantKey,type DetailItem} from './host';
+import {featureKey,readKey,readName,variantKey,type DetailItem} from './host-util';
 /** One feature, variant or read of a track as the keyboard and the detail panel see it. `key` is the key the painter draws the selection outline for; `di` is what the worker needs to read the item again. `start` and `end` are 0-based half-open. */
 export interface Item{key:string;name:string;kind:string;start:number;end:number;row:number;di:DetailItem}
 /** The items of `d` that overlap [`from`,`to`), ordered by start, then row. `file` is the contig name the track's file uses. Density data and sequences have none. */

@@ -11,7 +11,7 @@ import {DetailPanel,type DetailFor} from './detail';
 import {exportDialog,sharePanel} from './dialogs';
 import {drawRuler} from './draw/ruler';
 import {footer,type Footer,type LegendGroup} from './footer';
-import {needsFetch,padWindow,READS_MAX,readKey,type TrackInfo} from './host';
+import {needsFetch,padWindow,READS_MAX,readKey,type TrackInfo} from './host-util';
 import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,parseLocus} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';

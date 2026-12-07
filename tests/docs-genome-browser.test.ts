@@ -74,7 +74,7 @@ describe('genome browser docs',()=>{
   });
   it('gives the genome browser entries headroom under Node 22 zlib',()=>{
     const b=JSON.parse(read('packages/genome-browser/size-budget.json'));
-    for(const [k,v] of Object.entries({'index.js':83968,'react.js':86016,'svelte.js':84992,'vue.js':86016,'element.js':86016,'formats.js':25600}))expect(b[k],k).toBeGreaterThanOrEqual(v);
+    for(const [k,v] of Object.entries({'index.js':65536,'react.js':67584,'svelte.js':66560,'vue.js':66560,'element.js':66560,'formats.js':25600,'browser-worker.js':41984}))expect(b[k],k).toBeGreaterThanOrEqual(v);
   });
   it('records the controller ruling on the normalized audit spans',()=>{
     const a=read('docs/source-similarity-audit.md');

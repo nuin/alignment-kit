@@ -1,4 +1,5 @@
-import { TrackHost, transferList } from './browser/host';
+import { TrackHost } from './browser/host';
+import { transferList } from './browser/host-util';
 const host=new TrackHost(),jobs=new Map();
 let policy={};
 const wire=(e)=>e instanceof Error||(e&&typeof e==='object')?{name:e.name||'Error',message:String(e.message),...(e.name==='BrowserTrackError'?{code:e.code,fix:e.fix,trackId:e.trackId}:{})}:{name:'Error',message:String(e)};

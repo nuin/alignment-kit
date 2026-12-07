@@ -2,7 +2,8 @@ import {it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {deflateRawSync,gzipSync} from 'node:zlib';
 import {PLAIN_CAP,REFS} from '../src/formats/limits';
-import {TrackHost,padWindow,needsFetch,transferList,featureKey,variantKey,readKey,READS_MAX,type FetchJob} from '../src/browser/host';
+import {TrackHost} from '../src/browser/host';
+import {padWindow,needsFetch,transferList,featureKey,variantKey,readKey,READS_MAX,type FetchJob} from '../src/browser/host-util';
 import {IndexedFasta} from '../src/formats/fasta';
 import {BrowserWorker,spawnBrowserWorker} from '../src/browser/worker-client';
 import {resolveTrack} from '../src/browser/config';
@@ -50,7 +51,7 @@ afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 it('a new fetch for a track aborts the previous one',async()=>{
   const signals:AbortSignal[]=[],d=[defer<TrackData>(),defer<TrackData>()];
   vi.spyOn(TrackHost.prototype,'fetch').mockImplementation((_j,s)=>{signals.push(s);return d[signals.length-1].p;});
-  const w=new BrowserWorker(undefined,false),a=w.fetch(job('t','chr1',0,10)),b=w.fetch(job('t','chr1',5,15));
+  const w=new BrowserWorker(undefined,false);await (w as any).mkHost();const a=w.fetch(job('t','chr1',0,10));await tick();const b=w.fetch(job('t','chr1',5,15));
   await expect(a).rejects.toSatisfy(isAbort);
   expect(signals.map(s=>s.aborted)).toEqual([true,false]);
   d[1].ok(seqData('B'));expect(await b).toEqual(seqData('B'));w.destroy();
@@ -58,8 +59,8 @@ it('a new fetch for a track aborts the previous one',async()=>{
 it('an older result never resolves after a newer one',async()=>{
   const d=[defer<TrackData>(),defer<TrackData>()];let n=0;
   vi.spyOn(TrackHost.prototype,'fetch').mockImplementation(()=>d[n++].p);
-  const w=new BrowserWorker(undefined,false),got:string[]=[];
-  const a=w.fetch(job('t','chr1',0,10)).then(r=>got.push((r as SequenceData).seq),()=>got.push('aborted'));
+  const w=new BrowserWorker(undefined,false),got:string[]=[];await (w as any).mkHost();
+  const a=w.fetch(job('t','chr1',0,10)).then(r=>got.push((r as SequenceData).seq),()=>got.push('aborted'));await tick();
   const b=w.fetch(job('t','chr1',5,15)).then(r=>got.push((r as SequenceData).seq));
   d[1].ok(seqData('new'));await b;d[0].ok(seqData('old'));await a;await tick();
   expect(got).toEqual(['aborted','new']);w.destroy();
@@ -79,7 +80,7 @@ it('an older job whose reads finish last delivers nothing through the real host'
 it('jobs for different tracks run concurrently',async()=>{
   const signals:AbortSignal[]=[],d=[defer<TrackData>(),defer<TrackData>()];
   vi.spyOn(TrackHost.prototype,'fetch').mockImplementation((_j,s)=>{signals.push(s);return d[signals.length-1].p;});
-  const w=new BrowserWorker(undefined,false),a=w.fetch(job('t1','chr1',0,10)),b=w.fetch(job('t2','chr1',0,10));
+  const w=new BrowserWorker(undefined,false);await (w as any).mkHost();const a=w.fetch(job('t1','chr1',0,10)),b=w.fetch(job('t2','chr1',0,10));await tick();
   expect(signals.map(s=>s.aborted)).toEqual([false,false]);
   d[1].ok(seqData('2'));d[0].ok(seqData('1'));
   expect([(await a as SequenceData).seq,(await b as SequenceData).seq]).toEqual(['1','2']);w.destroy();
@@ -651,4 +652,14 @@ it('the worker script posts once per 1 MiB while the total is unknown',async()=>
   vi.spyOn(TH.prototype,'fetch').mockImplementation(async(_j,_s,p)=>{for(let i=1;i<=3072;i++)p!(i*1024,0);return seqData('x');});
   await import('../src/browser-worker.js');await me.onmessage({data:{id:1,kind:'fetch',job:job('t','chr1',0,10),progress:true}});
   expect(out.filter(m=>m.kind==='progress').map(m=>m.read)).toEqual([1024,1049600,2098176]);
+});
+it('the main-thread host loads by dynamic import, so the entries that run a worker do not carry it',()=>{
+  const src=(f:string)=>readFileSync(`src/browser/${f}`,'utf8'),value=/^import\s+(?!type\b)[^;]*from\s*'\.\/host'/m;
+  for(const f of ['worker-client.ts','browser.ts','items.ts','track-view.ts','names.ts','nav.ts'])expect(value.test(src(f)),f).toBe(false);
+  expect(src('worker-client.ts')).toContain("import('./host')");
+});
+it('the main-thread host applies the assembly set before it loads, and a destroy during the load leaves none',async()=>{
+  const w=new BrowserWorker(undefined,false);w.assembly({ref:'r',aliases:[['chr1','1']]});
+  const t=local('bed3.bed');await w.open(t);const h=(w as any).host;expect(h.refId).toBe('r');expect(h.alias.get('1')).toEqual(['chr1','1']);w.destroy();
+  const v=new BrowserWorker(undefined,false),p=v.open(t);v.destroy();await expect(p).rejects.toSatisfy(isAbort);await new Promise(r=>setTimeout(r,20));expect((v as any).host).toBeUndefined();
 });

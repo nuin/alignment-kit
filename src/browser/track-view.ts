@@ -3,7 +3,7 @@ import type {BrowserTrackError,ErrorCode} from '../formats/errors';
 import type {Colors} from './colors';
 import type {TrackData} from './data/types';
 import {copier,h,icon,num,type Copier} from './dom';
-import type {TrackInfo} from './host';
+import type {TrackInfo} from './host-util';
 import {bytesText} from './nav';
 import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
