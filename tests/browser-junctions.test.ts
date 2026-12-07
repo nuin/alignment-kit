@@ -12,7 +12,7 @@ import type {AlignmentData,Junctions} from '../src/browser/data/types';
 import {arc,bandOn} from '../src/browser/draw/alignment';
 import {TrackHost} from '../src/browser/host';
 import {transferList,type FetchJob} from '../src/browser/host-util';
-import {drawGlyph,drawTrack,type DrawOpts,type Hit,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
+import {drawGlyph,drawTrack,lastHit,type DrawOpts,type Hit,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
 import {cleanState,readHash,STATE_KEYS,writeHash} from '../src/browser/session';
 import type {TrackConfig} from '../src/browser/types';
 import {BrowserWorker} from '../src/browser/worker-client';
@@ -134,13 +134,32 @@ describe('junctions: the band',()=>{
     expect(t.map(q=>[q.s,q.x]).sort((x,y)=>+x[1]-+y[1])).toEqual([['2',140],['4',240],['1',532]]);
     for(const q of t){expect(q.o.fill).toBe(c.ink);expect(q.o.font).toBe(`${c.textXs}px ${c.font}`);expect(p.rects.some(x=>x.fill===c.bg&&x.x<q.x&&x.x+x.w>q.x&&x.y<q.y&&x.y+x.h>=q.y)).toBe(true);}
   });
+  it('a count label sits at the middle of the part of its arc in view, clamped to the view',()=>{
+    const lab=(v:ViewWindow,s:string)=>draw(d,v).p.texts.filter(q=>q.o.align==='center'&&q.y>40&&q.y<88&&q.s===s).map(q=>q.x);
+    // 10-110 spans -160 to 240 px: its label is at 120 (the middle of 0 to 240), not at 40.
+    expect(lab(win(50,200,600),'4')).toEqual([120]);
+    // An arc wider than the view: 10-110 and 10-60 over 40-60 in 100 px both label at 50.
+    expect(lab(win(40,60,100),'4')).toEqual([50]);expect(lab(win(40,60,100),'2')).toEqual([50]);
+    // Under 24 px in view: no label.
+    expect(lab(win(105,200,380),'4')).toEqual([]);
+    // The label lies low on the arc where its visible middle is near an end: 10-110 over 60-200, middle of 0 to 200 is 100, 3/4 of the way along.
+    const t=draw(d,win(0,200,200)).p.texts.find(q=>q.s==='4'&&q.y>40&&q.y<88)!;expect(t.x).toBe(60);
+  });
+  it('an arc has at most 8 hit boxes however wide it is, and a click finds the last hit without copying the list',()=>{
+    const w=dat(mkb([{start:0,cigar:'10M100000N10M'},{start:0,cigar:'10M60N10M'}])),{r}=draw(w,v4);
+    expect(r.hits.filter(x=>x.key==='j0')).toHaveLength(8);expect(r.hits.filter(x=>x.key==='j1').length).toBeLessThanOrEqual(8);
+    // 2,000 junctions: at most 8 boxes each.
+    const big=dat(mkb(Array.from({length:2000},(_,i)=>({start:0,cigar:`10M${50+i}N10M`}))),0,3000),h=draw(big,win(0,3000,3000)).r.hits.filter(x=>x.key[0]==='j');expect(h.length).toBeLessThanOrEqual(8*2000);
+    const l=[{x:0,y:0,w:10,h:10,key:'a'},{x:5,y:5,w:10,h:10,key:'b'}],rv=vi.spyOn(Array.prototype,'reverse');
+    expect(lastHit(l,6,6)!.key).toBe('b');expect(lastHit(l,1,1)!.key).toBe('a');expect(lastHit(l,50,50)).toBeUndefined();expect(rv).not.toHaveBeenCalled();rv.mockRestore();
+  });
   it('each arc has a j<i> hit, after every other hit, the wider arc first',()=>{
     const {r}=draw(d,v4);expect(jkeys(r).sort()).toEqual(['j0','j1','j2','j3']);expect(r.hits[0].key).toBe('c');
     const first=r.hits.findIndex(x=>x.key[0]==='j');expect(r.hits.slice(first).every(x=>x.key[0]==='j')).toBe(true);
     // The widest arc comes first, so a narrower one over it is found first from the end.
     expect(jkeys(r)).toEqual(['j1','j0','j2','j3']);
     // The boxes of an arc follow its line: each lies in the band and holds a point of the path.
-    const a=arcs(draw(d,v4).p),plus=a.find(q=>q.pts[32]===440)!,hs=r.hits.filter(x=>x.key==='j1');expect(hs.length).toBe(16);
+    const a=arcs(draw(d,v4).p),plus=a.find(q=>q.pts[32]===440)!,hs=r.hits.filter(x=>x.key==='j1');expect(hs.length).toBe(8);
     for(const x of hs){expect(x.y).toBeGreaterThanOrEqual(40);expect(x.y+x.h).toBeLessThanOrEqual(88);let on=false;for(let i=0;i<34;i+=2)if(plus.pts[i]>=x.x&&plus.pts[i]<=x.x+x.w&&plus.pts[i+1]>=x.y&&plus.pts[i+1]<=x.y+x.h)on=true;expect(on).toBe(true);}
     // The middle under the arc is no hit of it: a click there falls to no junction.
     const at=(px:number,py:number)=>[...r.hits].reverse().find(q=>px>=q.x&&px<=q.x+q.w&&py>=q.y&&py<=q.y+q.h)?.key;

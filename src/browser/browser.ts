@@ -3,7 +3,7 @@ import {BrowserTrackError,fileName,FIX,isAbort,startsWith} from '../formats/erro
 import {Assembly,sequenceTrack} from './assembly';
 import {LIGHT,readColors,type Colors} from './colors';
 import {checkConfig,fileOf,highlightOf,HL_MAX,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
-import {insertRange} from './data/pairs';
+import {insertRange,paired} from './data/pairs';
 import type {AlignmentData,FeatureData,GroupKind,TrackData} from './data/types';
 import type {Feature} from '../formats/gff';
 import {frame,h,num} from './dom';
@@ -21,7 +21,7 @@ import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from 
 import {trackMenu} from './menu';
 import {err,namesUnavailable} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
-import {CanvasPainter,drawTrack} from './painter';
+import {CanvasPainter,drawTrack,lastHit} from './painter';
 import {filesOf,isFiles,selector,type LocalFile} from './selector';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
@@ -481,7 +481,7 @@ export class GenomeBrowser{
   }
   /** A press and release at one point of a track: the item under it becomes current and its detail opens. */
   private click(tv:TrackView,x:number,y:number):void{
-    const r=tv.body.getBoundingClientRect(),px=x-r.left,py=y-r.top,hit=[...tv.hits].reverse().find(b=>px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h);if(!hit)return;
+    const r=tv.body.getBoundingClientRect(),px=x-r.left,py=y-r.top,hit=lastHit(tv.hits,px,py);if(!hit)return;
     const d=this.reads(tv),at=/^@(\d+):(.)/.exec(hit.key);
     if(d&&at){this.groupAt(tv,+at[1],at[2]==='i'?'ins':at[2]==='d'?'del':'base',true);return;}
     const jn=/^j(\d+)$/.exec(hit.key);if(d&&jn){this.junction(tv,d,+jn[1]);return;}
@@ -504,7 +504,7 @@ export class GenomeBrowser{
   /** The key of the mate of the read `key`, when the data lays it out: the primary read of that name at its mate position. */
   private mateKey(d:TrackData,key?:string):string|undefined{
     if(d.type!=='alignment'||key===undefined)return undefined;
-    const b=d.batch,i=+key,n=readName(b,i);if((b.flag[i]&9)!==1||b.mateRef[i]!==d.tid)return undefined;
+    const b=d.batch,i=+key,n=readName(b,i);if(!paired(b.flag[i])||b.mateRef[i]!==d.tid)return undefined;
     for(const j of d.layout.idx)if(j!==i&&b.start[j]===b.matePos[i]&&b.matePos[j]===b.start[i]&&!(b.flag[j]&0x900)&&readName(b,j)===n)return String(j);
     return undefined;
   }

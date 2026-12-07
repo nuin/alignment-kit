@@ -153,17 +153,17 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
       p.rect(xa,y(L.row[k]),Math.max(w,1),px,c.softclip,0.6);used.add('softclip');
     }
     // Under 1 px per base one cell per row and pixel: bits 8 and up hold its shared bases, the low bits the others.
-    const cells=new Map<number,number>();
+    const cells=new Map<number,number>(),cq=new Map<number,number>();
     for(let j=0;j<L.mm.read.length;j++){
       const k=L.mm.read[j];if(!show(k))continue;const xa=x(L.mm.pos[j]);if(xa+s<0||xa>W)continue;
       const yy=y(L.row[k]),base=L.mm.base[j],col=c.base[BASES[base] as 'A'],sh=base<5&&(shAt(L.mm.pos[j])>>base-1&1)===1,al=markAlpha(sh,L.mm.q[j],qs);used.add(sh?'shared':'single');
       if(s>=7){p.rect(xa+0.5,yy,s-1,px,col,al);if(px>=10)p.text(BASES[base],xa+s/2,yy+px-1.8,{fill:al===1?c.bg:c.ink,font:`600 9px ${c.mono}`,align:'center'});}
       else if(s>=1){if(sh)p.rect(xa,yy,Math.max(s,2),px,col,al);else p.rect(xa,yy,1,px,col,al);}
-      else{const key=L.row[k]*65536+Math.min(65535,Math.max(0,Math.floor(xa)));cells.set(key,(cells.get(key)??0)|1<<base+(sh?8:0));}
+      else{const key=L.row[k]*65536+Math.min(65535,Math.max(0,Math.floor(xa))),k2=key*2+(sh?1:0),q0=cq.get(k2);cells.set(key,(cells.get(key)??0)|1<<base+(sh?8:0));if(q0===undefined||qf(L.mm.q[j])<qf(q0))cq.set(k2,L.mm.q[j]);}
     }
     for(const [key,m] of cells){
       const row=Math.floor(key/65536),X=key-row*65536,hi=m>>8,k=hi||m;
-      p.rect(X,y(row),hi?2:1,px,(k&(k-1))===0?c.base[BASES[31-Math.clz32(k)] as 'A']:c.mismatch,hi?1:0.3);
+      p.rect(X,y(row),hi?2:1,px,(k&(k-1))===0?c.base[BASES[31-Math.clz32(k)] as 'A']:c.mismatch,markAlpha(hi>0,cq.get(key*2+(hi?1:0))!,qs));
     }
     const dm=L.del,va=Math.floor(v.start),vz=Math.ceil(v.end);
     for(let j=0;j<dm.read.length;j++){
@@ -215,10 +215,13 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
       for(let k=0;k<17;k++)pts.push(xa+w*k/16,yb-g.h*k*(16-k)/64);
       p.path(pts,J.strand[i]===1?c.strand.fwdEdge:J.strand[i]===2?c.strand.revEdge:c.muted,null,1,g.w);
       if(w<16){const hw=Math.max(w,9);r.hits.push({x:xa+w/2-hw/2,y:yb-g.h-3,w:hw,h:g.h+6,key});}
-      else for(let k=0;k<32;k+=2){const x0=pts[k]-3,hw=w/16+6;if(x0+hw>=0&&x0<=W)r.hits.push({x:x0,y:Math.min(pts[k+1],pts[k+3])-3,w:hw,h:Math.abs(pts[k+1]-pts[k+3])+6,key});}
-      if(w>=24)lab.push([String(J.count[i]),xa+w/2,yb-g.h]);
+      // At most 8 boxes, each over 2 of the 16 segments.
+      else for(let k=0;k<32;k+=4){const x0=pts[k]-3,hw=pts[k+4]-pts[k]+6,y0=Math.min(pts[k+1],pts[k+3],pts[k+5]),y1=Math.max(pts[k+1],pts[k+3],pts[k+5]);if(x0+hw>=0&&x0<=W)r.hits.push({x:x0,y:y0-3,w:hw,h:y1-y0+6,key});}
+      // The count sits at the middle of the part of the arc in view.
+      const va=Math.max(xa,0),vz=Math.min(xa+w,W),t=(va+vz)/2;
+      if(vz-va>=24)lab.push([String(J.count[i]),t,yb-g.h*4*((t-xa)/w)*(1-(t-xa)/w)]);
     }
-    for(const [t,X,Y] of lab){const tw=p.measure(t,font)+4,by=Y+c.textXs/2-1;p.rect(X-tw/2,by-c.textXs+1,tw,c.textXs+2,c.bg);p.text(t,X,by,{fill:c.ink,font,align:'center'});}
+    for(const [t,x0,Y] of lab){const tw=p.measure(t,font)+4,X=Math.min(Math.max(x0,tw/2),W-tw/2),by=Y+c.textXs/2-1;p.rect(X-tw/2,by-c.textXs+1,tw,c.textXs+2,c.bg);p.text(t,X,by,{fill:c.ink,font,align:'center'});}
   }
   for(const k of ['fwd','rev','quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','shared','single','insertion','deletion','softclip'] as const)if(used.has(k))r.legend.push(k);
   if(jb)r.legend.push(...JKEYS);

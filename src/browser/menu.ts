@@ -1,4 +1,4 @@
-import {okFilter,okTag} from './config';
+import {ALLOWED,okFilter,okTag} from './config';
 import {h,icon,kbd,num} from './dom';
 import {HEIGHT_MAX,HEIGHT_MIN,sm as small,type TrackView} from './track-view';
 import type {TrackConfig} from './types';
@@ -61,6 +61,7 @@ function insertNote(tv:TrackView):string{
 function top(tv:TrackView):number{
   const d=tv.data;if(d?.type!=='signal')return 1;let m=0;for(const v of d.values)if(v>m)m=v;return m>0?+m.toPrecision(3):1;
 }
+const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pairs:'Insert size and orientation',tag:'Tag'},SORT={base:'Base',strand:'Strand',mapq:'MAPQ'};
 /**
  * The menu of a track (UI spec section 4): a `dialog` that is not modal, with segmented controls, checkbox buttons, fields and plain buttons. `file` is the name of the track's file.
  * Every change goes to `hk`, and the controls show the state they set. `contig` is the contig in view, which the line of an allele grouping names.
@@ -78,9 +79,9 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
     // The insert note shows under Color by while it colors by insert size, and the tag field while it colors by tag.
     const ins=h('div',''),inote=()=>ins.replaceChildren(...(tv.options.colorBy==='pairs'?[note(insertNote(tv))]:tv.options.colorBy==='tag'?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Color tag'),text('Color tag',tv.options.colorTag??'','52px',s=>{if(!s)hk.set({colorTag:undefined});else if(okTag(s))hk.set({colorTag:s});},()=>tv.options.colorTag??'','HP',2))]:[]));inote();renote=()=>{if(tv.options.colorBy==='pairs')inote();};
     kids.push(S('Display',[['expanded','Coverage and reads'],['density','Coverage only']],o.mode==='density'?'density':'expanded','mode'),
-      radios('Color by',[['none','None'],['strand','Strand'],['firstOfPair','First-of-pair strand'],['mapq','MAPQ'],['pairs','Insert size and orientation'],['tag','Tag']],o.colorBy??'none',v=>{hk.set({colorBy:v==='none'?undefined:v as 'strand'});inote();}),ins);
+      radios('Color by',[['none','None'],...ALLOWED.colorBy.map(v=>[v,COLOR[v]] as [string,string])],o.colorBy??'none',v=>{hk.set({colorBy:v==='none'?undefined:v as 'strand'});inote();}),ins);
     // Group by and Sort at center are one at a time, so a change of one draws the other again from the options. Focus stays on the radio that was used, checked or not: Allele at a position stays unchecked when the view holds no shared change.
-    const grp=h('div',''),srt=h('div',''),sort=()=>srt.replaceChildren(S('Sort at center',[['none','None'],['base','Base'],['strand','Strand'],['mapq','MAPQ']],tv.options.sortBy??'none','sortBy','none',()=>group()));
+    const grp=h('div',''),srt=h('div',''),sort=()=>srt.replaceChildren(S('Sort at center',[['none','None'],...ALLOWED.sortBy.map(v=>[v,SORT[v]] as [string,string])],tv.options.sortBy??'none','sortBy','none',()=>group()));
     const group=(focus?:string)=>{
       const g=tv.options.group,did=(run:()=>void,v='none')=>{run();group(v);sort();};
       const tg=tv.options.groupBy==='tag';
@@ -90,7 +91,7 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
       if(focus)grp.querySelector<HTMLElement>(`[data-value=${focus}]`)?.focus();
     };
     group();sort();
-    kids.push(grp,srt,check('View as pairs',!!o.pairs,v=>hk.set({pairs:v||undefined})),check('Shade by base quality',o.quality!==false,v=>hk.set({quality:v?undefined:false})),S('Show junctions',[['auto','Auto'],['on','On'],['off','Off']],o.junctions??'auto','junctions','auto'),rule(),
+    kids.push(grp,srt,check('View as pairs',!!o.pairs,v=>hk.set({pairs:v||undefined})),check('Shade by base quality',o.quality!==false,v=>hk.set({quality:v?undefined:false})),S('Show junctions',[['auto','Auto'],...ALLOWED.junctions.map(v=>[v,v==='on'?'On':'Off'] as [string,string])],o.junctions??'auto','junctions','auto'),rule(),
       h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Filters'),
       check('Hide secondary reads',!!o.hideSecondary,v=>hk.set({hideSecondary:v||undefined})),check('Hide supplementary reads',!!o.hideSupplementary,v=>hk.set({hideSupplementary:v||undefined})),check('Show soft clips',!!o.softClips,v=>hk.set({softClips:v||undefined})));
     const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));

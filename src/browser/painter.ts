@@ -24,6 +24,8 @@ export interface ViewWindow{contig:string;start:number;end:number;width:number;l
 /** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. An alignment track also gives `c` for its coverage area and `@<0-based position>:<b|i|d>` for a shared base change, insertion or deletion, and `j<index>` for the arc of entry `index` of its junctions. */
 export interface Hit{x:number;y:number;w:number;h:number;key:string}
 export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'quiet-fwd'|'quiet-rev'|'pair-short'|'pair-long'|'pair-rl'|'pair-ll'|'pair-rr'|'pair-other'|'junction-fwd'|'junction-rev'|'junction-none'|'shared'|'single'|'seq'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'start'|'stop'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
+/** The last hit (the one drawn on top) that holds the point, without copying the list. */
+export const lastHit=(l:Hit[],px:number,py:number):Hit|undefined=>{for(let i=l.length-1;i>=0;i--){const b=l[i];if(px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)return b;}return undefined;};
 export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[]}
 /** `highlights` are the highlighted regions on the contig of the window, in its 0-based half-open positions. Of an alignment track: `mate` is the key of the mate of the selected read, and `insert` the expected insert range in bp that `colorBy: 'pairs'` colors sizes by; without it no size is colored. */
 export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number}};

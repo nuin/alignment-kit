@@ -7,7 +7,7 @@ import type {ReadBatch} from '../src/formats/bam';
 import {LIGHT as c,readColors} from '../src/browser/colors';
 import {checkConfig,resolveTrack} from '../src/browser/config';
 import {coverage,downsample,keepReads,layoutReads} from '../src/browser/data/alignment';
-import {insertRange,orient,pairClass} from '../src/browser/data/pairs';
+import {insertRange,orient,paired,pairClass} from '../src/browser/data/pairs';
 import type {AlignmentData,Coverage,ReadGroup} from '../src/browser/data/types';
 import {groupLabel} from '../src/browser/draw/alignment';
 import {TrackHost} from '../src/browser/host';
@@ -68,6 +68,31 @@ describe('pairs: downsampling',()=>{
     expect([...downsample(lone,all(lone),100,100,0)]).toEqual([...downsample(lone,all(lone))]);expect(downsample(lone,all(lone),100,100,0).length).toBe(100);
     const mates=mkb([{start:3,cigar:'5M',name:'q',flag:0},{start:3,cigar:'5M',name:'q',flag:16},{start:1,cigar:'5M',name:'q',flag:16}]);
     expect([...downsample(mates,all(mates),100,1,0)]).toEqual([...downsample(mates,all(mates),100,1)]);
+  });
+});
+
+describe('pairs: secondary and supplementary reads are never pair units (C27)',()=>{
+  it('paired is true for 0x1 with 0x8, 0x100 and 0x800 clear',()=>{
+    expect([1,3,65,129,99,147].map(paired)).toEqual([true,true,true,true,true,true]);expect([0,8,9,0x101,0x801,0x901,0x100,0x800].map(paired)).toEqual([false,false,false,false,false,false,false,false]);
+  });
+  it('downsample counts a supplementary read with 0x1 and a mate on the contig as a unit of 1',()=>{
+    // 3 reads in one bucket with a limit of 3: a unit of 2 each would keep 2, a unit of 1 keeps all 3.
+    const sup=mkb(['a','b','c'].map((n,i)=>({name:n,start:10+i,cigar:'20M',flag:0x801,mref:0,mpos:200+i,tlen:210})));
+    expect(downsample(sup,all(sup),100,3,0)).toHaveLength(3);
+    // The same reads as primary mates of pairs are units of 2.
+    const prim=mkb(['a','b','c'].map((n,i)=>({name:n,start:10+i,cigar:'20M',flag:99,mref:0,mpos:200+i,tlen:210})));expect(downsample(prim,all(prim),100,3,0)).toHaveLength(2);
+  });
+  it('pairClass is quiet and layout makes no mate or stub for a secondary or supplementary read with 0x1',()=>{
+    for(const f of [0x101,0x801,0x103]){
+      const rs=pair('p',0,50,{f1:f|0x40,f2:f|0x80|0x10}),b=mkb(rs),L=layoutReads(b,all(b),undefined,0,undefined,undefined,undefined,P0);
+      expect([pairClass(b,0,0),pairClass(b,1,0)],String(f)).toEqual(['quiet','quiet']);expect([...L.mate!]).toEqual([-1,-1]);expect([...L.stub!]).toEqual([0,0]);
+    }
+    const ok=mkb(pair('p',0,50)),L=layoutReads(ok,all(ok),undefined,0,undefined,undefined,undefined,P0);expect([...L.mate!]).toEqual([1,0]);
+  });
+  it('insertRange keeps its own mask: 0x2 with 0x100 and 0x800 clear, whatever 0x8 says',()=>{
+    const rs:R[]=Array.from({length:1000},(_,i)=>({name:'p'+i,start:0,cigar:'10M',flag:0x3,tlen:100+i,mref:0,mpos:0}));
+    for(let i=0;i<50;i++)rs.push({name:'s'+i,start:0,cigar:'10M',flag:i%2?0x103:0x803,tlen:99999,mref:0,mpos:0});
+    expect(insertRange(mkb(rs))).toEqual({min:104,max:1094,n:1000});
   });
 });
 

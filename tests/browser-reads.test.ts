@@ -6,7 +6,7 @@ import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} f
 import {BamFile,type ReadBatch} from '../src/formats/bam';
 import {budget} from '../src/formats/limits';
 import {LIGHT as c} from '../src/browser/colors';
-import {checkConfig,resolveTrack} from '../src/browser/config';
+import {ALLOWED,checkConfig,resolveTrack} from '../src/browser/config';
 import {coverage,downsample,gather,keepReads,layoutReads,shared,subset} from '../src/browser/data/alignment';
 import type {AlignmentData,Coverage,ReadGroup} from '../src/browser/data/types';
 import {countsText,groupLabel,markAlpha,qf} from '../src/browser/draw/alignment';
@@ -596,7 +596,22 @@ describe('reads: base quality',()=>{
     const f=(q:number)=>pile(20,5,a=>({start:0,cigar:'3M',seq:a?'CTC':'CCC',qual:q})),lo=cv(f(2),0,3,'CCC'),hi=cv(f(40),0,3,'CCC');
     for(const k of ['depth','counts','ins','del','shared'] as const)expect([...lo[k]],k).toEqual([...hi[k]]);expect(lo.shared[1]).toBe(8);
   });
-  const row=(p:Rec,fill:string)=>p.rects.filter(q=>q.fill===fill&&q.y>=47&&q.h<=12&&q.a!==0.12&&q.a!==0.08);
+  // No alpha filter: a single-read mark at q 11 has alpha 0.12, the alpha of a shared-column band.
+  const row=(p:Rec,fill:string)=>p.rects.filter(q=>q.fill===fill&&q.y>=47&&q.h<=12);
+  it('a single-read mark at q 11 draws at 0.12, at 2 px per base and at 7 px per base',()=>{
+    const d=aln(one,{mm:[[0,10,4,11]]});
+    expect(row(draw(d,v2).p,c.base.T).map(q=>[q.x,q.w,+q.a!.toFixed(6)])).toEqual([[20,1,0.12]]);expect(row(draw(d,v7).p,c.base.T).map(q=>+q.a!.toFixed(6))).toEqual([0.12]);
+  });
+  it('under 1 px per base a cell takes the lowest quality of its marks: q 5 and q 40 draw at 0.1 and 0.3, shared at 0.6 and 1',()=>{
+    const v=win(0,200,100),two=[{s:0,e:200,row:0},{s:0,e:200,row:1}];
+    expect(row(draw(aln(two,{n:200,mm:[[0,10,4,5],[1,10,4,40]]}),v).p,c.base.T).map(q=>[q.y,q.w,+q.a!.toFixed(6)])).toEqual([[48,1,0.1],[60,1,0.3]]);
+    expect(row(draw(aln(two,{n:200,mm:[[0,10,4,5],[1,10,4,40]],sh:{10:8}}),v).p,c.base.T).map(q=>[q.y,q.w,+q.a!.toFixed(6)])).toEqual([[48,2,0.6],[60,2,1]]);
+    // Two marks in one cell: the lower quality sets the alpha, in either order; with shading off it is 0.3.
+    for(const m of [[[0,10,4,40],[0,11,4,5]],[[0,10,4,5],[0,11,4,40]]] as [number,number,number,number][][])expect(row(draw(aln(one,{n:200,mm:m}),v).p,c.base.T).map(q=>+q.a!.toFixed(6))).toEqual([0.1]);
+    expect(row(draw(aln(one,{n:200,mm:[[0,10,4,5],[0,11,4,40]]}),v,100,{quality:false}).p,c.base.T).map(q=>q.a)).toEqual([0.3]);
+    // Two bases in one cell draw the mismatch color with the same alpha rule.
+    expect(row(draw(aln(one,{n:200,mm:[[0,10,4,5],[0,11,3,40]]}),v).p,c.mismatch).map(q=>+q.a!.toFixed(6))).toEqual([0.1]);
+  });
   it('at 2 px per base a shared mismatch of q 2 draws at 0.6 and a single-read one at 0.1; shading off gives 1 and 0.3',()=>{
     const d=aln(one,{mm:[[0,10,4,2],[0,20,4,2]],sh:{10:8}});
     expect(row(draw(d,v2).p,c.base.T).map(q=>[q.x,q.w,q.a])).toEqual([[20,2,0.6],[40,1,0.1]]);
@@ -631,5 +646,24 @@ describe('reads: base quality',()=>{
     const bare={...s,tracks:s.tracks.map(({quality:_q,...x})=>x)};m.b.setState(bare as BrowserState);expect('quality' in m.st()).toBe(false);m.b.setState(s);expect(m.b.getState()).toEqual(s);
     const e=checkConfig({tracks:[{url:'a.bam',quality:'no' as never}]});expect(e.map(x=>x.message)).toEqual(['tracks[0].quality: "no" is not true or false']);expect(e[0].fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', quality: false }]");
     expect('quality' in (await mk({tracks:[{...rdt,quality:'no' as never}],locus:SNV})).st()).toBe(false);
+  });
+});
+
+describe('reads: config checks of the groupings',()=>{
+  const B="tracks: [{ url: 'https://data.example.org/reads.bam', ",chk=(t:object)=>checkConfig({tracks:[{url:'a.bam',...t}]}).map(x=>[x.message,x.fix]);
+  it('groupKind without group is reported with an example',()=>{
+    expect(chk({groupKind:'ins'})).toEqual([["tracks[0].groupKind: \"ins\" is not used without a group position",`Set tracks like this:\n${B}group: 3001, groupKind: 'ins' }]`]]);
+    expect(chk({group:3001,groupKind:'ins'})).toEqual([]);
+  });
+  it("group beside groupBy: 'tag' is reported, then sortBy, and sortBy beside group",()=>{
+    const t={groupBy:'tag',groupTag:'HP'};
+    expect(chk({...t,group:3001})).toEqual([["tracks[0].group: 3001 is not used beside groupBy: 'tag', which takes the place of an allele grouping",`Set tracks like this:\n${B}group: 3001 }]`]]);
+    expect(chk({...t,sortBy:'base'})).toEqual([["tracks[0].sortBy: \"base\" is not used beside groupBy: 'tag', which takes the place of Sort at center",`Set tracks like this:\n${B}sortBy: 'base' }]`]]);
+    expect(chk({group:3001,sortBy:'base'})).toEqual([["tracks[0].sortBy: \"base\" is not used beside group, which takes the place of Sort at center",`Set tracks like this:\n${B}sortBy: 'base' }]`]]);
+    expect(chk({...t,group:3001,sortBy:'base'})).toHaveLength(2);expect(chk({...t})).toEqual([]);expect(chk({sortBy:'base'})).toEqual([]);
+  });
+  it('the allowed values come from one table that the track view, the state and the menu share',()=>{
+    expect(ALLOWED).toEqual({colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']});
+    expect(chk({colorBy:'x'})[0][0]).toBe('tracks[0].colorBy: "x" is not \'strand\' or \'firstOfPair\' or \'mapq\' or \'pairs\' or \'tag\'');
   });
 });

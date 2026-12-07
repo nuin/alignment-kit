@@ -85,6 +85,8 @@ export const namesBad=(n:unknown):Bad|undefined=>namesOf(n,u=>new URL(u,'https:/
 /** The name index of a config, or the file name a session waits for. A `names` value that `checkConfig` reports gives neither. */
 export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?:string}=>n===undefined?{}:namesOf(n);
 /** True for the `group` of an alignment track: a whole number of 1 or more. */
+/** The allowed values of the enumerated track options, one table for the config check, the track view, the saved state and the menu. */
+export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']} as const satisfies Record<string,readonly string[]>;
 export const okGroup=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>0;
 /** True for the `insertMin` or `insertMax` of an alignment track: a whole number of 0 or more. */
 export const okInsert=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>=0;
@@ -118,11 +120,16 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
     });
   }
   const U="'https://data.example.org/ref.2bit'",fr=(x:unknown,p:string,e=`tracks: [{ url: ${U}, frames: 3 }]`)=>{if(x!==undefined&&x!==0&&x!==3&&x!==6)no(p,x,'0, 3 or 6',e);};
-  const B="tracks: [{ url: 'https://data.example.org/reads.bam', ",en=(x:unknown,p:string,ok:string[],e:string)=>{if(x!==undefined&&!ok.includes(x as string))no(p,x,ok.map(v=>`'${v}'`).join(' or '),B+e+' }]');};
+  const B="tracks: [{ url: 'https://data.example.org/reads.bam', ",en=(x:unknown,p:string,ok:readonly string[],e:string)=>{if(x!==undefined&&!ok.includes(x as string))no(p,x,ok.map(v=>`'${v}'`).join(' or '),B+e+' }]');};
   if(Array.isArray(c.tracks))c.tracks.forEach((t,i)=>{
     if(typeof t!=='object'||t===null)return;const p=`tracks[${i}].`;fr(t.frames,p+'frames');
     if(t.group!==undefined&&!okGroup(t.group))no(p+'group',t.group,'a whole number of 1 or more',B+'group: 3001 }]');
-    en(t.groupKind,p+'groupKind',['ins','del'],"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',['strand','firstOfPair','mapq','pairs','tag'],"colorBy: 'strand'");en(t.junctions,p+'junctions',['on','off'],"junctions: 'on'");en(t.groupBy,p+'groupBy',['tag'],"groupBy: 'tag', groupTag: 'HP'");
+    en(t.groupKind,p+'groupKind',ALLOWED.groupKind,"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',ALLOWED.colorBy,"colorBy: 'strand'");en(t.junctions,p+'junctions',ALLOWED.junctions,"junctions: 'on'");en(t.groupBy,p+'groupBy',ALLOWED.groupBy,"groupBy: 'tag', groupTag: 'HP'");
+    // A grouping takes the place of the one after it: tag grouping, then allele grouping, then Sort at center.
+    const tg=t.groupBy==='tag',GT=" which takes the place of ";
+    if(t.groupKind!==undefined&&t.group===undefined&&ALLOWED.groupKind.includes(t.groupKind))no(p+'groupKind',t.groupKind,'used without a group position',B+"group: 3001, groupKind: 'ins' }]");
+    if(tg&&t.group!==undefined)no(p+'group',t.group,"used beside groupBy: 'tag',"+GT+'an allele grouping',B+'group: 3001 }]');
+    if((tg||t.group!==undefined)&&t.sortBy!==undefined)no(p+'sortBy',t.sortBy,tg?"used beside groupBy: 'tag',"+GT+'Sort at center':'used beside group,'+GT+'Sort at center',B+"sortBy: 'base' }]");
     for(const k of ['colorTag','groupTag'] as const)if(t[k]!==undefined&&!okTag(t[k]))no(p+k,t[k],'a tag of 2 characters, a letter and a letter or digit',B+(k==='colorTag'?"colorBy: 'tag', colorTag: 'HP' }]":"groupBy: 'tag', groupTag: 'HP' }]"));
     if(t.filterTag!==undefined&&!okFilter(t.filterTag))no(p+'filterTag',t.filterTag,'a tag and its values, as TAG:value or TAG:value1,value2, in at most 200 characters',B+"filterTag: 'RG:sample1' }]");
     if(t.quality!==undefined&&typeof t.quality!=='boolean')no(p+'quality',t.quality,'true or false',B+'quality: false }]');

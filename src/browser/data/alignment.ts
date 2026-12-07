@@ -1,5 +1,7 @@
 import type {ReadBatch} from '../../formats/bam';
 import {tagText} from '../../formats/tags';
+import {readName} from '../host-util';
+import {paired} from './pairs';
 import type {Coverage,GroupKind,Junctions,Marks,ReadFilter,ReadGroup,ReadLayout} from './types';
 // Base codes: A 1, C 2, G 3, T 4, either case; 0 for anything else.
 const CODE=new Uint8Array(256);'ACGT'.split('').forEach((c,i)=>{CODE[c.charCodeAt(0)]=CODE[c.toLowerCase().charCodeAt(0)]=i+1;});
@@ -58,14 +60,14 @@ export function junctions(b:ReadBatch,keep:Uint32Array,start=-Infinity,end=Infin
   return {start:Int32Array.from(col(0)),end:Int32Array.from(col(1)),count:Uint32Array.from(col(2)),strand:Uint8Array.from(col(3),x=>x>2?0:x)};
 }
 const fnv=(b:ReadBatch,i:number)=>{let h=0x811c9dc5;for(let p=b.nameOff[i];p<b.nameOff[i+1];p++)h=Math.imul(h^b.names[p],0x01000193);return h>>>0;};
-const name=(b:ReadBatch,i:number)=>String.fromCharCode(...b.names.subarray(b.nameOff[i],b.nameOff[i+1]));
+const name=readName;
 /**
  * Keeps at most `max` of the reads that start in each `bucket` bp (buckets count from position 0): those with the lowest FNV-1a hash of the read name, ties by start, then flag. The choice for a bucket is the same in every window that holds all of the bucket's reads. Indices come back ascending.
  *
  * With `tid`, the contig's index in the file, a read with 0x1, without 0x8, whose mate is on that contig goes to the bucket of the leftmost mate start, which each mate knows from its own record. Such reads of one name there are one unit, kept or dropped whole and ranked by hash, that start, then name. A unit counts 2 reads, its mate in the batch or not, and a bucket takes units while it holds fewer than `max`, so it may end at `max`+1. Every other read is chosen as without `tid`.
  */
 export function downsample(b:ReadBatch,keep:Uint32Array,bucket=100,max=100,tid?:number):Uint32Array{
-  const by=new Map<number,number[]>(),out:number[]=[],pr=(i:number)=>(b.flag[i]&9)===1&&b.mateRef[i]===tid,lo=(i:number)=>pr(i)?Math.min(b.start[i],b.matePos[i]):b.start[i];
+  const by=new Map<number,number[]>(),out:number[]=[],pr=(i:number)=>paired(b.flag[i])&&b.mateRef[i]===tid,lo=(i:number)=>pr(i)?Math.min(b.start[i],b.matePos[i]):b.start[i];
   for(const i of keep){const k=Math.floor(lo(i)/bucket),a=by.get(k);if(a)a.push(i);else by.set(k,[i]);}
   for(const a of by.values()){
     if(a.length*(tid===undefined?1:2)>max){
@@ -133,11 +135,11 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
   // The group of a read over the column: an alternate's key, 0 for the reference, -1 for other.
   const cls=(i:number)=>{const v=seen(b,i,at,gk,ref,refStart);return gk?v:v>4?-1:v===rc?0:v;};
   // A read that can have a mate in the batch, and whether reads `m` and `i` are mates: each at the mate position of the other.
-  const can=(i:number)=>(b.flag[i]&0x909)===1&&b.mateRef[i]===pairs?.tid,is=(m:number,i:number)=>b.start[m]===b.matePos[i]&&b.matePos[m]===b.start[i];
+  const can=(i:number)=>paired(b.flag[i])&&b.mateRef[i]===pairs?.tid,is=(m:number,i:number)=>b.start[m]===b.matePos[i]&&b.matePos[m]===b.start[i];
   if(pairs){
     const open=new Map<string,number>();
     for(let k=0;k<n;k++){
-      const i=idx[k],f=b.flag[i],on=can(i);if((f&0x909)!==1||b.mateRef[i]<0)continue;
+      const i=idx[k],f=b.flag[i],on=can(i);if(!paired(f)||b.mateRef[i]<0)continue;
       if(on){const nm=name(b,i),m=open.get(nm);if(m!==undefined&&is(idx[m],i)){mate[k]=m;mate[m]=k;stub[m]=0;open.delete(nm);continue;}open.set(nm,k);}
       stub[k]=on&&b.matePos[i]!==b.start[i]?b.matePos[i]<b.start[i]?-1:1:f&16?-1:1;
     }
