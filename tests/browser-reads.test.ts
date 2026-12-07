@@ -71,6 +71,9 @@ describe('reads: coverage',()=>{
     const two=(p:number)=>mkb([...Array.from({length:p},()=>({start:0,cigar:'2M3I2M'})),...Array.from({length:10-p},()=>({start:0,cigar:'2M2I2M'})),...Array.from({length:10},()=>({start:0,cigar:'4M'}))]);
     const t=cv(two(5),0,4);expect([...t.insAt]).toEqual([2]);expect([...t.insLen]).toEqual([2]);expect(t.ins[2]).toBe(10);
     expect([...cv(two(6),0,4).insLen]).toEqual([3]);
+    // A window wider than 65,536 columns keeps each length at its own column.
+    const far=mkb([...Array.from({length:5},()=>({start:65998,cigar:'2M3I2M'})),...Array.from({length:15},()=>({start:65998,cigar:'4M'})),...Array.from({length:5},()=>({start:462,cigar:'2M7I2M'})),...Array.from({length:15},()=>({start:462,cigar:'4M'}))]),w=cv(far,0,70000);
+    expect([...w.insAt]).toEqual([464,66000]);expect([...w.insLen]).toEqual([7,3]);
     expect(t.insAt).toBeInstanceOf(Int32Array);expect(t.insLen).toBeInstanceOf(Uint16Array);expect(t.insAt.byteLength).toBe(t.insAt.buffer.byteLength);
   });
   it('matches the planted fixture',async()=>{

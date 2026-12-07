@@ -24,7 +24,7 @@ export function coverage(b:ReadBatch,keep:Uint32Array,start:number,end:number,re
         const c=b.seq[at],code=c===61?ref?CODE[ref.charCodeAt(j)]:0:CODE[c];if(code)counts[4*j+code-1]++;
       }
       else if(op===2)for(let x=Math.max(p,start),e=Math.min(p+l,end);x<e;x++)del[x-start]++;
-      // One count per column and length: the key holds lengths up to 65,535.
+      // One count per column and length: the key holds lengths up to 65,535, and is past 32 bits from column 65,536 on.
       else if(op===1&&p>=start&&p<end){const key=(p-start)*65536+Math.min(l,65535);ins[p-start]++;len.set(key,(len.get(key)??0)+1);}
       if(REF[op])p+=l;if(QRY[op])q+=l;
     }
@@ -36,7 +36,7 @@ export function coverage(b:ReadBatch,keep:Uint32Array,start:number,end:number,re
     sh[j]=m;
   }
   // The most frequent length of each shared insertion, the shorter on a tie.
-  if(cols.length){const top=new Map<number,number>();for(const [key,v] of len){const j=key>>>16,t=top.get(j);if(t===undefined||v>len.get(t)!||v===len.get(t)&&key<t)top.set(j,key);}cols.forEach((j,i)=>{il[i]=top.get(j)!&65535;});}
+  if(cols.length){const top=new Map<number,number>();for(const [key,v] of len){const j=Math.floor(key/65536),t=top.get(j);if(t===undefined||v>len.get(t)!||v===len.get(t)&&key<t)top.set(j,key);}cols.forEach((j,i)=>{il[i]=top.get(j)!&65535;});}
   return {start,depth,counts,ins,del,shared:sh,insAt:Int32Array.from(cols),insLen:Uint16Array.from(il)};
 }
 const fnv=(b:ReadBatch,i:number)=>{let h=0x811c9dc5;for(let p=b.nameOff[i];p<b.nameOff[i+1];p++)h=Math.imul(h^b.names[p],0x01000193);return h>>>0;};
