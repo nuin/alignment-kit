@@ -1,11 +1,16 @@
+import {parseArgs} from 'node:util';
 import {CliError,fmt,M,T} from './msg';
 export interface Io{out:(s:string)=>void;err:(s:string)=>void;cwd:string;connect?:(u:URL)=>{host:string;port:number;tls:boolean}}
 type Cmd=(argv:string[],io:Io)=>Promise<number>;
 /** Command table; Tasks 6, 9 and 10 add `prep`, `check` and `import`. */
 export const CMDS:Record<string,Cmd>={};
+/** Task 10 deletes NAMES and M.notYet together once CMDS holds all three commands. */
 const NAMES=['prep','check','import'];
 export async function run(argv:string[],io:Io):Promise<number>{
-  const debug=argv.includes('--debug'),a=argv.filter(x=>x!=='--debug'),c=a[0];
+  const tk=parseArgs({args:argv,options:{debug:{type:'boolean'}},strict:false,allowPositionals:true,tokens:true}).tokens??[],
+    end=tk.findIndex(t=>t.kind==='option-terminator'),
+    drop=new Set(tk.slice(0,end<0?tk.length:end).flatMap(t=>t.kind==='option'&&t.name==='debug'?[t.index]:[])),
+    debug=drop.size>0,a=argv.filter((_,i)=>!drop.has(i)),c=a[0];
   try{
     if(c===undefined||c==='-h'||c==='--help'){io.out(T.usage());return 0;}
     const h=CMDS[c];

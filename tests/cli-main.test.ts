@@ -28,6 +28,11 @@ describe('cli main',()=>{
     let got:string[]=[];CMDS.check=async a=>{got=a;throw new CliError({what:'w',cause:'c',fix:'f1\nf2'});};
     try{const t=io();expect(await run(['--debug','check','u'],t.io)).toBe(1);expect(got).toEqual(['u']);expect(t.e.join('')).toBe('genome-browser: w: c\n  f1\n  f2\n');}finally{delete CMDS.check;}
   });
+  it('keeps --debug after -- as an argument and strips --debug before it',async()=>{
+    let got:string[]=[];CMDS.check=async a=>{got=a;return 0;};
+    try{expect(await run(['check','--debug','--','--debug','x'],io().io)).toBe(0);expect(got).toEqual(['--','--debug','x']);}finally{delete CMDS.check;}
+  });
+  it('fmt prints no fix line for an empty fix',()=>{expect(fmt({what:'a',cause:'b',fix:''})).toBe('genome-browser: a: b');});
   it('fmt indents fix lines by 2 spaces',()=>{expect(fmt({what:'a',cause:'b',fix:'x\ny'})).toBe('genome-browser: a: b\n  x\n  y');});
   it('err builds a BrowserTrackError whose message is line(m) and fix is m.fix',()=>{
     const m={what:'a',cause:'b',fix:'x\ny'},e=err('format',m,'t1');

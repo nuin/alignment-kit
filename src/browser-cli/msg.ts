@@ -1,6 +1,6 @@
 import {line,type Msg} from '../browser/msg';
 export class CliError extends Error{constructor(readonly m:Msg){super(line(m));this.name='CliError';}}
-export const fmt=(m:Msg):string=>`genome-browser: ${line(m)}\n${m.fix.split('\n').map(l=>`  ${l}`).join('\n')}`;
+export const fmt=(m:Msg):string=>`genome-browser: ${line(m)}${m.fix?`\n${m.fix.split('\n').map(l=>`  ${l}`).join('\n')}`:''}`;
 const EX=['genome-browser prep -o out genes.gff3 variants.vcf','genome-browser check https://data.example.org/genes.gff3.gz','genome-browser import config.json -o browser.json'];
 /** CLI messages; each task adds its entries. */
 export const M:Record<string,(...a:any[])=>Msg>={
