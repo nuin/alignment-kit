@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { build } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { build as esbuild } from 'esbuild';
@@ -40,13 +40,16 @@ import BrowserSvelte from '@nuin/genome-browser/svelte/GenomeBrowser.svelte';
 import { GenomeBrowser as BrowserVue } from '@nuin/genome-browser/vue';
 import { MsaBrowserElement } from '@nuin/genome-browser/element';
 import { BamFile, BigWig, type ReadBatch } from '@nuin/genome-browser/formats';
+import { fromJBrowseConfig, orderConfig, SKIP, type Skip } from '@nuin/genome-browser/jbrowse';
 const config:BrowserConfig={worker:false,assembly:{chromSizes:'https://x.test/sizes'},tracks:['https://x.test/a.bam'],locus:'chr1:1-100'};
 const props:BrowserProps={config,locus:'chr1:1-50',onLocus:locus=>{const n:number=locus.start;return n;}};
 const el:MsaBrowserElement=document.createElement('msa-browser');el.config=config;el.locus='chr1:1-10';
 el.addEventListener('browser-locus',event=>{const n:number=event.detail.start;return n;});
 const made:Promise<GenomeBrowser>=createBrowser(el,config);
 const readers:[typeof BamFile,typeof BigWig,ReadBatch|undefined]=[BamFile,BigWig,undefined];
-export { BrowserReact, genomeBrowser, BrowserSvelte, BrowserVue, made, props, readers };`,
+const imported:{config:BrowserConfig;skipped:Skip[];notes:string[]}=fromJBrowseConfig({tracks:[{trackId:'a',uri:'https://x.test/a.bw'}]},{assembly:'hg38',base:'https://x.test/'});
+const ordered:BrowserConfig=orderConfig(imported.config);const why:string=SKIP.textSearching;
+export { BrowserReact, genomeBrowser, BrowserSvelte, BrowserVue, made, props, readers, ordered, why };`,
     app:`import {createRoot} from 'react-dom/client';import {GenomeBrowser} from '@nuin/genome-browser/react';import '@nuin/genome-browser/element';import {mount} from 'svelte';import BrowserSvelte from '@nuin/genome-browser/svelte/GenomeBrowser.svelte';import {createApp,h} from 'vue';import {GenomeBrowser as BrowserVue} from '@nuin/genome-browser/vue';import '@nuin/genome-browser/style.css';const o={worker:false,assembly:{chromSizes:'https://x.test/sizes'}};createRoot(document.getElementById('app')!).render(<GenomeBrowser config={o}/>);mount(BrowserSvelte,{target:document.body,props:{config:o}});createApp(()=>h(BrowserVue,{config:o})).mount(document.body.appendChild(document.createElement('div')));document.body.append(document.createElement('msa-browser'));`,
     svelteApp:`<script>import GenomeBrowser from '@nuin/genome-browser/svelte/GenomeBrowser.svelte';</script><GenomeBrowser config={{worker:false}}/>`,
     ssr:`const core=await import('@nuin/genome-browser'),{GenomeBrowser:R}=await import('@nuin/genome-browser/react'),{genomeBrowser:action}=await import('@nuin/genome-browser/svelte'),{GenomeBrowser:V}=await import('@nuin/genome-browser/vue'),{MsaBrowserElement:E}=await import('@nuin/genome-browser/element'),formats=await import('@nuin/genome-browser/formats');
@@ -151,6 +154,13 @@ console.log('${scope}: server imports pass');`;
     const help=execFileSync('node',[join(dir,manifest.bin['genome-browser']),'--help'],{cwd:tmp,encoding:'utf8',stdio:['ignore','pipe','pipe']});
     for(const ex of ['genome-browser prep -o out genes.gff3 variants.vcf','genome-browser check https://data.example.org/genes.gff3.gz','genome-browser import config.json -o browser.json'])assert.ok(help.includes(ex),`genome-browser --help lacks ${ex}`);
     console.log(`${scope}: genome-browser --help prints the 3 examples`);
+    // import from the packed archive: one config in, the ordered JSON out, the skipped part on stderr.
+    {const {writeFileSync}=await import('node:fs'),cfg=join(tmp,'jb.json');
+      writeFileSync(cfg,JSON.stringify({assemblies:[{name:'hg38',sequence:{adapter:{type:'TwoBitAdapter',twoBitLocation:{uri:'https://x.test/g.2bit'}}}}],plugins:[{name:'P'}],tracks:[{trackId:'g',name:'Genes',assemblyNames:['hg38'],adapter:{type:'Gff3TabixAdapter',uri:'https://x.test/g.gff3.gz'}}]}));
+      const r=spawnSync('node',[join(dir,manifest.bin['genome-browser']),'import',cfg],{cwd:tmp,encoding:'utf8'});
+      assert.equal(r.status,0,`import exited ${r.status}: ${r.stderr}`);const j=JSON.parse(r.stdout);
+      assert.equal(j.assembly.sequence,'https://x.test/g.2bit');assert.equal(j.tracks[0].format,'gff3');assert.deepEqual(Object.keys(j),['assembly','tracks']);assert.ok(r.stderr.includes('skipped plugins: '),'import named no skipped part');
+      console.log(`${scope}: genome-browser import converts a JBrowse 2 config from the packed archive`);}
     // prep from the packed archive and from the built package folder write the same bytes.
     const {copyFileSync,readdirSync,readFileSync:read}=await import('node:fs'),ins=['unsorted.gff3','multi.gff3.gz','unsorted.vcf'];
     for(const f of ins)copyFileSync(resolve('tests/fixtures/browser/r2a',f),join(tmp,f));

@@ -51,8 +51,7 @@
             "uri": "https://example.org/data/reads.bam.csi",
             "locationType": "UriLocation"
           },
-          "indexType": "CSI",
-          "csi": true
+          "indexType": "CSI"
         }
       }
     },

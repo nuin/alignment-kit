@@ -5,6 +5,7 @@
   "vue.js": 86016,
   "element.js": 86016,
   "formats.js": 25600,
+  "jbrowse.js": 5120,
   "browser-worker.js": 36864,
   "genome-browser.global.js": 204800,
   "style.css": 14848

@@ -70,6 +70,21 @@
           "baseUri": "https://example.org/jb/config.json"
         }
       }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "rel3",
+      "name": "Relative adapter baseUri",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BedTabixAdapter",
+        "bedGzLocation": {
+          "uri": "data/other.bed.gz"
+        },
+        "baseUri": "https://example.org/other/config.json"
+      }
     }
   ]
 }

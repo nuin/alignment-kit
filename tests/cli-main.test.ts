@@ -14,8 +14,9 @@ describe('cli main',()=>{
     const t=io();expect(await run(['frob'],t.io)).toBe(1);
     expect(t.e.join('')).toBe('genome-browser: frob: not a command\n  Use one of these commands:\n  genome-browser prep -o out genes.gff3\n  genome-browser check https://data.example.org/genes.gff3.gz\n  genome-browser import config.json -o browser.json\n');
   });
-  it('says a known command is not built yet until its task adds it',async()=>{
-    const t=io();expect(await run(['check'],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: check: ');
+  it('routes prep, check and import to their handlers',async()=>{
+    expect(Object.keys(CMDS).sort()).toEqual(['check','import','prep']);
+    for(const c of ['prep','check','import']){const t=io();expect(await run([c],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: ');expect(t.e.join('')).not.toContain('not a command');}
   });
   it('prints no stack trace unless --debug',async()=>{
     const real=CMDS.prep;CMDS.prep=async()=>{throw new Error('boom');};

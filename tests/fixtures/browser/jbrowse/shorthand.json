@@ -1,23 +1,25 @@
 {
-  "assembly": {
-    "name": "hg38",
-    "sequence": {
-      "type": "ReferenceSequenceTrack",
-      "trackId": "ref",
-      "adapter": {
-        "type": "IndexedFastaAdapter",
-        "fastaLocation": {
-          "uri": "https://example.org/data/ref.fa"
-        },
-        "faiLocation": {
-          "uri": "https://example.org/data/ref.fa.fai"
+  "assemblies": [
+    {
+      "name": "hg38",
+      "sequence": {
+        "type": "ReferenceSequenceTrack",
+        "trackId": "ref",
+        "adapter": {
+          "type": "IndexedFastaAdapter",
+          "fastaLocation": {
+            "uri": "https://example.org/data/ref.fa"
+          },
+          "faiLocation": {
+            "uri": "https://example.org/data/ref.fa.fai"
+          }
         }
+      },
+      "refNameAliases": {
+        "uri": "https://example.org/data/aliases.txt"
       }
-    },
-    "refNameAliases": {
-      "uri": "https://example.org/data/aliases.txt"
     }
-  },
+  ],
   "tracks": [
     {
       "trackId": "genes",
@@ -59,6 +61,31 @@
             "uri": "https://example.org/data/blocks.bed.gz.tbi"
           }
         }
+      }
+    },
+    {
+      "trackId": "bamcsi",
+      "name": "Reads csi",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BamAdapter",
+        "uri": "https://example.org/data/reads2.bam",
+        "csi": true
+      }
+    },
+    {
+      "trackId": "gffa",
+      "name": "Genes adapter",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "Gff3TabixAdapter",
+        "uri": "data/genes2.gff3.gz",
+        "baseUri": "https://example.org/jb/config.json",
+        "csi": true
       }
     }
   ]

@@ -31,6 +31,7 @@
     "src/synteny/prep.ts",
     "src/synteny-msa.ts",
     "src/formats.ts",
+    "src/genome-browser-jbrowse.ts",
     "src/genome-browser.ts",
     "src/genome-browser-react.tsx",
     "src/genome-browser-svelte.ts",

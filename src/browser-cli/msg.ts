@@ -63,11 +63,18 @@ export const M:Record<string,(...a:any[])=>Msg>={
   ckHeader:()=>({what:'-H',cause:'needs a header as name: value',fix:"Give a header name, a colon and a value:\ngenome-browser check -H 'Authorization: Bearer <token>' <url>"}),
   ckOrig:(v:string)=>({what:v,cause:'--origin needs an http or https origin',fix:'Give the origin of the page that loads the files:\ngenome-browser check --origin https://example.com <url>'}),
   ckConfig:(f:string,why:string,url:boolean)=>({what:f,cause:why,fix:url?`Check that the URL is public and returns JSON:\ncurl -s ${shq(f)} | python3 -m json.tool`:`Check the path and that the file is JSON:\npython3 -m json.tool ${q(f)}`}),
-  notYet:(c:string)=>({what:c,cause:'this command is not built into this version',fix:'Upgrade the package, then run it again:\nnpm install @nuin/genome-browser@latest'})
+  imNone:()=>({what:'import',cause:'no config given',fix:'Name the config.json file or its URL:\ngenome-browser import config.json -o browser.json'}),
+  imMany:(f:string)=>({what:f,cause:'import reads one config',fix:`Run import once for each config:\ngenome-browser import ${q(f)} -o ${q(f.replace(/(\.json)?$/,'.browser.json'))}`}),
+  imBase:(v:string)=>({what:v,cause:'--base needs an http or https URL',fix:'Give the URL that relative paths of the config belong to:\ngenome-browser import --base https://data.example.org/jb/ config.json'}),
+  imBig:(f:string)=>({what:f,cause:'is above 16 MiB, the most import reads',fix:`Check that it is a JBrowse config and not a data file:\nls -l ${q(f)}`}),
+  imNothing:(f:string)=>({what:'import',cause:'no track and no sequence were imported; the skipped lines above say why',fix:`Pick another assembly or add tracks that use supported adapters, then run import again:\ngenome-browser import ${q(f)} --assembly <name>`}),
+  imWrite:(f:string,why:string)=>({what:f,cause:`cannot write it (${why})`,fix:`Check the folder and its permissions, then run import again:\nls -ld ${q(dirname(f))}`})
 };
 /** CLI info lines (wrote, next steps); the message audit skips this table. */
 export const T:Record<string,(...a:any[])=>string>={
   wrote:(f:string,n:number,b:number,x:string)=>`wrote ${f} (${n0(n)} ${n===1?'record':'records'}, ${n0(b)} bytes) and ${x}`,
+  imported:(n:number,k:number)=>`imported ${n0(n)} ${n===1?'track':'tracks'}, skipped ${n0(k)} ${k===1?'part':'parts'}`,
+  wroteConfig:(f:string,n:number,k:number)=>`wrote ${f} (${n0(n)} ${n===1?'track':'tracks'}, ${n0(k)} skipped ${k===1?'part':'parts'})`,
   wroteNames:(f:string,n:number,b:number,x:string)=>`wrote ${f} (${n0(n)} ${n===1?'name':'names'}, ${n0(b)} bytes) and ${x}`,
   noNames:()=>'no gene names found, so no names index was written; BED needs a name in column 4, GFF3 and GTF need ID, Name or an attribute from --name-attrs',
   next:(o:string)=>`Upload the files in ${o}/ to one folder on your host.\ngenome-browser check --config ${q(`${o}/browser.json`)} --base https://<your-host>/<folder>/`,
