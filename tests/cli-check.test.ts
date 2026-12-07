@@ -5,7 +5,8 @@ import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
-import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import https from 'node:https';
+import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {bgzf} from '../src/browser-cli/bgzf-write';
 import {OPTS,check,checkUrl,type CheckResult} from '../src/browser-cli/check';
 import {run} from '../src/browser-cli/main';
@@ -195,4 +196,46 @@ describe('check',()=>{
     t=io();await run(['check','--help'],t.io);expect(t.o.join('')).toContain('-H, --header <header>');expect(t.o.join('')).not.toContain('--H ');
   });
   it('an absolute URL in a config needs no --base',async()=>{const t=io();expect(await check(['--config',U('/h/abs.json')],t.io)).toBe(0);expect(t.o.join('')).toContain(U('/good.bed.gz'));});
+  it('sets no TLS servername for an IP host and sets it for a name',async()=>{
+    const sp=vi.spyOn(https,'request');
+    try{
+      for(const [u,sn] of [['https://127.0.0.1:1/a.bed.gz',undefined],['https://[::1]:1/a.bed.gz',undefined],['https://files.example.test:1/a.bed.gz','files.example.test']] as [string,string|undefined][]){
+        sp.mockClear();await checkUrl(u,{origin:'https://example.com',headers:{},connect:()=>({host:'127.0.0.1',port:1,tls:true})});
+        const o=sp.mock.calls[0][0] as https.RequestOptions;expect(o.servername,u).toBe(sn);expect('servername' in o,u).toBe(sn!==undefined);
+      }
+    }finally{sp.mockRestore();}
+  });
+  it('--base must be an http or https URL',async()=>{
+    writeFileSync(join(dir,'rel.json'),JSON.stringify({tracks:['t.bed.gz']}));
+    for(const b of ['out/','ftp://h.org/x/','']){const t=io();expect(await run(['check','--config','rel.json','--base',b],t.io)).toBe(1);const e=t.e.join('');expect(e).toContain('--base needs an http or https URL');expect(e).toContain('--base https://data.example.org/hg38/');expect(e).not.toContain('Invalid URL');}
+  });
+  it('a 3xx with no Location says another URL',async()=>{
+    R.set('/nol.bed.gz',(q,s)=>{s.writeHead(302);s.end();});
+    const c=row(await one('/nol.bed.gz'),'ranges');expect(c.status).toBe('fail');expect(c.detail).toContain('redirects to another URL');expect(c.detail).not.toContain('/nol.bed.gz');
+  });
+  it('a path with a drive letter, file: or ftp: scheme fails as not loadable by a web page',async()=>{
+    const t=io();expect(await check(['C:\\x\\a.bw','file:///etc/hosts','ftp://h.org/a.bw','--json'],t.io)).toBe(1);
+    const r=JSON.parse(t.o.join('')) as CheckResult[];expect(r.map(x=>x.url)).toEqual(['C:\\x\\a.bw','file:///etc/hosts','ftp://h.org/a.bw']);
+    for(const x of r){expect(x.checks).toHaveLength(1);expect(x.checks[0].detail).toContain('a web page cannot load');expect(x.checks[0].fix).toContain('Upload the file');expect(x.checks[0].detail).not.toContain('ENOENT');}
+    writeFileSync(join(dir,'sch.json'),JSON.stringify({tracks:['C:\\x\\a.bw','ftp://h.org/a.bw']}));
+    const t2=io();expect(await check(['--config','sch.json'],t2.io)).toBe(1);expect(t2.o.join('')).toContain('a web page cannot load');expect(t2.o.join('')).not.toContain('ENOENT');
+  });
+  it('a config above 16 MiB fails with a size message, remote and local',async()=>{
+    R.set('/h/big.json',(q,s)=>{s.writeHead(200,{'Content-Length':17*1048576});s.write(Buffer.alloc(17*1048576,32));});
+    let t=io();expect(await run(['check','--config',U('/h/big.json')],t.io)).toBe(1);let e=t.e.join('');expect(e).toContain('is above 16 MiB');expect(e).toContain('curl -sI');expect(e).not.toContain('not a JSON object');
+    writeFileSync(join(dir,'big.json'),Buffer.alloc(17*1048576,32));
+    t=io();expect(await run(['check','--config','big.json'],t.io)).toBe(1);e=t.e.join('');expect(e).toContain('is above 16 MiB');expect(e).toContain('ls -l big.json');
+  });
+  it('a total deadline ends a host that keeps sending slowly',async()=>{
+    const s2=http.createServer((q,s)=>{s.writeHead(200,CORS);const i=setInterval(()=>s.write('x'),20);s.on('close',()=>clearInterval(i));});
+    await new Promise<void>(r=>s2.listen(0,'127.0.0.1',r));const u=`http://127.0.0.1:${(s2.address() as AddressInfo).port}/slow.bed.gz`;
+    try{const t0=Date.now(),r=await checkUrl(u,{origin:'https://example.com',headers:{},ms:300});expect(row(r,'ranges').status).toBe('fail');expect(row(r,'ranges').detail).toContain('ETIMEDOUT');expect(Date.now()-t0).toBeLessThan(3000);}
+    finally{s2.closeAllConnections();s2.close();}
+  });
+  it('a URL with a user name or password fails and no output prints them',async()=>{
+    const u=`http://alice:s3cret@127.0.0.1:${port}/good.bed.gz`;LOG.length=0;
+    let t=io();expect(await check([u,'--json'],t.io)).toBe(1);let o=t.o.join('');expect(o).toContain('browsers refuse such URLs');expect(o).toContain(U('/good.bed.gz'));expect(o).not.toContain('s3cret');expect(o).not.toContain('alice');expect(LOG).toHaveLength(0);
+    t=io();expect(await check([u],t.io)).toBe(1);o=t.o.join('');expect(o).not.toContain('s3cret');expect(o).not.toContain('alice');
+    t=io();expect(await run(['check','--config',`http://alice:s3cret@127.0.0.1:${port}/h/browser.json`],t.io)).toBe(1);expect(t.e.join('')+t.o.join('')).not.toContain('s3cret');
+  });
 });

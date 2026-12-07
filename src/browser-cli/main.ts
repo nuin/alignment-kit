@@ -5,7 +5,7 @@ import {importCmd} from './import';
 import {prep} from './prep';
 export interface Io{out:(s:string)=>void;err:(s:string)=>void;cwd:string;connect?:(u:URL)=>{host:string;port:number;tls:boolean}}
 type Cmd=(argv:string[],io:Io)=>Promise<number>;
-const CTL=/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g,esc=(t:string)=>t.replace(CTL,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
+const CTL=/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,esc=(t:string)=>t.replace(CTL,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`);
 /** Command table. */
 export const CMDS:Record<string,Cmd>={prep,check,import:importCmd};
 export async function run(argv:string[],raw:Io):Promise<number>{

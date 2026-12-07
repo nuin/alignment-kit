@@ -1,6 +1,7 @@
 import {open,readFile,stat} from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
+import {isIP} from 'node:net';
 import {resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {formatOf,indexCandidates,leaf,resolveTrack} from '../browser/config';
@@ -16,22 +17,23 @@ export interface CheckRow{name:CheckName;status:'ok'|'warn'|'fail';detail:string
 export interface CheckResult{url:string;checks:CheckRow[]}
 /** Options of `genome-browser check`; the docs tests read them. */
 export const OPTS={origin:{type:'string'},header:{type:'string',short:'H',multiple:true},config:{type:'string'},base:{type:'string'},json:{type:'boolean'}} as const;
-const DESC:Record<string,[string,string]>={origin:['url','origin of the page that loads the files (default https://example.com)'],header:['header','request header "name: value", for hosts that need auth; values are never printed'],config:['file|url','check every URL of a browser config'],base:['url','folder URL that relative URLs of --config resolve against'],json:['','print the results as JSON']};
+const DESC:Record<string,[string,string]>={origin:['url','origin of the page that loads the files (default https://example.com)'],header:['header','request header "name: value" for hosts that need auth, sent only to the hosts of the URLs, --base and --config named here; values are never printed'],config:['file|url','check every URL of a browser config'],base:['url','folder URL that relative URLs of --config resolve against'],json:['','print the results as JSON']};
 const HELP=()=>helpText('check','Test that a URL serves byte ranges, CORS headers, no transfer encoding, the right format and its index files. A local path gets the format and index checks.',OPTS,DESC,['genome-browser check https://data.example.org/genes.gff3.gz','genome-browser check --config out/browser.json --base https://data.example.org/hg38/']).replace('[options]','[options] [<url|path>...]');
-interface O{origin:string;headers:Record<string,string>;connect?:Io['connect'];format?:Format;index?:string;kind?:'plain'|'names';allow?:Set<string>}
-const CAP=65536,MIB64=67108864,CONF=16777216,SUF=/\.(b?gz|bam)$/i,NAMESF=/\.tsv\.b?gz$/i;
+interface O{origin:string;headers:Record<string,string>;connect?:Io['connect'];format?:Format;index?:string;kind?:'plain'|'names';allow?:Set<string>;ms?:number}
+const DL=30000,SCHEME=/^[a-z][a-z0-9+.-]*:/i,CAP=65536,MIB64=67108864,CONF=16777216,SUF=/\.(b?gz|bam)$/i,NAMESF=/\.tsv\.b?gz$/i;
 interface Res{status:number;headers:http.IncomingHttpHeaders;body:Uint8Array;more:boolean}
-const req=(u:URL,method:string,headers:Record<string,string>,cap:number,cn?:Io['connect']):Promise<Res>=>new Promise((ok,no)=>{
-  const c=cn?.(u),tls=c?c.tls:u.protocol==='https:',h=(c?.host??u.hostname).replace(/^\[|\]$/g,''),done=(f:()=>void)=>{if(!fin){fin=true;f();}};let fin=false;
-  const r=(tls?https:http).request({host:h,port:c?.port??(u.port||undefined),path:u.pathname+u.search,method,headers:{...headers,host:u.host},servername:u.hostname,agent:false},res=>{
+const req=(u:URL,method:string,headers:Record<string,string>,cap:number,cn?:Io['connect'],ms=DL):Promise<Res>=>new Promise((ok,no)=>{
+  const c=cn?.(u),tls=c?c.tls:u.protocol==='https:',h=(c?.host??u.hostname).replace(/^\[|\]$/g,''),done=(f:()=>void)=>{if(!fin){fin=true;clearTimeout(t);f();}};let fin=false,t:NodeJS.Timeout|undefined;
+  const r=(tls?https:http).request({host:h,port:c?.port??(u.port||undefined),path:u.pathname+u.search,method,headers:{...headers,host:u.host},...isIP(u.hostname.replace(/^\[|\]$/g,''))?{}:{servername:u.hostname},agent:false},res=>{
     const ch:Buffer[]=[];let n=0,ended=false;
     const end=(more:boolean)=>done(()=>ok({status:res.statusCode??0,headers:res.headers,body:new Uint8Array(Buffer.concat(ch).subarray(0,cap)),more}));
     res.on('data',(b:Buffer)=>{ch.push(b);n+=b.length;if(n>cap){end(true);res.destroy();r.destroy();}});res.on('end',()=>{ended=true;end(false);});res.on('error',e=>done(()=>no(e)));
     res.on('close',()=>{if(ended)end(false);else done(()=>no(Object.assign(new Error('connection closed before the body ended'),{code:'ECONNRESET'})));});
   });
+  t=setTimeout(()=>{done(()=>no(Object.assign(new Error('timeout'),{code:'ETIMEDOUT'})));r.destroy();},ms);
   r.setTimeout(20000,()=>r.destroy(Object.assign(new Error('timeout'),{code:'ETIMEDOUT'})));r.on('error',e=>done(()=>no(e)));r.end();
 });
-const href=(u:string,b?:string)=>{try{return new URL(u,b).href;}catch{return u;}},org=(u:string)=>{try{return new URL(u).origin;}catch{return '';}},ou=(u:string,o:O):O=>o.allow&&!o.allow.has(org(u))?{...o,headers:{}}:o;
+const strip=(u:string)=>{try{const x=new URL(u);x.username='';x.password='';return x.href;}catch{return u;}},href=(u:string,b?:string)=>{try{return new URL(u,b).href;}catch{return u;}},org=(u:string)=>{try{return new URL(u).origin;}catch{return '';}},ou=(u:string,o:O):O=>o.allow&&!o.allow.has(org(u))?{...o,headers:{}}:o;
 const code=(e:unknown)=>(e as NodeJS.ErrnoException)?.code??'error',hv=(r:Res,k:string)=>{const v=r.headers[k];return Array.isArray(v)?v.join(', '):v;};
 const mk=(name:CheckName,status:CheckRow['status'],detail:string,m?:Msg):CheckRow=>({name,status,detail,...m?{fix:m.fix}:{}}),fail=(n:CheckName,m:Msg)=>mk(n,'fail',m.cause,m),warn=(n:CheckName,m:Msg)=>mk(n,'warn',m.cause,m);
 const bgzf=(b:Uint8Array)=>{
@@ -57,10 +59,10 @@ interface Pr{rows:CheckRow[];head:Uint8Array;size?:number;stop:boolean}
 async function probe(url:string,o0:O):Promise<Pr>{
   const o=ou(url,o0);
   const rows:CheckRow[]=[],names=Object.keys(o.headers);let r:Res;
-  try{r=await req(new URL(url),'GET',{Origin:o.origin,'Accept-Encoding':'gzip, deflate, br',Range:'bytes=0-65535',...o.headers},CAP,o.connect);}
+  try{r=await req(new URL(url),'GET',{Origin:o.origin,'Accept-Encoding':'gzip, deflate, br',Range:'bytes=0-65535',...o.headers},CAP,o.connect,o.ms);}
   catch(e){rows.push(fail('ranges',M.ckNet(url,code(e))));return {rows,head:new Uint8Array(),stop:true};}
   let size:number|undefined;const cl=Number(hv(r,'content-length')),st=r.status;
-  if(st>=300&&st<400)rows.push(fail('ranges',M.ckRedirect(url,st,href(hv(r,'location')??'',url)||undefined)));
+  if(st>=300&&st<400)rows.push(fail('ranges',M.ckRedirect(url,st,((l:string|undefined)=>l?href(l,url):undefined)(hv(r,'location')))));
   else if(st===206){
     const m=/^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(hv(r,'content-range')??'');
     if(!m||m[1]!=='0')rows.push(fail('ranges',M.ckRange(url,'answers 206 without a Content-Range that starts at byte 0')));
@@ -82,7 +84,7 @@ async function preflight(url:string,o0:O):Promise<CheckRow>{
   const o=ou(url,o0);
   const names=['range',...Object.keys(o.headers).map(k=>k.toLowerCase())],hasH=names.length>1;let ok=false;
   try{
-    const r=await req(new URL(url),'OPTIONS',{Origin:o.origin,'Access-Control-Request-Method':'GET','Access-Control-Request-Headers':names.join(',')},CAP,o.connect),al=(hv(r,'access-control-allow-headers')??'').split(',').map(x=>x.trim().toLowerCase());
+    const r=await req(new URL(url),'OPTIONS',{Origin:o.origin,'Access-Control-Request-Method':'GET','Access-Control-Request-Headers':names.join(',')},CAP,o.connect,o.ms),al=(hv(r,'access-control-allow-headers')??'').split(',').map(x=>x.trim().toLowerCase());
     ok=r.status>=200&&r.status<300&&(al.includes('*')||names.every(n=>al.includes(n)));
   }catch{ok=false;}
   return ok?mk('preflight','ok','allowed'):(hasH?fail:warn)('preflight',M.ckPre(url,names,hasH));
@@ -90,6 +92,8 @@ async function preflight(url:string,o0:O):Promise<CheckRow>{
 const bad=(r:CheckRow[])=>r.find(x=>x.status==='fail');
 /** Checks one URL or local path. */
 export async function checkUrl(url:string,o:O):Promise<CheckResult>{
+  if(SCHEME.test(url)&&!/^https?:\/\//i.test(url))return {url,checks:[fail('ranges',M.ckScheme(url))]};
+  if(/^https?:\/\//i.test(url)){const s=strip(url);if(s!==url)return {url:s,checks:[fail('ranges',M.ckUserinfo(s))]};}
   const net=/^https?:\/\//i.test(url),checks:CheckRow[]=[],p=net?url.replace(/[?#].*$/,''):url,E=(x:string)=>net?x:x.replace(/\?/g,'\ue000').replace(/#/g,'\ue001'),D=(x:string)=>net?x:x.replace(/\ue000/g,'?').replace(/\ue001/g,'#'),fm=o.format??formatOf(E(p)),names=o.kind==='names'||(!o.kind&&!fm&&NAMESF.test(p)),kind=names?'names':o.kind;
   let head:Uint8Array,size:number|undefined;
   if(net){
@@ -143,8 +147,8 @@ function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[]}{
 async function loadConfig(src:string,io:Io,o:O):Promise<BrowserConfig>{
   const url=/^https?:\/\//i.test(src);let text:string;
   try{
-    if(url){const r=await req(new URL(src),'GET',{...o.headers,'Accept-Encoding':'identity'},CONF,o.connect);if(r.status!==200)throw new CliError(M.ckConfig(src,`answers ${r.status}`,true));text=new TextDecoder().decode(r.body);}
-    else text=await readFile(resolve(io.cwd,src),'utf8');
+    if(url){const r=await req(new URL(src),'GET',{...o.headers,'Accept-Encoding':'identity'},CONF,o.connect,o.ms);if(r.status!==200)throw new CliError(M.ckConfig(src,`answers ${r.status}`,true));if(r.more)throw new CliError(M.ckCfgBig(src));text=new TextDecoder().decode(r.body);}
+    else{const f=resolve(io.cwd,src);if((await stat(f)).size>CONF)throw new CliError(M.ckCfgBig(src));text=await readFile(f,'utf8');}
   }catch(e){if(e instanceof CliError)throw e;throw new CliError(M.ckConfig(src,url?`no response (${code(e)})`:code(e)==='ENOENT'?'no such file':`cannot read it (${code(e)})`,url));}
   try{const j=JSON.parse(text);if(j&&typeof j==='object'&&!Array.isArray(j))return j;}catch{/* falls through */}
   throw new CliError(M.ckConfig(src,'is not a JSON object',url));
@@ -157,9 +161,11 @@ export async function check(argv:string[],io:Io):Promise<number>{
   const o=v.values,hd:Record<string,string>={};
   for(const h of o.header??[]){const m=HDR.exec(h);if(!m)throw new CliError(M.ckHeader());hd[m[1]]=m[2];}
   let origin='https://example.com';
+  if(o.base!==undefined){let u:URL|undefined;try{u=new URL(o.base);}catch{/* bad */}if(!u||!/^https?:$/.test(u.protocol))throw new CliError(M.ckBase(o.base));}
+  if(/^https?:\/\//i.test(o.config??'')&&strip(o.config!)!==href(o.config!))throw new CliError(M.ckUserinfo(strip(o.config!)));
   if(o.origin!==undefined){let u:URL|undefined;try{u=new URL(o.origin);}catch{/* bad */}if(!u||!/^https?:$/.test(u.protocol))throw new CliError(M.ckOrig(o.origin));origin=u.origin;}
   if(!v.positionals.length&&!o.config)throw new CliError(M.ckNone());
-  const jobs:{url:string;o:Partial<O>}[]=v.positionals.map(p=>({url:/^https?:\/\//i.test(p)?href(p):resolve(io.cwd,p),o:{}})),seen=new Set(jobs.map(j=>j.url)),
+  const jobs:{url:string;o:Partial<O>}[]=v.positionals.map(p=>({url:/^https?:\/\//i.test(p)?href(p):SCHEME.test(p)?p:resolve(io.cwd,p),o:{}})),seen=new Set(jobs.map(j=>j.url)),
     allow=new Set([...jobs.map(j=>org(j.url)),org(o.base??''),/^https?:\/\//i.test(o.config??'')?org(o.config!):''].filter(Boolean)),
     bo:O={origin,headers:hd,connect:io.connect,allow},out:CheckResult[]=[];
   if(o.config){
@@ -170,7 +176,7 @@ export async function check(argv:string[],io:Io):Promise<number>{
   const res:CheckResult[]=[];
   for(const j of jobs){
     const x=await checkUrl(j.url,{...bo,...j.o});
-    if(Object.keys(hd).length)for(const u of new Set([j.url,j.o.index??j.url].filter(u=>/^https?:\/\//i.test(u)&&!allow.has(org(u))))){x.checks.push(warn('origin',M.ckAuth(org(u),u)));}
+    if(Object.keys(hd).length)for(const u of new Set([j.url,j.o.index??j.url].filter(u=>/^https?:\/\//i.test(u)&&!allow.has(org(u))))){x.checks.push(warn('origin',M.ckAuth(org(u),strip(u))));}
     res.push(x);
   }
   const all=[...res,...out];io.out(o.json?JSON.stringify(all,null,2)+'\n':text(all,origin));

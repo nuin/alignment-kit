@@ -15,9 +15,9 @@ const SAMPLES:Record<string,any[][]>={
   noFile:[['a.gff3']],noRead:[['a.gff3','EACCES'],['d','EISDIR'],['my dir/','EISDIR','my out']],badGzip:[['a.gz','unexpected end']],
   option:[['prep',ERR('ERR_PARSE_ARGS_UNKNOWN_OPTION',"Unknown option '--zz'. To specify")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument missing")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument is ambiguous.\nDid you forget to specify the option argument for '-o, --out <value>'?\nTo specify an option argument starting with a dash use '--out=-XYZ'.")]],
   needOut:[[]],needInput:[[]],maxBytes:[['x']],exists:[['out/a.gz']],sameOut:[['out/a.gz','a/a.gff3','b/a.gff3'],['out/a.gz','a.gff3','b/a.gff3']],sameIn:[['out/a.gz']],cantWrite:[['out/a.gz','ENOSPC']],
-  imNone:[[]],imMany:[['b.json'],['dir/b']],imBase:[['x']],imBig:[['c.json']],imRedirect:[['http://h/c.json','http://h/d.json',302]],imTimeout:[['http://h/c.json']],ckAuth:[['http://h:80','http://h/a.bed.gz']],imNothing:[['c.json']],imWrite:[['out/o.json','EACCES']],
+  imNone:[[]],imMany:[['b.json'],['dir/b']],imBase:[['x']],imBig:[['c.json'],['http://h/c.json']],ckBase:[['out/']],ckScheme:[['C:\\x\\a.bw'],['ftp://h.org/a.bw']],ckUserinfo:[['http://h/a.bw']],ckCfgBig:[['c.json'],['http://h/c.json']],imRedirect:[['http://h/c.json','http://h/d.json',302]],imTimeout:[['http://h/c.json']],ckAuth:[['http://h:80','http://h/a.bed.gz']],imNothing:[['c.json']],imWrite:[['out/o.json','EACCES']],
   ckWhole:[['http://h/a.gz',100],['http://h/a.gz']],ckBig:[['http://h/a.gz',7e7]],ckRange:[['http://h/a.gz','why']],ckRedirect:[['http://h/a.gz',302,'/b.gz'],['http://h/a.gz',301]],ckHttp:[['http://h/a.gz',404]],ckNet:[['http://h/a.gz','ECONNREFUSED']],
-  ckOrigin:[['http://h/a.gz','https://example.com'],['http://h/a.gz','https://example.com','https://o.org']],ckExpose:[['http://h/a.gz']],ckStar:[['http://h/a.gz']],ckEnc:[['http://h/a.gz','gzip']],ckGzip:[['http://h/a.gz',false],['http://h/a.gz',true]],ckBam:[['http://h/a.bam']],ckMagic:[['http://h/a.bw','BigWig']],
+  ckOrigin:[['http://h/a.gz','https://example.com'],['http://h/a.gz','https://example.com','https://o.org']],ckExpose:[['http://h/a.gz']],ckStar:[['http://h/a.gz']],ckEnc:[['http://h/a.gz','gzip']],ckGzip:[['http://h/a.gz',false],['http://h/a.gz',true]],ckBam:[['http://h/a.bam']],ckMagic:[['http://h/a.bw','BigWig'],['/abs/x.bw','BigWig']],
   ckUnknown:[['http://h/a.xyz']],ckPre:[['http://h/a.gz',['range'],false],['http://h/a.gz',['range','authorization'],true]],ckIndex:[['http://h/a.bed.gz','bed',false],['http://h/a.bam','bam',true],['http://h/a.fa','fasta',true],['http://h/a.vcf.gz','vcf',false],['http://h/a.gff3.gz','gff3',true],['http://h/a.fa','fasta',false,true]],ckIdx:[['http://h/names.tsv.bgz']],ckRel:[['t.bed.gz']],ckLocal:[['a b.gz'],['a','EISDIR'],['a','EACCES'],['a','EIO']],
   ckNone:[[]],ckHeader:[[]],ckOrig:[['ftp']],ckConfig:[['a.json','is not a JSON object',false],['http://h/a.json','answers 404',true]]
 };
@@ -36,7 +36,14 @@ describe('cli help',()=>{
     }
   });
   it('prep --help works with other arguments and writes no files',async()=>{const t=io();expect(await run(['prep','--force','--help','x'],t.io)).toBe(0);expect(t.o.join('')).toContain('Usage: genome-browser prep');});
-  it('the main help points to prep --help',async()=>{const t=io();await run(['--help'],t.io);expect(t.o.join('')).toContain('genome-browser prep --help');});
+  it('the main help points to every command help and aligns the option rows',async()=>{
+    const t=io();await run(['--help'],t.io);const h=t.o.join('');expect(h).toContain('Run genome-browser <command> --help to list its options.');
+    const c=['-h, --help','--debug'].map(x=>h.split('\n').find(l=>l.includes(x))!);expect(c[0].indexOf('print')).toBe(c[1].indexOf('print'));
+  });
+  it('a magic message reads a local path with cat and head and a URL with curl; imBig on a URL uses curl',()=>{
+    expect(M.ckMagic('/abs/x.bw','BigWig').fix).toContain("cat /abs/x.bw | head -c 16 | xxd");expect(M.ckMagic('/abs/x.bw','BigWig').fix).not.toContain('curl');
+    expect(M.ckMagic('http://h/a.bw','BigWig').fix).toContain('curl -s -r 0-15');expect(M.imBig('http://h/c.json').fix).toContain('curl -sI');expect(M.imBig('c.json').fix).toContain('ls -l c.json');
+  });
   it('an unknown option puts its name in what and shows prep --help',async()=>{
     const t=io();expect(await run(['prep','--zz','-o','out','x'],t.io)).toBe(1);const e=t.e.join('');
     expect(e).toContain('genome-browser: --zz: not an option of prep');expect(e).toContain('genome-browser prep --help');expect(e).not.toContain('To specify a positional');

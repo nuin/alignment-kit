@@ -18,6 +18,10 @@ describe('cli main',()=>{
     expect(Object.keys(CMDS).sort()).toEqual(['check','import','prep']);
     for(const c of ['prep','check','import']){const t=io();expect(await run([c],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: ');expect(t.e.join('')).not.toContain('not a command');}
   });
+  it('escapes bidi controls and C1 controls in output and errors',async()=>{
+    const real=CMDS.check;CMDS.check=async(_a,x)=>{x.out('a\u202eb\u200ec\u2066d\u2069\u200f\u202a\n');throw new Error('e\u202e');};
+    try{const t=io();expect(await run(['check'],t.io)).toBe(1);const all=t.o.join('')+t.e.join('');expect(all).not.toMatch(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/);expect(all).toContain('a\\u202eb\\u200ec\\u2066d\\u2069\\u200f\\u202a\n');expect(t.e.join('')).toContain('e\\u202e');}finally{CMDS.check=real;}
+  });
   it('prints no stack trace unless --debug',async()=>{
     const real=CMDS.prep;CMDS.prep=async()=>{throw new Error('boom');};
     try{
