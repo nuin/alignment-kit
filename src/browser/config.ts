@@ -1,6 +1,6 @@
 import {BrowserTrackError,fileName} from '../formats/errors';
 import type {Input} from '../formats/source';
-import {err,MSG} from './msg';
+import {badKey,err,namesAlone} from './msg';
 import {idxUrl,type NamesConfig} from './names';
 import type {BrowserConfig,Format,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
 const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
@@ -32,7 +32,7 @@ function place(c:TrackConfig,id:string):ResolvedTrack{
   else if(c.file){data=c.file;label=c.file.name;}
   else{data=new TextEncoder().encode(c.text);label=c.name??'text';}
   const format=c.format??formatOf(label);
-  if(!format&&NAMEFILE.test(label))throw err('format',MSG.namesAlone(label));
+  if(!format&&NAMEFILE.test(label))throw err('format',namesAlone(label));
   if(!format)throw new BrowserTrackError('format',`Cannot tell the format of ${label}.`,'Use a known suffix (.bam, .vcf.gz, .gff3, .bed, .bb, .bw, .fa, .2bit) or set format.');
   const index=ext(c.index),gzi=ext(c.gzi);
   return {id,type:c.type??TYPE[format],format,name:c.name??label,data,index,gzi,indexTried:url&&index===undefined?indexCandidates(url,format):[],options:c};
@@ -84,7 +84,7 @@ export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?
 /** The 2a config values that are wrong, each as a `format` error with `trackId` `config` that names the key path, the value and an example. The rest of the config still loads. */
 export function checkConfig(c:BrowserConfig):BrowserTrackError[]{
   const out:BrowserTrackError[]=[],b=c.names===undefined?undefined:namesOf(c.names).bad;
-  if(b)out.push(err('format',MSG.badKey(...b),'config'));
+  if(b)out.push(err('format',badKey(...b),'config'));
   return out;
 }
 /** True for a URL or file name that ends in .gzi, the query aside. */

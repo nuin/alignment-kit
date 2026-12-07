@@ -133,9 +133,30 @@ describe('name search',()=>{
   it('reports a broken idx once',async()=>{
     serve([rec('GA')]);files['names.tsv.bgz.idx']=te.encode('#gb-names\t1\t2\t9\naa\t0\t100\n');
     const {b,errors,input,note}=await mk();expect(await b.search('ga')).toEqual([]);expect(await b.search('gb')).toEqual([]);await until(()=>errors.length);
-    expect(errors).toHaveLength(1);expect(errors[0]).toBeInstanceOf(BrowserTrackError);expect(errors[0]).toMatchObject({code:'format',trackId:'names'});expect(errors[0].message).toContain('line 1');expect(got('names.tsv.bgz.idx')).toHaveLength(1);
+    expect(errors).toHaveLength(1);expect(errors[0]).toBeInstanceOf(BrowserTrackError);expect(errors[0]).toMatchObject({code:'format',trackId:'names'});expect(errors[0].message).toContain('names.tsv.bgz.idx line 1');expect(got('names.tsv.bgz.idx')).toHaveLength(1);
     input.focus();input.value='ga';key(input,'Enter');expect(input.getAttribute('aria-busy')).toBe('true');
     await until(()=>note()==='Name search unavailable');expect(input.getAttribute('aria-invalid')).toBe('true');expect(input.hasAttribute('aria-busy')).toBe(false);expect(errors).toHaveLength(1);
+  });
+  it('an HTML page in place of the idx says the idx is probably missing',async()=>{
+    serve([rec('GA')]);files['names.tsv.bgz.idx']=te.encode('<!doctype html><html><body>app</body></html>');
+    const {b,errors}=await mk();expect(await b.search('ga')).toEqual([]);await until(()=>errors.length);
+    expect(errors[0]).toMatchObject({code:'format',trackId:'names'});expect(errors[0].message).toContain('HTML page');expect(errors[0].message).toContain('names.tsv.bgz.idx is probably missing');
+    expect(errors[0].fix).toContain('Upload names.tsv.bgz.idx next to names.tsv.bgz,');expect(errors[0].fix).toContain(`curl -s -r 0-99 '${NM}.idx'`);
+    // A format failure stays cached: the idx is read once.
+    expect(await b.search('ga')).toEqual([]);expect(got('names.tsv.bgz.idx')).toHaveLength(1);
+  });
+  it('a 503 on the idx is tried again, and a later outage is reported again',async()=>{
+    const r=serve([...noisy('gx',20000,2),...noisy('zz',20000,3)]);expect(r.blocks).toBeGreaterThan(12);
+    const f=globalThis.fetch;let idxDown=true,dataDown=false,idxTries=0;
+    vi.stubGlobal('fetch',(u:string,i?:RequestInit)=>(u.includes('names.tsv.bgz.idx')&&idxTries++,idxDown&&u.includes('names.tsv.bgz.idx')||dataDown&&/names\.tsv\.bgz(\?|$)/.test(u))?Promise.resolve(new Response('',{status:503})):f(u,i));
+    const {b,errors,input,note}=await mk();
+    expect(await b.search('gx',5)).toEqual([]);await until(()=>errors.length);expect(errors[0]).toMatchObject({code:'http',trackId:'names'});
+    // The suggestion list says the search is down, with no '0 names found'.
+    input.focus();input.value='gx';input.dispatchEvent(new Event('input',{bubbles:true}));await until(()=>note()==='Name search unavailable');
+    // The host is back: the next search reads the idx again and works.
+    idxDown=false;expect((await b.search('gx',5)).length).toBe(5);expect(idxTries).toBeGreaterThan(1);expect(got('names.tsv.bgz.idx')).toHaveLength(1);expect(errors).toHaveLength(1);
+    // A second outage after the success is reported again.
+    dataDown=true;expect(await b.search('zz',5)).toEqual([]);await until(()=>errors.length===2);expect(errors[1]).toMatchObject({code:'http',trackId:'names'});
   });
   it('reports a names file the host does not have',async()=>{
     const {b,errors}=await mk();expect(await b.search('ga')).toEqual([]);expect(await b.search('ga')).toEqual([]);await until(()=>errors.length);

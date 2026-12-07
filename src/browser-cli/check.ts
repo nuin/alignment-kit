@@ -9,7 +9,7 @@ import {idxUrl} from '../browser/names';
 import type {BrowserConfig,Format,TrackConfig} from '../browser/types';
 import type {Io} from './main';
 import {CliError,HELP_OPT,M,fmt,helpText} from './msg';
-import {MSG,type Msg} from '../browser/msg';
+import {badKey,type Msg} from '../browser/msg';
 /** @public */
 export type CheckName='ranges'|'origin'|'expose'|'encoding'|'format'|'preflight'|'index';
 /** @public */
@@ -149,7 +149,7 @@ function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[];bad:Msg[]}{
   const a=c.assembly,sq=a?.sequence,sc=typeof sq==='object'&&sq&&!(typeof File!=='undefined'&&sq instanceof File)?sq as TrackConfig:undefined;
   if(typeof sq==='string')trk({url:sq},'fasta');else if(sc)trk(sc,'fasta');
   add(a?.chromSizes,{kind:'plain'});add(typeof a?.aliases==='string'?a.aliases:undefined,{kind:'plain'});
-  const n=c.names,nb=n===undefined?undefined:namesBad(n);if(nb)badk.push(MSG.badKey(...nb));else if(typeof n==='string')add(n,{kind:'names'});else if(n&&typeof n==='object'&&!(typeof File!=='undefined'&&n instanceof File))add(n.url,{kind:'names'},n.index);
+  const n=c.names,nb=n===undefined?undefined:namesBad(n);if(nb)badk.push(badKey(...nb));else if(typeof n==='string')add(n,{kind:'names'});else if(n&&typeof n==='object'&&!(typeof File!=='undefined'&&n instanceof File))add(n.url,{kind:'names'},n.index);
   for(const x of c.tracks??[])trk(typeof x==='string'?{url:x}:x);
   return {t,rel,bad:badk};
 }

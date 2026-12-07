@@ -105,7 +105,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{fiel
   const note=h('span','gb:absolute gb:left-0 gb:top-full gb:mt-1 gb:z-10 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-danger gb:whitespace-nowrap',{id,'aria-live':'polite',hidden:true});
   const field=h('div','gb:relative gb:min-w-0 gb:w-[316px] gb:@max-narrow:w-auto gb:@max-narrow:flex-1',undefined,
     h('label','ak-field gb:w-full',undefined,h('span','gb:text-muted',undefined,icon('search',14)),input,chip,h('span','gb:@max-mid:hidden',undefined,kbd('/'))),note);
-  let bad=false,cur='';
+  const UNAVAIL='Name search unavailable';let bad=false,cur='';
   // One counter for the name searches and the lookups of Enter: typing, Enter and a pick each pass what was pending.
   let gen=0,list:HTMLElement|undefined,rows:NameRow[]=[],asked='',act=-1,timer:ReturnType<typeof setTimeout>|undefined;
   const lid=`ak-names-${uid}`,COMBO={role:'combobox','aria-autocomplete':'list','aria-controls':lid,'aria-expanded':'false'};
@@ -123,6 +123,11 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{fiel
     if(n!==gen)return;input.removeAttribute('aria-busy');
     if(x===true){shut();invalid();input.blur();input.value=cur;}else if(!(stay&&x===false&&open()&&asked===t)){shut();invalid(t,x||undefined);}
   };
+  // Enter inside the 150 ms wait finds no list yet: the name list of the same text is asked once before the error shows.
+  const retry=(n:number,t:string)=>{
+    if(n!==gen)return;const p=t.length>=2?hk.suggest?.(t):undefined;if(!p){settle(n,t,false);return;}
+    void p.then(hs=>{if(n!==gen)return;if(hs.length){input.removeAttribute('aria-busy');shut();show(t,hs);}else settle(n,t,false);},()=>settle(n,t,UNAVAIL));
+  };
   const choose=(i:number)=>{
     const r=rows[i];if(!r||r.missing||!hk.pick)return;
     const n=++gen;clearTimeout(timer);input.setAttribute('aria-busy','true');void hk.pick(r).then(x=>settle(n,r.name,x),()=>settle(n,r.name,false));
@@ -134,7 +139,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{fiel
         ...(r.missing?[h('span','gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,`${r.contig} is not in this assembly`)]:[h('span','gb:font-mono gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,formatLocus(r)),h('span','gb:text-xs gb:text-muted gb:truncate gb:max-w-[250px] gb:@max-narrow:hidden',undefined,r.label)]));
       o.addEventListener('click',()=>choose(i));return o;
     }));
-    list!.hidden=!rows.length;input.setAttribute('aria-expanded',String(rows.length>0));mark(-1);say(`${rows.length} names found`,true);
+    list!.hidden=!rows.length;input.setAttribute('aria-expanded',String(rows.length>0));mark(-1);say(`${rows.length} ${rows.length===1?'name':'names'} found`,true);
   };
   const names=()=>{
     const on=!!(hk.suggest&&hk.pick);if(on===!!list)return;
@@ -157,14 +162,14 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{fiel
       if(e.key==='Enter'&&act>=0){choose(act);return;}
     }
     if(e.key!=='Enter')return;clearTimeout(timer);const t=input.value.trim(),n=++gen,r=hk.go(t,()=>n===gen);
-    if(typeof r==='object'){input.setAttribute('aria-busy','true');void r.then(x=>settle(n,t,x,true),()=>settle(n,t,false,true));}else settle(n,t,r,true);
+    if(typeof r==='object'){input.setAttribute('aria-busy','true');void r.then(x=>x===false&&!(open()&&asked===t)?retry(n,t):settle(n,t,x,true),()=>settle(n,t,false,true));}else settle(n,t,r,true);
   });
   input.addEventListener('input',()=>{
     gen++;input.removeAttribute('aria-busy');invalid();clearTimeout(timer);if(!list)return;
     mark(-1);const q=input.value.trim(),n=gen;if(q.length<2){shut();return;}
     timer=setTimeout(()=>{
       const p=hk.suggest?.(q);if(!p){shut();return;}
-      void p.then(hs=>{if(n===gen&&list&&document.activeElement===input)show(q,hs);},()=>{if(n===gen)shut();});
+      void p.then(hs=>{if(n===gen&&list&&document.activeElement===input)show(q,hs);},()=>{if(n===gen){shut();say(UNAVAIL);}});
     },150);
   });
   input.addEventListener('blur',()=>shut());

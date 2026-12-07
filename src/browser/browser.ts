@@ -16,7 +16,7 @@ import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,parseLocus} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
 import {trackMenu} from './menu';
-import {err,MSG} from './msg';
+import {err,namesUnavailable} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack} from './painter';
 import {filesOf,isFiles,selector,type LocalFile} from './selector';
@@ -66,7 +66,7 @@ export class GenomeBrowser{
     const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-size':this.large?'large':'compact','data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine',tabindex:-1});
     this.panels=new Panels(root);
     // The name list of the locus field: the hooks exist while a name index does. A locus is not searched; a loaded name is.
-    const has=()=>!!this.nsrc,sg=(q:string)=>parseLocus(q,this.asm)?undefined:this.found(q,10).then(a=>a.map(x=>({...x.hit,label:this.tracks.find(t=>t.id===x.hit.track)?.name??x.file}))),pk=(x:NameHit)=>this.goToHit(x).then(l=>!!l);
+    const has=()=>!!this.nsrc,sg=(q:string)=>parseLocus(q,this.asm)?undefined:this.found(q,10).then(a=>{if(this.ndown)throw new Error('Name search unavailable');return a.map(x=>({...x.hit,label:this.tracks.find(t=>t.id===x.hit.track)?.name??x.file}));}),pk=(x:NameHit)=>this.goToHit(x).then(l=>!!l);
     this.tb=toolbar(this.panels,{get suggest(){return has()?sg:undefined;},get pick(){return has()?pk:undefined;},go:(t,live)=>{
       const l=parseLocus(t,this.asm,q=>this.named(q));if(l)this.setView(fromLocus(l));
       // A locus or a loaded name answers at once; only a name index lookup waits.
@@ -469,10 +469,10 @@ export class GenomeBrowser{
   private async found(query:string,limit:number):Promise<{hit:NameHit;file:string}[]>{
     const s=this.nsrc;if(this.dead||!s||!query.trim())return [];
     let ls;
-    try{ls=await this.worker.names(query,limit);if(s===this.nsrc)this.ndown=false;}
+    try{ls=await this.worker.names(query,limit);if(s===this.nsrc)this.ndown=this.nsaid=false;}
     catch(e){
       if(isAbort(e)||this.dead||s!==this.nsrc)return [];this.ndown=true;
-      if(!this.nsaid){this.nsaid=true;const x=e instanceof BrowserTrackError?e:err('format',MSG.namesUnavailable(s.name,(e as Error)?.message||String(e)));x.trackId??='names';this.emit('error',x);}
+      if(!this.nsaid){this.nsaid=true;const x=e instanceof BrowserTrackError?e:err('format',namesUnavailable(s.name,(e as Error)?.message||String(e)));x.trackId??='names';this.emit('error',x);}
       return [];
     }
     // Column 7 is relative to the names file: it names a track by that track's URL without its query, or a local track by its file name.

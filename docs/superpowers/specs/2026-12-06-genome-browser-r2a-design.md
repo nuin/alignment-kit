@@ -206,7 +206,7 @@ Locus box typeahead (UI spec additions):
 - Up to 10 rows: name, type, `contig:start-end` and the track name (or the file name when no track matches). A `missing` hit shows `<contig> is not in this assembly` and has `aria-disabled=true`. All text is set with `textContent`.
 - ArrowDown and ArrowUp move the active row. Enter picks the active row, or, with none active, runs `goTo`. If `goTo` finds no exact hit while the list has rows, the list stays open; with no rows, the existing `No contig or feature named <text>` error shows. Escape and Tab close the list; Escape stops there and does not reach the panel Escape order (`browser.ts:108`). A click picks a row.
 - The toolbar's `go` hook becomes async. While it runs, the input keeps its text and has `aria-busy=true`. Typing or a second Enter drops the pending result through the same generation counter as the search. On success the field blurs and shows the new locus, as today; on failure the error line shows.
-- The existing `aria-live` line under the field announces `<n> names found`.
+- The existing `aria-live` line under the field announces `<n> names found` (`1 name found` for one) and `Name search unavailable` while the name index cannot be read. Enter inside the 150 ms wait asks the list once before the error shows.
 - Picking a hit sets the view to the feature extent, the same rule as loaded names today, and shows its track if hidden.
 
 ### `genome-browser check`

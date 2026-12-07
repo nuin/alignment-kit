@@ -3,7 +3,7 @@ import {describe,expect,it} from 'vitest';
 import {run} from '../src/browser-cli/main';
 import {HELP_OPT,M,helpText} from '../src/browser-cli/msg';
 import {OPTS} from '../src/browser-cli/prep';
-import {MSG} from '../src/browser/msg';
+import {MSG} from '../src/browser/msgs';
 import {parseIdx} from '../src/browser/names';
 const io=()=>{const o:string[]=[],e:string[]=[];return {o,e,io:{out:(s:string)=>{o.push(s);},err:(s:string)=>{e.push(s);},cwd:'/'}};};
 const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|python3|Access-Control-|\{|LC_ALL=C|"\w+": |\()/,BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
@@ -77,6 +77,10 @@ describe('cli help',()=>{
   it('sameOut names a rename command and dropped a grep',()=>{
     expect(M.sameOut('out/a.gz','a/a.gff3','b/a.gff3').fix).toContain('mv b/a.gff3 b/a2.gff3');
     expect(M.dropped('a.bed','track lines',1).fix).toContain("grep -c '^track' a.bed");
+  });
+  it('idxHtml names the file and checks the host',()=>{
+    const m=MSG.idxHtml('names.tsv.bgz.idx','https://h.test/names.tsv.bgz.idx?sig=a');shape(m);expect(m.what).toContain('names.tsv.bgz.idx');expect(m.cause).toContain('HTML page');expect(m.fix).toContain('Upload names.tsv.bgz.idx next to names.tsv.bgz,');expect(m.fix).toContain("curl -s -r 0-99 'https://h.test/names.tsv.bgz.idx?sig=a'");
+    expect(MSG.badIdx(2,'why','a.idx').what).toBe('a.idx line 2');
   });
   it('MSG.badIdx carries the index text and the format code',()=>{
     expect(MSG.badIdx(3,'why')).toEqual({what:'name index line 3',cause:'why',fix:'Create the index again with prep, then upload both names files:\ngenome-browser prep -o out <file>'});

@@ -100,7 +100,7 @@ describe('locus field typeahead',()=>{
     go.mockReturnValueOnce(Promise.resolve('Name search unavailable'));key(input,'Enter');await tick(0);expect(shown()).toBe(false);expect(input.getAttribute('aria-invalid')).toBe('true');
   });
   it('rows of an older text neither stay open nor keep their active row',async()=>{
-    const {input,go,pick,find,shown,note}=bar({go:()=>Promise.resolve(false)});await find('ge');key(input,'ArrowDown');
+    const {input,go,pick,find,shown,note,suggest}=bar({go:()=>Promise.resolve(false)});await find('ge');key(input,'ArrowDown');suggest.mockReturnValue(undefined);
     // New text clears the active row, so Enter inside the wait goes to the text.
     type(input,'chr1:5-10');expect(input.hasAttribute('aria-activedescendant')).toBe(false);key(input,'Enter');expect(pick).not.toHaveBeenCalled();expect(go).toHaveBeenCalledTimes(1);expect(go.mock.calls[0][0]).toBe('chr1:5-10');
     // The rows answered `ge`, so they close and the error line names the new text.
@@ -154,11 +154,29 @@ describe('locus field typeahead',()=>{
     const act=input.getAttribute('aria-activedescendant');key(input,'ArrowDown',{isComposing:true});expect(input.getAttribute('aria-activedescendant')).toBe(act);key(input,'Escape',{isComposing:true});expect(shown()).toBe(true);
     const off=bar({names:false});off.input.value='chr1:5-10';key(off.input,'Enter',{isComposing:true});expect(off.go).not.toHaveBeenCalled();key(off.input,'Enter');expect(off.go).toHaveBeenCalledTimes(1);
   });
+  it('Enter inside the 150 ms wait asks the name list once before the error shows',async()=>{
+    const {input,go,suggest,opts,note,shown}=bar({go:()=>Promise.resolve(false)});input.focus();type(input,'gen');key(input,'Enter');
+    await tick(0);expect(suggest).toHaveBeenCalledTimes(1);expect(shown()).toBe(true);expect(opts()).toHaveLength(4);expect(input.hasAttribute('aria-invalid')).toBe(false);expect(input.hasAttribute('aria-busy')).toBe(false);expect(note().textContent).toBe('4 names found');expect(go).toHaveBeenCalledTimes(1);
+    // The 150 ms timer was cancelled by Enter.
+    await tick();expect(suggest).toHaveBeenCalledTimes(1);
+    // With no rows the error shows.
+    rows=[];const b=bar({go:()=>Promise.resolve(false)});b.input.focus();type(b.input,'gez');key(b.input,'Enter');await tick(0);
+    expect(b.shown()).toBe(false);expect(b.input.getAttribute('aria-invalid')).toBe('true');expect(b.note().textContent).toBe('No contig or feature named gez');
+    // One character and a locus are not searched.
+    const c=bar({go:()=>Promise.resolve(false)});c.input.focus();type(c.input,'g');key(c.input,'Enter');await tick(0);expect(c.suggest).not.toHaveBeenCalled();expect(c.note().textContent).toBe('No contig or feature named g');
+  });
+  it('a failed name search says so, in the list and after Enter',async()=>{
+    const {input,suggest,note,shown,find}=bar({go:()=>Promise.resolve(false)});suggest.mockImplementation(()=>Promise.reject(new Error('down')));
+    await find('gen');expect(shown()).toBe(false);expect(note().textContent).toBe('Name search unavailable');expect(note().hasAttribute('data-sr')).toBe(false);
+    type(input,'gene');expect(note().textContent).toBe('');
+    key(input,'Enter');await tick(0);expect(input.getAttribute('aria-invalid')).toBe('true');expect(note().textContent).toBe('Name search unavailable');
+  });
   it('announces "<n> names found" in the live line',async()=>{
     const {input,find,note}=bar();expect(note().getAttribute('aria-live')).toBe('polite');expect(note().hidden).toBe(false);expect(note().hasAttribute('data-sr')).toBe(true);await find('ge');
     // The count is rendered for assistive technology and clipped from view.
     expect(note().textContent).toBe('4 names found');expect(note().hidden).toBe(false);expect(note().hasAttribute('data-sr')).toBe(true);
     rows=[];await find('gez');expect(note().textContent).toBe('0 names found');
+    rows=[row('GENE1')];await find('gen');expect(note().textContent).toBe('1 name found');
     rows=Array.from({length:30},(_,i)=>row('G'+i));await find('ge');expect(note().textContent).toBe('10 names found');
     // Empty, the line stays rendered and clipped, so the next count is a change to a live region in the tree.
     key(input,'Escape');expect(note().textContent).toBe('');expect(note().hidden).toBe(false);expect(note().hasAttribute('data-sr')).toBe(true);

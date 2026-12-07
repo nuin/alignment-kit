@@ -1,7 +1,7 @@
 import {abortError,BrowserTrackError,fileName,isAbort} from '../formats/errors';
 import {open,type Input,type OpenOptions,type Reader} from '../formats/source';
 import {inflate,isGzip} from '../genome/bgzf';
-import {err,MSG} from './msg';
+import {badIdx,err,idxHtml,namesUnavailable} from './msg';
 /** Where the gene-name index comes from: a URL, or an object with a URL or File and an optional index. The index of a URL defaults to that URL with `.idx` after its path. `local` is the file name of a names file of a session file, which the page must open again. */
 export type NamesConfig=string|{url?:string;file?:File;index?:string|File;local?:string};
 export const NAMES={HEAD:'#gb-names',VERSION:1,BLOCK:65280,IDX_BYTES:16777216,IDX_LINES:1e6,IDX_LINE:1000,NAME:200,BLOCKS:4,LIMIT:100};
@@ -27,9 +27,10 @@ export function parseLine(l:string):NameLine|undefined{
   return {key:f[0],name:f[1],contig:f[2],start,end,type:f[5],file:f[6]};
 }
 export const formatLine=(n:Omit<NameLine,'key'>):string=>`${fold(n.name)}\t${n.name}\t${n.contig}\t${n.start}\t${n.end}\t${n.type}\t${n.file}`;
-const te=new TextEncoder(),bad=(n:number,cause:string):BrowserTrackError=>err('format',MSG.badIdx(n,cause),'names');
-/** Reads the text of `names.tsv.bgz.idx`; throws a `format` error that names the line. */
-export function parseIdx(text:string):NameIdx{
+const te=new TextEncoder(),bad0=(n:number,cause:string,f?:string):BrowserTrackError=>err('format',badIdx(n,cause,f),'names');
+/** Reads the text of `names.tsv.bgz.idx`; throws a `format` error that names the line, and the file when `file` is given. */
+export function parseIdx(text:string,file?:string):NameIdx{
+  const bad=(n:number,cause:string)=>bad0(n,cause,file);
   const ls=text.split('\n');if(ls[ls.length-1]==='')ls.pop();for(let i=0;i<ls.length;i++)if(ls[i].endsWith('\r'))ls[i]=ls[i].slice(0,-1);
   if(ls.length>NAMES.IDX_LINES+1)throw bad(NAMES.IDX_LINES+2,`the index has more than ${NAMES.IDX_LINES.toLocaleString('en-US')} lines`);
   const h=ls[0]?.split('\t');
@@ -59,14 +60,22 @@ export function startBlock(idx:NameIdx,k:string):number{
 export const idxUrl=(u:string):string=>{const i=u.search(/[?#]/);return i<0?`${u}.idx`:`${u.slice(0,i)}.idx${u.slice(i)}`;};
 const td=new TextDecoder(),ISIZE=65536;
 /**
- * Reads `names.tsv.bgz` through its `.idx`. The `.idx` loads on the first search and is kept, and so is its failure. Each failure is a `BrowserTrackError` with `trackId` `names`.
+ * Reads `names.tsv.bgz` through its `.idx`. The `.idx` loads on the first search and is kept; a `format` failure is kept too, and any other failure (http, cors, redirect, no-range, abort) is tried again on the next search. Each failure is a `BrowserTrackError` with `trackId` `names`.
  */
 export class NameIndex{
-  private d:Reader;private x:Reader;private idx?:Promise<NameIdx>;private file:string;
-  constructor(data:Input,index:Input,o?:OpenOptions){this.d=open(data,o);this.x=open(index,o);this.file=fileName(data);}
-  private bad(cause:string):BrowserTrackError{return err('format',MSG.namesUnavailable(this.file,cause),'names');}
+  private d:Reader;private x:Reader;private idx?:Promise<NameIdx>;private file:string;private ifile:string;private iurl:string;
+  constructor(data:Input,index:Input,o?:OpenOptions){this.d=open(data,o);this.x=open(index,o);this.file=fileName(data);this.ifile=fileName(index);this.iurl=typeof index==='string'||index instanceof URL?String(index):this.ifile;}
+  private bad(cause:string):BrowserTrackError{return err('format',namesUnavailable(this.file,cause),'names');}
   private load():Promise<NameIdx>{
-    return this.idx??=(async()=>{const b=await this.x.read(0,NAMES.IDX_BYTES+1);if(b.length>NAMES.IDX_BYTES)throw this.bad('its .idx file is larger than 16 MiB');return parseIdx(td.decode(b));})();
+    if(this.idx)return this.idx;
+    const p=this.idx=(async()=>{
+      const b=await this.x.read(0,NAMES.IDX_BYTES+1);if(b.length>NAMES.IDX_BYTES)throw this.bad('its .idx file is larger than 16 MiB');
+      if(b[0]===60)throw err('format',idxHtml(this.ifile,this.iurl),'names');
+      return parseIdx(td.decode(b),this.ifile);
+    })();
+    // Only a file that is wrong stays wrong; a host that was down gets another try.
+    p.catch(e=>{if(!(e instanceof BrowserTrackError&&e.code==='format')&&this.idx===p)this.idx=undefined;});
+    return p;
   }
   /** Lines whose key starts with `q`, trimmed and folded: equal keys first, then the rest in file order, at most `limit` (1 to 100). Reads the block before the first key at or above `q` and each next block whose first key starts with `q`, at most 4, adjacent blocks as one range. */
   async search(q:string,limit:number,signal?:AbortSignal):Promise<NameLine[]>{
@@ -76,7 +85,7 @@ export class NameIndex{
       const a=startBlock({blocks,names:0},k);let z=a+1;
       if(!blocks.length||cmpKey(blocks[a].key,k)>0&&!blocks[a].key.startsWith(k))return out;
       while(z<blocks.length&&z-a<NAMES.BLOCKS&&blocks[z].key.startsWith(k))z++;
-      for(let i=a;i<z;i++)if(blocks[i].size>ISIZE)throw err('format',MSG.badIdx(i+2,`block size ${blocks[i].size} is above ${ISIZE}`),'names');
+      for(let i=a;i<z;i++)if(blocks[i].size>ISIZE)throw err('format',badIdx(i+2,`block size ${blocks[i].size} is above ${ISIZE}`,this.ifile),'names');
       for(let i=a,j:number;i<z;i=j){
         for(j=i+1;j<z&&blocks[j].off===blocks[j-1].off+blocks[j-1].size;j++);
         const o=blocks[i].off,b=await this.d.read(o,blocks[j-1].off+blocks[j-1].size,signal);

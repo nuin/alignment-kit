@@ -1,0 +1,3 @@
+import {badIdx,badKey,idxHtml,namesAlone,namesUnavailable,type Msg} from './msg';
+/** Every browser-side message of release 2a, for the audit; the worker does not import this file. */
+export const MSG:Record<string,(...a:any[])=>Msg>={badIdx,idxHtml,namesUnavailable,namesAlone,badKey};

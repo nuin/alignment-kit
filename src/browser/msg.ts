@@ -1,4 +1,4 @@
-import {BrowserTrackError,type ErrorCode} from '../formats/errors';
+import {BrowserTrackError,shq,type ErrorCode} from '../formats/errors';
 /** A message: what happened, why, and the fix with the instruction on line 1 and the command, config line or header line after it. */
 export interface Msg{what:string;cause:string;fix:string}
 export const line=(m:Msg):string=>`${m.what}: ${m.cause}`;
@@ -9,10 +9,9 @@ const show=(v:unknown):string=>{
   const n=(v as {name?:unknown}).name;if(typeof Blob!=='undefined'&&v instanceof Blob)return typeof n==='string'?`file ${n}`:'a Blob';
   let t:string;try{t=JSON.stringify(v)??String(v);}catch{t=String(v);}return t.length>60?t.slice(0,60)+'...':t;
 };
-/** Browser-side messages of release 2a; each task adds its entries. */
-export const MSG:Record<string,(...a:any[])=>Msg>={
-  badIdx:(n:number,cause:string)=>({what:`name index line ${n}`,cause,fix:'Create the index again with prep, then upload both names files:\ngenome-browser prep -o out <file>'}),
-  namesUnavailable:(file:string,cause:string)=>({what:`Name search unavailable for ${file}`,cause,fix:'Create both names files again with prep, then upload them together:\ngenome-browser prep -o out <file>'}),
-  namesAlone:(file:string)=>({what:file,cause:'a name index is not a track',fix:`Set it as names in the config, or drop it together with its other file (names.tsv.bgz and names.tsv.bgz.idx):\nnames: '${file.replace(/\.idx$/i,'')}'`}),
-  badKey:(path:string,value:unknown,accepted:string,example:string)=>({what:path,cause:`${show(value)} is not ${accepted}`,fix:`Set ${path.replace(/[.[].*$/,'')} like this:\n${example}`})
-};
+// Each message is its own export, so a bundle keeps only the ones it imports; `MSG` in msgs.ts lists them for the audit.
+export const badIdx=(n:number,cause:string,file?:string):Msg=>({what:`${file??'name index'} line ${n}`,cause,fix:'Create the index again with prep, then upload both names files:\ngenome-browser prep -o out <file>'});
+export const idxHtml=(file:string,url:string):Msg=>({what:`Name index ${file}`,cause:`the host answered with an HTML page, so ${file} is probably missing`,fix:`Upload ${file} next to ${file.replace(/\.idx$/i,'')}, then check what the host sends:\ncurl -s -r 0-99 ${shq(url)}`});
+export const namesUnavailable=(file:string,cause:string):Msg=>({what:`Name search unavailable for ${file}`,cause,fix:'Create both names files again with prep, then upload them together:\ngenome-browser prep -o out <file>'});
+export const namesAlone=(file:string):Msg=>({what:file,cause:'a name index is not a track',fix:`Set it as names in the config, or drop it together with its other file (names.tsv.bgz and names.tsv.bgz.idx):\nnames: '${file.replace(/\.idx$/i,'')}'`});
+export const badKey=(path:string,value:unknown,accepted:string,example:string):Msg=>({what:path,cause:`${show(value)} is not ${accepted}`,fix:`Set ${path.replace(/[.[].*$/,'')} like this:\n${example}`});
