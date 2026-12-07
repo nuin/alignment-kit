@@ -1,4 +1,4 @@
-import {formatOf,indexCandidates,leaf,pairFiles} from './config';
+import {formatOf,indexCandidates,leaf,pairFiles,pairNames} from './config';
 import {h,icon} from './dom';
 import type {TrackConfig} from './types';
 /** A row of the track list. `kind` is the format and the index type: `BAM, BAI`, `VCF, tabix`, `BigWig`. */
@@ -18,9 +18,10 @@ export function filesOf(dt:DT|null|undefined):File[]{
   return [...dt.items??[]].flatMap(i=>{const x=i.kind==='file'?i.getAsFile():null;return x?[x]:[];});
 }
 export const isFiles=(dt:DT|null|undefined)=>!!dt&&[...dt.types??[]].includes('Files');
-/** `a.bam with a.bam.bai` for each track a drop would add, the first 3 of them. */
+/** `a.bam with a.bam.bai` for each track a drop would add, the first 3 of them, then the name index when its 2 files are in the drop. */
 const pairs=(fs:File[]):[HTMLElement[],number]=>{
-  const t=pairFiles(fs);return [t.slice(0,3).map(c=>{const f=c.file!,x=[c.index,c.gzi].filter((y):y is File=>y instanceof Blob);return h('p','gb:text-xs',undefined,h('code','',undefined,f.name),...x.flatMap(y=>[' with ',h('code','',undefined,y.name)]));}),t.length];
+  const p=pairNames(fs),t=pairFiles(p.rest),nm=p.names?[h('p','gb:text-xs',undefined,h('code','',undefined,p.names.file.name),' with ',h('code','',undefined,p.names.index.name),' as the name index')]:[];
+  return [[...t.slice(0,3).map(c=>{const f=c.file!,x=[c.index,c.gzi].filter((y):y is File=>y instanceof Blob);return h('p','gb:text-xs',undefined,h('code','',undefined,f.name),...x.flatMap(y=>[' with ',h('code','',undefined,y.name)]));}),...nm],t.length];
 };
 /** The track selector of UI spec section 4: the list with a check per track, the tracks of a restored session that wait for a local file, a field for a URL, and a drop zone for files. `refresh` shows the hooks' state again. */
 export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{

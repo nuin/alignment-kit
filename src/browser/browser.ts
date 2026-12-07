@@ -2,7 +2,7 @@ import {prepareCanvas} from '../canvas';
 import {BrowserTrackError,fileName,FIX,isAbort,startsWith} from '../formats/errors';
 import {Assembly,sequenceTrack} from './assembly';
 import {LIGHT,readColors,type Colors} from './colors';
-import {fileOf,pairFiles,resolveTrack,resolveTracks} from './config';
+import {checkConfig,fileOf,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
 import type {FeatureData,TrackData} from './data/types';
 import type {Feature} from '../formats/gff';
 import {frame,h,num} from './dom';
@@ -16,12 +16,14 @@ import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,parseLocus} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
 import {trackMenu} from './menu';
+import {err,MSG} from './msg';
+import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack} from './painter';
 import {filesOf,isFiles,selector,type LocalFile} from './selector';
-import {applyState,cleanState,localOf,portable,readHash,STATE_KEYS,writeHash} from './session';
+import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
 import {ITEMS,TrackView} from './track-view';
-import type {BrowserConfig,BrowserState,Locus,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
+import type {BrowserConfig,BrowserState,Locus,NameHit,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
 import {BrowserWorker} from './worker-client';
 /** `locus` fires on every view change. `state` fires at once when a track changes, 150 ms after the last of a run of view changes, and once per `setState`. */
 export interface BrowserEvents{locus:Locus;select:{trackId:string;item:Record<string,unknown>};error:BrowserTrackError;state:BrowserState}
@@ -40,7 +42,7 @@ type OnProgress=(read:number,total:number)=>void;
 /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
 interface Opening{p:Promise<TrackInfo>;at?:[number,number];on?:OnProgress}
 /** What `createBrowser` loads before the view exists. */
-interface Boot{worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
+interface Boot{worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
 type Fn=(v:never)=>void;
 /** A linear genome browser in one element. Make it with `createBrowser`. */
 export class GenomeBrowser{
@@ -51,17 +53,23 @@ export class GenomeBrowser{
   private subs=new Map<string,Set<Fn>>();private early:BrowserTrackError[]|undefined=[];private queued=false;private dead=false;private off:(()=>void)[]=[];
   private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private asmSeq?:string;private sel?:{tv:TrackView;it:Item};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number};
   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
+  /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
+  private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private ndown=false;
   private depth=new WeakMap<TrackData,number>();private ptrs=new Map<number,number>();private drag?:{x:number;v:View};private pinch?:{d:number;at:number;v:View};
   /** @internal Use `createBrowser`. */
   constructor(private el:HTMLElement,private config:BrowserConfig,boot:Boot){
-    this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=this.asmSeq=boot.ref;this.locals=[...boot.locals];this.theme=config.theme??'auto';this.large=config.size==='large';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
+    this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=this.asmSeq=boot.ref;this.locals=[...boot.locals];this.nsrc=boot.names;this.ncfg=boot.ncfg;this.theme=config.theme??'auto';this.large=config.size==='large';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
     // The locus of a link or a state, else `config.locus`, else the whole first contig: a locus this assembly cannot place falls through.
-    const c0=this.asm.contigs[0],at=(t?:string)=>t?parseLocus(t,this.asm):undefined,first=at(boot.locus)??at(config.state?.locus)??at(config.locus)??{contig:c0.name,start:1,end:Math.max(1,c0.length)};
+    const c0=this.asm.contigs[0],at=(t?:string)=>t?parseLocus(t,this.asm):undefined,placed=at(boot.locus)??at(config.state?.locus)??at(config.locus),first=placed??{contig:c0.name,start:1,end:Math.max(1,c0.length)};
     this.view=fromLocus(first);
     // tabindex -1: Safari gives a pressed button no focus, so focus would fall to the body and Escape and the single keys would stop. A focusable root takes it instead.
     const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-size':this.large?'large':'compact','data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine',tabindex:-1});
     this.panels=new Panels(root);
-    this.tb=toolbar(this.panels,{go:t=>{const l=parseLocus(t,this.asm,q=>this.named(q));if(l)this.setView(fromLocus(l));return !!l;},zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
+    this.tb=toolbar(this.panels,{go:(t,live)=>{
+      const l=parseLocus(t,this.asm,q=>this.named(q));if(l)this.setView(fromLocus(l));
+      // A locus or a loaded name answers at once; only a name index lookup waits.
+      return l||!this.nsrc||!t.trim()?!!l:this.byName(t).then(x=>x&&live()?this.goToHit(x):undefined).then(x=>!!x||(this.ndown?'Name search unavailable':false));
+    },zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
     this.ft=footer();
     const name=h('span','gb:semibold gb:truncate'),len=h('span','gb:text-xs gb:text-muted gb:truncate');
     this.head=h('canvas','gb:absolute gb:left-0 gb:top-0 gb:pointer-events-none',{'aria-hidden':'true'}) as HTMLCanvasElement;
@@ -77,6 +85,9 @@ export class GenomeBrowser{
     el.append(root);this.colors=readColors(root);this.wire();
     for(const x of boot.tracks){const tv=this.place(x.t,x.input);if(tv.t&&(tv.shown||x.open))void this.open(tv,x.open);}
     this.view=clampView(this.view,this.length(),this.width());this.chrome();this.refresh();
+    for(const e of boot.errors)this.emit('error',e);
+    // `config.locus` as a name from the index: it applies when no link, state or locus placed the view and the view has not moved since.
+    if(!placed&&config.locus&&this.nsrc){const v0=this.view;void this.byName(config.locus).then(x=>{if(x&&this.view===v0)void this.goToHit(x);});}
     // Errors from before the caller could subscribe are emitted once it can.
     setTimeout(()=>{const q=this.early!;this.early=undefined;for(const e of q)this.emit('error',e);},0);
   }
@@ -303,8 +314,14 @@ export class GenomeBrowser{
   }
   /** Lets go of a track's selection and its detail panel. */
   private drop(tv:TrackView):void{if(this.sel?.tv===tv){this.sel=undefined;this.sr.textContent='';this.panels.close('detail');}}
-  private async addFiles(fs:File[]):Promise<void>{await Promise.all(pairFiles(fs).map(c=>this.addTrack(c)));}
+  /** Makes `n` the name index, or clears it. The row of a local names file that waited goes. */
+  private setNames(n?:NamesConfig):void{
+    const r=resolveNames(n);this.ncfg=r.names||r.local?n:undefined;this.nsrc=r.names;this.nsaid=this.ndown=false;this.worker.nameIndex(r.names&&{data:r.names.data,index:r.names.index});
+    if(r.names)this.locals=this.locals.filter(x=>x.id!=='names');this.picker?.refresh();
+  }
+  private async addFiles(fs:File[]):Promise<void>{const p=pairNames(fs);if(p.names)this.setNames(p.names);await Promise.all(pairFiles(p.rest).map(c=>this.addTrack(c)));}
   private reopen(id:string,fs:File[]):void{
+    if(id==='names'){const p=pairNames(fs).names;if(p)this.setNames(p);return;}
     const l=this.locals.find(x=>x.id===id),c=pairFiles(fs)[0];if(!l||!c)return;
     this.locals=this.locals.filter(x=>x!==l);this.taken.delete(id);void this.addTrack({...l.config,...c,id:l.id,name:l.name});
   }
@@ -437,6 +454,40 @@ export class GenomeBrowser{
     if(!x)throw new Error(`No contig or feature named ${typeof l==='string'?l:l.contig}`);
     this.setView(fromLocus(x));
   }
+  /** The first hit of the name index whose name equals `text` in any ASCII case and whose contig the assembly has. */
+  private async byName(text:string):Promise<NameHit|undefined>{const k=fold(text.trim());return k?(await this.search(k,NAMES.LIMIT)).find(x=>fold(x.name)===k&&!x.missing):undefined;}
+  /**
+   * Names from the name index (`names` in the config) that start with `query`, in any ASCII case: equal names first, then the rest in the order of the index, at most `limit` (default 10, at most 100). It finds features of tracks that are hidden or not loaded.
+   *
+   * Resolves `[]` without a name index and when the index cannot be read; that error is emitted once through `on('error')` with `trackId` `names`.
+   */
+  async search(query:string,limit=10):Promise<NameHit[]>{
+    const s=this.nsrc;if(this.dead||!s||!query.trim())return [];
+    let ls;
+    try{ls=await this.worker.names(query,limit);if(s===this.nsrc)this.ndown=false;}
+    catch(e){
+      if(isAbort(e)||this.dead||s!==this.nsrc)return [];this.ndown=true;
+      if(!this.nsaid){this.nsaid=true;const x=e instanceof BrowserTrackError?e:err('format',MSG.namesUnavailable(s.name,(e as Error)?.message||String(e)));x.trackId??='names';this.emit('error',x);}
+      return [];
+    }
+    // Column 7 is relative to the names file: it names a track by that track's URL without its query, or a local track by its file name.
+    const cut=(u:string)=>u.replace(/[?#].*$/,''),by=new Map<string,string>();
+    for(const tv of this.tracks){const d=tv.t?.data,k=typeof d==='string'?cut(d):d instanceof Blob?'\0'+(d as File).name:undefined;if(k!==undefined&&!by.has(k))by.set(k,tv.id);}
+    const trackOf=(f:string)=>{if(!s.url)return by.get('\0'+f);try{return by.get(cut(new URL(f,s.url).href));}catch{return undefined;}};
+    return ls.map(l=>{const c=this.asm.canonical(l.contig),t=trackOf(l.file);return {name:l.name,type:l.type,contig:c??l.contig,start:l.start,end:l.end,...(t!==undefined?{track:t}:{}),...(c===undefined?{missing:true as const}:{})};});
+  }
+  /** Moves the view to `text`: a locus, else the name or ID of a feature a shown track holds, else the first name of the name index that equals it in any ASCII case and lies on a contig of the assembly. Resolves with the locus, or `undefined` when nothing matches. `setLocus` does the first 2 without waiting. */
+  async goTo(text:string):Promise<Locus|undefined>{
+    if(this.dead)return undefined;const l=parseLocus(text,this.asm,q=>this.named(q));if(l){this.setView(fromLocus(l));return l;}
+    const h=await this.byName(text);return h&&this.goToHit(h);
+  }
+  /** Moves the view to the extent of a `search` hit, clamped to its contig, and shows its track when that is hidden. Resolves with the locus, or `undefined` for a `missing` hit and for a contig the assembly lacks. */
+  async goToHit(h:NameHit):Promise<Locus|undefined>{
+    const c=this.asm.contigs.find(x=>x.name===h.contig);if(this.dead||h.missing||!c)return undefined;
+    const top=c.length>0?c.length:Infinity,start=Math.max(1,Math.min(h.start,h.end,top)),l={contig:c.name,start,end:Math.max(start,Math.min(Math.max(h.start,h.end),top))};
+    const tv=h.track===undefined?undefined:this.tracks.find(t=>t.id===h.track);if(tv&&!tv.shown)this.toggle(tv,true);
+    this.setView(fromLocus(l));return l;
+  }
   /** The view as a 1-based inclusive locus in whole bases. */
   getLocus():Locus{return toLocus(this.view);}
   /** The locus and every track in order with its ID, visibility, height and display options. Hidden tracks are in; no URL or file name is. */
@@ -464,12 +515,12 @@ export class GenomeBrowser{
     }finally{this.hold=false;}
     this.state();
   }
-  /** The browser as a config that opens the same view again: the locus, the theme and every track in order with its URL, ID, visibility, height and options. A `File` track is `{local: name}` and waits for its file. The session holds URLs, so treat the file as you treat the links. It leaves out `fetchInit` and `allowOrigins`, which the page supplies again. */
+  /** The browser as a config that opens the same view again: the locus, the theme, the name index and every track in order with its URL, ID, visibility, height and options. A `File` track is `{local: name}` and waits for its file, and so is a names file. The session holds URLs, so treat the file as you treat the links. It leaves out `fetchInit` and `allowOrigins`, which the page supplies again. */
   exportSession():BrowserConfig{
     const c=this.config,a=c.assembly,on=(tv:TrackView)=>({id:tv.id,visible:tv.shown,height:tv.height}),sv=this.tracks.find(t=>t.id===this.asmSeq),s=a?.sequence;
     const seq=s===undefined||!sv?undefined:{...(typeof s==='string'?{url:s}:s instanceof Blob?{local:(s as File).name}:portable(s)),...on(sv)};
     const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...portable(tv.options),...on(tv),name:tv.name}));
-    return {...(a?{assembly:{...a,...(seq?{sequence:seq}:{})}}:{}),tracks,locus:formatLocus(toLocus(this.view)),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
+    return {...(a?{assembly:{...a,...(seq?{sequence:seq}:{})}}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:formatLocus(toLocus(this.view)),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
   }
   /** What an export draws: the view and the tracks that show, as they are now, at the current size. */
   private figure():Figure{
@@ -512,6 +563,10 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     // A link wins over `state`, which wins over `locus`. Tracks of a session file that hold only a file name wait for it.
     const state=(config.hash===true&&typeof location!=='undefined'?readHash(location.hash):undefined)??(config.state?cleanState(config.state):undefined),locals:LocalFile[]=[];
     const wait=(c:TrackConfig)=>{const l=localOf(c);taken.add(l.id);locals.push(l);};
+    // `names` is the ID of the name index in errors and in the list of local files, so no track takes it.
+    const errors=checkConfig(config),nm=resolveNames(config.names);
+    if(nm.names||nm.local!==undefined)taken.add('names');if(nm.local!==undefined)locals.push(localNames(nm.local));
+    if(nm.names)worker.nameIndex({data:nm.names.data,index:nm.names.index});
     let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
     const seq=s===undefined?undefined:sequenceTrack(s,taken);
     if(seq&&!(typeof s==='object'&&!(s instanceof Blob)&&s.name))seq.name='Sequence';
@@ -524,6 +579,6 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     const asm=await Assembly.load(config.assembly&&{...config.assembly,sequence:seq?config.assembly.sequence:undefined},tracks.flatMap(x=>x!==sx&&x.open?[lengths(x.open)]:[]),{policy,...(sx?{sequence:lengths(sx.open!)}:{})});
     if(!asm.contigs.length)throw new BrowserTrackError('contig','Neither the assembly nor a track lists contig lengths.','Give assembly.sequence or assembly.chromSizes, or add a track whose file lists contig lengths (BAM, BigWig, BigBed, 2bit, indexed FASTA).');
     worker.assembly({...(seq?{ref:seq.id}:{}),aliases:asm.aliases});
-    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
+    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
   }catch(e){worker.destroy();throw e;}
 }

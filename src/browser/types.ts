@@ -14,8 +14,12 @@ export interface BrowserState{v:1;locus:string;tracks:TrackState[]}
  *
  * `size` is the first value of the root's `data-size`, default `compact`; any other value than `large` gives `compact`. `large` sets 12 to 19 px text, 32 px controls, a 184 px label column and default track heights 1.25 times the compact ones. It is not part of `BrowserState` or the session.
  *
+ * `names` is the gene-name index that `genome-browser prep` writes: `search` and `goTo` read it, and `locus` may then be a name from it.
+ *
  * `hash: true` writes the state to the page address under the `gb` key and opens a link from it; without it the address is never read or written. Browsers on one page share that key, so give it to one of them.
  */
 export interface BrowserConfig{assembly?:AssemblyConfig;tracks?:TrackInput[];locus?:string;theme?:'auto'|'light'|'dark';size?:'compact'|'large';hash?:boolean;worker?:boolean|WorkerSource;fetchInit?:RequestInit;allowOrigins?:string[];state?:BrowserState;names?:NamesConfig}
 export interface ResolvedTrack{id:string;type:TrackType;format:Format;name:string;data:Input;index?:Input;gzi?:Input;indexTried:string[];options:TrackConfig}
 export type Locus={contig:string;start:number;end:number};
+/** A name from the name index. `contig` is the assembly's contig and `start` and `end` are 1-based inclusive. `track` is the ID of the track whose file holds the feature. `missing` marks a contig the assembly lacks; `contig` is then the file's name for it. */
+export interface NameHit{name:string;type:string;contig:string;start:number;end:number;track?:string;missing?:true}

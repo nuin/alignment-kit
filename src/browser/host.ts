@@ -21,6 +21,7 @@ import {summarize} from './data/signal';
 import type {AlignmentData,FeatureData,SignalData,TrackData,VariantData} from './data/types';
 import {variantArrays} from './data/variants';
 import {fileOf,isGzi,leaf} from './config';
+import {NameIndex,type NameLine} from './names';
 import type {ResolvedTrack,TrackConfig,TrackType} from './types';
 export {featureKey};
 /** A window to load, 0-based half-open and already padded. `contig` is the name the track's file uses. `center` is the position alignment rows sort at (the middle of the window when absent). The host works in whole bases: it floors `start` and `center` and ceils `end`. */
@@ -225,11 +226,13 @@ interface Slot{t:ResolvedTrack;key:string;sh:Shared;rows:Map<string,number>;cont
  *
  * A track whose `open` fails with code `too-large` rejects every later query with that error and reads nothing, until `open` runs for it again. A `too-large` error from a query rejects that query only.
  */
+/** The data file and the `.idx` file of a name index. */
+export interface NameSource{data:Input;index:Input}
 export class TrackHost{
   private pages=new PageCache();private blocks=new BlockCache();
   private tracks=new Map<string,Slot>();private shared=new Map<string,Shared>();
   private ids=new WeakMap<object,number>();private nid=0;
-  private refId?:string;private alias=new Map<string,string[]>();
+  private refId?:string;private alias=new Map<string,string[]>();private ni?:NameIndex;
   /** Per reference reader: its contig names, the first contig index of each normContig key, and the names resolved since the last `assembly` call. */
   private look=new WeakMap<Rd,{has:Set<string>;norm:Map<string,number>;hit:Map<string,string|undefined>}>();
   private idOf(x:unknown):string{
@@ -259,6 +262,10 @@ export class TrackHost{
       ok?.(s);return r;
     }catch(e){throw isAbort(e)?e:tag(e,track);}
   }
+  /** Sets the name index, or clears it. It reads through this host's page cache. */
+  names(n:NameSource|undefined,policy:FetchPolicy):void{this.ni=n&&new NameIndex(n.data,n.index,{policy,pages:this.pages});}
+  /** Name lines for `q` from the name index; none without one. */
+  async search(q:string,limit:number,signal?:AbortSignal):Promise<NameLine[]>{return this.ni?this.ni.search(q,limit,signal):[];}
   /** The budget of one query. Tests lower it. */
   protected quota():Budget{return budget();}
   /** Sets the reference track and the alias rows. Later alignment fetches read reference bases from that track only. */

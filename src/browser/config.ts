@@ -1,6 +1,8 @@
 import {BrowserTrackError,fileName} from '../formats/errors';
 import type {Input} from '../formats/source';
-import type {Format,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
+import {err,MSG} from './msg';
+import {idxUrl,type NamesConfig} from './names';
+import type {BrowserConfig,Format,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
 const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
 const TYPE:Record<Format,TrackType>={bam:'alignment',vcf:'variant',gff3:'feature',gtf:'feature',bed:'feature',bigbed:'feature',bedgraph:'signal',bigwig:'signal',fasta:'sequence',twobit:'sequence'};
 const path=(u:string)=>u.replace(/[?#].*$/,''),query=(u:string)=>{const i=u.search(/[?#]/);return i<0?'':u.slice(i);};
@@ -30,6 +32,7 @@ function place(c:TrackConfig,id:string):ResolvedTrack{
   else if(c.file){data=c.file;label=c.file.name;}
   else{data=new TextEncoder().encode(c.text);label=c.name??'text';}
   const format=c.format??formatOf(label);
+  if(!format&&NAMEFILE.test(label))throw err('format',MSG.namesAlone(label));
   if(!format)throw new BrowserTrackError('format',`Cannot tell the format of ${label}.`,'Use a known suffix (.bam, .vcf.gz, .gff3, .bed, .bb, .bw, .fa, .2bit) or set format.');
   const index=ext(c.index),gzi=ext(c.gzi);
   return {id,type:c.type??TYPE[format],format,name:c.name??label,data,index,gzi,indexTried:url&&index===undefined?indexCandidates(url,format):[],options:c};
@@ -45,7 +48,43 @@ export function resolveTrack(t:TrackInput,taken=new Set<string>()):ResolvedTrack
 export function resolveTracks(tracks:TrackInput[],taken=new Set<string>()):(ResolvedTrack|BrowserTrackError)[]{
   return tracks.map(t=>{try{return resolveTrack(t,taken);}catch(e){return e as BrowserTrackError;}});
 }
-const IDX=/\.(bai|csi|tbi|fai|gzi)$/i;
+const IDX=/\.(bai|csi|tbi|fai|gzi)$/i,NAMEFILE=/\.tsv\.bgz(\.idx)?$/i;
+/** The name index among dropped files: the first `.tsv.bgz` file whose `.idx` came with it. `rest` holds the other files in order. */
+export function pairNames(files:File[]):{names?:{file:File;index:File};rest:File[]}{
+  for(const f of files){
+    if(!/\.tsv\.bgz$/i.test(f.name))continue;const index=files.find(x=>x.name.toLowerCase()===f.name.toLowerCase()+'.idx');
+    if(index)return {names:{file:f,index},rest:files.filter(x=>x!==f&&x!==index)};
+  }
+  return {rest:files};
+}
+/** The inputs of a name index. `url` is the absolute data URL, which column 7 resolves against; `name` is the file name. */
+export interface ResolvedNames{data:Input;index:Input;url?:string;name:string}
+type Bad=[path:string,value:unknown,accepted:string,example:string];
+const EX="names: 'https://data.example.org/names.tsv.bgz'",isFile=(x:unknown):x is File=>typeof Blob!=='undefined'&&x instanceof Blob;
+/** What `names` gives: the inputs to read, the file name a session waits for, or the key that is wrong. */
+function namesOf(n:unknown):{names?:ResolvedNames;local?:string;bad?:Bad}{
+  const no=(...b:Bad|[])=>({bad:b.length?b:['names',n,'a URL or file',EX] as Bad});
+  if(typeof n==='string'){if(!n.trim())return no();try{const url=abs(n);return {names:{data:url,index:idxUrl(url),url,name:leaf(url)}};}catch{return no();}}
+  if(typeof n!=='object'||n===null||Array.isArray(n)||isFile(n))return no();
+  const c=n as Record<string,unknown>,{url,file,local,index}=c;
+  if([url,file,local].filter(x=>x!==undefined).length!==1)return no();
+  if(index!==undefined&&(typeof index==='string'?!index.trim():!isFile(index)))return no('names.index',index,'a URL or file',"names: { url: 'https://data.example.org/names.tsv.bgz', index: 'https://data.example.org/names.tsv.bgz.idx' }");
+  if(local!==undefined)return typeof local==='string'&&local?{local}:no('names.local',local,'a file name',"names: { local: 'names.tsv.bgz' }");
+  try{
+    const ix=index===undefined?undefined:ext(index as string|File);
+    if(url!==undefined){if(typeof url!=='string'||!url.trim())return no('names.url',url,'a URL',EX);const u=abs(url);return {names:{data:u,index:ix??idxUrl(u),url:u,name:leaf(u)}};}
+    if(!isFile(file))return no('names.file',file,'a File','names: { file: namesFile, index: idxFile }');
+    return ix===undefined?no('names.index',index,'a URL or file','names: { file: namesFile, index: idxFile }'):{names:{data:file,index:ix,name:file.name}};
+  }catch{return no();}
+}
+/** The name index of a config, or the file name a session waits for. A `names` value that `checkConfig` reports gives neither. */
+export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?:string}=>n===undefined?{}:namesOf(n);
+/** The 2a config values that are wrong, each as a `format` error with `trackId` `config` that names the key path, the value and an example. The rest of the config still loads. */
+export function checkConfig(c:BrowserConfig):BrowserTrackError[]{
+  const out:BrowserTrackError[]=[],b=c.names===undefined?undefined:namesOf(c.names).bad;
+  if(b)out.push(err('format',MSG.badKey(...b),'config'));
+  return out;
+}
 /** True for a URL or file name that ends in .gzi, the query aside. */
 export const isGzi=(x:unknown):boolean=>typeof x==='string'&&/\.gzi$/i.test(path(x));
 /** Group dropped files into tracks: each data file takes the index files named for it, in any drop order. */

@@ -2,6 +2,7 @@ import {BrowserTrackError} from '../formats/errors';
 import {fnv8,formatOf,indexCandidates} from './config';
 import type {LocalFile} from './selector';
 import {HEIGHT_MAX,HEIGHT_MIN} from './track-view';
+import type {NamesConfig} from './names';
 import type {BrowserState,ResolvedTrack,TrackConfig,TrackState} from './types';
 /** The options of a track that `getState` keeps. */
 export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','sortBy','softClips'] as const;
@@ -64,3 +65,10 @@ export function localOf(c:TrackConfig):LocalFile{
   const {local,...config}=c,name=local!,f=formatOf(name),idx=f?indexCandidates(name,f)[0]:undefined;
   return {id:c.id??fnv8('local:'+name),name:c.name??name,files:idx?`${name} with ${idx}`:`${name}, no index needed`,config};
 }
+/** `names` for a session file: a URL stays, with its index URL when one was given; a `File` becomes `local: <name>`. */
+export function portableNames(n:NamesConfig):NamesConfig{
+  if(typeof n==='string')return n;
+  return n.file?{local:n.file.name}:n.local!==undefined?{local:n.local}:{url:n.url,...(typeof n.index==='string'?{index:n.index}:{})};
+}
+/** The row of a session's local names file, which waits for `Choose file`. Its ID is `names`. */
+export const localNames=(name:string):LocalFile=>({id:'names',name,files:`${name} with ${name}.idx`});

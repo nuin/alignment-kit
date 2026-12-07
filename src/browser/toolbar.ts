@@ -73,8 +73,8 @@ export class Panels{
   destroy():void{while(this.close());}
 }
 export interface ToolbarHooks{
-  /** Go to a locus or a feature name; false when the text names neither. */
-  go(text:string):boolean;
+  /** Go to a locus or a feature name; false when the text names neither, and a string is the error line to show. A promise is a name index lookup: the field waits for it with `aria-busy`, and `live` turns false once typing or a second Enter has passed it, so it must not move the view. */
+  go(text:string,live:()=>boolean):boolean|Promise<boolean|string>;
   zoom(factor:number):void;
   /** Open the track selector, the export dialog or the share panel. */
   panel(name:'tracks'|'export'|'share',opener:HTMLElement):void;
@@ -105,14 +105,20 @@ export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
     h('div','gb:flex gb:items-center',{role:'group','aria-label':'Zoom'},out,inn),h('span','gb:flex-1 gb:@max-narrow:hidden'),tracks,exp,share,
     h('span','gb:w-px gb:h-4 gb:bg-line gb:mx-1 gb:@max-narrow:hidden'),th,keys,more);
   let now=theme,bad=false,cur='';
-  const invalid=(t?:string)=>{bad=t!==undefined;if(bad)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');note.textContent=bad?`No contig or feature named ${t}`:'';note.hidden=!bad;};
+  let gen=0;
+  const invalid=(t?:string,msg?:string)=>{bad=t!==undefined;if(bad)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');note.textContent=bad?msg??`No contig or feature named ${t}`:'';note.hidden=!bad;};
   const showKeys=()=>panels.show('keys',keysSheet(()=>panels.close()),keys,true);
   const nextTheme=()=>{api.theme(hk.theme());};
   const api:Toolbar={el,input,keys:showKeys,
     locus:(text,span)=>{chip.textContent=span;cur=text;if(!bad&&document.activeElement!==input)input.value=text;},
     theme:t=>{now=t;th.setAttribute('aria-label','Theme: '+t);}};
-  input.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=input.value.trim();if(hk.go(t)){invalid();input.blur();input.value=cur;}else invalid(t);});
-  input.addEventListener('input',()=>{if(bad)invalid();});
+  // A lookup that typing or a second Enter has passed is dropped by `gen`.
+  input.addEventListener('keydown',e=>{
+    if(e.key!=='Enter')return;const t=input.value.trim(),n=++gen,r=hk.go(t,()=>n===gen);
+    const done=(x:boolean|string)=>{if(n!==gen)return;input.removeAttribute('aria-busy');if(x===true){invalid();input.blur();input.value=cur;}else invalid(t,x||undefined);};
+    if(typeof r==='object'){input.setAttribute('aria-busy','true');void r.then(done,()=>done(false));}else done(r);
+  });
+  input.addEventListener('input',()=>{gen++;input.removeAttribute('aria-busy');if(bad)invalid();});
   out.addEventListener('click',()=>hk.zoom(0.5));inn.addEventListener('click',()=>hk.zoom(2));
   tracks.addEventListener('click',()=>hk.panel('tracks',tracks));exp.addEventListener('click',()=>hk.panel('export',exp));share.addEventListener('click',()=>hk.panel('share',share));
   th.addEventListener('click',nextTheme);keys.addEventListener('click',showKeys);

@@ -1,7 +1,9 @@
-import {BrowserTrackError} from '../formats/errors';
+import {abortError,BrowserTrackError,fileName,isAbort} from '../formats/errors';
+import {open,type Input,type OpenOptions,type Reader} from '../formats/source';
+import {inflate,isGzip} from '../genome/bgzf';
 import {err,MSG} from './msg';
-/** Where the gene-name index comes from: a URL, or an object with a URL or File and an optional index. */
-export type NamesConfig=string|{url?:string;file?:File;index?:string|File};
+/** Where the gene-name index comes from: a URL, or an object with a URL or File and an optional index. The index of a URL defaults to that URL with `.idx` after its path. `local` is the file name of a names file of a session file, which the page must open again. */
+export type NamesConfig=string|{url?:string;file?:File;index?:string|File;local?:string};
 export const NAMES={HEAD:'#gb-names',VERSION:1,BLOCK:65280,IDX_BYTES:16777216,IDX_LINES:1e6,IDX_LINE:1000,NAME:200,BLOCKS:4,LIMIT:100};
 export interface NameLine{key:string;name:string;contig:string;start:number;end:number;type:string;file:string}
 /** @public */
@@ -55,3 +57,45 @@ export function startBlock(idx:NameIdx,k:string):number{
 }
 /** The index URL: `.idx` after the path, the query kept. */
 export const idxUrl=(u:string):string=>{const i=u.search(/[?#]/);return i<0?`${u}.idx`:`${u.slice(0,i)}.idx${u.slice(i)}`;};
+const td=new TextDecoder(),ISIZE=65536;
+/**
+ * Reads `names.tsv.bgz` through its `.idx`. The `.idx` loads on the first search and is kept, and so is its failure. Each failure is a `BrowserTrackError` with `trackId` `names`.
+ */
+export class NameIndex{
+  private d:Reader;private x:Reader;private idx?:Promise<NameIdx>;private file:string;
+  constructor(data:Input,index:Input,o?:OpenOptions){this.d=open(data,o);this.x=open(index,o);this.file=fileName(data);}
+  private bad(cause:string):BrowserTrackError{return err('format',MSG.namesUnavailable(this.file,cause),'names');}
+  private load():Promise<NameIdx>{
+    return this.idx??=(async()=>{const b=await this.x.read(0,NAMES.IDX_BYTES+1);if(b.length>NAMES.IDX_BYTES)throw this.bad('its .idx file is larger than 16 MiB');return parseIdx(td.decode(b));})();
+  }
+  /** Lines whose key starts with `q`, trimmed and folded: equal keys first, then the rest in file order, at most `limit` (1 to 100). Reads the block before the first key at or above `q` and each next block whose first key starts with `q`, at most 4, adjacent blocks as one range. */
+  async search(q:string,limit:number,signal?:AbortSignal):Promise<NameLine[]>{
+    const k=fold(q.trim()),n=Math.min(NAMES.LIMIT,Math.max(1,Math.floor(limit)||1)),out:NameLine[]=[];if(!k)return out;
+    try{
+      const {blocks}=await this.load();if(signal?.aborted)throw abortError();
+      const a=startBlock({blocks,names:0},k);let z=a+1;
+      if(!blocks.length||cmpKey(blocks[a].key,k)>0&&!blocks[a].key.startsWith(k))return out;
+      while(z<blocks.length&&z-a<NAMES.BLOCKS&&blocks[z].key.startsWith(k))z++;
+      for(let i=a;i<z;i++)if(blocks[i].size>ISIZE)throw err('format',MSG.badIdx(i+2,`block size ${blocks[i].size} is above ${ISIZE}`),'names');
+      for(let i=a,j:number;i<z;i=j){
+        for(j=i+1;j<z&&blocks[j].off===blocks[j-1].off+blocks[j-1].size;j++);
+        const o=blocks[i].off,b=await this.d.read(o,blocks[j-1].off+blocks[j-1].size,signal);
+        for(let m=i;m<j;m++){
+          const at=`block ${m+1} at byte ${blocks[m].off}`,s=b.subarray(blocks[m].off-o,blocks[m].off-o+blocks[m].size);let t:Uint8Array;
+          if(s.length<blocks[m].size)throw this.bad(`${at} ends before its ${blocks[m].size} bytes`);
+          if(!isGzip(s))throw this.bad(`${at} is not gzip data`);
+          try{t=await inflate(s,ISIZE);}catch(e){throw this.bad(`${at}: ${(e as Error)?.message||String(e)}`);}
+          if(signal?.aborted)throw abortError();
+          for(const l of td.decode(t).split('\n')){
+            if(!l)continue;const r=parseLine(l);if(!r)throw this.bad(`${at} has a line without 7 columns and whole-number positions`);
+            if(r.key.startsWith(k)){out.push(r);if(out.length>=n)return out;}else if(cmpKey(r.key,k)>0)return out;
+          }
+        }
+      }
+      return out;
+    }catch(e){
+      if(isAbort(e))throw e;if(e instanceof BrowserTrackError){e.trackId??='names';throw e;}
+      throw this.bad((e as Error)?.message||String(e));
+    }
+  }
+}
