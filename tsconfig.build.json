@@ -2,5 +2,5 @@
   "extends":"./tsconfig.json",
   "compilerOptions":{"noEmit":false,"declaration":true,"emitDeclarationOnly":true,"outDir":"dist","rootDir":"src","types":[],"allowJs":false},
   "include":["src/**/*.ts","src/**/*.tsx"],
-  "exclude":["src/**/*.test.ts","src/synteny/prep.ts","src/synteny/node-source.ts","src/browser-cli/main.ts"]
+  "exclude":["src/**/*.test.ts","src/synteny/prep.ts","src/synteny/node-source.ts","src/browser-cli/**"]
 }

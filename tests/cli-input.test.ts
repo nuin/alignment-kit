@@ -1,0 +1,93 @@
+// @vitest-environment node
+import {mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {describe,expect,it} from 'vitest';
+import {detect,outName,readSorted,type Sorted} from '../src/browser-cli/input';
+import {CliError,M} from '../src/browser-cli/msg';
+import {FIX} from '../src/formats/errors';
+const FX='tests/fixtures/browser/r2a/',fx=(n:string)=>FX+n,td=new TextDecoder();
+const tmp=mkdtempSync(join(tmpdir(),'cli-input-')),w=(n:string,d:string|Uint8Array)=>{const p=join(tmp,n);writeFileSync(p,d);return p;};
+const lines=(s:Sorted)=>Array.from({length:s.n},(_,i)=>td.decode(s.line(i)));
+const rej=async(p:Promise<unknown>):Promise<CliError>=>{try{await p;}catch(e){expect(e).toBeInstanceOf(CliError);return e as CliError;}throw new Error('did not throw');};
+describe('detect',()=>{
+  it('detects by suffix after .gz and .bgz',()=>{
+    expect(detect('a.gff3.gz','x')).toBe('gff3');expect(detect('a.gtf.bgz','x')).toBe('gtf');expect(detect('a.bed','x')).toBe('bed');
+    expect(detect('a.bedgraph.gz','x')).toBe('bedgraph');expect(detect('a.vcf.gz','x')).toBe('vcf');expect(detect('a.txt','x','bed')).toBe('bed');
+  });
+  it('detects by ##gff-version and ##fileformat=VCF',()=>{
+    expect(detect('a.txt','##gff-version 3')).toBe('gff3');expect(detect('a.txt','﻿##gff-version 3')).toBe('gff3');expect(detect('a.txt','##fileformat=VCFv4.2')).toBe('vcf');
+  });
+  it('stops on an unknown suffix with no header',()=>{
+    try{detect('noheader.txt','chr1\tx');throw new Error('no');}catch(e){
+      expect(e).toBeInstanceOf(CliError);expect((e as CliError).m).toEqual(M.needFormat('noheader.txt'));
+      expect((e as CliError).m.fix.split('\n')).toContain('genome-browser prep --format gff3 -o out noheader.txt');
+    }
+  });
+  it('stops on a format prep does not read',()=>{expect(()=>detect('a.bam','')).toThrow(CliError);});
+});
+describe('readSorted',()=>{
+  const names:[string,'gff3'|'gtf'|'bed'|'bedgraph'|'vcf'|undefined][]=[['unsorted.gff3',undefined],['unsorted.gtf',undefined],['unsorted.bed',undefined],['unsorted.bedgraph',undefined],['unsorted.vcf',undefined],['long.bed',undefined],['long.vcf',undefined],['noheader.txt','gff3']];
+  it.each(names)('sorts like the reference: %s',async(n,format)=>{
+    const s=await readSorted(fx(n),{format,maxBytes:2**31}),exp=readFileSync(FX+`expected/sorted-${n}.txt`,'utf8').split('\n').filter(Boolean);
+    expect([...s.header.map(h=>td.decode(h)),...lines(s)]).toEqual(exp);
+  });
+  it('orders VCF contigs by ##contig, then first appearance',async()=>{
+    expect((await readSorted(fx('unsorted.vcf'),{maxBytes:1e9})).contigs).toEqual(['chr2','chr1']);
+    const p=w('o.vcf','##fileformat=VCFv4.2\n##contig=<ID=b>\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nz\t5\t.\tA\tC\t.\t.\t.\nb\t5\t.\tA\tC\t.\t.\t.\na\t5\t.\tA\tC\t.\t.\t.\n');
+    expect((await readSorted(p,{maxBytes:1e9})).contigs).toEqual(['b','z','a']);
+  });
+  it('orders other contigs by first appearance and fills tid, beg and end',async()=>{
+    const s=await readSorted(fx('unsorted.bed'),{maxBytes:1e9});
+    expect(s.contigs).toEqual(['chr2','chr1','chrX']);expect(s.format).toBe('bed');
+    expect(Array.from(s.tid)).toEqual([0,1,1,1,1,2]);expect(s.beg[0]).toBe(3000);expect(s.end[0]).toBe(3400);
+  });
+  it('drops ###, the ##FASTA section, track and browser lines with a warning each',async()=>{
+    const g=await readSorted(fx('unsorted.gff3'),{maxBytes:1e9});
+    expect(g.warnings).toContainEqual(M.dropped('unsorted.gff3','##FASTA section',3));expect(g.warnings).toContainEqual(M.dropped('unsorted.gff3','### lines',2));
+    const b=await readSorted(fx('unsorted.bed'),{maxBytes:1e9});
+    expect(b.warnings).toEqual([M.dropped('unsorted.bed','track lines',1),M.dropped('unsorted.bed','browser lines',1)]);
+  });
+  it('strips CRLF and a leading BOM',async()=>{
+    const s=await readSorted(fx('unsorted.gff3'),{maxBytes:1e9});
+    expect(td.decode(s.header[0])).toBe('##gff-version 3');for(const l of lines(s))expect(l).not.toMatch(/\r|﻿/);
+  });
+  it('reads every member of a multi-member gzip',async()=>{
+    const a=await readSorted(fx('multi.gff3.gz'),{maxBytes:1e9}),b=await readSorted(fx('unsorted.gff3'),{maxBytes:1e9});
+    expect(a.n).toBe(b.n);expect(lines(a)).toEqual(lines(b));
+  });
+  it('names the file and line of a bad coordinate',async()=>{
+    const r='chr1\ts\tgene\t10\t20\t.\t+\t.\tID=x\n',p=w('bad.gff3','##gff-version 3\n'+r.repeat(1202)+'chr1\ts\tgene\tabc\t20\t.\t+\t.\tID=x\n'),e=await rej(readSorted(p,{maxBytes:1e9}));
+    expect(e.m.what).toBe('bad.gff3 line 1,204');expect(e.m.cause).toBe('column 4 is "abc"; GFF3 start must be a whole number');
+    expect(e.m.fix.split('\n').slice(1)).toEqual(["sed -n '1204p' 'bad.gff3'"]);expect(e.m.fix).toBe(FIX.line('bad.gff3',1204));
+  });
+  it('names a line with too few columns',async()=>{
+    const e=await rej(readSorted(w('few.bed','chr1\t5\n'),{maxBytes:1e9}));expect(e.m.what).toBe('few.bed line 1');expect(e.m.cause).toContain('2 columns');
+  });
+  it('stops at a line over 16 MiB',async()=>{
+    const e=await rej(readSorted(w('wide.bed','chr1\t1\t2\t'+'x'.repeat(16*1024*1024+1)+'\n'),{maxBytes:1e10}));
+    expect(e.m.what).toBe('wide.bed line 1');expect(e.m.cause).toContain('16 MiB');
+  });
+  it('stops at more than 1,000,000 contigs',async()=>{
+    const p=w('refs.bed',Array.from({length:1_000_001},(_,i)=>`c${i}\t1\t2`).join('\n')+'\n'),e=await rej(readSorted(p,{maxBytes:1e10}));
+    expect(e.m.what).toBe('refs.bed line 1,000,001');expect(e.m.cause).toContain('1,000,000 contigs');
+  });
+  it('stops at --max-bytes with the sort pipeline',async()=>{
+    const e=await rej(readSorted(fx('unsorted.bed'),{maxBytes:50}));
+    expect(e.m).toEqual(M.tooLarge('unsorted.bed',50,'bed'));expect(e.m.fix).toContain('LC_ALL=C sort -k1,1 -k2,2n');expect(e.m.fix).toContain('bgzip');
+  });
+  it('clamps spans to one base',async()=>{
+    const s=await readSorted(w('z.bed','chr1\t10\t10\n'),{maxBytes:1e9});expect([s.beg[0],s.end[0]]).toEqual([10,11]);
+  });
+  it('uses vcfSpan for VCF records',async()=>{
+    const s=await readSorted(fx('unsorted.vcf'),{maxBytes:1e9}),i=lines(s).findIndex(l=>l.includes('\tdel\t'));
+    expect([s.beg[i],s.end[i]]).toEqual([5999,6500]);
+  });
+});
+describe('outName',()=>{
+  it('names the output',()=>{
+    expect(outName('genes.gff3','gff3','gz')).toBe('genes.gff3.gz');expect(outName('genes.gff3.gz','gff3','gz')).toBe('genes.gff3.gz');
+    expect(outName('x.bed.bgz','bed','bgz')).toBe('x.bed.bgz');expect(outName('annot.txt','gff3','gz')).toBe('annot.gff3.gz');
+    expect(outName('/a/b/genes.gff3','gff3','bgz')).toBe('genes.gff3.bgz');
+  });
+});
