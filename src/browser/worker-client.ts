@@ -39,7 +39,7 @@ export class BrowserWorker{
   private pending=new Map<number,Pending>();private next=0;private policy:FetchPolicy;private asm?:HostAssembly;private nm?:NameSource;
   constructor(private source?:WorkerSource,private enabled=true,policy?:FetchPolicy){this.policy=plainPolicy(policy);}
   /** The main-thread host, loaded on first use so a bundle that runs the worker never carries it. Settings sent before it loads are applied when it does. */
-  private mkHost():Promise<TrackHost>{if(this.hp)return this.hp;const p:Promise<TrackHost>=this.hp=import('./host').then(({TrackHost:T})=>{const h=new T();if(this.hp===p){this.host=h;if(this.asm)h.assembly(this.asm);if(this.nm)h.names(this.nm,this.policy);}return h;});return p;}
+  private mkHost():Promise<TrackHost>{if(this.hp)return this.hp;const p:Promise<TrackHost>=this.hp=import('./host').then(({TrackHost:T})=>{const h=new T();if(this.hp===p){this.host=h;if(this.asm)h.assembly(this.asm);if(this.nm)h.names(this.nm,this.policy);}return h;},e=>{if(this.hp===p)this.hp=undefined;throw e;});return p;}
   private drop(match:(p:Pending)=>boolean):void{for(const [id,p] of [...this.pending])if(match(p)){this.pending.delete(id);p.stop();p.reject(abortError());}}
   private job<T>(kind:Kind,track:string,payload:Record<string,unknown>,local:(h:TrackHost,s:AbortSignal,progress?:OnProgress)=>Promise<T>,progress?:OnProgress):Promise<T>{
     this.drop(p=>p.track===track&&(kind==='open'||p.kind===kind));

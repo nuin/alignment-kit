@@ -12,7 +12,7 @@ import {indexBytes,magic} from '../formats/hts-index';
 import {BlockCache,open,PageCache,type FetchPolicy,type Input,type OpenOptions} from '../formats/source';
 import {TabixFile,type TabixOptions} from '../formats/tabix-file';
 import {TwoBit} from '../formats/twobit';
-import type {Contig,Progress,QueryOptions} from '../formats/types';
+import type {Progress,QueryOptions} from '../formats/types';
 import {VcfReader,type VcfRecord} from '../formats/vcf';
 import {normContig} from '../genome/contigs';
 import {coverage,downsample,keepReads,layoutReads,gather,subset} from './data/alignment';
@@ -22,7 +22,7 @@ import type {AlignmentData,FeatureData,SignalData,TrackData,VariantData} from '.
 import {variantArrays} from './data/variants';
 import {fileOf,isGzi,leaf} from './config';
 import {NameIndex,type NameLine} from './names';
-import type {ResolvedTrack,TrackConfig,TrackType} from './types';
+import type {ResolvedTrack} from './types';
 import {READS_MAX,variantKey,readName,readKey,type FetchJob,type TrackInfo,type HostAssembly,type DetailItem,type IndexType,type NameSource} from './host-util';
 interface Ctx{signal:AbortSignal;budget:Budget;progress?:Progress;rows:Map<string,number>;ref:(contig:string,start:number,end:number)=>Promise<string|undefined>}
 type Detail=Record<string,unknown>;

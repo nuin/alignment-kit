@@ -21,10 +21,10 @@ export const packages={
     component:null,css:'synteny',prep:true
   },
   'genome-browser':{
-    entries:{index:'src/genome-browser.ts',react:'src/genome-browser-react.tsx',svelte:'src/genome-browser-svelte.ts',vue:'src/genome-browser-vue.ts',element:'src/genome-browser-element.ts',formats:'src/formats.ts','browser-worker':'src/browser-worker.js'},
+    entries:{index:'src/genome-browser.ts',react:'src/genome-browser-react.tsx',svelte:'src/genome-browser-svelte.ts',vue:'src/genome-browser-vue.ts',element:'src/genome-browser-element.ts',formats:'src/formats.ts'},
     dts:{index:'genome-browser',react:'genome-browser-react',svelte:'genome-browser-svelte',vue:'genome-browser-vue',element:'genome-browser-element',jbrowse:'genome-browser-jbrowse'},
     worker:'src/browser-worker.js',define:'__MSA_BROWSER_WORKER__',global:{src:'src/genome-browser-global.ts',out:'genome-browser.global.js',name:'MsaBrowser'},
-    solo:{jbrowse:'src/genome-browser-jbrowse.ts'},component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind',cli:true
+    solo:{jbrowse:'src/genome-browser-jbrowse.ts','browser-worker':'src/browser-worker.js'},component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind',cli:true
   }
 };
 const topCommas=head=>{const out=[];let d=0,at=0;for(let i=0;i<head.length;i++){const c=head[i];if(c==='('||c==='[')d++;else if(c===')'||c===']')d--;else if(c===','&&d===0){out.push(head.slice(at,i));at=i+1;}}out.push(head.slice(at));return out;};

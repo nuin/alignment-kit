@@ -224,6 +224,10 @@ describe('import command',()=>{
     const t=io();expect(await run(['import','skips.json','-o','s.json'],t.io)).toBe(0);const e=t.e.join('');
     expect(e).toContain('skipped track hic (HicTrack): '+SKIP.HicTrack);expect(e).toContain(SKIP.textSearching);expect(JSON.parse(readFileSync(join(dir,'s.json'),'utf8')).tracks).toHaveLength(2);
   });
+  it('a config with only a chrom.sizes assembly imports it and exits 0',async()=>{
+    writeFileSync(join(dir,'cs.json'),JSON.stringify({assemblies:[{name:'hg38',sequence:{type:'ReferenceSequenceTrack',trackId:'s',adapter:{type:'ChromSizesAdapter',chromSizesLocation:{uri:'https://h.org/hg38.chrom.sizes'}}}}]}));
+    const t=io();expect(await run(['import','cs.json'],t.io)).toBe(0);expect(JSON.parse(t.o.join('')).assembly.chromSizes).toBe('https://h.org/hg38.chrom.sizes');expect(t.e.join('')).not.toContain('no track and no sequence');
+  });
   it('exits 1 when no track and no sequence was imported, and writes nothing',async()=>{
     const t=io();expect(await run(['import','none.json','-o','n.json'],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: import: no track and no sequence were imported');expect(t.o).toEqual([]);
     expect(()=>readFileSync(join(dir,'n.json'))).toThrow();

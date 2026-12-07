@@ -250,6 +250,25 @@ describe('check',()=>{
     writeFileSync(join(dir,'sch.json'),JSON.stringify({tracks:['C:\\x\\a.bw','ftp://h.org/a.bw']}));
     const t2=io();expect(await check(['--config','sch.json'],t2.io)).toBe(1);expect(t2.o.join('')).toContain('a web page cannot load');expect(t2.o.join('')).not.toContain('ENOENT');
   });
+  it('an empty --base names the flag in the message',async()=>{
+    const t=io();expect(await run(['check','--config','rel.json','--base',''],t.io)).toBe(1);const e=t.e.join('');expect(e).toContain("genome-browser: --base '': --base needs an http or https URL");expect(e).not.toContain('genome-browser: : ');
+  });
+  it('a drive-letter path in a config keeps its case',async()=>{
+    writeFileSync(join(dir,'drv.json'),JSON.stringify({tracks:['C:\\x\\a.bw']}));
+    const t=io();expect(await check(['--config','drv.json','--json'],t.io)).toBe(1);expect((JSON.parse(t.o.join('')) as CheckResult[]).map(x=>x.url)).toEqual(['C:\\x\\a.bw']);
+  });
+  it('a local path like a:b.bed.gz is a file, not a URL scheme',async()=>{
+    const t=io();expect(await check(['a:b.bed.gz','--json'],t.io)).toBe(1);const r=JSON.parse(t.o.join('')) as CheckResult[];expect(r[0].url).toBe(join(dir,'a:b.bed.gz'));expect(r[0].checks[0].detail).not.toContain('a web page cannot load');expect(r[0].checks[0].detail).toContain('ENOENT');
+  });
+  it('--base and a Location do not echo user:password',async()=>{
+    const t=io();expect(await run(['check','--config','rel.json','--base','ftp://us:pw@h.org/x/'],t.io)).toBe(1);expect(t.e.join('')).not.toContain('pw');
+    R.set('/ru.bed.gz',(q,s)=>{s.writeHead(302,{Location:'http://us:pw@h.org/a.bed.gz'});s.end();});
+    const c=row(await one('/ru.bed.gz'),'ranges');expect(c.detail).toContain('http://h.org/a.bed.gz');expect(JSON.stringify(c)).not.toContain('pw');
+  });
+  it('a names index answered with HTML says to upload the .idx and gives its curl',async()=>{
+    add('/h3/nm.tsv.bgz',BG);R.set('/h3/nm.tsv.bgz.idx',file(HTML));
+    const c=row(await one('/h3/nm.tsv.bgz'),'index');expect(c.status).toBe('fail');expect(c.detail).toContain('HTML page');expect(c.fix).toContain('Upload the .idx file next to the names file');expect(c.fix).toContain(`curl -s -r 0-99 '${base}/h3/nm.tsv.bgz.idx'`);expect(c.fix).not.toContain('Write the index again');
+  });
   it('a config above 16 MiB fails with a size message, remote and local',async()=>{
     R.set('/h/big.json',(q,s)=>{s.writeHead(200,{'Content-Length':17*1048576});s.write(Buffer.alloc(17*1048576,32));});
     let t=io();expect(await run(['check','--config',U('/h/big.json')],t.io)).toBe(1);let e=t.e.join('');expect(e).toContain('is above 16 MiB');expect(e).toContain('curl -sI');expect(e).not.toContain('not a JSON object');

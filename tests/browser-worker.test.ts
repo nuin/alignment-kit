@@ -663,3 +663,11 @@ it('the main-thread host applies the assembly set before it loads, and a destroy
   const t=local('bed3.bed');await w.open(t);const h=(w as any).host;expect(h.refId).toBe('r');expect(h.alias.get('1')).toEqual(['chr1','1']);w.destroy();
   const v=new BrowserWorker(undefined,false),p=v.open(t);v.destroy();await expect(p).rejects.toSatisfy(isAbort);await new Promise(r=>setTimeout(r,20));expect((v as any).host).toBeUndefined();
 });
+
+it('retries the main-thread host after one failed chunk load',async()=>{
+  vi.resetModules();let n=0;vi.doMock('../src/browser/host',()=>{if(!n++)throw new Error('chunk failed');return vi.importActual('../src/browser/host');});
+  try{
+    const {BrowserWorker:BW}=await import('../src/browser/worker-client'),w=new BW(undefined,false),t=local('variants.vcf.gz','variants.vcf.gz.tbi');
+    await expect(w.open(t)).rejects.toThrow(/mocking a module|chunk failed/);expect((await w.open(t)).contigs).toEqual(['1','2']);w.destroy();
+  }finally{vi.doUnmock('../src/browser/host');vi.resetModules();}
+});

@@ -3,7 +3,7 @@ import {resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {fromJBrowseConfig,orderConfig} from '../browser/jbrowse';
 import type {Io} from './main';
-import {CliError,HELP_OPT,M,T,fmt,helpText} from './msg';
+import {CliError,HELP_OPT,M,T,helpText} from './msg';
 /** Options of `genome-browser import`; the docs tests read them. */
 export const OPTS={assembly:{type:'string'},base:{type:'string'},out:{type:'string',short:'o'}} as const;
 const DESC:Record<string,[string,string]>={assembly:['name','assembly name or alias to import (default: the first)'],base:['url','URL that relative URLs of the config resolve against (default: the config URL)'],out:['file','write the JSON here (default: print it)']};
@@ -41,7 +41,7 @@ export async function importCmd(argv:string[],io:Io):Promise<number>{
   const r=fromJBrowseConfig(j,{assembly:o.assembly,base,baseFlag:'--base <url>'}),tracks=(r.config.tracks??[]).length;
   for(const s of r.skipped)io.err(`skipped ${clean(s.what)}: ${s.reason}\n`);
   for(const n of r.notes)io.err(`note: ${n}\n`);
-  if(!tracks&&!r.config.assembly?.sequence)throw new CliError(M.imNothing(src));
+  if(!tracks&&!r.config.assembly?.sequence&&!r.config.assembly?.chromSizes)throw new CliError(M.imNothing(src));
   const out=JSON.stringify(orderConfig(r.config),null,2)+'\n';
   if(!o.out){io.out(out);io.err(`${T.imported(tracks,r.skipped.length)}\n`);return 0;}
   try{await writeFile(resolve(io.cwd,o.out),out);}catch(e){throw new CliError(M.imWrite(o.out,code(e)));}

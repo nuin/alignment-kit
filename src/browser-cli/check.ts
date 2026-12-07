@@ -8,7 +8,7 @@ import {formatOf,indexCandidates,leaf,namesBad,resolveTrack} from '../browser/co
 import {idxUrl} from '../browser/names';
 import type {BrowserConfig,Format,TrackConfig} from '../browser/types';
 import type {Io} from './main';
-import {CliError,HELP_OPT,M,fmt,helpText} from './msg';
+import {CliError,HELP_OPT,M,helpText} from './msg';
 import {badKey,type Msg} from '../browser/msg';
 /** @public */
 export type CheckName='ranges'|'origin'|'expose'|'encoding'|'format'|'preflight'|'index';
@@ -20,7 +20,7 @@ export const OPTS={origin:{type:'string'},header:{type:'string',short:'H',multip
 const DESC:Record<string,[string,string]>={origin:['url','origin of the page that loads the files (default https://example.com)'],header:['header','request header "name: value" for hosts that need auth, sent only to the hosts of the URLs, --base and --config named here; values are never printed'],config:['file|url','check every URL of a browser config'],base:['url','folder URL that relative URLs of --config resolve against'],json:['','print the results as JSON']};
 const HELP=()=>helpText('check','Test that a URL serves byte ranges, CORS headers, no transfer encoding, the right format and its index files. A local path gets the format and index checks.',OPTS,DESC,['genome-browser check https://data.example.org/genes.gff3.gz','genome-browser check --config out/browser.json --base https://data.example.org/hg38/']).replace('[options]','[options] [<url|path>...]');
 interface O{origin:string;headers:Record<string,string>;connect?:Io['connect'];format?:Format;index?:string;kind?:'plain'|'names';allow?:Set<string>;ms?:number}
-const DL=30000,SCHEME=/^[a-z][a-z0-9+.-]*:/i,CAP=65536,MIB64=67108864,CONF=16777216,SUF=/\.(b?gz|bam)$/i,NAMESF=/\.tsv\.b?gz$/i;
+const DL=30000,SCHEME=/^(?:[a-z][a-z0-9+.-]*:\/\/|file:|[a-z]:[\\/])/i,CAP=65536,MIB64=67108864,CONF=16777216,SUF=/\.(b?gz|bam)$/i,NAMESF=/\.tsv\.b?gz$/i;
 interface Res{status:number;headers:http.IncomingHttpHeaders;body:Uint8Array;more:boolean}
 const req=(u:URL,method:string,headers:Record<string,string>,cap:number,cn?:Io['connect'],ms=DL):Promise<Res>=>new Promise((ok,no)=>{
   const c=cn?.(u),tls=c?c.tls:u.protocol==='https:',h=(c?.host??u.hostname).replace(/^\[|\]$/g,''),done=(f:()=>void)=>{if(!fin){fin=true;clearTimeout(t);f();}};let fin=false,t:NodeJS.Timeout|undefined;
@@ -57,9 +57,10 @@ function formatRow(url:string,p:string,fm:Format|undefined,kind:O['kind'],head:U
 }
 const ixt=(b:Uint8Array)=>new TextDecoder('latin1').decode(b.subarray(0,4096));
 /** Why the first bytes of an index file cannot be what its name says, or undefined. */
+const HTMLWHY='not a names index (the host returned HTML or other bytes, starting with <)';
 function ixBad(c:string,names:boolean,b:Uint8Array):string|undefined{
   const p=c.replace(/[?#].*$/,''),no=(w:string)=>`not ${w} (the host returned HTML or other bytes)`;
-  if(names)return ixt(b).startsWith('#gb-names\t')?undefined:no('a names index');
+  if(names)return ixt(b).startsWith('#gb-names\t')?undefined:b[0]===60?HTMLWHY:no('a names index');
   if(/\.(tbi|csi)$/i.test(p))return b[0]===31&&b[1]===139?undefined:no('a BGZF index');
   if(/\.bai$/i.test(p))return sig(b,[[66,65,73,1]])?undefined:no('a BAI index');
   if(/\.fai$/i.test(p)){const f=ixt(b).split('\n')[0].replace(/\r$/,'').split('\t').length;return f===5||f===6?undefined:no('a FASTA index');}
@@ -71,7 +72,7 @@ async function probe(url:string,o0:O):Promise<Pr>{
   try{r=await req(new URL(url),'GET',{Origin:o.origin,'Accept-Encoding':'gzip, deflate, br',Range:'bytes=0-65535',...o.headers},CAP,o.connect,o.ms);}
   catch(e){rows.push(fail('ranges',M.ckNet(url,code(e))));return {rows,head:new Uint8Array(),stop:true};}
   let size:number|undefined;const cl=Number(hv(r,'content-length')),st=r.status;
-  if(st>=300&&st<400)rows.push(fail('ranges',M.ckRedirect(url,st,((l:string|undefined)=>l?href(l,url):undefined)(hv(r,'location')))));
+  if(st>=300&&st<400)rows.push(fail('ranges',M.ckRedirect(url,st,((l:string|undefined)=>l?strip(href(l,url)):undefined)(hv(r,'location')))));
   else if(st===206){
     const m=/^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(hv(r,'content-range')??'');
     if(!m||m[1]!=='0')rows.push(fail('ranges',M.ckRange(url,'answers 206 without a Content-Range that starts at byte 0')));
@@ -117,20 +118,20 @@ export async function checkUrl(url:string,o:O):Promise<CheckResult>{
   if(f.status==='warn'&&!fm&&!names)return {url,checks};
   const cands=o.index?[o.index]:names?[net?idxUrl(url):url+'.idx']:kind==='plain'||!fm?[]:indexCandidates(E(url),fm).map(D),req2=!!o.index||names||fm==='fasta',big=size!==undefined&&size>MIB64;
   if(!cands.length){checks.push(mk('index','ok','no index file needed'));return {url,checks};}
-  const tried:string[]=[],first:string[]=[];
+  const tried:string[]=[],first:string[]=[];let html:string|undefined;
   for(const c of cands){
     let why:string|undefined;
     if(net){const q=await probe(c,o);why=bad(q.rows)?.detail??ixBad(c,names,q.head);}
     else why=await open(c,'r').then(async h=>{try{const b=new Uint8Array(CAP),{bytesRead}=await h.read(b,0,CAP,0);return ixBad(c,names,b.subarray(0,bytesRead));}catch(e){return code(e);}finally{await h.close();}},e=>code(e)==='ENOENT'?'no such file':code(e));
     if(why===undefined){if(!req2){checks.push(mk('index','ok',D(leaf(E(c)))));return {url,checks};}tried.push(D(leaf(E(c))));}
-    else first.push(`${D(leaf(E(c)))}: ${why}`);
+    else{first.push(`${D(leaf(E(c)))}: ${why}`);if(why===HTMLWHY&&net&&html===undefined)html=c;}
   }
   if(req2&&!first.length){checks.push(mk('index','ok',tried.join(', ')));return {url,checks};}
-  const m=names?M.ckIdx(url):M.ckIndex(url,fm,big,req2),row=req2?fail('index',m):(big?fail:warn)('index',m);
+  const m=names?html?M.ckIdxHtml(url,html):M.ckIdx(url):M.ckIndex(url,fm,big,req2),row=req2?fail('index',m):(big?fail:warn)('index',m);
   checks.push({...row,detail:`${m.cause}; tried ${first.join('; ')}`});return {url,checks};
 }
 const HDR=/^([!#$%&'*+.^_`|~0-9A-Za-z-]+):\s*(.*)$/s;
-const abs=(u:string,base?:string)=>/^[a-z][a-z0-9+.-]*:/i.test(u)?href(u):base?new URL(u,base).href:undefined;
+const abs=(u:string,base?:string)=>SCHEME.test(u)?(/^https?:\/\//i.test(u)?href(u):u):base?new URL(u,base).href:undefined;
 interface Tg{url:string;o:Partial<O>}
 /** Every URL a browser config names, with how to check each. A relative URL with no base comes back in `rel`. */
 function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[];bad:Msg[]}{
@@ -170,7 +171,7 @@ export async function check(argv:string[],io:Io):Promise<number>{
   const o=v.values,hd:Record<string,string>={};
   for(const h of o.header??[]){const m=HDR.exec(h);if(!m)throw new CliError(M.ckHeader());hd[m[1]]=m[2];}
   let origin='https://example.com';
-  if(o.base!==undefined){let u:URL|undefined;try{u=new URL(o.base);}catch{/* bad */}if(!u||!/^https?:$/.test(u.protocol))throw new CliError(M.ckBase(o.base));}
+  if(o.base!==undefined){let u:URL|undefined;try{u=new URL(o.base);}catch{/* bad */}if(!u||!/^https?:$/.test(u.protocol))throw new CliError(M.ckBase(strip(o.base)));}
   if(/^https?:\/\//i.test(o.config??'')&&strip(o.config!)!==href(o.config!))throw new CliError(M.ckUserinfo(strip(o.config!)));
   if(o.origin!==undefined){let u:URL|undefined;try{u=new URL(o.origin);}catch{/* bad */}if(!u||!/^https?:$/.test(u.protocol))throw new CliError(M.ckOrig(o.origin));origin=u.origin;}
   if(!v.positionals.length&&!o.config)throw new CliError(M.ckNone());

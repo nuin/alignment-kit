@@ -92,3 +92,14 @@ describe('deprecation tags', () => {
     expect(stripDeprecation('/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */\nexport declare const a: 1;\n/**\n * Text.\n * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.\n */\nexport declare const b: 2;\n')).toBe('export declare const a: 1;\n/**\n * Text.\n */\nexport declare const b: 2;\n');
   });
 });
+
+describe('genome-browser worker bundle', () => {
+  it('is one file without the config checkers or their messages', () => {
+    const f = 'packages/genome-browser/dist/browser-worker.js';
+    if (!existsSync(f)) execFileSync('node', ['scripts/build-packages.mjs'], { stdio: 'ignore' });
+    const t = readFileSync(f, 'utf8');
+    expect(t).not.toContain('is not a track');
+    expect(t).not.toContain('like this');
+    expect(t).not.toMatch(/^import[ {]/m);
+  }, 180000);
+});
