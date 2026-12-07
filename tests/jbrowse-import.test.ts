@@ -131,7 +131,11 @@ describe('skips',()=>{
   });
   it('every reason is a table entry with an instruction and passes the word rules',()=>{
     for(const [k,v] of Object.entries(SKIP)){expect(v,k).not.toMatch(BAN);expect(v,k).not.toMatch(/\.$/);expect(v.length,k).toBeGreaterThan(20);expect(v.slice(v.lastIndexOf(';')+1).trim(),k).toMatch(/^(use|run|pass|add|set|keep|upload|convert|open|load|name|split|check)\b/);}
-    expect(SKIP.geneticCodes).toBe('translation uses the standard code, NCBI table 1; open the contig in JBrowse 2 to read non-standard codons');
+    const TARGET=/\b(samtools|genome-browser|browser\.json|browser config|fetchInit|locus|uri|url|JBrowse 2|assembly names|tracks|synteny-canvas|config\.json|PAF|BAM)\b|\.(bam|fa)\b|--assembly/i;
+    for(const [k,v] of Object.entries(SKIP))expect(v.slice(v.lastIndexOf(';')+1),k).toMatch(TARGET);
+    expect(SKIP.geneticCodes).toMatch(/; open the contig in JBrowse 2 and pick the genetic code in its track menu$/);
+    expect(SKIP.sessionState).toMatch(/; set locus in browser\.json to the region to open, for example chr1:100-200$/);
+    expect(SKIP.view).toMatch(/; keep the other views in JBrowse 2 and set locus in browser\.json for the linear view$/);
     for(const s of r.skipped)expect(Object.values(SKIP)).toContain(s.reason);
   });
 });

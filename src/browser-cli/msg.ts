@@ -13,7 +13,7 @@ export const helpText=(cmd:string,sum:string,opts:Record<string,{type:string;sho
   return `Usage: genome-browser ${cmd} [options]\n\n${sum}\n\nOptions:\n${rows.map(r=>`  ${r[0].padEnd(w)}  ${r[1]}`).join('\n')}\n\nExamples:\n${ex.map(e=>`  ${e}`).join('\n')}\n`;
 };
 const OPENS:Record<string,(f:string)=>string>={bam:f=>`Leave it out of prep and index it:\nsamtools index ${q(f)}`,fasta:f=>`Leave it out of prep and index it:\nsamtools faidx ${q(f)}`};
-for(const k of ['bigwig','bigbed','twobit'])OPENS[k]=f=>`Leave it out of prep and add it to the tracks of browser.json:\n("tracks": [${JSON.stringify(f)}])`;
+for(const k of ['bigwig','bigbed','twobit'])OPENS[k]=f=>`Leave it out of prep and add it to the tracks of browser.json:\n"tracks": [${JSON.stringify(f)}]`;
 const EX=['genome-browser prep -o out genes.gff3 variants.vcf','genome-browser check https://data.example.org/genes.gff3.gz','genome-browser import config.json -o browser.json'];
 /** CLI messages; each task adds its entries. */
 export const M:Record<string,(...a:any[])=>Msg>={

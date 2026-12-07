@@ -1,34 +1,33 @@
 import {formatOf} from './config';
 import type {AssemblyConfig,BrowserConfig,Format,TrackConfig,TrackType} from './types';
 export interface Skip{what:string;reason:string}
-const TYPES:Record<string,string>={HicTrack:'Hi-C tracks',GWASTrack:'GWAS tracks',LDTrack:'linkage disequilibrium tracks',MafTrack:'MAF alignment tracks',MultiQuantitativeTrack:'multi-signal tracks',GCContentTrack:'GC content tracks'};
 const KEEP=(w:string)=>`${w} have no counterpart in the browser; keep this track in JBrowse 2`;
+const TYPES:Record<string,string>={...Object.fromEntries(Object.entries({HicTrack:'Hi-C tracks',GWASTrack:'GWAS tracks',LDTrack:'linkage disequilibrium tracks',MafTrack:'MAF alignment tracks',MultiQuantitativeTrack:'multi-signal tracks',GCContentTrack:'GC content tracks'}).map(([k,v])=>[k,KEEP(v)])),SyntenyTrack:'synteny tracks have no counterpart in the browser; open the PAF file in @nuin/synteny-canvas'};
 /** Why a part of a JBrowse 2 config is skipped, one entry per kind. Each reason ends with what the user can do. */
 export const SKIP:Record<string,string>={
   CramAdapter:'CRAM needs the reference sequence to decode and comes in release 3; convert it to BAM with samtools view -b -T ref.fa -o reads.bam reads.cram',
   LocalPathLocation:'a local path, a drive letter or a non-http scheme cannot load in a page; upload the file and use its URL',
   BlobLocation:'a browser blob lasts one session; upload the file and use its URL',
   internetAccountId:'the file needs a JBrowse internet account and the browser sends no login; use a public URL or set fetchInit in the browser config',
-  ...Object.fromEntries(Object.entries(TYPES).map(([k,v])=>[k,KEEP(v)])),
-  SyntenyTrack:'synteny tracks have no counterpart in the browser; open the PAF file in @nuin/synteny-canvas',
+  ...TYPES,
   unknownAdapter:'the browser has no reader for this adapter; convert the data to BAM, VCF, GFF3, GTF, BED, bedGraph, BigWig or BigBed',
   textSearching:'names are searched through an index file; run genome-browser prep -o out genes.gff3',
   aggregateTextSearchAdapters:'names are searched through an index file; run genome-browser prep -o out genes.gff3',
-  cytobands:'the ideogram comes in release 2b; add the cytoband file to the config then',
-  geneticCodes:'translation uses the standard code, NCBI table 1; open the contig in JBrowse 2 to read non-standard codons',
+  cytobands:'the ideogram comes in release 2b; keep the cytoband view in JBrowse 2 until then',
+  geneticCodes:'translation uses the standard code, NCBI table 1; open the contig in JBrowse 2 and pick the genetic code in its track menu',
   plugins:'the browser has no plugins; load the plugin in JBrowse 2 when you need it',
   connections:'track hubs are not read; add the files of the hub as tracks by URL',
   internetAccounts:'logins are not supported; use public URLs or set fetchInit in the browser config',
   configuration:'JBrowse theme and settings do not map; set theme and size in the browser config',
-  category:'the browser has no track folders; name the tracks so that related ones sort together',
+  category:'the browser has no track folders; name the tracks in browser.json so that related ones sort together',
   displays:'display settings do not map; set color, height and mode on each track of the browser config',
   displayDefaults:'display settings do not map; set color, height and mode on each track of the browser config',
-  sessionState:'the browser opens at a locus only and drops displayed regions and offsets; set locus in the browser config to open at that region',
-  view:'the browser has one linear view; open other view types in JBrowse 2',
+  sessionState:'the browser opens at a locus only and drops displayed regions and offsets; set locus in browser.json to the region to open, for example chr1:100-200',
+  view:'the browser has one linear view; keep the other views in JBrowse 2 and set locus in browser.json for the linear view',
   assembly:'the browser shows one assembly; pass --assembly',
   badAssembly:'no assembly has this name or alias, so the first one is used; pass one of the assembly names',
   otherAssembly:'the track belongs to another assembly; pass --assembly to import that one',
-  tooManyTracks:'the importer reads 10,000 tracks; split the config and import each part',
+  tooManyTracks:'the importer reads 10,000 tracks; split the config.json into parts and run genome-browser import on each',
   noAdapter:'the track has no adapter and no uri; add a uri to it',
   noFormat:'the suffix of the uri names no format; use a typed adapter in JBrowse 2 or name the format in the browser config',
   noLocation:'the adapter has no readable location; add its uri',
@@ -122,7 +121,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     const t=obj(v);if(!t){sk(`track ${n+1}`,'notObject');continue;}
     const id=str(t.trackId),w=`track ${id??n+1}`,an=Array.isArray(t.assemblyNames)?t.assemblyNames:undefined;
     if(names.size&&an?.length&&!an.some(a=>names.has(a as string))){sk(w,'otherAssembly');continue;}
-    const ty=str(t.type);if(ty&&(TYPES[ty]||ty==='SyntenyTrack')){sk(`${w} (${ty})`,ty);continue;}
+    const ty=str(t.type);if(ty&&TYPES[ty]){sk(`${w} (${ty})`,ty);continue;}
     const ad=obj(t.adapter);let an2=str(ad?.type),a:O|undefined=ad;
     if(t.adapter!==undefined&&!ad){sk(w,'noAdapter');continue;}
     if(!ad){

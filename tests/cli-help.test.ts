@@ -6,7 +6,7 @@ import {OPTS} from '../src/browser-cli/prep';
 import {MSG} from '../src/browser/msg';
 import {parseIdx} from '../src/browser/names';
 const io=()=>{const o:string[]=[],e:string[]=[];return {o,e,io:{out:(s:string)=>{o.push(s);},err:(s:string)=>{e.push(s);},cwd:'/'}};};
-const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|python3|Access-Control-|\{|LC_ALL=C|\()/,BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
+const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|python3|Access-Control-|\{|LC_ALL=C|"\w+": |\()/,BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
 const ERR=(code:string,message:string)=>({code,message});
 const SAMPLES:Record<string,any[][]>={
   notCommand:[['frob']],format:[['x'],['x','out dir'],['bam','out','a.bam'],['fasta','out','a.fa'],['bigwig','out','a.bw'],['bigbed','out','a.bb'],['twobit','out','a.2bit'],['gtf9','out','a.txt']],needFormat:[['a b']],line:[['a.gff3',3,'cause']],
@@ -52,7 +52,7 @@ describe('cli help',()=>{
   it('format messages name the file and give the way to load formats the browser opens',()=>{
     expect(M.format('bam','out','a b.bam')).toEqual({what:'a b.bam',cause:'bam loads in the browser without prep',fix:"Leave it out of prep and index it:\nsamtools index 'a b.bam'"});
     expect(M.format('fasta','out','g.fa').fix).toContain('samtools faidx g.fa');
-    for(const [k,f] of [['bigwig','a.bw'],['bigbed','a.bb'],['twobit','a.2bit']])expect(M.format(k,'out',f).fix).toContain(`("tracks": ["${f}"])`);
+    for(const [k,f] of [['bigwig','a.bw'],['bigbed','a.bb'],['twobit','a.2bit']])expect(M.format(k,'out',f).fix).toBe(`Leave it out of prep and add it to the tracks of browser.json:\n"tracks": ["${f}"]`);
     expect(M.format('bam','out','a.bam').fix).not.toContain('--format gff3');
   });
   it('a folder input quotes -o and the folder as typed',()=>{expect(M.noRead('my dir/','EISDIR','my out').fix).toContain("genome-browser prep -o 'my out' 'my dir'/<file>");});
