@@ -107,6 +107,9 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
       if(o&&o.color!==undefined&&!okColor(o.color))no(p+'.color',o.color,'a CSS color of at most 64 characters',EXC);
     });
   }
+  const fr=(x:unknown,p:string)=>{if(x!==undefined&&x!==0&&x!==3&&x!==6)no(p,x,'0, 3 or 6',"tracks: [{ url: 'https://data.example.org/ref.2bit', frames: 3 }]");};
+  if(Array.isArray(c.tracks))c.tracks.forEach((t,i)=>{if(typeof t==='object'&&t!==null)fr(t.frames,`tracks[${i}].frames`);});
+  const sq=c.assembly?.sequence;if(typeof sq==='object'&&sq!==null&&!(typeof Blob!=='undefined'&&sq instanceof Blob))fr((sq as TrackConfig).frames,'assembly.sequence.frames');
   return out;
 }
 /** True for a URL or file name that ends in .gzi, the query aside. */

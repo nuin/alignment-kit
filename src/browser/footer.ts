@@ -2,7 +2,7 @@ import {prepareCanvas} from '../canvas';
 import type {Colors} from './colors';
 import {h} from './dom';
 import {CanvasPainter,drawGlyph,type LegendKey} from './painter';
-const LABEL:Record<LegendKey,string>={cds:'CDS',utr:'UTR',density:'per bin',fwd:'forward',rev:'reverse',seq:'bases',bases:'mismatch by base',mismatch:'mismatch',insertion:'insertion',deletion:'deletion',softclip:'soft clip','signal-pos':'mean signal','signal-neg':'below zero',snv:'SNV',mnv:'MNV',ins:'insertion',del:'deletion',sv:'SV',bnd:'BND'};
+const LABEL:Record<LegendKey,string>={cds:'CDS',utr:'UTR',density:'per bin',fwd:'forward',rev:'reverse',seq:'bases',start:'start codon',stop:'stop codon',bases:'mismatch by base',mismatch:'mismatch',insertion:'insertion',deletion:'deletion',softclip:'soft clip','signal-pos':'mean signal','signal-neg':'below zero',snv:'SNV',mnv:'MNV',ins:'insertion',del:'deletion',sv:'SV',bnd:'BND'};
 /** The legend keys of one track, under its name. */
 export interface LegendGroup{name:string;keys:LegendKey[];
   /** What the density of this track counts: `features` or `records`. */

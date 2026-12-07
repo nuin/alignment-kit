@@ -29,7 +29,7 @@ const fit=(p:Painter,s:string,font:string,w:number):string=>{
 };
 /** Draws the figure: background, the ruler head, then each track with its 1 px line and its label. Not drawn: toolbar, footer, legend, center and pointer lines, selection, pills and buttons. */
 function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
-  const c=f.colors,[W,H]=figureSize(f),L=f.label,win={contig:f.contig,start:f.start,end:f.end,width:f.width},bold=`600 13px ${c.font}`,name=`600 12px ${c.font}`,small=`11px ${c.font}`;
+  const c=f.colors,[W,H]=figureSize(f),L=f.label,win={contig:f.contig,start:f.start,end:f.end,width:f.width,len:f.length},bold=`600 13px ${c.font}`,name=`600 12px ${c.font}`,small=`11px ${c.font}`;
   p.rect(0,0,W,H,c.bg);
   at(p,0,0,()=>{
     p.rect(0,0,W,HEAD,c.panel);p.rect(L,HEAD-24,f.width,24,c.bg);p.line(L-0.5,0,L-0.5,HEAD,c.line);

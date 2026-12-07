@@ -19,11 +19,11 @@ export interface Painter{
   clip(x:number,y:number,w:number,h:number,fn:()=>void):void;
   measure(s:string,font:string):number;
 }
-/** A window in CSS pixels: `start` and `end` are 0-based half-open positions on `contig`, `width` the pixels they span. */
-export interface ViewWindow{contig:string;start:number;end:number;width:number}
+/** A window in CSS pixels: `start` and `end` are 0-based half-open positions on `contig`, `width` the pixels they span. `len` is the contig length, which the reverse frames of a translation need. */
+export interface ViewWindow{contig:string;start:number;end:number;width:number;len?:number}
 /** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. */
 export interface Hit{x:number;y:number;w:number;h:number;key:string}
-export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'seq'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
+export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'seq'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'start'|'stop'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
 export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[]}
 /** `highlights` are the highlighted regions on the contig of the window, in its 0-based half-open positions. */
 export type DrawOpts=TrackConfig&{selected?:string;highlights?:Band[]};
@@ -72,7 +72,7 @@ export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts
   const r:Drawn={hidden:0,hits:[],legend:[]};
   p.clip(0,0,v.width,h,()=>{
     bands(p,v,0,h,o.highlights,c);
-    if(d.type==='sequence')drawSequence(p,d,v,h,c,r);
+    if(d.type==='sequence')drawSequence(p,d,v,h,c,r,o.frames);
     else if(d.type==='feature')drawFeatures(p,d,v,h,o,c,r);
     else if(d.type==='variant')drawVariants(p,d,v,h,o,c,r);
     else if(d.type==='signal')drawSignal(p,d,v,h,o,c,r);
@@ -90,6 +90,7 @@ export function drawGlyph(p:Painter,key:LegendKey,x:number,y:number,c:Colors):vo
   else if(key==='fwd'){p.rect(x,y-4,11,8,c.strand.fwd);p.path([x+11,y-4,x+16,y,x+11,y+4],null,c.strand.fwdEdge);}
   else if(key==='rev'){p.rect(x+5,y-4,11,8,c.strand.rev);p.path([x+5,y-4,x,y,x+5,y+4],null,c.strand.revEdge);}
   else if(key==='seq'||key==='bases')(['A','C','G','T'] as const).forEach((b,i)=>p.rect(x+i*5,y-4,4,8,c.base[b]));
+  else if(key==='start')sw(c.codon.start);else if(key==='stop')sw(c.codon.stop);
   else if(key==='mismatch')p.rect(x+3,y-4,3,8,c.mismatch);
   else if(key==='insertion'){p.rect(x+4,y-5,2,10,c.insertion);p.rect(x+1,y-5,8,2,c.insertion);p.rect(x+1,y+3,8,2,c.insertion);}
   else if(key==='deletion')p.rect(x,y-1,12,2,c.deletion);

@@ -4,7 +4,7 @@ import type {NamesConfig} from './names';
 export type TrackType='sequence'|'feature'|'variant'|'signal'|'alignment';
 export type Format='bam'|'vcf'|'gff3'|'gtf'|'bed'|'bedgraph'|'bigbed'|'bigwig'|'fasta'|'twobit';
 /** `local` is the file name of a track of a session file whose file the page must open again. */
-export interface TrackConfig{url?:string;file?:File;text?:string;index?:string|File;gzi?:string|File;type?:TrackType;format?:Format;name?:string;id?:string;color?:string;height?:number;visible?:boolean;mode?:'expanded'|'collapsed'|'density';visibilityWindow?:number;summary?:'mean'|'max'|'min';style?:'bars'|'line'|'points';min?:number;max?:number;hideSecondary?:boolean;hideSupplementary?:boolean;minMapq?:number;colorBy?:'strand'|'mapq';sortBy?:'base'|'strand'|'mapq';softClips?:boolean;local?:string}
+export interface TrackConfig{url?:string;file?:File;text?:string;index?:string|File;gzi?:string|File;type?:TrackType;format?:Format;name?:string;id?:string;color?:string;height?:number;visible?:boolean;mode?:'expanded'|'collapsed'|'density';visibilityWindow?:number;summary?:'mean'|'max'|'min';style?:'bars'|'line'|'points';min?:number;max?:number;hideSecondary?:boolean;hideSupplementary?:boolean;minMapq?:number;colorBy?:'strand'|'mapq';sortBy?:'base'|'strand'|'mapq';softClips?:boolean;frames?:0|3|6;local?:string}
 export type TrackInput=string|TrackConfig;
 export interface AssemblyConfig{name?:string;sequence?:string|File|TrackConfig;chromSizes?:string;aliases?:string|Record<string,string[]>}
 export interface TrackState{id:string;visible:boolean;height:number;mode?:string;[option:string]:unknown}

@@ -122,7 +122,7 @@ describe('track menu',()=>{
     m=await open('Variants');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(0);expect([...m.querySelectorAll('button')].map(x=>x.getAttribute('aria-label')??txt(x))).toEqual(['Lower','Taller','Move up','Move down','Remove track']);
     // axe label-content-name-mismatch: a button with a visible key hint has no aria-label that leaves the hint out; the hint is hidden from the name
     for(const x of m.querySelectorAll<HTMLElement>('button[aria-keyshortcuts]')){expect(x.hasAttribute('aria-label')).toBe(false);expect([...x.querySelectorAll('kbd')].every(k=>k.getAttribute('aria-hidden')==='true')).toBe(true);};
-    m=await open('Sequence');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(0);expect(m.textContent).toContain('ref.2bit');
+    m=await open('Sequence');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(1);expect(m.textContent).toContain('ref.2bit');
   });
   it('segmented controls are radiogroups',async()=>{
     const {open,sub}=await mk({tracks:[bam],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(sub('Sample A')));const m=await open('Sample A');

@@ -23,7 +23,7 @@ import {CanvasPainter,drawTrack} from './painter';
 import {filesOf,isFiles,selector,type LocalFile} from './selector';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
-import {ITEMS,TrackView} from './track-view';
+import {ITEMS,seqHeight,TrackView} from './track-view';
 import type {BrowserConfig,BrowserState,Highlight,Locus,NameHit,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
 import {BrowserWorker} from './worker-client';
 /** `locus` fires on every view change. `state` fires at once when a track changes, 150 ms after the last of a run of view changes, and once per `setState`. */
@@ -37,7 +37,7 @@ const COL_PX=7;
 /** The single keys of UI spec section 7 that this module handles. They act while focus is inside the root, outside a text field, with no panel open. Left and Right stay with a command box, which they scroll. */
 const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'|'mark'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys',h:'mark'};
 /** The options that only change how the data in hand is drawn; any other change loads the window again. */
-const DRAWN=new Set<string>(['colorBy','style','min','max','color','softClips','height']);
+const DRAWN=new Set<string>(['colorBy','style','min','max','color','softClips','height','frames']);
 const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?matchMedia(q):undefined;
 type OnProgress=(read:number,total:number)=>void;
 /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
@@ -267,7 +267,7 @@ export class GenomeBrowser{
     return n;
   }
   private update(tv:TrackView,W:number,len:number):void{
-    const v=this.view,span=v.end-v.start,bpp=span/W,type=tv.type,win={contig:v.contig,start:v.start,end:v.end,width:W};
+    const v=this.view,span=v.end-v.start,bpp=span/W,type=tv.type,win={contig:v.contig,start:v.start,end:v.end,width:W,len};
     if(tv.nomap&&tv.errFor!==v.contig&&tv.t){
       const f=fileOf(tv.t);this.fail(tv,new BrowserTrackError('contig',startsWith(f,tv.info!.contigs),FIX.contig(v.contig,f,typeof this.config.assembly?.aliases==='string'),tv.id));tv.errFor=v.contig;
     }
@@ -385,6 +385,7 @@ export class GenomeBrowser{
   private setOptions(tv:TrackView,p:Partial<TrackConfig>):void{
     const o=tv.options as Record<string,unknown>;let load=false;
     for(const [k,v] of Object.entries(p)){if(v===undefined)delete o[k];else o[k]=v;if(!DRAWN.has(k)&&!(k==='mode'&&tv.type==='alignment'))load=true;}
+    if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));
     // The data in hand stays on screen until the new window arrives.
     if(load&&tv.held){tv.held={...tv.held,start:Infinity,end:-Infinity};tv.pending=undefined;}
     this.chrome();this.refresh();this.state();

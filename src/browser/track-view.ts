@@ -13,6 +13,8 @@ export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
 /** Default data heights by type: compact, then large (1.25 times, in whole px). */
 const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40},HEIGHT_LG:Record<TrackType,number>={sequence:30,feature:88,alignment:245,signal:72,variant:50};
 /** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. Coverage alone colors its mismatch columns by base. */
+/** The default height of a sequence track: 24 px, or 30 px large; with `frames` 3 or 6 the rows of the frames, the forward and the reverse strand at 16 px each, or 18 px large. */
+export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
 const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['fwd','rev','bases','mismatch','insertion','deletion','softclip'],['bases']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
 const SWATCH:Record<TrackType,string>={sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
 const FORMAT:Record<Format,string>={bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
@@ -63,15 +65,15 @@ export class TrackView{
   forced=false;
   /** The view an alignment result came back for with `zoom` set. */
   capped?:string;
-  /** The legend keys of the footer, from the type and the display mode alone: the drawing in view, the loading and an error leave them as they are. */
-  get legend():LegendKey[]{return this.type?KEYS[this.type][this.options.mode==='density'?1:0]:[];}
+  /** The legend keys of the footer, from the type, the display mode and the `frames` of a sequence track alone: the drawing in view, the loading and an error leave them as they are. */
+  get legend():LegendKey[]{return this.type==='sequence'&&this.options.frames?['seq','start','stop']:this.type?KEYS[this.type][this.options.mode==='density'?1:0]:[];}
   /** The data of the last drawing, for the export figure; absent when the track drew a message or nothing. */
   last?:TrackData;
   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
   private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';private cp?:Copier;
   /** `large` picks the default height of `size: 'large'` for a track with no `height`. */
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
-    this.options={...options};this.type=t?.type;this.height=clamp(options.height??(t?(large?HEIGHT_LG:HEIGHT)[t.type]:80));
+    this.options={...options};this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
     // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.
