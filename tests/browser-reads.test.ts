@@ -643,6 +643,8 @@ describe('reads: base quality',()=>{
     // A hollow MAPQ 0 read has the background under its tiles: a 60% T is 3.81:1 at best there and a 60% A 5.33:1 in ink.
     expect(lets(aln([{s:0,e:50,q:0}],{mm:[[0,10,4,2],[0,20,1,2]],sh:{10:8,20:1}}))).toEqual([['A',143.5,c.ink]]);
     expect(lets(aln([{s:0,e:50,q:0}],{mm:[[0,10,5]]}))).toEqual([['N',73.5,c.ink]]);
+    // Color by MAPQ: a read of MAPQ 20 or more has strand-fwd under its tiles, so the 60% T is bg; a read under 20 is hollow and its T has no letter.
+    expect(lets(aln([{s:0,e:50},{s:0,e:50,q:5}],{mm:[[0,10,4,2],[1,10,4,2]],sh:{10:8}}),{colorBy:'mapq'})).toEqual([['T',73.5,c.bg]]);
   });
   it('C29 dark: a 60% shared G tile over read-fwd draws no letter, a 60% A a bg letter, a 30% G an ink letter and an alpha 1 G a bg letter',()=>{
     const k=dark();expect([k.bg,k.ink,k.base.G,k.read.fwd]).toEqual(['#172333','#e3ecf5','#fbaf29','#26303f']);
