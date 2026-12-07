@@ -19,9 +19,11 @@ export function drawSequence(p:Painter,d:SequenceData,v:ViewWindow,_h:number,c:C
   if(!frames){bases(0,z-10);bases(1,3*z-15);r.legend.push('seq');return;}
   bases(0,3*pitch);bases(1,4*pitch);
   const rows=frames===6?6:3,len=v.len??d.end,small=`${c.textXs}px ${mono}`;
+  // Only the bases in view and 2 on each side translate.
+  const a=Math.max(0,i0-2),sl=d.seq.slice(a,i1+2);
   for(let k=0;k<rows;k++){
     const top=(k<3?k:k+2)*pitch,fr=(k%3+1) as 1|2|3,rev=k>=3;
-    for(const q of codons(d.seq,d.start,fr,rev?-1:1,len)){
+    for(const q of codons(sl,d.start+a,fr,rev?-1:1,len)){
       const start=q.aa==='M',stop=q.aa==='*',x=(q.start-v.start)*s,w=3*s;
       if(s<4&&!start&&!stop)continue;
       p.rect(x,top+2,Math.max(w-1,0.6),z+1,start?c.codon.start:stop?c.codon.stop:Math.floor(q.start/3)%2?c.panel:c.line);

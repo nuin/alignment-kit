@@ -58,7 +58,7 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks):HTMLElement{
     const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));
     kids.push(mrow(h('span','gb:text-ink gb:pl-6',undefined,'Minimum MAPQ'),mq),note('Unmapped, QC-fail and duplicate reads are never drawn.'));
   }else if(type==='sequence'){
-    kids.push(mrow('Translation',seg('Translation',[['0','Off'],['3','3 frames'],['6','6 frames']],String(o.frames??0),v=>hk.set({frames:v==='0'?undefined:+v as 3|6}))),note('Frame rows show at 4 px per base. Start and stop codons show down to 0.5 px per base.'));
+    kids.push(mrow('Translation',seg('Translation',[['0','Off'],['3','3 frames'],['6','6 frames']],String(o.frames??0),v=>hk.set({frames:v==='0'?undefined:+v as 3|6}))));
   }else if(type==='feature'){
     kids.push(S('Display',[['expanded','Expanded'],['collapsed','Collapsed'],['density','Density']],o.mode??'expanded','mode'),note('Density replaces the rows above 5,000 features in view.'));
   }else if(type==='signal'){

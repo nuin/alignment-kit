@@ -385,14 +385,13 @@ export class GenomeBrowser{
   private setOptions(tv:TrackView,p:Partial<TrackConfig>):void{
     const o=tv.options as Record<string,unknown>;let load=false;
     for(const [k,v] of Object.entries(p)){if(v===undefined)delete o[k];else o[k]=v;if(!DRAWN.has(k)&&!(k==='mode'&&tv.type==='alignment'))load=true;}
-    if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));
     // The data in hand stays on screen until the new window arrives.
     if(load&&tv.held){tv.held={...tv.held,start:Infinity,end:-Infinity};tv.pending=undefined;}
     this.chrome();this.refresh();this.state();
   }
   private menu(tv:TrackView,opener:HTMLElement):void{
     const same=this.menuFor===tv&&this.panels.has('menu');this.panels.close('menu');if(same)return;
-    const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>this.setOptions(tv,p),height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id)});
+    const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{this.setOptions(tv,p);if('frames' in p&&tv.type==='sequence'){tv.setHeight(seqHeight(p.frames,this.large));this.state();}},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id)});
     this.menuFor=tv;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=undefined;}});
   }
   private tracksPanel(opener:HTMLElement):void{

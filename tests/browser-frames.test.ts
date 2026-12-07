@@ -109,8 +109,9 @@ describe('frames: drawing',()=>{
     expect(lab.map(t=>t.s)).toEqual(['+1','+2','+3']);expect(lab[1].y-lab[0].y).toBe(c.textSm+4);expect(lab[2].y-lab[1].y).toBe(c.textSm+4);
     const q=dr(sq(s),win(0,20,160),6),l6=q.texts.filter(t=>/^[+-]\d$/.test(t.s));expect(l6.map(t=>t.s)).toEqual(['+1','+2','+3','-1','-2','-3']);
     expect(l6[3].y-l6[2].y).toBe(3*(c.textSm+4));expect(l6[4].y-l6[3].y).toBe(c.textSm+4);
-    // The forward row holds the first base letter at the 4th lane, the reverse row at the 5th.
-    const f=q.texts.filter(t=>t.s==='A'&&t.x<10);expect(f.length).toBeGreaterThan(0);
+    // The forward row is the 4th lane and the reverse row the 5th: letters sit at lane top + textSm + 1.
+    const pt=c.textSm+4,fw=q.texts.filter(t=>t.s==='A'&&t.x===4&&t.fill===c.base.A),rv=q.texts.filter(t=>t.s==='T'&&t.x===4&&t.fill===c.base.T);
+    expect(fw.map(t=>t.y)).toEqual([3*pt+c.textSm+1]);expect(rv.map(t=>t.y)).toEqual([4*pt+c.textSm+1]);
   });
   it('frame rows carry the amino acids; ATG is a start block and a stop is a stop block',()=>{
     const p=dr(sq(s),win(0,20,160),3);
@@ -126,12 +127,15 @@ describe('frames: drawing',()=>{
     const at3=dr(sq(s),win(0,20,79),3);expect(at3.texts.some(t=>t.fill===c.ink&&/^[A-Z*]$/.test(t.s))).toBe(false);
   });
   it('a window that cuts a codon draws only the codons whole in the data',()=>{
-    const p=dr(sq(s,1),win(1,21,160,12000),3);expect(p.texts.filter(t=>t.fill===c.ink).every(t=>t.x>=0)).toBe(true);
+    const p=dr(sq(s,1),win(0,21,84,12000),3),sc=4,ex=([1,2,3] as const).flatMap(k=>codons(s,1,k,1,12000)).map(q=>({s:q.aa,x:q.start*sc+1.5*sc-0.5}));
+    const got=p.texts.filter(t=>t.fill===c.ink).map(t=>({s:t.s,x:t.x})),key=(a:{s:string;x:number})=>a.x*100+a.s.charCodeAt(0);
+    expect(got.sort((a,b)=>key(a)-key(b))).toEqual(ex.sort((a,b)=>key(a)-key(b)));
+    expect(p.rects.filter(r=>r.fill===c.line||r.fill===c.panel||r.fill===c.codon.start||r.fill===c.codon.stop&&r.w>0).every(r=>r.x>=3.9)).toBe(true);
   });
   it('an X codon and soft-masked bases translate',()=>{
     const p=dr(sq('atgNNNtaa'),win(0,9,90),3);const l=p.texts.filter(t=>t.fill===c.ink).map(t=>t.s);expect(l).toEqual(expect.arrayContaining(['M','X','*']));
   });
-  it('the legend of drawTrack holds seq and, with frames, start and stop',()=>{
+  it('drawTrack pushes only seq to the legend, with or without frames',()=>{
     const r0=drawTrack(new Rec(),sq(s),win(0,20,160),200,{},c),r3=drawTrack(new Rec(),sq(s),win(0,20,160),200,{frames:3},c);
     expect(r0.legend).toEqual(['seq']);expect(r3.legend).toEqual(['seq']);
   });
@@ -179,6 +183,12 @@ describe('frames: option, menu, state',()=>{
     for(const bad of [4,'3',null,3.5,-3])expect(cleanState({...base,tracks:[{id,visible:true,height:80,frames:bad}]})!.tracks[0]).not.toHaveProperty('frames');
     const m2=await mk({locus:'chr1:1-100'});m2.b.setState({...st});await until(()=>H1(m2)!==''&&m2.b.getState().tracks[0].frames===3);
   });
+  it('setState keeps the height of a resized sequence track with frames',async()=>{
+    const m=await mk({locus:'chr1:1-100'}),d=await menu(m);radios(d,'Translation')[1].click();
+    const hb=d.querySelector<HTMLInputElement>('input[aria-label="Height in px"]')!;hb.value='200';hb.dispatchEvent(new Event('change',{bubbles:true}));
+    const st=m.b.getState();expect(st.tracks[0]).toMatchObject({frames:3,height:200});
+    const m2=await mk({locus:'chr1:1-100'});m2.b.setState(st);expect(H1(m2)).toBe('200px');expect(m2.b.getState().tracks[0]).toMatchObject({frames:3,height:200});
+  });
   it('toggling frames makes no fetch',async()=>{
     const m=await mk({locus:'chr1:1-100'});await until(()=>/bases|^2bit|Sequence/.test(m.sub('Sequence'))&&!m.track('Sequence').querySelector('[role=progressbar]'));
     const orig=globalThis.fetch;let n=0;vi.stubGlobal('fetch',(...a:Parameters<typeof fetch>)=>{n++;return orig(...a);});
@@ -189,14 +199,15 @@ describe('frames: option, menu, state',()=>{
     const m=await mk({locus:'chr1:1-100'}),keys=()=>m.$$('.ak-legend [data-key]').map(x=>x.dataset.key);
     await until(()=>keys().length>0);expect(keys()).toEqual(['seq']);
     const d=await menu(m);radios(d,'Translation')[1].click();await until(()=>keys().length===3);expect(keys()).toEqual(['seq','start','stop']);
-    const n0=m.$('.ak-legend')!.innerHTML;m.b.setLocus?.('chr1:50-150');await frame();await frame();expect(keys()).toEqual(['seq','start','stop']);expect(m.$('.ak-legend')!.innerHTML).toBe(n0);
+    const n0=m.$('.ak-legend')!.innerHTML;m.b.setLocus('chr1:50-150');await frame();await frame();expect(keys()).toEqual(['seq','start','stop']);expect(m.$('.ak-legend')!.innerHTML).toBe(n0);
     radios(d,'Translation')[0].click();await until(()=>keys().length===1);
   });
   it('checkConfig reports frames values other than 0, 3 and 6 with the accepted values',()=>{
     const e=checkConfig({tracks:[{url:H+'a.2bit',frames:4 as never},'x.bam',{url:H+'b.2bit',frames:'3' as never},{url:H+'c.2bit',frames:6}]});
     expect(e).toHaveLength(2);expect(e[0]).toMatchObject({code:'format',trackId:'config'});expect(e[0].message).toBe('tracks[0].frames: 4 is not 0, 3 or 6');
     expect(e[1].message).toBe('tracks[2].frames: "3" is not 0, 3 or 6');expect(e[0].fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/ref.2bit', frames: 3 }]");
-    expect(checkConfig({assembly:{sequence:{url:H+'r.2bit',frames:5 as never}}})[0].message).toBe('assembly.sequence.frames: 5 is not 0, 3 or 6');
+    const as=checkConfig({assembly:{sequence:{url:H+'r.2bit',frames:5 as never}}})[0];expect(as.message).toBe('assembly.sequence.frames: 5 is not 0, 3 or 6');
+    expect(as.fix).toBe("Set assembly like this:\nassembly: { sequence: { url: 'https://data.example.org/ref.2bit', frames: 3 } }");
     expect(checkConfig({tracks:[{url:H+'a.2bit',frames:0},{url:H+'a.2bit',frames:3}]})).toEqual([]);
   });
 });
