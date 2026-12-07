@@ -84,9 +84,9 @@ function namesOf(n:unknown,abs0=abs):{names?:ResolvedNames;local?:string;bad?:Ba
 export const namesBad=(n:unknown):Bad|undefined=>namesOf(n,u=>new URL(u,'https://page.invalid/').href).bad;
 /** The name index of a config, or the file name a session waits for. A `names` value that `checkConfig` reports gives neither. */
 export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?:string}=>n===undefined?{}:namesOf(n);
-/** True for the `group` of an alignment track: a whole number of 1 or more. */
 /** The allowed values of the enumerated track options, one table for the config check, the track view, the saved state and the menu. */
 export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']} as const satisfies Record<string,readonly string[]>;
+/** True for the `group` of an alignment track: a whole number of 1 or more. */
 export const okGroup=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>0;
 /** True for the `insertMin` or `insertMax` of an alignment track: a whole number of 0 or more. */
 export const okInsert=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>=0;

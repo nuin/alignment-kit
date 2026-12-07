@@ -64,7 +64,7 @@ const name=readName;
 /**
  * Keeps at most `max` of the reads that start in each `bucket` bp (buckets count from position 0): those with the lowest FNV-1a hash of the read name, ties by start, then flag. The choice for a bucket is the same in every window that holds all of the bucket's reads. Indices come back ascending.
  *
- * With `tid`, the contig's index in the file, a read with 0x1, without 0x8, whose mate is on that contig goes to the bucket of the leftmost mate start, which each mate knows from its own record. Such reads of one name there are one unit, kept or dropped whole and ranked by hash, that start, then name. A unit counts 2 reads, its mate in the batch or not, and a bucket takes units while it holds fewer than `max`, so it may end at `max`+1. Every other read is chosen as without `tid`.
+ * With `tid`, the contig's index in the file, a read with 0x1, without 0x8, 0x100 or 0x800, whose mate is on that contig goes to the bucket of the leftmost mate start, which each mate knows from its own record. Such reads of one name there are one unit, kept or dropped whole and ranked by hash, that start, then name. A unit counts 2 reads, its mate in the batch or not, and a bucket takes units while it holds fewer than `max`, so it may end at `max`+1. Every other read is chosen as without `tid`.
  */
 export function downsample(b:ReadBatch,keep:Uint32Array,bucket=100,max=100,tid?:number):Uint32Array{
   const by=new Map<number,number[]>(),out:number[]=[],pr=(i:number)=>paired(b.flag[i])&&b.mateRef[i]===tid,lo=(i:number)=>pr(i)?Math.min(b.start[i],b.matePos[i]):b.start[i];

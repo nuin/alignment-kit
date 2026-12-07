@@ -149,7 +149,7 @@ describe('junctions: the band',()=>{
     const w=dat(mkb([{start:0,cigar:'10M100000N10M'},{start:0,cigar:'10M60N10M'}])),{r}=draw(w,v4);
     expect(r.hits.filter(x=>x.key==='j0')).toHaveLength(8);expect(r.hits.filter(x=>x.key==='j1').length).toBeLessThanOrEqual(8);
     // 2,000 junctions: at most 8 boxes each.
-    const big=dat(mkb(Array.from({length:2000},(_,i)=>({start:0,cigar:`10M${50+i}N10M`}))),0,3000),h=draw(big,win(0,3000,3000)).r.hits.filter(x=>x.key[0]==='j');expect(h.length).toBeLessThanOrEqual(8*2000);
+    const big=dat(mkb(Array.from({length:2000},(_,i)=>({start:0,cigar:`10M${50+i}N10M`}))),0,3000),h=draw(big,win(0,3000,3000)).r.hits.filter(x=>x.key[0]==='j'),per=new Map<string,number>();for(const x of h)per.set(x.key,(per.get(x.key)??0)+1);expect(per.size).toBeGreaterThan(1000);expect(Math.max(...per.values())).toBe(8);
     const l=[{x:0,y:0,w:10,h:10,key:'a'},{x:5,y:5,w:10,h:10,key:'b'}],rv=vi.spyOn(Array.prototype,'reverse');
     expect(lastHit(l,6,6)!.key).toBe('b');expect(lastHit(l,1,1)!.key).toBe('a');expect(lastHit(l,50,50)).toBeUndefined();expect(rv).not.toHaveBeenCalled();rv.mockRestore();
   });
