@@ -1,3 +1,5 @@
+import type {ReadBatch} from '../../formats/bam';
+import {tagText} from '../../formats/tags';
 import type {Colors} from '../colors';
 import {pairClass} from '../data/pairs';
 import type {AlignmentData,Coverage,GroupKind,ReadGroup} from '../data/types';
@@ -7,7 +9,25 @@ const TOP=48,CB=40,CH=34;
 /** The label of a group: `T: 9 reads`, `+3 insertion: 5 reads`, `14 bp deletion: 6 reads`, `reference C: 11 reads`, `other: 1 read`. `ref` is the reference base letter. Where downsampling dropped reads the count reads `9 of 36 reads`. */
 export function groupLabel(g:ReadGroup,kind:GroupKind,ref?:string):string{
   const name=g.kind==='other'?'other':g.kind==='ref'?ref?`reference ${ref}`:'reference':kind==='base'?BASES[g.key]:kind==='ins'?`+${g.key} insertion`:`${g.key} bp deletion`;
-  return `${name}: ${g.n===g.total?`${g.n} read${g.n===1?'':'s'}`:`${g.n} of ${g.total} reads`}`;
+  return `${name}: ${count(g)}`;
+}
+const count=(g:ReadGroup)=>g.n===g.total?`${g.n} read${g.n===1?'':'s'}`:`${g.n} of ${g.total} reads`;
+/** The label of a group of a tag grouping: `HP 1: 214 reads`, `no HP: 3 reads`; where downsampling dropped reads, `HP 1: 90 of 214 reads`. */
+export const tagLabel=(g:ReadGroup,tag:string):string=>`${g.kind==='none'?`no ${tag}`:`${tag} ${g.value}`}: ${count(g)}`;
+/** The values of tag `tag` among the reads `keep`, the one with the most reads first and ties in text order. A `B` array has no value. */
+export function rankTags(b:ReadBatch,keep:Uint32Array,tag:string):string[]{
+  const m=new Map<string,number>();for(const i of keep){const v=tagText(b.tags,b.tagOff[i],b.tagOff[i+1],tag);if(v!==undefined)m.set(v,(m.get(v)??0)+1);}
+  return [...m].sort((x,y)=>y[1]-x[1]||(x[0]<y[0]?-1:x[0]>y[0]?1:0)).map(x=>x[0]);
+}
+const RANKS=new WeakMap<AlignmentData,Map<string,string[]>>();
+/** `rankTags` over the `keep` of the data, or over every read without it, kept for the life of the data. */
+const ranked=(d:AlignmentData,tag:string):string[]=>{
+  let m=RANKS.get(d);if(!m)RANKS.set(d,m=new Map());let r=m.get(tag);
+  if(!r)m.set(tag,r=rankTags(d.batch,d.keep??Uint32Array.from({length:d.batch.n},(_,i)=>i),tag));return r;
+};
+/** The legend of Color by Tag: the 8 top values with their tints, `other values` when there are more, and `no <tag>`, which draws as a dashed outline. */
+export function tagKey(d:AlignmentData,tag:string,c:Colors):{label:string;color:string}[]{
+  const r=ranked(d,tag);return [...r.slice(0,8).map((v,i)=>({label:v,color:c.tag[i]})),...(r.length>8?[{label:'other values',color:c.tagOther}]:[]),{label:`no ${tag}`,color:c.bg}];
 }
 /** The quality factor of a base: 1 at 255 (QUAL `*`), else (q minus 5) over 15 held between 0.2 and 1. */
 export const qf=(q:number):number=>q===255?1:Math.min(1,Math.max(0.2,(q-5)/15));
@@ -77,7 +97,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-TOP-6),px=rows*12<=avail?10:rows*5<=avail?4:1,pitch=px===10?12:px===4?5:1,fit=px===1?Math.floor(avail):rows,gap=(pitch-px)/2;
     r.hidden=Math.max(0,rows-fit);
     const y=(row:number)=>TOP+row*pitch,show=(k:number)=>L.row[k]>=0&&L.row[k]<fit&&L.row[k]<rows;
-    const mq=o.colorBy==='mapq',st=o.colorBy==='strand',sc=o.softClips===true,qs=o.quality!==false,M=L.mate,S=L.stub;let sel:number[]|undefined,mt:number[]|undefined;
+    const tg=o.colorBy==='tag'&&o.colorTag?o.colorTag:undefined,rk=tg?new Map(ranked(d,tg).map((v,i)=>[v,i])):undefined,mq=o.colorBy==='mapq',st=o.colorBy==='strand',sc=o.softClips===true,qs=o.quality!==false,M=L.mate,S=L.stub;let sel:number[]|undefined,mt:number[]|undefined;
     // The pair class of each read under Color by insert size and orientation.
     const pc=o.colorBy==='pairs'?Array.from(L.idx,i=>pairClass(b,i,d.tid,o.insert)):undefined;
     // The groups of an allele grouping whose column is in view: a band over the rows of each, 120 px each side of the column.
@@ -103,7 +123,12 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
       }else{
         // MAPQ 0 is hollow; the 3' end is a cap in the edge color, or in the color of the pair class.
         const cl=pc?pc[k]:'quiet';
-        if(q)p.rect(xa,yy,w,px,cl!=='quiet'?c.pairBody[cl]:st?re?c.strand.rev:c.strand.fwd:re?c.read.rev:c.read.fwd);else if(px<4)p.rect(xa,yy,w,px,c.softclip);else p.path(box,c.softclip,c.bg,1,1);
+        // A read without the tag draws a dashed outline, or at 4 px and under a half-strength body.
+        const tv=rk&&tagText(b.tags,b.tagOff[i],b.tagOff[i+1],tg!);
+        if(q&&rk&&tv===undefined){
+          if(px<4)p.rect(xa,yy,w,px,re?c.read.rev:c.read.fwd,0.5);
+          else for(const [x1,y1,x2,y2] of [[xa+0.5,yy+0.5,xa+w-0.5,yy+0.5],[xa+0.5,yy+px-0.5,xa+w-0.5,yy+px-0.5],[xa+0.5,yy+0.5,xa+0.5,yy+px-0.5],[xa+w-0.5,yy+0.5,xa+w-0.5,yy+px-0.5]])p.line(x1,y1,x2,y2,c.softclip,1,[2,2]);
+        }else if(q)p.rect(xa,yy,w,px,tv!==undefined?c.tag[rk!.get(tv)??8]??c.tagOther:cl!=='quiet'?c.pairBody[cl]:st?re?c.strand.rev:c.strand.fwd:re?c.read.rev:c.read.fwd);else if(px<4)p.rect(xa,yy,w,px,c.softclip);else p.path(box,c.softclip,c.bg,1,1);
         if(px>=4){const cw=Math.min(1.5,w);p.rect(re?xa:xa+w-cw,yy,cw,px,cl!=='quiet'?c.pair[cl]:re?c.strand.revEdge:c.strand.fwdEdge);}
         used.add(cl!=='quiet'?`pair-${cl}`:st?re?'rev':'fwd':re?'quiet-rev':'quiet-fwd');
       }
@@ -159,6 +184,11 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
       const yy=y(g.row)-gap,ly=yy+Math.min(g.rows,fit-g.row)*pitch+0.5,t=groupLabel(g,gk,g.kind==='ref'&&g.key?BASES[g.key]:undefined),tw=p.measure(t,font)+6,xa=GX+6+tw>W?GX-6-tw:GX+6;
       p.line(GX-120,ly,GX+120,ly,c.line);bl=Math.max(yy+gap+px-1,bl+c.textXs+3);
       p.rect(xa,bl-c.textXs+1,tw,c.textXs+2,c.bg);p.text(t,xa+3,bl,{fill:c.ink,font});
+    }
+    // The label of each group of a tag grouping at the left edge, and a hairline under it.
+    if(L.groupTag&&L.groups)for(const g of L.groups){
+      if(!g.rows||g.row>=fit)continue;const yy=y(g.row)-gap,t=tagLabel(g,L.groupTag),tw=p.measure(t,font)+6,by=Math.max(y(g.row)+px-1,yy+c.textXs);
+      p.line(0,yy+Math.min(g.rows,fit-g.row)*pitch+0.5,W,yy+Math.min(g.rows,fit-g.row)*pitch+0.5,c.line);p.rect(1,by-c.textXs+1,tw,c.textXs+2,c.bg);p.text(t,4,by,{fill:c.ink,font});
     }
     r.hits.push(...late);
   }

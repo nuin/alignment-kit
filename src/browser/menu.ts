@@ -1,3 +1,4 @@
+import {okFilter,okTag} from './config';
 import {h,icon,kbd,num} from './dom';
 import {HEIGHT_MAX,HEIGHT_MIN,sm as small,type TrackView} from './track-view';
 import type {TrackConfig} from './types';
@@ -40,6 +41,13 @@ function field(label:string,value:string,width:string,commit:(n:number|undefined
   i.addEventListener('change',()=>{const t=i.value.trim(),n=t===''?NaN:Number(t);commit(Number.isFinite(n)?n:undefined);i.value=shown();});
   return [i,f];
 }
+/** A small text field and its box. `commit` gets the trimmed text, which it takes or refuses; the field then shows `shown()`, the stored value. */
+function text(label:string,value:string,width:string,commit:(s:string)=>void,shown:()=>string,placeholder?:string,max?:number):HTMLElement{
+  const i=h('input','gb:text-xs',{'aria-label':label,value,autocomplete:'off',spellcheck:'false',placeholder,maxlength:max}) as HTMLInputElement;
+  const f=h('label','ak-field',{'data-size':'sm'},i);f.style.width=width;
+  i.addEventListener('change',()=>{commit(i.value.trim());i.value=shown();});
+  return f;
+}
 const rule=()=>h('div','gb:bd-t gb:my-1');
 const item=(text:string,run:()=>void,keys:string[]=[],tone?:string)=>{const b=h('button','ak-item',{type:'button','data-tone':tone,'aria-keyshortcuts':keys.length?keys.join('+').replace('↑','ArrowUp').replace('↓','ArrowDown'):undefined},h('span','gb:flex-1',undefined,text),...keys.map(k=>{const e=kbd(k);e.setAttribute('aria-hidden','true');return e;}));b.addEventListener('click',run);return b;};
 const note=(t:string)=>h('p','gb:px-2 gb:pb-1 gb:text-xs gb:text-muted',undefined,t);
@@ -66,16 +74,18 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
   kids.push(mrow('Height',h('div','gb:flex gb:items-center gb:gap-1',undefined,step('Lower','minus',-10),hbox,step('Taller','plus',10))));
   const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string,then?:()=>void)=>mrow(label,seg(label,opts,on,v=>{hk.set({[key]:v===none?undefined:v});then?.();}));
   if(type==='alignment'){
-    // The insert note shows under Color by while it colors by insert size.
-    const ins=h('div',''),inote=()=>ins.replaceChildren(...(tv.options.colorBy==='pairs'?[note(insertNote(tv))]:[]));inote();
+    // The insert note shows under Color by while it colors by insert size, and the tag field while it colors by tag.
+    const ins=h('div',''),inote=()=>ins.replaceChildren(...(tv.options.colorBy==='pairs'?[note(insertNote(tv))]:tv.options.colorBy==='tag'?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Color tag'),text('Color tag',tv.options.colorTag??'','52px',s=>{if(!s)hk.set({colorTag:undefined});else if(okTag(s))hk.set({colorTag:s});},()=>tv.options.colorTag??'','HP',2))]:[]));inote();
     kids.push(S('Display',[['expanded','Coverage and reads'],['density','Coverage only']],o.mode==='density'?'density':'expanded','mode'),
-      radios('Color by',[['none','None'],['strand','Strand'],['mapq','MAPQ'],['pairs','Insert size and orientation']],o.colorBy??'none',v=>{hk.set({colorBy:v==='none'?undefined:v as 'strand'});inote();}),ins);
+      radios('Color by',[['none','None'],['strand','Strand'],['mapq','MAPQ'],['pairs','Insert size and orientation'],['tag','Tag']],o.colorBy??'none',v=>{hk.set({colorBy:v==='none'?undefined:v as 'strand'});inote();}),ins);
     // Group by and Sort at center are one at a time, so a change of one draws the other again from the options. Focus stays on the control that was used.
     const grp=h('div',''),srt=h('div',''),sort=()=>srt.replaceChildren(S('Sort at center',[['none','None'],['base','Base'],['strand','Strand'],['mapq','MAPQ']],tv.options.sortBy??'none','sortBy','none',()=>group()));
     const group=(focus?:boolean)=>{
       const g=tv.options.group,did=(run:()=>void)=>{run();group(true);sort();};
-      grp.replaceChildren(radios('Group by',[['none','None'],['allele','Allele at a position']],g?'allele':'none',v=>did(()=>{if(v==='none')hk.ungroup();else if(!g)hk.group();})),
-        ...(g?[mrow(h('span','gb:pl-6',undefined,`Grouped at ${contig}:${num(g)}`),small('Clear',()=>did(()=>hk.ungroup())))]:[]));
+      const tg=tv.options.groupBy==='tag';
+      grp.replaceChildren(radios('Group by',[['none','None'],['allele','Allele at a position'],['tag','Tag']],g?'allele':tg?'tag':'none',v=>did(()=>{if(v==='none'){hk.ungroup();if(tg)hk.set({groupBy:undefined,groupTag:undefined});}else if(v==='tag')hk.set({groupBy:'tag'});else if(!g)hk.group();})),
+        ...(g?[mrow(h('span','gb:pl-6',undefined,`Grouped at ${contig}:${num(g)}`),small('Clear',()=>did(()=>hk.ungroup())))]:[]),
+        ...(tg?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Group tag'),text('Group tag',tv.options.groupTag??'','52px',s=>{if(!s)hk.set({groupTag:undefined});else if(okTag(s))hk.set({groupTag:s});},()=>tv.options.groupTag??'','HP',2))]:[]));
       if(focus)grp.querySelector<HTMLElement>('[aria-checked=true]')?.focus();
     };
     group();sort();
@@ -83,7 +93,8 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
       h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Filters'),
       check('Hide secondary reads',!!o.hideSecondary,v=>hk.set({hideSecondary:v||undefined})),check('Hide supplementary reads',!!o.hideSupplementary,v=>hk.set({hideSupplementary:v||undefined})),check('Show soft clips',!!o.softClips,v=>hk.set({softClips:v||undefined})));
     const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));
-    kids.push(mrow(h('span','gb:text-ink gb:pl-6',undefined,'Minimum MAPQ'),mq),note('Unmapped, QC-fail and duplicate reads are never drawn.'));
+    const tf=text('Tag',o.filterTag??'','132px',s=>{if(!s)hk.set({filterTag:undefined});else if(okFilter(s))hk.set({filterTag:s});},()=>tv.options.filterTag??'','RG:sample1');
+    kids.push(mrow(h('span','gb:text-ink gb:pl-6',undefined,'Minimum MAPQ'),mq),mrow(h('span','gb:text-ink gb:pl-6',undefined,'Tag'),tf),note('Unmapped, QC-fail and duplicate reads are never drawn.'));
   }else if(type==='sequence'){
     kids.push(mrow('Translation',seg('Translation',[['0','Off'],['3','3 frames'],['6','6 frames']],String(o.frames??0),v=>hk.set({frames:v==='0'?undefined:+v as 3|6}))));
   }else if(type==='feature'){

@@ -79,7 +79,7 @@ export function sharePanel(hk:ShareHooks):{el:HTMLElement;dispose():void}{
     const c=cp=copier(status,on=>{label.textContent=on?'Copied':'Copy link';status.textContent=on?'The link is on the clipboard.':'';ic.replaceChildren(icon(on?'check':'copy',14));},()=>{link.focus();link.select();});
     copy.addEventListener('click',()=>c.copy(link.value));
     kids.push(h('div','gb:flex gb:gap-1.5',undefined,h('label','ak-field gb:flex-1',undefined,link),copy),status,
-      h('div','gb:grid gb:grid-cols-2 gb:gap-3',undefined,list('In the link',true,['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights']),list('Never in the link',false,['Track URLs','File names','Sample columns of VCF files'])),
+      h('div','gb:grid gb:grid-cols-2 gb:gap-3',undefined,list('In the link',true,['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights','Read filters and tag values']),list('Never in the link',false,['Track URLs','File names','Sample columns of VCF files'])),
       h('div','',undefined,h('p','gb:text-muted gb:pb-1',undefined,'The part after ',h('code','',undefined,'#gb='),', decoded'),
         h('pre','gb:bg-panel gb:bd gb:rounded-sm gb:px-2 gb:py-1.5 gb:overflow-x-auto gb:whitespace-pre',{tabindex:0,role:'group','aria-label':'Decoded link'},stateText(hk.state))),
       h('p','gb:text-xs gb:text-muted',undefined,'The link opens this view on a page whose config has the same track IDs.'));

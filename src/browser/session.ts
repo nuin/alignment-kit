@@ -1,14 +1,14 @@
 import {BrowserTrackError} from '../formats/errors';
-import {fnv8,formatOf,HL_MAX,indexCandidates,okColor,okGroup,okInsert} from './config';
+import {fnv8,formatOf,HL_MAX,indexCandidates,okColor,okFilter,okGroup,okInsert,okTag} from './config';
 import type {LocalFile} from './selector';
 import {HEIGHT_MAX,HEIGHT_MIN} from './track-view';
 import type {NamesConfig} from './names';
 import type {BrowserState,Highlight,ResolvedTrack,TrackConfig,TrackState} from './types';
 /** The options of a track that `getState` keeps. */
-export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','sortBy','group','groupKind','softClips','quality','pairs','insertMin','insertMax','frames'] as const;
+export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','colorTag','groupBy','groupTag','filterTag','sortBy','group','groupKind','softClips','quality','pairs','insertMin','insertMax','frames'] as const;
 /** The hash key of the state, and the longest hash `readHash` decodes. */
 const KEY='gb',MAX=65536;
-const ENUM:Record<string,string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','mapq','pairs'],sortBy:['base','strand','mapq'],groupKind:['ins','del']};
+const ENUM:Record<string,string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','mapq','pairs','tag'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']};
 const FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips','quality','pairs'],NUM=['min','max','minMapq','visibilityWindow'];
 const obj=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
 /** A state from untrusted input (a link, a page's `state`): only the known keys with the right types stay, a height is clamped to 24 to 1,000 px, and anything else is dropped; an `insertMin` above `insertMax` drops both. Of `highlights`, when it is a list, the first 100 entries with a locus of 1 to 500 characters stay, each without a color that breaks the color rule; whether a locus lies on the assembly is for the browser to check. Undefined when it is not a state of version 1. */
@@ -27,6 +27,10 @@ export function cleanState(x:unknown):BrowserState|undefined{
     if((o.insertMin as number)>(o.insertMax as number)){delete o.insertMin;delete o.insertMax;}
     // `group` is a 1-based position; a kind without a position says nothing.
     if(okGroup(t.group))o.group=t.group;else delete o.groupKind;
+    // The tag keys: a tag is 2 characters, a filter parses, and a tag grouping takes the place of the other groupings.
+    for(const k of ['colorTag','groupTag'])if(okTag(t[k]))o[k]=t[k];
+    if(okFilter(t.filterTag))o.filterTag=t.filterTag;
+    if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else delete o.groupTag;
     if(okColor(t.color))o.color=t.color;
     tracks.push(o);
   }

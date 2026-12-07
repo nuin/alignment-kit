@@ -9,7 +9,9 @@ export interface LegendGroup{name:string;keys:LegendKey[];
   unit?:string;
   /** The summary a signal track draws: `mean`, `max` or `min`. */
   how?:string;
-  /** A line of text after the keys of this track. */
+  /** The values of Color by Tag, each a label with its tint, after the keys. A tint equal to the background draws as a dashed outline. */
+  values?:{label:string;color:string}[];
+  /** A line of text after the keys and values of this track. */
   note?:string}
 export interface Footer{el:HTMLElement;
   /** Shows the groups in order. A key is listed once, under the first track that lists it. Groups that give the same items and colors as the last call leave the nodes in place. */
@@ -27,13 +29,17 @@ export function footer():Footer{
   let last='';
   return {el,pos:t=>{pos.textContent=t;},widest:t=>{if(pos.dataset.max!==t)pos.dataset.max=t;},scale:t=>{scale.textContent=t;},
     legend(groups,c){
-      const seen=new Set<LegendKey>(),items:[LegendKey|'',string,string][]=[];
-      for(const g of groups){let first=true;for(const k of g.keys){if(seen.has(k))continue;seen.add(k);items.push([k,first?g.name:'',k==='density'?`${g.unit??'items'} per bin`:k==='signal-pos'&&g.how?`${g.how} signal`:LABEL[k]]);first=false;}if(g.note)items.push(['',first?g.name:'',g.note]);}
+      const seen=new Set<LegendKey>(),items:[LegendKey|''|'tag',string,string,string?][]=[];
+      for(const g of groups){let first=true;for(const k of g.keys){if(seen.has(k))continue;seen.add(k);items.push([k,first?g.name:'',k==='density'?`${g.unit??'items'} per bin`:k==='signal-pos'&&g.how?`${g.how} signal`:LABEL[k]]);first=false;}for(const v of g.values??[]){items.push(['tag',first?g.name:'',v.label,v.color]);first=false;}if(g.note)items.push(['',first?g.name:'',g.note]);}
       const sig=JSON.stringify([items,c]);if(sig===last)return;last=sig;
-      leg.replaceChildren(...items.map(([k,name,label])=>{
+      leg.replaceChildren(...items.map(([k,name,label,col])=>{
         if(!k)return h('span','',{'data-note':true},...(name?[h('b','',undefined,name)]:[]),label);
-        const cv=h('canvas','',{'aria-hidden':'true'}) as HTMLCanvasElement,ctx=prepareCanvas(cv,16,16);
-        drawGlyph(new CanvasPainter(ctx),k,0,8,c);
+        const cv=h('canvas','',{'aria-hidden':'true'}) as HTMLCanvasElement,ctx=prepareCanvas(cv,16,16),p=new CanvasPainter(ctx);
+        if(k==='tag'){
+          if(col===c.bg)for(const [a,b,x,y] of [[0.5,4.5,15.5,4.5],[0.5,11.5,15.5,11.5],[0.5,4.5,0.5,11.5],[15.5,4.5,15.5,11.5]])p.line(a,b,x,y,c.softclip,1,[2,2]);else p.rect(0,4,16,8,col!);
+          return h('span','',{'data-tag':true},...(name?[h('b','',undefined,name)]:[]),cv,label);
+        }
+        drawGlyph(p,k,0,8,c);
         return h('span','',{'data-key':k},...(name?[h('b','',undefined,name)]:[]),cv,label);
       }));
     }};

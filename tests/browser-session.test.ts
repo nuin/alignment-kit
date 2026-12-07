@@ -259,7 +259,7 @@ describe('dialogs',()=>{
     btn('Share').click();const d=dialog(root,'Share this view');expect(d.getAttribute('aria-modal')).toBeNull();
     const link=d.querySelector<HTMLInputElement>('input[aria-label="Link to this view"]')!;expect(link.readOnly).toBe(true);
     expect(link.value).toBe(location.href.replace(/#.*$/,'')+writeHash(b.getState(),location.hash));expect(readHash(link.value.slice(link.value.indexOf('#')))).toEqual(b.getState());
-    const lists=[...d.querySelectorAll('ul')];expect([...lists[0].children].map(x=>x.textContent)).toEqual(['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights']);expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample columns of VCF files']);
+    const lists=[...d.querySelectorAll('ul')];expect([...lists[0].children].map(x=>x.textContent)).toEqual(['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights','Read filters and tag values']);expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample columns of VCF files']);
     expect(d.textContent).toContain('In the link');expect(d.textContent).toContain('Never in the link');
     const pre=d.querySelector<HTMLElement>('pre[tabindex="0"]')!;expect(pre.getAttribute('aria-label')).toBe('Decoded link');expect(pre.getAttribute('role')).toBe('group');
     const st=b.getState();expect(pre.textContent).toBe(stateText(st));expect(pre.textContent).toBe('{"v":1,"locus":'+JSON.stringify(st.locus)+',"tracks":[\n'+st.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+'],\n"highlights":[]}');

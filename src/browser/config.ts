@@ -2,6 +2,7 @@ import {BrowserTrackError,fileName} from '../formats/errors';
 import type {Input} from '../formats/source';
 import type {Assembly} from './assembly';
 import {isLocus,parseLocus} from './locus';
+import {parseTagFilter} from '../formats/tags';
 import {badKey,badLocus,err,manyHighlights,namesAlone,unknownLocus} from './msg';
 import {idxUrl,type NamesConfig} from './names';
 import type {BrowserConfig,Format,Highlight,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
@@ -87,6 +88,10 @@ export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?
 export const okGroup=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>0;
 /** True for the `insertMin` or `insertMax` of an alignment track: a whole number of 0 or more. */
 export const okInsert=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>=0;
+/** True for the `colorTag` or `groupTag` of an alignment track: a letter and a letter or digit. */
+export const okTag=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z][A-Za-z0-9]$/.test(x);
+/** True for the `filterTag` of an alignment track: a tag, a colon and 1 or more values split at commas, as `parseTagFilter` takes them. */
+export const okFilter=(x:unknown):x is string=>typeof x==='string'&&!!parseTagFilter(x);
 /** The most highlights a browser holds. */
 export const HL_MAX=100;
 /** The track color rule: at most 64 characters of names, numbers and CSS function punctuation, and no `url(`. */
@@ -117,7 +122,9 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
   if(Array.isArray(c.tracks))c.tracks.forEach((t,i)=>{
     if(typeof t!=='object'||t===null)return;const p=`tracks[${i}].`;fr(t.frames,p+'frames');
     if(t.group!==undefined&&!okGroup(t.group))no(p+'group',t.group,'a whole number of 1 or more',B+'group: 3001 }]');
-    en(t.groupKind,p+'groupKind',['ins','del'],"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',['strand','mapq','pairs'],"colorBy: 'strand'");
+    en(t.groupKind,p+'groupKind',['ins','del'],"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',['strand','mapq','pairs','tag'],"colorBy: 'strand'");en(t.groupBy,p+'groupBy',['tag'],"groupBy: 'tag', groupTag: 'HP'");
+    for(const k of ['colorTag','groupTag'] as const)if(t[k]!==undefined&&!okTag(t[k]))no(p+k,t[k],'a tag of 2 characters, a letter and a letter or digit',B+(k==='colorTag'?"colorBy: 'tag', colorTag: 'HP' }]":"groupBy: 'tag', groupTag: 'HP' }]"));
+    if(t.filterTag!==undefined&&!okFilter(t.filterTag))no(p+'filterTag',t.filterTag,'a tag and its values, as TAG:value or TAG:value1,value2',B+"filterTag: 'RG:sample1' }]");
     if(t.quality!==undefined&&typeof t.quality!=='boolean')no(p+'quality',t.quality,'true or false',B+'quality: false }]');
     if(t.pairs!==undefined&&typeof t.pairs!=='boolean')no(p+'pairs',t.pairs,'true or false',B+'pairs: true }]');
     const IE=B+'insertMin: 250, insertMax: 450 }]',a=t.insertMin,z=t.insertMax;let ok=true;

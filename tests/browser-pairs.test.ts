@@ -428,7 +428,7 @@ describe('pairs: legend, menu and clicks',()=>{
     const m=await mk({tracks:[rdt],locus:PAIRS}),menu=await m.open();
     const rows=[...menu.querySelectorAll('[role=radiogroup],[role=checkbox]')].map(x=>x.getAttribute('aria-label')??x.textContent);
     expect(rows.indexOf('View as pairs')).toBe(rows.indexOf('Sort at center')+1);expect(rows.indexOf('Shade by base quality')).toBe(rows.indexOf('View as pairs')+1);
-    expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','MAPQ','Insert size and orientation']);
+    expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','MAPQ','Insert size and orientation','Tag']);
     const vp=box(menu,'View as pairs');expect(vp.getAttribute('aria-checked')).toBe('false');expect(m.jobs()).toHaveLength(1);expect('pairs' in m.jobs()[0].j.options).toBe(false);expect((await m.data(0)).layout.mate).toBeUndefined();
     vp.click();expect(m.st().pairs).toBe(true);expect(vp.getAttribute('aria-checked')).toBe('true');await m.settle();expect(m.jobs()).toHaveLength(2);expect(m.jobs()[1].j.options.pairs).toBe(true);expect((await m.data(1)).layout.mate).toBeDefined();
     pick(menu,'Color by','Insert size and orientation');expect(m.st().colorBy).toBe('pairs');await m.settle();expect(m.jobs()).toHaveLength(2);

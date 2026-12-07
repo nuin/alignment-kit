@@ -469,12 +469,12 @@ describe('reads: legend and menu',()=>{
   it('Color by and Group by are radio lists; Group by acts as g and shows the position with Clear',async()=>{
     const m=await mk({tracks:[rdt],locus:SNV});let menu=await m.open();
     const radios=(g:string)=>[...menu.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)],on=(g:string)=>radios(g).filter(x=>x.getAttribute('aria-checked')==='true').map(x=>x.textContent),pick=(g:string,t:string)=>radios(g).find(x=>x.textContent===t)!.click();
-    expect(radios('Color by').map(x=>x.textContent)).toEqual(['None','Strand','MAPQ','Insert size and orientation']);expect(on('Color by')).toEqual(['None']);expect(radios('Color by').every(x=>x.classList.contains('ak-item')&&x.querySelector('.ak-check'))).toBe(true);
+    expect(radios('Color by').map(x=>x.textContent)).toEqual(['None','Strand','MAPQ','Insert size and orientation','Tag']);expect(on('Color by')).toEqual(['None']);expect(radios('Color by').every(x=>x.classList.contains('ak-item')&&x.querySelector('.ak-check'))).toBe(true);
     pick('Color by','Strand');expect(m.st().colorBy).toBe('strand');expect(on('Color by')).toEqual(['Strand']);pick('Color by','None');expect('colorBy' in m.st()).toBe(false);
     // Up and Down move, select and wrap; one radio is a Tab stop.
-    const cb=radios('Color by');cb[0].focus();key(cb[0],'ArrowUp');expect(document.activeElement).toBe(cb[3]);expect(m.st().colorBy).toBe('pairs');key(cb[3],'ArrowDown');expect(document.activeElement).toBe(cb[0]);expect('colorBy' in m.st()).toBe(false);
-    expect(cb.map(x=>x.tabIndex)).toEqual([0,-1,-1,-1]);
-    expect(radios('Group by').map(x=>x.textContent)).toEqual(['None','Allele at a position']);expect(on('Group by')).toEqual(['None']);expect(menu.textContent).not.toContain('Grouped at');
+    const cb=radios('Color by');cb[0].focus();key(cb[0],'ArrowUp');expect(document.activeElement).toBe(cb[4]);expect(m.st().colorBy).toBe('tag');key(cb[4],'ArrowDown');expect(document.activeElement).toBe(cb[0]);expect('colorBy' in m.st()).toBe(false);
+    expect(cb.map(x=>x.tabIndex)).toEqual([0,-1,-1,-1,-1]);
+    expect(radios('Group by').map(x=>x.textContent)).toEqual(['None','Allele at a position','Tag']);expect(on('Group by')).toEqual(['None']);expect(menu.textContent).not.toContain('Grouped at');
     pick('Group by','Allele at a position');expect(m.st().group).toBe(3001);expect(on('Group by')).toEqual(['Allele at a position']);expect(menu.textContent).toContain('Grouped at chr1:3,001');
     // Sort at center and the grouping are one at a time.
     const sort=(t:string)=>[...menu.querySelectorAll<HTMLElement>('[role=radiogroup][aria-label="Sort at center"] [role=radio]')].find(x=>x.textContent===t)!;
@@ -503,7 +503,7 @@ describe('reads: state and config',()=>{
   });
   it('checkConfig reports a bad group, groupKind and colorBy, and the track does not apply them',async()=>{
     const e=checkConfig({tracks:[{url:'a.bam',group:-1,colorBy:'x' as never,groupKind:'snv' as never},{url:'b.bam',group:3001,groupKind:'del',colorBy:'mapq'}]});
-    expect(e.map(x=>x.message)).toEqual(['tracks[0].group: -1 is not a whole number of 1 or more','tracks[0].groupKind: "snv" is not \'ins\' or \'del\'','tracks[0].colorBy: "x" is not \'strand\' or \'mapq\' or \'pairs\'']);
+    expect(e.map(x=>x.message)).toEqual(['tracks[0].group: -1 is not a whole number of 1 or more','tracks[0].groupKind: "snv" is not \'ins\' or \'del\'','tracks[0].colorBy: "x" is not \'strand\' or \'mapq\' or \'pairs\' or \'tag\'']);
     expect(e.every(x=>x.code==='format'&&x.trackId==='config')).toBe(true);expect(e[0].fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', group: 3001 }]");
     const m=await mk({tracks:[{...rdt,group:1.5,colorBy:'x' as never}],locus:SNV});expect('group' in m.st()).toBe(false);expect('colorBy' in m.st()).toBe(false);
     const k=await mk({tracks:[{...rdt,group:3001,sortBy:'base'}],locus:SNV});expect(k.st().group).toBe(3001);expect('sortBy' in k.st()).toBe(false);

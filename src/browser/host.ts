@@ -14,6 +14,7 @@ import {TabixFile,type TabixOptions} from '../formats/tabix-file';
 import {TwoBit} from '../formats/twobit';
 import type {Progress,QueryOptions} from '../formats/types';
 import {VcfReader,type VcfRecord} from '../formats/vcf';
+import {parseTagFilter} from '../formats/tags';
 import {normContig} from '../genome/contigs';
 import {coverage,downsample,keepReads,layoutReads,gather,subset} from './data/alignment';
 import {chooseMode,density,DENSITY_ABOVE,featureKey,layoutFeatures} from './data/features';
@@ -55,10 +56,10 @@ const noReads=():ReadBatch=>{
 };
 /** Downsamples the padded batch `b`, then keeps the reads that overlap the window: the result's batch, coverage and layout hold those only. `ref` is undefined when no reference bases were read, which sets `noRef`; a window without reads passes ''. `tid` is the contig's index in the file; with `pairs` both mates of a pair are kept or dropped, and laid out on one row. */
 function readData(b:ReadBatch,ref:string|undefined,j:FetchJob,c:Ctx,tid=-1):AlignmentData{
-  const o=j.options,f={hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0},pr=o.pairs?{tid}:undefined,ds=downsample(b,keepReads(b,f),100,100,pr?.tid);
+  const o=j.options,tg=o.groupBy==='tag'?o.groupTag:undefined,f={hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0,tag:o.filterTag?parseTagFilter(o.filterTag):undefined},pr=o.pairs?{tid}:undefined,ds=downsample(b,keepReads(b,f),100,100,pr?.tid);
   const to=new Int32Array(b.n).fill(-1),inn:number[]=[];for(let i=0;i<b.n;i++)if(b.end[i]>j.start&&b.start[i]<j.end)to[i]=inn.push(i)-1;
   const w=inn.length===b.n?b:subset(b,Uint32Array.from(inn)),kp=keepReads(w,f),idx=Uint32Array.from(Array.from(ds,i=>to[i]).filter(i=>i>=0));
-  return {type:'alignment',...span(j,c),tid,cov:coverage(w,kp,j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined,o.group?{at:o.group-1,kind:o.groupKind??'base'}:undefined,kp,pr),batch:{...w,qual:new Uint8Array(0)},...(ref===undefined?{noRef:true as const}:{})};
+  return {type:'alignment',...span(j,c),tid,cov:coverage(w,kp,j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy&&!tg?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined,tg?{tag:tg}:o.group?{at:o.group-1,kind:o.groupKind??'base'}:undefined,kp,pr),batch:{...w,qual:new Uint8Array(0)},keep:kp,...(ref===undefined?{noRef:true as const}:{})};
 }
 /** The zoom-in state: the window of the job without reads, coverage or a reference read. */
 const zoomed=(j:FetchJob,c:Ctx):AlignmentData=>({...readData(noReads(),'',{...j,end:j.start},c),end:j.end,zoom:true});

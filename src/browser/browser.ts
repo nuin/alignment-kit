@@ -10,7 +10,7 @@ import {frame,h,num} from './dom';
 import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} from './export';
 import {DetailPanel,type DetailFor} from './detail';
 import {exportDialog,highlightPopover,highlightsPanel,sharePanel} from './dialogs';
-import {changeAt,countsText,groupLabel} from './draw/alignment';
+import {changeAt,countsText,groupLabel,tagKey} from './draw/alignment';
 import {drawRuler} from './draw/ruler';
 import type {Band} from './draw/util';
 import {footer,type Footer,type LegendGroup} from './footer';
@@ -39,7 +39,7 @@ const COL_PX=7;
 /** The single keys of UI spec section 7 that this module handles. They act while focus is inside the root, outside a text field, with no panel open. Left and Right stay with a command box, which they scroll. */
 const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'|'mark'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys',h:'mark'};
 /** The options that only change how the data in hand is drawn; any other change loads the window again. */
-const DRAWN=new Set<string>(['colorBy','style','min','max','color','softClips','quality','insertMin','insertMax','height','frames']);
+const DRAWN=new Set<string>(['colorBy','colorTag','style','min','max','color','softClips','quality','insertMin','insertMax','height','frames']);
 const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?matchMedia(q):undefined;
 type OnProgress=(read:number,total:number)=>void;
 /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
@@ -268,7 +268,7 @@ export class GenomeBrowser{
     const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,hb=this.bands();
     drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,tag:this.tag.textContent??'',highlights:hb,...(se?{selected:[se.start,se.end] as [number,number]}:{})});
     const groups:LegendGroup[]=[];
-    for(const t of this.tracks){if(!t.shown)continue;t.bands=hb;this.update(t,W,len);if(t.legend.length)groups.push({name:t.name,keys:t.legend,unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(this.reads(t)?.noRef?{note:'Load a sequence to mark shared base changes'}:{})});}
+    for(const t of this.tracks){if(!t.shown)continue;t.bands=hb;this.update(t,W,len);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
     this.ft.legend(groups,this.colors);
   }
   private count(d:TrackData):number{
@@ -332,7 +332,7 @@ export class GenomeBrowser{
       else{if(d.type==='alignment')tv.insert??=insertRange(d.batch);tv.data=d;tv.held={contig:v.contig,start:d.start,end:d.end,bpPerPx,grouped,density:d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density};}
       if(this.gsay===tv){
         const L=d.type==='alignment'?d.layout:undefined;this.gsay=undefined;
-        if(L?.groups)this.sr.textContent=`Grouped at ${v.contig}:${num(L.groupAt!+1)}: ${L.groups.map(g=>groupLabel(g,L.groupKind!).replace(': ',' ')).join(', ')}`;
+        if(L?.groups&&L.groupAt!==undefined)this.sr.textContent=`Grouped at ${v.contig}:${num(L.groupAt!+1)}: ${L.groups.map(g=>groupLabel(g,L.groupKind!).replace(': ',' ')).join(', ')}`;
       }
       this.refresh();
     },e=>{if(this.dead||tv.job!==n||isAbort(e))return;tv.loading=false;tv.pending=undefined;this.fail(tv,e);});
@@ -406,8 +406,8 @@ export class GenomeBrowser{
   private setOptions(tv:TrackView,p:Partial<TrackConfig>):void{
     const o=tv.options as Record<string,unknown>;let load=false;
     for(const [k,v] of Object.entries(p)){if(v===undefined)delete o[k];else o[k]=v;if(!DRAWN.has(k)&&!(k==='mode'&&tv.type==='alignment'))load=true;}
-    // An allele grouping and Sort at center are one at a time: the one that was set stays.
-    if(p.group!==undefined)delete o.sortBy;else if(p.sortBy!==undefined)delete o.group;
+    // An allele grouping, a tag grouping and Sort at center are one at a time: the one that was set stays.
+    if(p.groupBy!==undefined){delete o.group;delete o.sortBy;}else if(p.group!==undefined||p.sortBy!==undefined){delete o.groupBy;delete o.groupTag;if(p.group!==undefined)delete o.sortBy;else delete o.group;}
     if(o.group===undefined)delete o.groupKind;
     // The data in hand stays on screen until the new window arrives.
     if(load&&tv.held){tv.held={...tv.held,start:Infinity,end:-Infinity};tv.pending=undefined;}

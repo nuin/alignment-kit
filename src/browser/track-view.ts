@@ -7,7 +7,7 @@ import type {TrackInfo} from './host-util';
 import {bytesText} from './nav';
 import {bands,type Band} from './draw/util';
 import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
-import {okGroup,okInsert} from './config';
+import {okFilter,okGroup,okInsert,okTag} from './config';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
@@ -85,10 +85,10 @@ export class TrackView{
   /** `large` picks the default height of `size: 'large'` for a track with no `height`. */
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
-    // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort.
-    if(!okGroup(o.group))delete o.group;if(o.group===undefined||o.groupKind!=='ins'&&o.groupKind!=='del')delete o.groupKind;if(o.colorBy!=='strand'&&o.colorBy!=='mapq'&&o.colorBy!=='pairs')delete o.colorBy;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
+    // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort, and a tag grouping of an allele grouping.
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||o.groupKind!=='ins'&&o.groupKind!=='del')delete o.groupKind;if(o.colorBy!=='strand'&&o.colorBy!=='mapq'&&o.colorBy!=='pairs'&&o.colorBy!=='tag')delete o.colorBy;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
     if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
-    if(o.group!==undefined)delete o.sortBy;
+    if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
     this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));

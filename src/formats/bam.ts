@@ -6,6 +6,7 @@ import {BrowserTrackError,FIX,noContig} from './errors';
 import {badIndex,indexBytes,magic} from './hts-index';
 import {BAM_RECORD,CIGAR_OPS,REFS,type Budget} from './limits';
 import {once} from './once';
+import {floatText,tagEnd,TAG_W as W} from './tags';
 import {count,quota,take} from './quota';
 import {BlockCache,open,type Input,type OpenOptions,type Reader} from './source';
 import type {Contig,QueryOptions} from './types';
@@ -15,24 +16,9 @@ interface Head{text:string;refs:Contig[];ids:Map<string,number>}
 type Arr=Uint8Array|Uint16Array|Int32Array|Uint32Array;
 type Chunks=(tid:number,start:number,end:number)=>{start:VirtualOffset;end:VirtualOffset}[];
 const dec=new TextDecoder(),BASES=Uint8Array.from('=ACMGRSVTWYHKDBN',c=>c.charCodeAt(0));
-// Tag value widths by type letter: A c C s S i I f.
-const W:Record<number,number>={65:1,99:1,67:1,115:2,83:2,105:4,73:4,102:4};
 const i32=(b:Uint8Array,p:number)=>b[p]|b[p+1]<<8|b[p+2]<<16|b[p+3]<<24,u32=(b:Uint8Array,p:number)=>i32(b,p)>>>0,u16=(b:Uint8Array,p:number)=>b[p]|b[p+1]<<8;
 const bad=(why:string,at?:VirtualOffset)=>new BrowserTrackError('format',`Not a valid BAM file: ${why}${at?` at byte ${at.block} (offset ${at.offset} in that BGZF block)`:''}.`,FIX.format);
 const fit=<T extends Arr>(a:T,n:number):T=>{if(n<=a.length)return a;const b=new (a.constructor as new(n:number)=>T)(Math.max(n,a.length*2));b.set(a);return b;};
-/** A float as C `%g` prints it, which is what samtools view shows: 6 digits, `1e-07`, `nan`, `inf`. */
-const g=(x:number):string=>{
-  if(!isFinite(x))return x!==x?'nan':x<0?'-inf':'inf';const [m,e]=x.toExponential(5).split('e'),k=+e;
-  return k<-4||k>5?`${+m}e${k<0?'-':'+'}${String(Math.abs(k)).padStart(2,'0')}`:Object.is(x,-0)?'-0':String(+x.toPrecision(6));
-};
-/** End of the tag that starts at `p`, or -1 when it is malformed or passes `e`. */
-function tagEnd(t:Uint8Array,p:number,e:number):number{
-  if(p+3>e)return -1;const ty=t[p+2];let q=p+3;
-  if(ty===90||ty===72){while(q<e&&t[q])q++;q++;}
-  else if(ty===66){const w=t[q]===65?0:W[t[q]];if(!w||q+5>e)return -1;q+=5+u32(t,q+1)*w;}
-  else if(W[ty])q+=W[ty];else return -1;
-  return q>e?-1:q;
-}
 /** Sequential bytes over BGZF blocks from a virtual offset. `b` and `p` are the buffer and cursor; `b` may share memory with the block cache. */
 class Stream{
   b:Uint8Array=new Uint8Array(0);p=0;private base=0;private segs:{off:number;skip:number;at:number;n:number}[]=[];private next:number;private skip:number;
@@ -129,7 +115,7 @@ export class BamFile{
   /** The tags of read `i` as SAM text fields, such as `NM:i:2`. Every integer type prints as `i`. */
   tagsText(b:ReadBatch,i:number):string[]{
     const t=b.tags,e=b.tagOff[i+1],v=new DataView(t.buffer,t.byteOffset,t.byteLength),out:string[]=[];
-    const num=(ty:number,p:number)=>ty===99?v.getInt8(p):ty===67?t[p]:ty===115?v.getInt16(p,true):ty===83?v.getUint16(p,true):ty===105?v.getInt32(p,true):ty===73?v.getUint32(p,true):g(v.getFloat32(p,true));
+    const num=(ty:number,p:number)=>ty===99?v.getInt8(p):ty===67?t[p]:ty===115?v.getInt16(p,true):ty===83?v.getUint16(p,true):ty===105?v.getInt32(p,true):ty===73?v.getUint32(p,true):floatText(v.getFloat32(p,true));
     for(let p=b.tagOff[i];p<e;){
       const z=tagEnd(t,p,e),ty=t[p+2];if(z<0)throw new BrowserTrackError('format',`Read ${i} has a malformed tag field.`,FIX.format);
       let s:string;

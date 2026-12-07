@@ -1,13 +1,14 @@
 import type {ReadBatch} from '../../formats/bam';
+import {tagText} from '../../formats/tags';
 import type {Coverage,GroupKind,Marks,ReadFilter,ReadGroup,ReadLayout} from './types';
 // Base codes: A 1, C 2, G 3, T 4, either case; 0 for anything else.
 const CODE=new Uint8Array(256);'ACGT'.split('').forEach((c,i)=>{CODE[c.charCodeAt(0)]=CODE[c.toLowerCase().charCodeAt(0)]=i+1;});
 // CIGAR operations M I D N S H P = X: which consume the reference and the query (SAMv1 1.4).
 const REF=[1,0,1,1,0,0,0,1,1],QRY=[1,1,0,0,1,0,0,1,1],ALIGNED=[1,0,0,0,0,0,0,1,1];
-/** Indices of the reads that pass the filter. Reads with 0x4, 0x200 or 0x400 never pass. */
+/** Indices of the reads that pass the filter. Reads with 0x4, 0x200 or 0x400 never pass. With `tag`, only a read whose tag equals one of its values passes; a `B` array never does. */
 export function keepReads(b:ReadBatch,f:ReadFilter):Uint32Array{
-  const drop=0x604|(f.hideSecondary?0x100:0)|(f.hideSupplementary?0x800:0),o=new Uint32Array(b.n);let n=0;
-  for(let i=0;i<b.n;i++)if(!(b.flag[i]&drop)&&b.mapq[i]>=f.minMapq)o[n++]=i;
+  const drop=0x604|(f.hideSecondary?0x100:0)|(f.hideSupplementary?0x800:0),o=new Uint32Array(b.n),tg=f.tag;let n=0;
+  for(let i=0;i<b.n;i++)if(!(b.flag[i]&drop)&&b.mapq[i]>=f.minMapq&&(!tg||tg.values.includes(tagText(b.tags,b.tagOff[i],b.tagOff[i+1],tg.tag)!)))o[n++]=i;
   return o.slice(0,n);
 }
 /** The shared rule: `k` reads carry the change, of `span` reads over the column; true at 3 or more reads and 10% or more. @public */
@@ -105,10 +106,12 @@ const KIND:GroupKind[]=['base','ins','del'];
  *
  * With `group`, the reads over `group.at` take the top rows, one each, by group: each alternate allele with the most reads first (equal totals by key), then the reference, then other. The rest pack below the last group. `total` counts the reads `keep` (the reads that pass the filter, before downsampling), and the laid-out reads without it.
  *
+ * With `group` a `{tag}`, every read goes to the group of its tag value, which is a block of rows of its own: the groups of `keep` by read count (ties by text), then the reads without the tag, a `B` array tag included. `n` counts the laid-out reads of a group by their own value and `total` those of `keep`; rows follow the unit.
+ *
  * With `pairs`, 2 primary reads of one name on contig `tid`, each at the mate position of the other, are a pair: one unit on one row, from the leftmost start to the rightmost end. Any other read with 0x1, without 0x8, that is neither secondary nor supplementary gets a stub: toward its mate's position, or toward its own 3' end when the mate is on another contig or at its own start. A unit with a mate over the column of `sort` or `group` takes one top row, by the leftmost mate over it. In a grouping a pair with both mates over the column is in the group of an alternate when either carries it, else of the reference when either has it, and `n` and `total` count its 2 reads; `rows` counts units.
  */
-export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,refStart:number,sort?:{by:'base'|'strand'|'mapq';at:number},group?:{at:number;kind:GroupKind},keep?:Uint32Array,pairs?:{tid:number}):ReadLayout{
-  const n=idx.length,row=new Int32Array(n).fill(-1),mate=new Int32Array(n).fill(-1),stub=new Int8Array(n),last:number[]=[],ps:number[]=[],pe:number[]=[],at=(group??sort)?.at??0,gk=group?KIND.indexOf(group.kind):0,rc=CODE[ref?.charCodeAt(at-refStart)??0];
+export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,refStart:number,sort?:{by:'base'|'strand'|'mapq';at:number},group?:{at:number;kind:GroupKind}|{tag:string},keep?:Uint32Array,pairs?:{tid:number}):ReadLayout{
+  const n=idx.length,row=new Int32Array(n).fill(-1),mate=new Int32Array(n).fill(-1),stub=new Int8Array(n),last:number[]=[],ps:number[]=[],pe:number[]=[],ag=group&&'at' in group?group:undefined,tg=group&&'tag' in group?group.tag:undefined,at=(ag??sort)?.at??0,gk=ag?KIND.indexOf(ag.kind):0,rc=CODE[ref?.charCodeAt(at-refStart)??0];
   const over=(i:number)=>b.start[i]<=at&&at<b.end[i];
   // The group of a read over the column: an alternate's key, 0 for the reference, -1 for other.
   const cls=(i:number)=>{const v=seen(b,i,at,gk,ref,refStart);return gk?v:v>4?-1:v===rc?0:v;};
@@ -125,9 +128,9 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
   // The end of the unit of `k`.
   const end=(k:number)=>mate[k]<0?b.end[idx[k]]:Math.max(b.end[idx[k]],b.end[idx[mate[k]]]);
   let groups:ReadGroup[]|undefined,low=0;
-  if(group||sort){
+  if(ag||sort){
     const pin:number[]=[],key=new Float64Array(n),tot=new Map<number,number>(),gc=new Map<number,number>(),rank=(g:number)=>g<0?2:g?0:1;
-    if(group){
+    if(ag){
       // The group of each read over the column, of `keep` so the totals follow the pair rule too.
       const open=new Map<string,number>();
       for(const i of keep??idx)if(over(i)){
@@ -137,27 +140,40 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
       }
       for(const g of gc.values())tot.set(g,(tot.get(g)??0)+1);
     }
-    for(let k=0;k<n;k++){const i=idx[k];if(over(i))key[k]=group?gc.get(i)!:sort!.by==='strand'?b.flag[i]&16:sort!.by==='mapq'?-b.mapq[i]:seen(b,i,at,0,ref,refStart);}
+    for(let k=0;k<n;k++){const i=idx[k];if(over(i))key[k]=ag?gc.get(i)!:sort!.by==='strand'?b.flag[i]&16:sort!.by==='mapq'?-b.mapq[i]:seen(b,i,at,0,ref,refStart);}
     // One entry per unit with a read over the column: its first read in start order, which takes the key of its mate when only the mate is over it.
     for(let k=0;k<n;k++){
       const m=mate[k],i=idx[k];if(m>=0&&(b.start[idx[m]]<b.start[i]||b.start[idx[m]]===b.start[i]&&m<k))continue;
       if(!over(i)){if(m<0||!over(idx[m]))continue;key[k]=key[m];}
       pin.push(k);
     }
-    const cmp=group?(x:number,y:number)=>rank(key[x])-rank(key[y])||tot.get(key[y])!-tot.get(key[x])!||key[x]-key[y]||x-y:(x:number,y:number)=>key[x]-key[y]||x-y;
+    const cmp=ag?(x:number,y:number)=>rank(key[x])-rank(key[y])||tot.get(key[y])!-tot.get(key[x])!||key[x]-key[y]||x-y:(x:number,y:number)=>key[x]-key[y]||x-y;
     pin.sort(cmp).forEach((k,r)=>{row[k]=r;if(mate[k]>=0)row[mate[k]]=r;ps[r]=b.start[idx[k]];pe[r]=end(k);last[r]=-Infinity;});
-    if(group){
+    if(ag){
       low=pin.length;groups=[];
       for(const [g,total] of [...tot].sort((x,y)=>rank(x[0])-rank(y[0])||y[1]-x[1]||x[0]-y[0]))groups.push({kind:g<0?'other':g?'alt':'ref',key:g<0?0:g||rc,row:0,rows:0,n:0,total});
       let r=0;for(const g of groups){const want=g.kind==='other'?-1:g.kind==='ref'?0:g.key;g.row=r;for(const k of pin)if(key[k]===want){g.rows++;g.n+=+over(idx[k])+(mate[k]<0?0:+over(idx[mate[k]]));}r+=g.rows;}
     }
   }
-  const ord=Array.from(idx,(_,k)=>k);if(ord.some((k,j)=>j>0&&b.start[idx[k]]<b.start[idx[k-1]]))ord.sort((x,y)=>b.start[idx[x]]-b.start[idx[y]]||x-y);
-  for(const k of ord){
-    if(row[k]>=0)continue;const s=b.start[idx[k]],e=end(k);let r=low;
-    while(r<last.length&&!(s>last[r]&&(r>=ps.length||e<ps[r]||s>pe[r])))r++;
-    row[k]=r;last[r]=e;if(mate[k]>=0)row[mate[k]]=r;
+  // A tag grouping: one group per value of `keep`, the most reads first and ties by text, then the reads without the tag. A unit follows its first mate, else the mate's value.
+  let gi:number[]|undefined;
+  if(tg){
+    const val=(i:number)=>tagText(b.tags,b.tagOff[i],b.tagOff[i+1],tg),tot=new Map<string|undefined,number>();
+    for(const i of keep??idx){const v=val(i);tot.set(v,(tot.get(v)??0)+1);}
+    const L=[...tot].sort((x,y)=>+(x[0]===undefined)-+(y[0]===undefined)||y[1]-x[1]||(x[0]!<y[0]!?-1:x[0]!>y[0]!?1:0)),gx=new Map(L.map((x,g)=>[x[0],g]));
+    groups=L.map(([v,total])=>({kind:v===undefined?'none':'tag',key:0,row:0,rows:0,n:0,total,...(v===undefined?{}:{value:v})}));
+    gi=Array.from(idx,(_,k)=>{const m=mate[k],l=m>=0&&(b.start[idx[m]]<b.start[idx[k]]||b.start[idx[m]]===b.start[idx[k]]&&m<k)?m:k,v=val(idx[l])??(m>=0?val(idx[l===k?m:k]):undefined),g=gx.get(v)??0;groups![gx.get(val(idx[k]))??0].n++;return g;});
   }
+  const ord=Array.from(idx,(_,k)=>k);if(ord.some((k,j)=>j>0&&b.start[idx[k]]<b.start[idx[k-1]]))ord.sort((x,y)=>b.start[idx[x]]-b.start[idx[y]]||x-y);
+  (gi?groups!.map((_,g)=>ord.filter(k=>gi![k]===g)):[ord]).forEach((part,g)=>{
+    if(gi)low=groups![g].row=last.length;
+    for(const k of part){
+      if(row[k]>=0)continue;const s=b.start[idx[k]],e=end(k);let r=low;
+      while(r<last.length&&!(s>last[r]&&(r>=ps.length||e<ps[r]||s>pe[r])))r++;
+      row[k]=r;last[r]=e;if(mate[k]>=0)row[mate[k]]=r;
+    }
+    if(gi)groups![g].rows=last.length-low;
+  });
   const mr:number[]=[],mp:number[]=[],mb:number[]=[],mq:number[]=[],ins=new Mk(),del=new Mk(),clip=new Mk(),skip=new Mk();
   for(let k=0;k<n;k++){
     const i=idx[k],se=b.seqOff[i+1];let p=b.start[i],q=b.seqOff[i],lead=true;
@@ -172,7 +188,7 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
       if(REF[op]){p+=l;lead=false;}if(QRY[op])q+=l;
     }
   }
-  return {idx,row,rows:last.length,mm:{read:Uint32Array.from(mr),pos:Int32Array.from(mp),base:Uint8Array.from(mb),q:Uint8Array.from(mq)},ins:ins.marks,del:del.marks,clip:clip.marks,skip:skip.marks,...(groups?{groups,groupAt:at,groupKind:group!.kind}:{}),...(pairs?{mate,stub}:{})};
+  return {idx,row,rows:last.length,mm:{read:Uint32Array.from(mr),pos:Int32Array.from(mp),base:Uint8Array.from(mb),q:Uint8Array.from(mq)},ins:ins.marks,del:del.marks,clip:clip.marks,skip:skip.marks,...(groups?tg?{groups,groupTag:tg}:{groups,groupAt:at,groupKind:ag!.kind}:{}),...(pairs?{mate,stub}:{})};
 }
 /** Row height for `rows` rows in `avail` px: 10, then 4, then 1; `hidden` counts the rows that do not fit at 1 px. */
 export function rowFit(rows:number,avail:number):{px:10|4|1;hidden:number}{
