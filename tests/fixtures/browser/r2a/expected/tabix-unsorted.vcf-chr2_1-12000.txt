@@ -1,0 +1,2 @@
+chr2	100	s4	T	A	50	PASS	DP=9
+chr2	300	s3	G	T	50	PASS	DP=12

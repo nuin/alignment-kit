@@ -1,0 +1,13 @@
+##fileformat=VCFv4.2
+##contig=<ID=chr2,length=12000>
+##contig=<ID=chr1,length=40000>
+##INFO=<ID=END,Number=1,Type=Integer,Description="End position">
+##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="SV length">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+chr2	100	s4	T	A	50	PASS	DP=9
+chr2	300	s3	G	T	50	PASS	DP=12
+chr1	100	s1	C	G	50	PASS	DP=8
+chr1	5200	s2	A	C	50	PASS	DP=10
+chr1	5200	s2b	A	G	50	PASS	DP=11
+chr1	6000	del	T	<DEL>	50	PASS	SVTYPE=DEL;END=6500
+chr1	8000	dup	A	<DUP>	50	PASS	SVTYPE=DUP;SVLEN=600

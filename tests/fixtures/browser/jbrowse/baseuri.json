@@ -1,0 +1,75 @@
+{
+  "assemblies": [
+    {
+      "name": "hg38",
+      "sequence": {
+        "type": "ReferenceSequenceTrack",
+        "trackId": "ref",
+        "adapter": {
+          "type": "TwoBitAdapter",
+          "twoBitLocation": {
+            "uri": "data/ref.2bit",
+            "baseUri": "https://example.org/jb/config.json"
+          }
+        }
+      }
+    }
+  ],
+  "tracks": [
+    {
+      "type": "FeatureTrack",
+      "trackId": "rel",
+      "name": "Relative with baseUri",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "Gff3TabixAdapter",
+        "gffGzLocation": {
+          "uri": "data/genes.gff3.gz",
+          "baseUri": "https://example.org/jb/config.json"
+        },
+        "index": {
+          "location": {
+            "uri": "data/genes.gff3.gz.tbi",
+            "baseUri": "https://example.org/jb/config.json"
+          }
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "rel2",
+      "name": "Relative without baseUri",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BedTabixAdapter",
+        "bedGzLocation": {
+          "uri": "data/blocks.bed.gz"
+        },
+        "index": {
+          "location": {
+            "uri": "data/blocks.bed.gz.tbi"
+          }
+        }
+      }
+    },
+    {
+      "type": "QuantitativeTrack",
+      "trackId": "abs",
+      "name": "Absolute",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BigWigAdapter",
+        "bigWigLocation": {
+          "uri": "https://example.org/data/signal.bw",
+          "baseUri": "https://example.org/jb/config.json"
+        }
+      }
+    }
+  ]
+}

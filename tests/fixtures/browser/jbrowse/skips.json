@@ -1,0 +1,387 @@
+{
+  "configuration": {
+    "theme": {
+      "palette": {
+        "primary": {
+          "main": "#311b92"
+        }
+      }
+    }
+  },
+  "assemblies": [
+    {
+      "name": "hg38",
+      "sequence": {
+        "type": "ReferenceSequenceTrack",
+        "trackId": "hg38-ref",
+        "adapter": {
+          "type": "BgzipFastaAdapter",
+          "fastaLocation": {
+            "uri": "https://example.org/data/ref.fa.gz",
+            "locationType": "UriLocation"
+          },
+          "faiLocation": {
+            "uri": "https://example.org/data/ref.fa.gz.fai",
+            "locationType": "UriLocation"
+          },
+          "gziLocation": {
+            "uri": "https://example.org/data/ref.fa.gz.gzi",
+            "locationType": "UriLocation"
+          }
+        }
+      },
+      "cytobands": {
+        "adapter": {
+          "type": "CytobandAdapter",
+          "cytobandLocation": {
+            "uri": "https://example.org/data/cytoBand.txt",
+            "locationType": "UriLocation"
+          }
+        }
+      }
+    }
+  ],
+  "tracks": [
+    {
+      "type": "FeatureTrack",
+      "trackId": "ok",
+      "name": "ok",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "Gff3TabixAdapter",
+        "gffGzLocation": {
+          "uri": "https://example.org/data/genes.gff3.gz",
+          "locationType": "UriLocation"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/genes.gff3.gz.tbi",
+            "locationType": "UriLocation"
+          },
+          "indexType": "TBI"
+        }
+      }
+    },
+    {
+      "type": "AlignmentsTrack",
+      "trackId": "cram",
+      "name": "cram",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "CramAdapter",
+        "cramLocation": {
+          "uri": "https://example.org/data/reads.cram",
+          "locationType": "UriLocation"
+        },
+        "craiLocation": {
+          "uri": "https://example.org/data/reads.cram.crai",
+          "locationType": "UriLocation"
+        },
+        "sequenceAdapter": {
+          "type": "IndexedFastaAdapter"
+        }
+      }
+    },
+    {
+      "type": "AlignmentsTrack",
+      "trackId": "local",
+      "name": "local",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BamAdapter",
+        "bamLocation": {
+          "localPath": "/data/reads.bam",
+          "locationType": "LocalPathLocation"
+        },
+        "index": {
+          "location": {
+            "localPath": "/data/reads.bam.bai",
+            "locationType": "LocalPathLocation"
+          }
+        }
+      }
+    },
+    {
+      "type": "VariantTrack",
+      "trackId": "blob",
+      "name": "blob",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "VcfTabixAdapter",
+        "vcfGzLocation": {
+          "blobId": "b1",
+          "name": "v.vcf.gz",
+          "locationType": "BlobLocation"
+        },
+        "index": {
+          "location": {
+            "blobId": "b2",
+            "name": "v.vcf.gz.tbi",
+            "locationType": "BlobLocation"
+          }
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "acct",
+      "name": "acct",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "Gff3TabixAdapter",
+        "gffGzLocation": {
+          "uri": "https://example.org/data/private.gff3.gz",
+          "locationType": "UriLocation",
+          "internetAccountId": "google"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/private.gff3.gz.tbi",
+            "internetAccountId": "google"
+          }
+        }
+      }
+    },
+    {
+      "type": "HicTrack",
+      "trackId": "hic",
+      "name": "hic",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "HicAdapter",
+        "hicLocation": {
+          "uri": "https://example.org/data/map.hic",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "GWASTrack",
+      "trackId": "gwas",
+      "name": "gwas",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "GWASAdapter",
+        "geneticLocation": {
+          "uri": "https://example.org/data/gwas.tsv",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "LDTrack",
+      "trackId": "ld",
+      "name": "ld",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "LDAdapter",
+        "ldLocation": {
+          "uri": "https://example.org/data/ld.bed.gz",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "MafTrack",
+      "trackId": "maf",
+      "name": "maf",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "MafTabixAdapter",
+        "bedGzLocation": {
+          "uri": "https://example.org/data/maf.bed.gz",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "MultiQuantitativeTrack",
+      "trackId": "multi",
+      "name": "multi",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "MultiWiggleAdapter",
+        "bigWigs": [
+          "https://example.org/data/a.bw",
+          "https://example.org/data/b.bw"
+        ]
+      }
+    },
+    {
+      "type": "SyntenyTrack",
+      "trackId": "syn",
+      "name": "syn",
+      "assemblyNames": [
+        "hg38",
+        "mm39"
+      ],
+      "adapter": {
+        "type": "PAFAdapter",
+        "pafLocation": {
+          "uri": "https://example.org/data/aln.paf",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "GCContentTrack",
+      "trackId": "gc",
+      "name": "gc",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "GCContentAdapter",
+        "sequenceAdapter": {
+          "type": "TwoBitAdapter"
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "unk",
+      "name": "unk",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "MadeUpAdapter",
+        "madeUpLocation": {
+          "uri": "https://example.org/data/x.dat",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "cat",
+      "name": "cat",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BedTabixAdapter",
+        "bedGzLocation": {
+          "uri": "https://example.org/data/blocks.bed.gz",
+          "locationType": "UriLocation"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/blocks.bed.gz.tbi",
+            "locationType": "UriLocation"
+          },
+          "indexType": "TBI"
+        }
+      },
+      "category": [
+        "Annotations",
+        "Blocks"
+      ],
+      "displays": [
+        {
+          "type": "LinearBasicDisplay",
+          "displayId": "cat-LinearBasicDisplay",
+          "renderer": {
+            "type": "SvgFeatureRenderer",
+            "color1": "red"
+          }
+        }
+      ],
+      "textSearching": {
+        "textSearchAdapter": {
+          "type": "TrixTextSearchAdapter",
+          "textSearchAdapterId": "cat-index",
+          "ixFilePath": {
+            "uri": "https://example.org/data/cat.ix",
+            "locationType": "UriLocation"
+          },
+          "ixxFilePath": {
+            "uri": "https://example.org/data/cat.ixx",
+            "locationType": "UriLocation"
+          },
+          "metaFilePath": {
+            "uri": "https://example.org/data/cat_meta.json",
+            "locationType": "UriLocation"
+          },
+          "assemblyNames": [
+            "hg38"
+          ]
+        }
+      }
+    }
+  ],
+  "aggregateTextSearchAdapters": [
+    {
+      "type": "TrixTextSearchAdapter",
+      "textSearchAdapterId": "agg",
+      "ixFilePath": {
+        "uri": "https://example.org/data/agg.ix",
+        "locationType": "UriLocation"
+      },
+      "ixxFilePath": {
+        "uri": "https://example.org/data/agg.ixx",
+        "locationType": "UriLocation"
+      },
+      "metaFilePath": {
+        "uri": "https://example.org/data/agg_meta.json",
+        "locationType": "UriLocation"
+      },
+      "assemblyNames": [
+        "hg38"
+      ]
+    }
+  ],
+  "geneticCodes": {
+    "1": {
+      "name": "standard"
+    }
+  },
+  "plugins": [
+    {
+      "name": "Example",
+      "url": "https://example.org/plugin.js"
+    }
+  ],
+  "connections": [
+    {
+      "type": "UCSCTrackHubConnection",
+      "connectionId": "hub",
+      "name": "Hub",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "hubTxtLocation": {
+        "uri": "https://example.org/data/hub.txt",
+        "locationType": "UriLocation"
+      }
+    }
+  ],
+  "internetAccounts": [
+    {
+      "type": "GoogleDriveOAuthInternetAccount",
+      "internetAccountId": "google",
+      "name": "Google",
+      "clientId": "x"
+    }
+  ]
+}

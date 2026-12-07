@@ -1,0 +1,4 @@
+chr1	synth	exon	2000	2200	.	+	.	gene_id "GA"; transcript_id "TA1"; gene_name "ALPHA"; transcript_name "ALPHA-201";
+chr1	synth	exon	2000	2300	.	+	.	gene_id "GA"; transcript_id "TA2"; gene_name "ALPHA"; transcript_name "ALPHA-202";
+chr1	synth	CDS	2050	2200	.	+	0	gene_id "GA"; transcript_id "TA1"; gene_name "ALPHA"; transcript_name "ALPHA-201";
+chr1	synth	exon	2400	2600	.	+	.	gene_id "GA"; transcript_id "TA1"; gene_name "ALPHA"; transcript_name "ALPHA-201";

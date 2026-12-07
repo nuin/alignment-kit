@@ -1,0 +1,65 @@
+{
+  "assembly": {
+    "name": "hg38",
+    "sequence": {
+      "type": "ReferenceSequenceTrack",
+      "trackId": "ref",
+      "adapter": {
+        "type": "IndexedFastaAdapter",
+        "fastaLocation": {
+          "uri": "https://example.org/data/ref.fa"
+        },
+        "faiLocation": {
+          "uri": "https://example.org/data/ref.fa.fai"
+        }
+      }
+    },
+    "refNameAliases": {
+      "uri": "https://example.org/data/aliases.txt"
+    }
+  },
+  "tracks": [
+    {
+      "trackId": "genes",
+      "name": "Genes",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "uri": "https://example.org/data/genes.gff3.gz"
+    },
+    {
+      "trackId": "reads",
+      "name": "Reads",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "uri": "https://example.org/data/reads.bam"
+    },
+    {
+      "trackId": "sig",
+      "name": "Signal",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "uri": "https://example.org/data/signal.bw"
+    },
+    {
+      "trackId": "bed",
+      "name": "Blocks",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BedTabixAdapter",
+        "bedGzLocation": {
+          "uri": "https://example.org/data/blocks.bed.gz"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/blocks.bed.gz.tbi"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,9 +1,10 @@
 // Writes the text inputs of the genome browser fixtures. Deterministic: seeded PRNG, no timestamps.
-// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench]
+// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a]
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {gzipSync} from 'node:zlib';
 const args=process.argv.slice(2),out=args.find(a=>!a.startsWith('--')),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
-if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench]');process.exit(2)}
+if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a]');process.exit(2)}
 const P={test:{len:[40000,12000],cov:20,amp:1000,genes:[8,3],snv:40,bins:100},demo:{len:[200000,60000],cov:8,amp:300,genes:[40,12],snv:400,bins:200},bench:{len:[30000,12000],cov:100,amp:10000,genes:[8,3],snv:200,bins:100}}[mode];
 const names=['chr1','chr2'],L=Object.fromEntries(names.map((n,i)=>[n,P.len[i]]));
 let st=20261205>>>0;
@@ -11,7 +12,63 @@ const rnd=()=>{st=(st+0x6D2B79F5)>>>0;let t=st;t=Math.imul(t^t>>>15,t|1);t^=t+Ma
 const ri=(a,b)=>a+Math.floor(rnd()*(b-a+1)),pick=s=>s[Math.floor(rnd()*s.length)];
 mkdirSync(out,{recursive:true});
 const w=(f,s)=>writeFileSync(join(out,f),s),sortBy=(a,k)=>a.map((x,i)=>[x,i]).sort((p,q)=>k(p[0])-k(q[0])||p[1]-q[1]).map(p=>p[0]);
-const ci=n=>names.indexOf(n),B='ACGT';
+const B='ACGT';
+if(args.includes('--r2a')){
+  // release 2a: unsorted inputs for prep. Seed 20261206, contigs chr1 40000, chr2 12000, chrX and chrY 5000, chrL for the CSI cases.
+  st=20261206>>>0;
+  const nl=(a,e='\n')=>a.join(e)+e,t=(...f)=>f.join('\t'),g=(c,ty,s,e,sd,at,ph='.')=>t(c,'synth',ty,s,e,'.',sd,ph,at);
+  const dna=n=>Array.from({length:n},()=>B[ri(0,3)]).join(''),long201='N'.repeat(1)+'x'.repeat(200);
+  const gl=[
+    g('chr2','gene',3000,4000,'+','ID=g2;Name=GENE2'),
+    g('chr1','exon',5100,5300,'+','ID=ex1;Parent=t1,t2'),
+    g('chr1','gene',5000,6000,'+','ID=g1;Name=GENE1;Alias=AL1,AL2'),
+    g('chr1','mRNA',5100,5900,'+','ID=t1;Parent=g1'),
+    g('chr1','mRNA',5100,5800,'+','ID=t2;Parent=g1'),
+    '###',
+    g('chr1','CDS',5500,5700,'+','ID=cds1;Parent=t1','2'),
+    g('chr1','CDS',5120,5200,'+','ID=cds1;Parent=t1','0'),
+    g('chr1','CDS',5300,5400,'+','ID=cds1;Parent=t1','1'),
+    g('chrX','gene',1000,2000,'+','ID=shoxX;Name=SHOX'),
+    g('chrY','gene',1000,2000,'+','ID=shoxY;Name=SHOX'),
+    g('chr1','gene',10000,11000,'-','ID=gene:ENSG00000000001;Name=GENE1'),
+    g('chr1','mRNA',10000,11000,'-','ID=transcript:ENST00000000001;Parent=gene:ENSG00000000001'),
+    '###',
+    g('chr2','gene',3000,4000,'-','ID=dup1;Name=DUPNAME'),
+    g('chr1','gene',20000,21000,'-','ID=dup1;Name=DUPNAME'),
+    g('chr1','exon',20000,20300,'-','ID=rs1;Parent=dup1'),
+    g('chr1','gene',30000,31000,'+','ID=g3;Name=A%2CB'),
+    g('chr1','gene',32000,33000,'+',`ID=g4;Name=${long201}`),
+    g('chr1','gene',34000,35000,'+','ID=g5;Name=\u{1D538}BC'),
+    g('chrY','gene',3000,3500,'-','ID=g6;Name=YONLY'),
+    '##FASTA','>chr1',dna(30)
+  ],gh=['##gff-version 3','##sequence-region chr1 1 40000'];
+  w('unsorted.gff3','﻿'+nl([...gh,...gl],'\r\n'));
+  const plain=nl([...gh,...gl],'\r\n'),cut=plain.indexOf('###\r\n')+5;
+  w('multi.gff3.gz',Buffer.concat([gzipSync(plain.slice(0,cut),{level:9}),gzipSync(plain.slice(cut),{level:9})]));
+  const ga=(g1,t1,gn,tn)=>`gene_id "${g1}"; transcript_id "${t1}";`+(gn?` gene_name "${gn}"; transcript_name "${tn}";`:'');
+  const gt=(c,ty,s,e,sd,at)=>g(c,ty,s,e,sd,at,ty==='CDS'?'0':'.');
+  w('unsorted.gtf',nl([
+    gt('chr1','exon',2000,2200,'+',ga('GA','TA1','ALPHA','ALPHA-201')),
+    gt('chr2','exon',500,700,'-',ga('GB','TB1')),
+    gt('chr1','exon',2400,2600,'+',ga('GA','TA1','ALPHA','ALPHA-201')),
+    gt('chr2','exon',900,1100,'-',ga('GB','TB1')),
+    gt('chr1','CDS',2050,2200,'+',ga('GA','TA1','ALPHA','ALPHA-201')),
+    gt('chr1','exon',2000,2300,'+',ga('GA','TA2','ALPHA','ALPHA-202')),
+    gt('chr2','CDS',950,1100,'-',ga('GB','TB1')),
+    gt('chr2','exon',1500,1700,'-',ga('GB','TB2'))
+  ]));
+  w('unsorted.bed',nl(['track name=r2a useScore=1','browser position chr1:1-2000',
+    t('chr2',3000,3400,'b2',100,'-'),t('chr1',9000,9500,'b1',500,'+'),t('chr1',100,400,'.',0,'+'),t('chrX',10,60,'bx',900,'-'),t('chr1',9000,9200,'b1b',800,'+'),t('chr1',39000,39800,'b9',50,'-')]));
+  w('unsorted.bedgraph',nl([t('chr2',500,600,'1.5'),t('chr1',2000,2100,'-0.5'),t('chr1',0,100,'2.25'),t('chrX',100,200,'0.75'),t('chr1',5000,5500,'3'),t('chr2',0,500,'0.1')]));
+  const vh=['##fileformat=VCFv4.2','##contig=<ID=chr2,length=12000>','##contig=<ID=chr1,length=40000>','##INFO=<ID=END,Number=1,Type=Integer,Description="End position">','##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="SV length">','#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO'];
+  const vr=(c,p,id,r,a,i)=>t(c,p,id,r,a,'50','PASS',i);
+  w('unsorted.vcf',nl([...vh,vr('chr1',5200,'s2','A','C','DP=10'),vr('chr2',300,'s3','G','T','DP=12'),vr('chr1',100,'s1','C','G','DP=8'),vr('chr1',6000,'del','T','<DEL>','SVTYPE=DEL;END=6500'),vr('chr2',100,'s4','T','A','DP=9'),vr('chr1',8000,'dup','A','<DUP>','SVTYPE=DUP;SVLEN=600'),vr('chr1',5200,'s2b','A','G','DP=11')]));
+  w('long.vcf',nl([...vh.slice(0,1),'##contig=<ID=chrL,length=700000000>',...vh.slice(3),vr('chrL',600000000,'l1','A','C','DP=5'),vr('chrL',600100000,'l2','G','T','DP=6')]));
+  w('long.bed',nl([t('chrL',599999999,600000050,'l1',0,'+'),t('chrL',600099999,600100050,'l2',0,'-')]));
+  w('noheader.txt',nl([g('chr1','gene',100,900,'+','ID=n1;Name=NOHEAD1'),g('chr1','gene',50,80,'-','ID=n0;Name=NOHEAD0'),g('chr2','gene',20,40,'+','ID=n2;Name=NOHEAD2')]));
+  process.exit(0);
+}
+const ci=n=>names.indexOf(n);
 // reference: uppercase bases, lowercase runs, N runs after half the contig (the variant sites sit before it)
 const ref={};
 for(const n of names){

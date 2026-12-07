@@ -1,0 +1,1 @@
+chrX	synth	gene	1000	2000	.	+	.	ID=shoxX;Name=SHOX

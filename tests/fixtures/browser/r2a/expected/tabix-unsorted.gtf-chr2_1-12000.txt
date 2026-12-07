@@ -1,0 +1,4 @@
+chr2	synth	exon	500	700	.	-	.	gene_id "GB"; transcript_id "TB1";
+chr2	synth	exon	900	1100	.	-	.	gene_id "GB"; transcript_id "TB1";
+chr2	synth	CDS	950	1100	.	-	0	gene_id "GB"; transcript_id "TB1";
+chr2	synth	exon	1500	1700	.	-	.	gene_id "GB"; transcript_id "TB2";

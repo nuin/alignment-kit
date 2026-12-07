@@ -1,0 +1,7 @@
+chr1	synth	gene	5000	6000	.	+	.	ID=g1;Name=GENE1;Alias=AL1,AL2
+chr1	synth	exon	5100	5300	.	+	.	ID=ex1;Parent=t1,t2
+chr1	synth	mRNA	5100	5900	.	+	.	ID=t1;Parent=g1
+chr1	synth	mRNA	5100	5800	.	+	.	ID=t2;Parent=g1
+chr1	synth	CDS	5120	5200	.	+	0	ID=cds1;Parent=t1
+chr1	synth	CDS	5300	5400	.	+	1	ID=cds1;Parent=t1
+chr1	synth	CDS	5500	5700	.	+	2	ID=cds1;Parent=t1

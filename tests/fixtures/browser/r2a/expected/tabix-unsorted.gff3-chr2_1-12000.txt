@@ -1,0 +1,2 @@
+chr2	synth	gene	3000	4000	.	+	.	ID=g2;Name=GENE2
+chr2	synth	gene	3000	4000	.	-	.	ID=dup1;Name=DUPNAME

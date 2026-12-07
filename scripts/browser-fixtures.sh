@@ -1,14 +1,38 @@
 #!/usr/bin/env bash
-# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench] <outdir>
+# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a] <outdir>
 # Needs node, samtools, bcftools, bgzip, tabix and the UCSC tools faToTwoBit, twoBitToFa, bedGraphToBigWig, bigWigToBedGraph, bedToBigBed, bigBedToBed.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" LC_ALL=C
-for t in node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed; do command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 1; }; done
-mode=${1:?usage: browser-fixtures.sh [test|demo|bench] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench] <outdir>}
+mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a] <outdir>}
+need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"
+for t in $need; do command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 1; }; done
 root=$(cd "$(dirname "$0")/.." && pwd); flag=; [ "$mode" = test ] || flag=--$mode
 mkdir -p "$out"; out=$(cd "$out" && pwd)
 node "$root/scripts/browser-fixtures.mjs" "$out" $flag
 cd "$out"
+if [ "$mode" = r2a ]; then
+  # release 2a: sorted text in prep order and htslib query output. Contig rank: VCF ##contig order, else first appearance.
+  mkdir -p expected; w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+  for f in unsorted.gff3 unsorted.gtf unsorted.bed unsorted.bedgraph unsorted.vcf long.vcf long.bed noheader.txt; do
+    case $f in *.gff3|*.gtf|noheader.txt) k=5;; *) k=3;; esac
+    : > "$w/h"; : > "$w/d"
+    tr -d '\r' < "$f" | sed '1s/^\xEF\xBB\xBF//' | awk -F'\t' -v OFS='\t' -v h="$w/h" -v d="$w/d" '
+      /^##FASTA/{exit} /^###/||/^track /||/^browser /{next}
+      /^##contig=<ID=/{id=$0; sub(/^##contig=<ID=/,"",id); sub(/[,>].*/,"",id); if(!(id in r))r[id]=n++}
+      /^#/{print > h; next}
+      {if(!($1 in r))r[$1]=n++; print r[$1],$0 > d}'
+    { cat "$w/h"; sort -s -t"$(printf '\t')" -k1,1n -k"$k","$k"n "$w/d" | cut -f2-; } > "expected/sorted-$f.txt"
+    case $f in *.gff3|*.gtf|noheader.txt) p=gff;; *.vcf) p=vcf;; *) p=bed;; esac
+    case $f in noheader.txt) continue;; esac
+    cp "expected/sorted-$f.txt" "$w/$f"; bgzip -f "$w/$f"
+    case $f in long.*) tabix -f -C -p $p "$w/$f.gz"; regs="chrL:599999990-600100010";; *) tabix -f -p $p "$w/$f.gz"; regs="chr1:1-40000 chr1:5001-6000 chr2:1-12000 chrX:1-5000";; esac
+    for r in $regs; do
+      tabix -l "$w/$f.gz" | grep -qx "${r%%:*}" || continue
+      tabix "$w/$f.gz" "$r" > "expected/tabix-$f-${r/:/_}.txt"
+    done
+  done
+  exit 0
+fi
 # BAM: no @PG lines, so the headers carry no local paths
 for b in reads amp; do
   samtools view --no-PG -b -o "$b.unsorted.bam" "$b.sam"
