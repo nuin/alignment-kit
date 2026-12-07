@@ -1,0 +1,60 @@
+// @vitest-environment node
+import {describe,expect,it} from 'vitest';
+import {run} from '../src/browser-cli/main';
+import {HELP_OPT,M,helpText} from '../src/browser-cli/msg';
+import {OPTS} from '../src/browser-cli/prep';
+import {MSG} from '../src/browser/msg';
+import {parseIdx} from '../src/browser/names';
+const io=()=>{const o:string[]=[],e:string[]=[];return {o,e,io:{out:(s:string)=>{o.push(s);},err:(s:string)=>{e.push(s);},cwd:'/'}};};
+const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|LC_ALL=C|\()/,BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
+const ERR=(code:string,message:string)=>({code,message});
+const SAMPLES:Record<string,any[][]>={
+  notCommand:[['frob']],format:[['x'],['x','out dir']],needFormat:[['a b']],line:[['a.gff3',3,'cause']],
+  tooLarge:[['a.gff3',10,'gff3'],['a.gtf.gz',10,'gtf'],['a.bed',10,'bed'],['a.bedgraph',10,'bedgraph'],['a.vcf.gz',10,'vcf']],
+  dropped:[['a.gff3','### lines',2],['a.gff3','##FASTA section',1],['a.bed','track lines',1],['a.bed','browser lines',3]],
+  noFile:[['a.gff3']],noRead:[['a.gff3','EACCES'],['d','EISDIR']],badGzip:[['a.gz','unexpected end']],
+  option:[['prep',ERR('ERR_PARSE_ARGS_UNKNOWN_OPTION',"Unknown option '--zz'. To specify")],['prep',ERR('ERR_PARSE_ARGS_INVALID_OPTION_VALUE',"Option '-o, --out <value>' argument missing")]],
+  needOut:[[]],needInput:[[]],maxBytes:[['x']],exists:[['out/a.gz']],sameOut:[['out/a.gz','a/a.gff3','b/a.gff3'],['out/a.gz','a.gff3','b/a.gff3']],sameIn:[['out/a.gz']],cantWrite:[['out/a.gz','ENOSPC']],notYet:[['check']]
+};
+const shape=(m:{what:string;cause:string;fix:string})=>{
+  const l=m.fix.split('\n');expect(m.what).not.toBe('');expect(m.cause).not.toBe('');
+  expect(l[0].endsWith(':')).toBe(true);expect(l.length).toBeGreaterThan(1);
+  expect(l.slice(1).some(x=>CMD.test(x))).toBe(true);expect(JSON.stringify(m)).not.toMatch(BAN);
+};
+describe('cli help',()=>{
+  it('prep -h and prep --help print one line per flag and 2 examples with exit 0',async()=>{
+    for(const f of ['-h','--help']){
+      const t=io();expect(await run(['prep',f],t.io)).toBe(0);expect(t.e).toEqual([]);const h=t.o.join('');
+      for(const k of Object.keys(OPTS))expect(h).toContain(`--${k}`);
+      expect(h).toContain('-o, --out <folder>');expect(h).toContain('-h, --help');expect(h).toContain('--max-bytes <bytes>');
+      expect(h.split('\n').filter(l=>l.trim().startsWith('genome-browser prep'))).toHaveLength(2);expect(h).not.toMatch(BAN);
+    }
+  });
+  it('prep --help works with other arguments and writes no files',async()=>{const t=io();expect(await run(['prep','--force','--help','x'],t.io)).toBe(0);expect(t.o.join('')).toContain('Usage: genome-browser prep');});
+  it('the main help points to prep --help',async()=>{const t=io();await run(['--help'],t.io);expect(t.o.join('')).toContain('genome-browser prep --help');});
+  it('an unknown option puts its name in what and shows prep --help',async()=>{
+    const t=io();expect(await run(['prep','--zz','-o','out','x'],t.io)).toBe(1);const e=t.e.join('');
+    expect(e).toContain('genome-browser: --zz: not an option of prep');expect(e).toContain('genome-browser prep --help');expect(e).not.toContain('To specify a positional');
+  });
+  it('a missing value and a flag with a value name the option',async()=>{
+    let t=io();await run(['prep','-o'],t.io);expect(t.e.join('')).toContain('-o, --out: needs a value');
+    t=io();await run(['prep','--force=1','-o','out','x'],t.io);expect(t.e.join('')).toContain('--force: takes no value');
+  });
+  it('helpText is generic: flags come from the options and descriptions',()=>{
+    const h=helpText('check','Test a URL.',{base:{type:'string',short:'b'},json:{type:'boolean'}},{base:['url','base URL'],json:['','print JSON']},['genome-browser check u']);
+    expect(h).toContain('-b, --base <url>  base URL');expect(h).toContain('    --json        print JSON');expect(h).toContain('-h, --help');expect(HELP_OPT.help.short).toBe('h');
+  });
+  it('every M entry has an instruction line ending in a colon, then a command, and passes the word rules',()=>{
+    expect(Object.keys(SAMPLES).sort()).toEqual(Object.keys(M).sort());
+    for(const [k,sets] of Object.entries(SAMPLES))for(const a of sets)shape(M[k](...a));
+  });
+  it('sameOut names a rename command and dropped a grep',()=>{
+    expect(M.sameOut('out/a.gz','a/a.gff3','b/a.gff3').fix).toContain('mv b/a.gff3 b/a2.gff3');
+    expect(M.dropped('a.bed','track lines',1).fix).toContain("grep -c '^track' a.bed");
+  });
+  it('MSG.badIdx carries the index text and the format code',()=>{
+    expect(MSG.badIdx(3,'why')).toEqual({what:'name index line 3',cause:'why',fix:'Create the index again with prep, then upload both names files:\ngenome-browser prep -o out <file>'});
+    shape(MSG.badIdx(3,'why'));
+    try{parseIdx('bad');throw new Error('no');}catch(e:any){expect(e.code).toBe('format');expect(e.message).toBe('name index line 1: the first line is not "#gb-names", a version, a block count and a name count separated by tabs');expect(e.fix).toBe(MSG.badIdx(1,'x').fix);}
+  });
+});

@@ -6,18 +6,24 @@ import type {Io} from './main';
 import {BgzfWriter,bgzf} from './bgzf-write';
 import {IndexBuilder,depthFor,type Preset} from './index-write';
 import {outName,readSorted,type PrepFormat} from './input';
-import {CliError,M,T,fmt} from './msg';
+import {CliError,HELP_OPT,M,T,fmt,helpText} from './msg';
 import {extract,writeNames,type NameRec} from './names-write';
 /** Options of `genome-browser prep`; the docs tests read them. */
 export const OPTS={
   out:{type:'string',short:'o'},force:{type:'boolean'},csi:{type:'boolean'},bgz:{type:'boolean'},format:{type:'string'},
   'no-names':{type:'boolean'},'name-attrs':{type:'string'},'max-bytes':{type:'string'}
 } as const;
+const DESC:Record<string,[string,string]>={
+  out:['folder','output folder for the files and browser.json (required)'],force:['','replace files that exist'],csi:['','write CSI indexes in place of TBI'],bgz:['','name the output .bgz in place of .gz'],
+  format:['format','gff3, gtf, bed, bedgraph or vcf; skips detection by name and first line'],'no-names':['','skip the gene-name index'],'name-attrs':['list','attributes that name a gene, separated by commas'],'max-bytes':['bytes','stop above this many bytes of text per file (default 2147483648)']
+};
+const HELP=()=>helpText('prep','Sort, compress and index GFF3, GTF, BED, bedGraph and VCF files, write a gene-name index and browser.json.',OPTS,DESC,['genome-browser prep -o out genes.gff3 variants.vcf','genome-browser prep --force --no-names --format bed -o out regions.txt']).replace('[options]','[options] <file>...');
 const PRESET:Record<PrepFormat,Preset>={gff3:'gff',gtf:'gff',bed:'bed',bedgraph:'bed',vcf:'vcf'},NAMED=new Set(['gff3','gtf','bed']),TBI_MAX=536870911;
 const cat=(p:Uint8Array[])=>{const o=new Uint8Array(p.reduce((n,x)=>n+x.length,0));let q=0;for(const x of p){o.set(x,q);q+=x.length;}return o;};
 /** `genome-browser prep`: sort, bgzip and index each input, write one name index, then browser.json. Each output goes to a temp file as soon as it is built; the renames come last, browser.json the last of them. */
 export async function prep(argv:string[],io:Io):Promise<number>{
-  let v;try{v=parseArgs({args:argv,options:OPTS,allowPositionals:true});}catch(e){throw new CliError(M.option((e as Error).message));}
+  let v;try{v=parseArgs({args:argv,options:{...OPTS,...HELP_OPT},allowPositionals:true});}catch(e){throw new CliError(M.option('prep',e as Error));}
+  if(v.values.help){io.out(HELP());return 0;}
   const o=v.values,od=o.out;if(!od)throw new CliError(M.needOut());if(!v.positionals.length)throw new CliError(M.needInput());
   const mb=o['max-bytes']===undefined?2147483648:/^\d+$/.test(o['max-bytes'])?+o['max-bytes']:0;if(!(mb>0))throw new CliError(M.maxBytes(o['max-bytes']!));
   const dir=resolve(io.cwd,od),shown=od.replace(/(.)\/+$/,'$1'),ext=o.bgz?'bgz':'gz',forced=o.format as PrepFormat|undefined,attrs=o['name-attrs']?.split(',').map(s=>s.trim()).filter(Boolean);

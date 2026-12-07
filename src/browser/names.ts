@@ -1,5 +1,5 @@
 import {BrowserTrackError} from '../formats/errors';
-import {err,type Msg} from './msg';
+import {err,MSG} from './msg';
 /** Where the gene-name index comes from: a URL, or an object with a URL or File and an optional index. */
 export type NamesConfig=string|{url?:string;file?:File;index?:string|File};
 export const NAMES={HEAD:'#gb-names',VERSION:1,BLOCK:65280,IDX_BYTES:16777216,IDX_LINES:1e6,IDX_LINE:1000,NAME:200,BLOCKS:4,LIMIT:100};
@@ -25,9 +25,7 @@ export function parseLine(l:string):NameLine|undefined{
   return {key:f[0],name:f[1],contig:f[2],start,end,type:f[5],file:f[6]};
 }
 export const formatLine=(n:Omit<NameLine,'key'>):string=>`${fold(n.name)}\t${n.name}\t${n.contig}\t${n.start}\t${n.end}\t${n.type}\t${n.file}`;
-const bad=(n:number,cause:string):BrowserTrackError=>{
-  const m:Msg={what:`name index line ${n}`,cause,fix:'Create the index again with prep, then upload both names files:\ngenome-browser prep -o out <file>'};return err('format',m,'names');
-};
+const bad=(n:number,cause:string):BrowserTrackError=>err('format',MSG.badIdx(n,cause),'names');
 /** Reads the text of `names.tsv.bgz.idx`; throws a `format` error that names the line. */
 export function parseIdx(text:string):NameIdx{
   const ls=text.split('\n');if(ls[ls.length-1]==='')ls.pop();
