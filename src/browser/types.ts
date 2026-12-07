@@ -1,5 +1,6 @@
 import type {WorkerSource} from '../types';
 import type {Input} from '../formats/source';
+import type {NamesConfig} from './names';
 export type TrackType='sequence'|'feature'|'variant'|'signal'|'alignment';
 export type Format='bam'|'vcf'|'gff3'|'gtf'|'bed'|'bedgraph'|'bigbed'|'bigwig'|'fasta'|'twobit';
 /** `local` is the file name of a track of a session file whose file the page must open again. */
@@ -15,6 +16,6 @@ export interface BrowserState{v:1;locus:string;tracks:TrackState[]}
  *
  * `hash: true` writes the state to the page address under the `gb` key and opens a link from it; without it the address is never read or written. Browsers on one page share that key, so give it to one of them.
  */
-export interface BrowserConfig{assembly?:AssemblyConfig;tracks?:TrackInput[];locus?:string;theme?:'auto'|'light'|'dark';size?:'compact'|'large';hash?:boolean;worker?:boolean|WorkerSource;fetchInit?:RequestInit;allowOrigins?:string[];state?:BrowserState}
+export interface BrowserConfig{assembly?:AssemblyConfig;tracks?:TrackInput[];locus?:string;theme?:'auto'|'light'|'dark';size?:'compact'|'large';hash?:boolean;worker?:boolean|WorkerSource;fetchInit?:RequestInit;allowOrigins?:string[];state?:BrowserState;names?:NamesConfig}
 export interface ResolvedTrack{id:string;type:TrackType;format:Format;name:string;data:Input;index?:Input;gzi?:Input;indexTried:string[];options:TrackConfig}
 export type Locus={contig:string;start:number;end:number};
