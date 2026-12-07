@@ -3,8 +3,8 @@ import {h,icon} from './dom';
 import type {TrackConfig} from './types';
 /** A row of the track list. `kind` is the format and the index type: `BAM, BAI`, `VCF, tabix`, `BigWig`. */
 interface SelRow{id:string;name:string;kind:string;swatch:string;shown:boolean}
-/** A track of a restored session that waits for its local file. `files` says which files to choose: `sampleC.bam with sampleC.bam.bai`. `config` carries the options to restore. */
-export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig}
+/** A track of a restored session that waits for its local file. `files` says which files to choose: `sampleC.bam with sampleC.bam.bai`. `config` carries the options to restore. `names` marks the row of the name index, which is no track. */
+export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig;names?:true}
 export interface SelectorHooks{
   rows():SelRow[];locals():LocalFile[];
   toggle(id:string,on:boolean):void;menu(id:string,opener:HTMLElement):void;

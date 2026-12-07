@@ -71,4 +71,4 @@ export function portableNames(n:NamesConfig):NamesConfig{
   return n.file?{local:n.file.name}:n.local!==undefined?{local:n.local}:{url:n.url,...(typeof n.index==='string'?{index:n.index}:{})};
 }
 /** The row of a session's local names file, which waits for `Choose file`. Its ID is `names`. */
-export const localNames=(name:string):LocalFile=>({id:'names',name,files:`${name} with ${name}.idx`});
+export const localNames=(name:string):LocalFile=>({id:'names',name,files:`${name} with ${name}.idx`,names:true});

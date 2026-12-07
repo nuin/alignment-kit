@@ -317,12 +317,13 @@ export class GenomeBrowser{
   /** Makes `n` the name index, or clears it. The row of a local names file that waited goes. */
   private setNames(n?:NamesConfig):void{
     const r=resolveNames(n);this.ncfg=r.names||r.local?n:undefined;this.nsrc=r.names;this.nsaid=this.ndown=false;this.worker.nameIndex(r.names&&{data:r.names.data,index:r.names.index});
-    if(r.names)this.locals=this.locals.filter(x=>x.id!=='names');this.picker?.refresh();
+    if(r.names)this.locals=this.locals.filter(x=>!x.names);this.picker?.refresh();
   }
   private async addFiles(fs:File[]):Promise<void>{const p=pairNames(fs);if(p.names)this.setNames(p.names);await Promise.all(pairFiles(p.rest).map(c=>this.addTrack(c)));}
   private reopen(id:string,fs:File[]):void{
-    if(id==='names'){const p=pairNames(fs).names;if(p)this.setNames(p);return;}
-    const l=this.locals.find(x=>x.id===id),c=pairFiles(fs)[0];if(!l||!c)return;
+    const l=this.locals.find(x=>x.id===id);
+    if(l?.names){const p=pairNames(fs).names;if(p)this.setNames(p);return;}
+    const c=pairFiles(fs)[0];if(!l||!c)return;
     this.locals=this.locals.filter(x=>x!==l);this.taken.delete(id);void this.addTrack({...l.config,...c,id:l.id,name:l.name});
   }
   /** The tracks that show, in order, back into the page. */

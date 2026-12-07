@@ -204,6 +204,15 @@ describe('name search',()=>{
     const over=new Event('dragover',{bubbles:true,cancelable:true});Object.defineProperty(over,'dataTransfer',{value:{files:fs,types:['Files']}});z.dispatchEvent(over);
     expect(z.textContent).toContain('Drop to add 1 track');expect(z.textContent).toContain('names.tsv.bgz with names.tsv.bgz.idx as the name index');
   });
+  it('a local track with the ID names still reopens when the config has no name index',async()=>{
+    const r=writeNames(await gff()),{b,root}=await mk({names:undefined,tracks:[{local:'bed3.bed',id:'names',name:'Peaks'}]});
+    root.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();expect(root.querySelector('[data-local="names"]')!.textContent).toContain('bed3.bed');
+    // A names drop leaves the row of that track.
+    const e=new Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(e,'dataTransfer',{value:{files:[file('names.tsv.bgz',r.data),file('names.tsv.bgz.idx',te.encode(r.idx))],types:['Files']}});root.dispatchEvent(e);
+    await until(async()=>(await b.search('gene1')).length);expect(root.querySelector('[data-local="names"]')).not.toBeNull();
+    const pick=root.querySelector<HTMLInputElement>('[data-local="names"] input[type=file]')!;Object.defineProperty(pick,'files',{value:[file('bed3.bed',raw('bed3.bed'))],configurable:true});pick.dispatchEvent(new Event('change',{bubbles:true}));
+    await until(()=>b.getState().tracks.length===1);expect(b.getState().tracks[0].id).toBe('names');expect(root.querySelector('[data-local="names"]')).toBeNull();expect(await b.search('gene1')).not.toHaveLength(0);
+  });
   it('a names file added alone shows what to do',async()=>{
     const {b,errors}=await mk({names:undefined});await b.addTrack({file:file('names.tsv.bgz',new Uint8Array(4))});await until(()=>errors.length);
     expect(errors).toHaveLength(1);expect(errors[0].message).toBe('names.tsv.bgz: a name index is not a track');expect(errors[0].fix.split('\n')[1]).toBe("names: 'names.tsv.bgz'");
