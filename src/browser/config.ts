@@ -21,7 +21,7 @@ const base=()=>typeof location!=='undefined'?location.href:undefined;
 const abs=(u:string)=>{try{return new URL(u,base()).href;}catch{throw new BrowserTrackError('format',`${u} is not a valid URL.`,'Give an absolute URL, or a path relative to the page.');}};
 /** The file name of a URL or path, without its query and decoded. */
 export const leaf=(u:string)=>{const p=path(u).replace(/\/+$/,'');try{return decodeURIComponent(p.slice(p.lastIndexOf('/')+1))||p;}catch{return p.slice(p.lastIndexOf('/')+1)||p;}};
-const ext=(x:string|File|undefined):Input|undefined=>x===undefined?undefined:typeof x==='string'?abs(x):x;
+const ext=(x:string|File|undefined,ab=abs):Input|undefined=>x===undefined?undefined:typeof x==='string'?ab(x):x;
 /** What the default ID hashes: the URL without its query, a file's name and size, or the start of a text. */
 const keyOf=(c:TrackConfig)=>{if(c.url!==undefined){try{return path(abs(c.url));}catch{return c.url;}}return c.file?`${c.file.name}:${c.file.size}`:c.text!==undefined?`text:${c.text.length}:${c.text.slice(0,64)}`:'';};
 function place(c:TrackConfig,id:string):ResolvedTrack{
@@ -62,21 +62,23 @@ export interface ResolvedNames{data:Input;index:Input;url?:string;name:string}
 type Bad=[path:string,value:unknown,accepted:string,example:string];
 const EX="names: 'https://data.example.org/names.tsv.bgz'",isFile=(x:unknown):x is File=>typeof Blob!=='undefined'&&x instanceof Blob;
 /** What `names` gives: the inputs to read, the file name a session waits for, or the key that is wrong. */
-function namesOf(n:unknown):{names?:ResolvedNames;local?:string;bad?:Bad}{
+function namesOf(n:unknown,abs0=abs):{names?:ResolvedNames;local?:string;bad?:Bad}{
   const no=(...b:Bad|[])=>({bad:b.length?b:['names',n,'a URL or file',EX] as Bad});
-  if(typeof n==='string'){if(!n.trim())return no();try{const url=abs(n);return {names:{data:url,index:idxUrl(url),url,name:leaf(url)}};}catch{return no();}}
+  if(typeof n==='string'){if(!n.trim())return no();try{const url=abs0(n);return {names:{data:url,index:idxUrl(url),url,name:leaf(url)}};}catch{return no();}}
   if(typeof n!=='object'||n===null||Array.isArray(n)||isFile(n))return no();
   const c=n as Record<string,unknown>,{url,file,local,index}=c;
   if([url,file,local].filter(x=>x!==undefined).length!==1)return no();
   if(index!==undefined&&(typeof index==='string'?!index.trim():!isFile(index)))return no('names.index',index,'a URL or file',"names: { url: 'https://data.example.org/names.tsv.bgz', index: 'https://data.example.org/names.tsv.bgz.idx' }");
   if(local!==undefined)return typeof local==='string'&&local?{local}:no('names.local',local,'a file name',"names: { local: 'names.tsv.bgz' }");
   try{
-    const ix=index===undefined?undefined:ext(index as string|File);
-    if(url!==undefined){if(typeof url!=='string'||!url.trim())return no('names.url',url,'a URL',EX);const u=abs(url);return {names:{data:u,index:ix??idxUrl(u),url:u,name:leaf(u)}};}
+    const ix=index===undefined?undefined:ext(index as string|File,abs0);
+    if(url!==undefined){if(typeof url!=='string'||!url.trim())return no('names.url',url,'a URL',EX);const u=abs0(url);return {names:{data:u,index:ix??idxUrl(u),url:u,name:leaf(u)}};}
     if(!isFile(file))return no('names.file',file,'a File','names: { file: namesFile, index: idxFile }');
     return ix===undefined?no('names.index',index,'a URL or file','names: { file: namesFile, index: idxFile }'):{names:{data:file,index:ix,name:file.name}};
   }catch{return no();}
 }
+/** The key of `names` that is wrong, by the browser's own rules, for a caller with no page: a relative URL passes. */
+export const namesBad=(n:unknown):Bad|undefined=>namesOf(n,u=>new URL(u,'https://page.invalid/').href).bad;
 /** The name index of a config, or the file name a session waits for. A `names` value that `checkConfig` reports gives neither. */
 export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?:string}=>n===undefined?{}:namesOf(n);
 /** The 2a config values that are wrong, each as a `format` error with `trackId` `config` that names the key path, the value and an example. The rest of the config still loads. */

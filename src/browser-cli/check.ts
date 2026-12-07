@@ -4,12 +4,12 @@ import https from 'node:https';
 import {isIP} from 'node:net';
 import {resolve} from 'node:path';
 import {parseArgs} from 'node:util';
-import {formatOf,indexCandidates,leaf,resolveTrack} from '../browser/config';
+import {formatOf,indexCandidates,leaf,namesBad,resolveTrack} from '../browser/config';
 import {idxUrl} from '../browser/names';
 import type {BrowserConfig,Format,TrackConfig} from '../browser/types';
 import type {Io} from './main';
 import {CliError,HELP_OPT,M,fmt,helpText} from './msg';
-import type {Msg} from '../browser/msg';
+import {MSG,type Msg} from '../browser/msg';
 /** @public */
 export type CheckName='ranges'|'origin'|'expose'|'encoding'|'format'|'preflight'|'index';
 /** @public */
@@ -54,6 +54,15 @@ function formatRow(url:string,p:string,fm:Format|undefined,kind:O['kind'],head:U
     return gz?(big?fail:warn)('format',M.ckGzip(url,big)):fail('format',M.ckMagic(url,'BGZF'));
   }
   return mk('format','ok','plain text');
+}
+const ixt=(b:Uint8Array)=>new TextDecoder('latin1').decode(b.subarray(0,4096));
+/** Why the first bytes of an index file cannot be what its name says, or undefined. */
+function ixBad(c:string,names:boolean,b:Uint8Array):string|undefined{
+  const p=c.replace(/[?#].*$/,''),no=(w:string)=>`not ${w} (the host returned HTML or other bytes)`;
+  if(names)return ixt(b).startsWith('#gb-names\t')?undefined:no('a names index');
+  if(/\.(tbi|csi)$/i.test(p))return b[0]===31&&b[1]===139?undefined:no('a BGZF index');
+  if(/\.bai$/i.test(p))return sig(b,[[66,65,73,1]])?undefined:no('a BAI index');
+  if(/\.fai$/i.test(p)){const f=ixt(b).split('\n')[0].replace(/\r$/,'').split('\t').length;return f===5||f===6?undefined:no('a FASTA index');}
 }
 interface Pr{rows:CheckRow[];head:Uint8Array;size?:number;stop:boolean}
 async function probe(url:string,o0:O):Promise<Pr>{
@@ -111,8 +120,8 @@ export async function checkUrl(url:string,o:O):Promise<CheckResult>{
   const tried:string[]=[],first:string[]=[];
   for(const c of cands){
     let why:string|undefined;
-    if(net){const q=await probe(c,o);why=bad(q.rows)?.detail;}
-    else why=await stat(c).then(()=>undefined,e=>code(e)==='ENOENT'?'no such file':code(e));
+    if(net){const q=await probe(c,o);why=bad(q.rows)?.detail??ixBad(c,names,q.head);}
+    else why=await open(c,'r').then(async h=>{try{const b=new Uint8Array(CAP),{bytesRead}=await h.read(b,0,CAP,0);return ixBad(c,names,b.subarray(0,bytesRead));}catch(e){return code(e);}finally{await h.close();}},e=>code(e)==='ENOENT'?'no such file':code(e));
     if(why===undefined){if(!req2){checks.push(mk('index','ok',D(leaf(E(c)))));return {url,checks};}tried.push(D(leaf(E(c))));}
     else first.push(`${D(leaf(E(c)))}: ${why}`);
   }
@@ -124,8 +133,8 @@ const HDR=/^([!#$%&'*+.^_`|~0-9A-Za-z-]+):\s*(.*)$/s;
 const abs=(u:string,base?:string)=>/^[a-z][a-z0-9+.-]*:/i.test(u)?href(u):base?new URL(u,base).href:undefined;
 interface Tg{url:string;o:Partial<O>}
 /** Every URL a browser config names, with how to check each. A relative URL with no base comes back in `rel`. */
-function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[]}{
-  const t:Tg[]=[],rel:string[]=[],seen=new Set<string>(),put=(u:string,o:Partial<O>)=>{if(!seen.has(u)){seen.add(u);t.push({url:u,o});}},
+function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[];bad:Msg[]}{
+  const t:Tg[]=[],rel:string[]=[],badk:Msg[]=[],seen=new Set<string>(),put=(u:string,o:Partial<O>)=>{if(!seen.has(u)){seen.add(u);t.push({url:u,o});}},
     add=(u:unknown,o:Partial<O>,ix?:unknown)=>{
     if(typeof u!=='string')return;const a=abs(u,base);if(a===undefined){rel.push(u);return;}
     const i=typeof ix==='string'?abs(ix,base):undefined;if(typeof ix==='string'&&i===undefined)rel.push(ix);if(!seen.has(a))put(a,i?{...o,index:i}:o);
@@ -140,9 +149,9 @@ function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[]}{
   const a=c.assembly,sq=a?.sequence,sc=typeof sq==='object'&&sq&&!(typeof File!=='undefined'&&sq instanceof File)?sq as TrackConfig:undefined;
   if(typeof sq==='string')trk({url:sq},'fasta');else if(sc)trk(sc,'fasta');
   add(a?.chromSizes,{kind:'plain'});add(typeof a?.aliases==='string'?a.aliases:undefined,{kind:'plain'});
-  const n=c.names;if(typeof n==='string')add(n,{kind:'names'});else if(n&&typeof n==='object'&&!(typeof File!=='undefined'&&n instanceof File))add(n.url,{kind:'names'},n.index);
+  const n=c.names,nb=n===undefined?undefined:namesBad(n);if(nb)badk.push(MSG.badKey(...nb));else if(typeof n==='string')add(n,{kind:'names'});else if(n&&typeof n==='object'&&!(typeof File!=='undefined'&&n instanceof File))add(n.url,{kind:'names'},n.index);
   for(const x of c.tracks??[])trk(typeof x==='string'?{url:x}:x);
-  return {t,rel};
+  return {t,rel,bad:badk};
 }
 async function loadConfig(src:string,io:Io,o:O):Promise<BrowserConfig>{
   const url=/^https?:\/\//i.test(src);let text:string;
@@ -169,8 +178,9 @@ export async function check(argv:string[],io:Io):Promise<number>{
     allow=new Set([...jobs.map(j=>org(j.url)),org(o.base??''),/^https?:\/\//i.test(o.config??'')?org(o.config!):''].filter(Boolean)),
     bo:O={origin,headers:hd,connect:io.connect,allow},out:CheckResult[]=[];
   if(o.config){
-    const {t,rel}=targets(await loadConfig(/^https?:\/\//i.test(o.config)?href(o.config):o.config,io,{...bo,headers:ou(href(o.config),bo).headers}),o.base);
+    const {t,rel,bad:bk}=targets(await loadConfig(/^https?:\/\//i.test(o.config)?href(o.config):o.config,io,{...bo,headers:ou(href(o.config),bo).headers}),o.base);
     for(const x of t)if(!seen.has(x.url)){seen.add(x.url);jobs.push(x);}
+    for(const m of bk)out.push({url:m.what,checks:[fail('format',m)]});
     for(const u of rel)out.push({url:u,checks:[fail('ranges',M.ckRel(u))]});
   }
   const res:CheckResult[]=[];

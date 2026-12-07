@@ -11,6 +11,8 @@ import {bgzf} from '../src/browser-cli/bgzf-write';
 import {OPTS,check,checkUrl,type CheckResult} from '../src/browser-cli/check';
 import {run} from '../src/browser-cli/main';
 const BG=bgzf(new TextEncoder().encode('hello\n'.repeat(100))),TXT=new TextEncoder().encode('chr1\t1\t2\n'),GZ=gzipSync(TXT),MB70=70e6;
+const IDX=new TextEncoder().encode('#gb-names\t1\t1\t3\nchr\n'),FAI=new TextEncoder().encode('chr1\t10\t6\t60\t61\n'),BAI=Uint8Array.of(66,65,73,1,0,0,0,0),HTML=new TextEncoder().encode('<!doctype html><html><body>app</body></html>');
+const ixb=(x:string)=>/\.idx$/.test(x)?IDX:/\.fai$/.test(x)?FAI:/\.bai$/.test(x)?BAI:BG;
 const CORS={'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Content-Range, Content-Length'};
 type Fn=(q:http.IncomingMessage,s:http.ServerResponse)=>void;
 interface O{range?:boolean;cors?:Record<string,string>;h?:Record<string,string>;total?:number;pre?:number;status?:number;whole?:number}
@@ -24,7 +26,7 @@ const file=(b:Uint8Array,o:O={}):Fn=>(q,s)=>{
   if(o.range===false||!q.headers.range){s.writeHead(200,{...h,'Content-Length':b.length});s.end(b);return;}
   s.writeHead(206,{...h,'Content-Range':`bytes 0-${b.length-1}/${o.total??b.length}`,'Content-Length':b.length});s.end(b);
 };
-const add=(p:string,b:Uint8Array,o:O={},idx:string[]=[])=>{R.set(p,file(b,o));for(const x of idx)R.set(p+x,file(BG,o));};
+const add=(p:string,b:Uint8Array,o:O={},idx:string[]=[])=>{R.set(p,file(b,o));for(const x of idx)R.set(p+x,file(ixb(x),o));};
 let srv:http.Server,port=0,base='',dir='';
 const row=(r:CheckResult,n:string)=>r.checks.find(c=>c.name===n)!,U=(p:string)=>base+p,one=(p:string,h:Record<string,string>={},origin='https://example.com')=>checkUrl(U(p),{origin,headers:h});
 const io=()=>{const o:string[]=[],e:string[]=[];return {o,e,io:{out:(s:string)=>{o.push(s);},err:(s:string)=>{e.push(s);},cwd:dir}};};
@@ -53,7 +55,7 @@ beforeAll(async()=>{
   R.set('/chunksmall.bed.gz',(q,s)=>{s.writeHead(200,CORS);s.write(BG.subarray(0,10));setTimeout(()=>s.end(BG.subarray(10)),20);});
   R.set('/cut.bed.gz',(q,s)=>{s.writeHead(200,{...CORS,'Content-Length':1000});s.write(Buffer.alloc(100));setTimeout(()=>s.destroy(),20);});
   add('/gz.fa.gz',BG,{},['.fai']);
-  add('/h/g2.fa',TXT);add('/h/g2.custom.fai',BG);add('/h/g2.gzi',TXT);add('/h/n2.tsv.bgz',BG);add('/h/n2.custom.idx',BG);add('/h/t2.bed.gz',BG);add('/h/t2.custom.tbi',BG);add('/h/x.dat',TXT,{},['.bai']);add('/h/miss.bed.gz',BG);
+  add('/h/g2.fa',TXT);add('/h/g2.custom.fai',FAI);add('/h/g2.gzi',TXT);add('/h/n2.tsv.bgz',BG);add('/h/n2.custom.idx',IDX);add('/h/t2.bed.gz',BG);add('/h/t2.custom.tbi',BG);add('/h/x.dat',TXT,{},['.bai']);add('/h/miss.bed.gz',BG);
   R.set('/h/forms.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:{url:'g2.fa',index:'g2.custom.fai',gzi:'g2.gzi'}},names:{url:'n2.tsv.bgz',index:'n2.custom.idx'},tracks:[{url:'t2.bed.gz',index:'t2.custom.tbi'},{url:'x.dat',format:'bam'},{url:'miss.bed.gz',index:'miss.custom.tbi'}]})),{}));
   add('/h/abs.json',new TextEncoder().encode(JSON.stringify({tracks:[`${base}/good.bed.gz`]})));
 });
@@ -133,6 +135,34 @@ describe('check',()=>{
     const t=io();expect(await check(['--config','browser.json'],t.io)).toBe(1);const o=t.o.join('');
     expect(o).toContain('Pass the folder URL the files were uploaded to:');expect(o).toContain('genome-browser check --config browser.json --base https://data.example.org/hg38/');
     const t2=io();expect(await check(['--config','browser.json','--base',`${base}/h/`],t2.io)).toBe(0);expect(t2.o.join('')).toContain(`${base}/h/t.bed.gz`);
+  });
+  it('names values the browser rejects fail with the badKey fix and are not probed',async()=>{
+    const cases:[string,unknown][]=[['a number',5],['an array',['names.tsv.bgz']],['url with local',{url:'n.tsv.bgz',local:'n.tsv.bgz'}],['index alone',{index:'n.idx'}],['empty string',''],['empty index',{url:'n.tsv.bgz',index:''}]];
+    for(const [w,v] of cases){
+      writeFileSync(join(dir,'bad.json'),JSON.stringify({names:v}));LOG.length=0;
+      const t=io();expect(await check(['--config','bad.json','--base',`${base}/h/`,'--json'],t.io),w).toBe(1);
+      const r=JSON.parse(t.o.join('')) as CheckResult[];expect(r.length,w).toBe(1);expect(r[0].checks[0].status,w).toBe('fail');expect(r[0].checks[0].fix,w).toContain('Set names like this:');
+      expect(LOG.filter(x=>x.url.includes('n.tsv')||x.url==='/h/'||x.url==='/h').length,w).toBe(0);
+    }
+    for(const v of ['names.tsv.bgz',{url:'names.tsv.bgz'},{local:'names.tsv.bgz'}]){
+      writeFileSync(join(dir,'ok.json'),JSON.stringify({names:v}));const t=io();expect(await check(['--config','ok.json','--base',`${base}/h/`,'--json'],t.io),JSON.stringify(v)).toBe(0);
+    }
+  });
+  it('an index url that answers an HTML page for every path fails',async()=>{
+    const h=http.createServer((q,s)=>{if(q.method==='OPTIONS'){s.writeHead(204,{...CORS,'Access-Control-Allow-Headers':'Range'});s.end();return;}s.writeHead(200,{...CORS,'Content-Type':'text/html'});s.end(q.url==='/names.tsv.bgz'||q.url==='/t.bed.gz'?BG:q.url==='/g.fa'?TXT:q.url==='/a.bam'?BG:HTML);});
+    await new Promise<void>(r=>h.listen(0,'127.0.0.1',r));const b=`http://127.0.0.1:${(h.address() as AddressInfo).port}`;
+    try{
+      for(const [p,w] of [['/names.tsv.bgz','names.tsv.bgz.idx'],['/t.bed.gz','t.bed.gz.tbi'],['/g.fa','g.fa.fai'],['/a.bam','a.bam.bai']]){
+        const c=row(await checkUrl(b+p,{origin:'https://example.com',headers:{}}),'index');
+        expect(c.status,p).not.toBe('ok');expect(c.detail,p).toContain(w);expect(c.detail,p).toContain('HTML or other bytes');
+      }
+      const t=io();expect(await check([b+'/names.tsv.bgz'],t.io)).toBe(1);
+    }finally{h.closeAllConnections();await new Promise(r=>h.close(r));}
+  });
+  it('a local index file with the wrong bytes fails',async()=>{
+    writeFileSync(join(dir,'n.tsv.bgz'),BG);writeFileSync(join(dir,'n.tsv.bgz.idx'),HTML);
+    const c=row(await checkUrl(join(dir,'n.tsv.bgz'),{origin:'https://example.com',headers:{}}),'index');expect(c.status).toBe('fail');expect(c.detail).toContain('HTML or other bytes');
+    writeFileSync(join(dir,'n.tsv.bgz.idx'),IDX);expect(row(await checkUrl(join(dir,'n.tsv.bgz'),{origin:'https://example.com',headers:{}}),'index').status).toBe('ok');
   });
   it('the report header names the origin',async()=>{
     let t=io();await check([U('/noorigin.bed.gz')],t.io);expect(t.o.join('')).toContain('https://example.com');expect(t.o.join('')).toContain('--origin <page origin>');
