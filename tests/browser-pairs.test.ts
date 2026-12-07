@@ -397,6 +397,14 @@ describe('pairs: the insert range',()=>{
     // The exported figure draws with it: lrLong1000 is past the range, lrShort200 under it.
     const svg=m.b.exportSvg();expect(svg).toContain(`fill="${c.pairBody.long}"`);expect(svg).toContain(`fill="${c.pairBody.short}"`);expect(svg).toContain(`fill="${c.pairBody.rl}"`);
   });
+  it('an open menu shows the range as soon as a fetch sets it',async()=>{
+    const m=await mk({tracks:[{...rdt,colorBy:'pairs'}],locus:PAIRS}),menu=await m.open();expect(noteOf(menu)).toEqual([NEED]);
+    await m.go(ALL);const r=m.tv().insert!;expect(r.n).toBeGreaterThanOrEqual(1200);expect(menu.isConnected).toBe(true);
+    expect(noteOf(menu)).toEqual([`Expected insert ${r.min} to ${r.max} bp, from ${r.n.toLocaleString('en-US')} pairs`]);
+    // Under Color by Tag the fetch leaves the field as it is typed in.
+    const t=await mk({tracks:[{...rdt,colorBy:'tag'}],locus:PAIRS}),tm=await t.open(),f=tm.querySelector<HTMLInputElement>('input[aria-label="Color tag"]')!;f.value='H';
+    await t.go(ALL);expect(t.tv().insert).toBeDefined();expect(tm.querySelector('input[aria-label="Color tag"]')).toBe(f);expect(f.value).toBe('H');
+  });
   it('insertMin and insertMax override it, and the menu note says so',async()=>{
     const m=await mk({tracks:[{...rdt,colorBy:'pairs',insertMin:250,insertMax:450}],locus:PAIRS}),menu=await m.open();
     expect(noteOf(menu)).toEqual(['Expected insert 250 to 450 bp, from insertMin and insertMax']);

@@ -293,6 +293,28 @@ describe('junctions: the browser',()=>{
     // The other way: chr1:13,001-14,000 fetches chr1:12,001-15,000, with no junction, and a pan inside it shows none.
     const n=await mk({tracks:[rdt],locus:'chr1:13,001-14,000'});expect(n.jk()).toEqual([]);expect(n.top()).toBe(48);const k=n.jobs().length;await n.go('chr1:13,801-14,800');expect(n.jobs()).toHaveLength(k);expect(n.jk()).toEqual([]);expect(n.top()).toBe(48);
   });
+  it('after a contig change the keys leave with the old contig and follow the new fetch; zoomed out, On shows none',async()=>{
+    const real=BrowserWorker.prototype.fetch,fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),m=await mk({tracks:[rdt],locus:SPLICE});expect(m.jk()).toEqual(KEYS3);
+    /** Holds the next fetch until the function it gives is called. */
+    const hold=()=>{let go!:()=>void;const gate=new Promise<void>(r=>{go=r;});fetch.mockImplementationOnce(function(this:BrowserWorker,...a:Parameters<typeof real>){return gate.then(()=>real.apply(this,a));} as typeof real);return go;};
+    // While the fetch of chr2 is out, the data in hand is of chr1 and it draws nothing: no band, no keys.
+    let go=hold();m.b.setLocus('chr2:1-2,000');await frame();await frame();expect(m.jobs().at(-1)!.j.contig).toBe('chr2');expect(m.sub()).toMatch(/Loading/);expect(m.jk()).toEqual([]);expect(m.tv().legend.some(k=>k.startsWith('junction'))).toBe(false);
+    // chr2 holds no junction, so Auto lists none once the fetch is back; chr1 lists them again.
+    go();await m.settle();expect((await m.data(-1)).junctions.start).toHaveLength(0);expect(m.jk()).toEqual([]);await m.go(SPLICE);expect(m.jk()).toEqual(KEYS3);
+    // On: none while the fetch is out, the 3 keys with the band once chr2 draws.
+    const on=await mk({tracks:[{...rdt,junctions:'on'}],locus:SPLICE});expect(on.jk()).toEqual(KEYS3);
+    go=hold();on.b.setLocus('chr2:1-2,000');await frame();await frame();expect(on.sub()).toMatch(/Loading/);expect(on.jk()).toEqual([]);go();await on.settle();expect(on.jk()).toEqual(KEYS3);
+    // chr1:1-40,000 is past the 30,000 bp the reads show at: the track asks for a zoom and draws no band.
+    const out=await mk({tracks:[{...rdt,junctions:'on'}],locus:SPLICE});out.b.setLocus('chr1:1-40,000');await frame();await frame();expect(out.track().textContent).toContain('Zoom in to see reads');expect(out.jk()).toEqual([]);
+    await out.go('chr1:1,901-2,100');expect(out.jk()).toEqual(KEYS3);
+  });
+  it('First-of-pair strand labels its keys so, beside a track colored by strand',async()=>{
+    const lab=(m:{$$:(s:string)=>HTMLElement[]})=>m.$$('.ak-legend [data-key=fwd],.ak-legend [data-key=rev]').map(x=>x.lastChild!.textContent);
+    expect(lab(await mk({tracks:[{...rdt,colorBy:'firstOfPair'}],locus:SPLICE}))).toEqual(['first-of-pair forward','first-of-pair reverse']);
+    expect(lab(await mk({tracks:[{...rdt,colorBy:'strand'}],locus:SPLICE}))).toEqual(['forward','reverse']);
+    // 2 tracks: each keeps its own labels.
+    const two=await mk({tracks:[{...rdt,colorBy:'strand'},{...rdt,name:'Second',colorBy:'firstOfPair'}],locus:SPLICE});await two.settle('Second');expect(lab(two)).toEqual(['forward','reverse','first-of-pair forward','first-of-pair reverse']);
+  });
   it('the menu: Show junctions comes after Shade by base quality, and Color by gains First-of-pair strand',async()=>{
     const m=await mk({tracks:[rdt],locus:SPLICE}),menu=await m.open();
     const rows=[...menu.querySelectorAll('[role=radiogroup],[role=checkbox],input,button:not([role])')].map(x=>x.getAttribute('aria-label')??x.textContent);

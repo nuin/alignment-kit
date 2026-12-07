@@ -64,9 +64,10 @@ function top(tv:TrackView):number{
 /**
  * The menu of a track (UI spec section 4): a `dialog` that is not modal, with segmented controls, checkbox buttons, fields and plain buttons. `file` is the name of the track's file.
  * Every change goes to `hk`, and the controls show the state they set. `contig` is the contig in view, which the line of an allele grouping names.
+ * `renote` of the result draws the insert note again, for a fetch that sets `tv.insert` while the menu is open.
  */
-export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLElement{
-  const o=tv.options,type=tv.type,kids:HTMLElement[]=[];
+export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLElement&{renote?:()=>void}{
+  const o=tv.options,type=tv.type,kids:HTMLElement[]=[];let renote:(()=>void)|undefined;
   kids.push(h('div','gb:flex gb:items-baseline gb:gap-2 gb:px-2 gb:pt-1.5 gb:pb-1.5',undefined,h('div','gb:semibold gb:text-md',{role:'heading','aria-level':2},tv.name),h('span','gb:text-xs gb:text-muted gb:truncate',undefined,tv.info?.index?`${file}, ${tv.info.index}`:file)));
   // Height: minus, field, plus.
   const [hf,hbox]=field('Height in px',String(tv.height),'68px',n=>{if(n!==undefined)hk.height(n);},()=>String(tv.height),'px',`${HEIGHT_MIN} to ${HEIGHT_MAX} px`);
@@ -75,18 +76,18 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
   const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string,then?:()=>void)=>mrow(label,seg(label,opts,on,v=>{hk.set({[key]:v===none?undefined:v});then?.();}));
   if(type==='alignment'){
     // The insert note shows under Color by while it colors by insert size, and the tag field while it colors by tag.
-    const ins=h('div',''),inote=()=>ins.replaceChildren(...(tv.options.colorBy==='pairs'?[note(insertNote(tv))]:tv.options.colorBy==='tag'?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Color tag'),text('Color tag',tv.options.colorTag??'','52px',s=>{if(!s)hk.set({colorTag:undefined});else if(okTag(s))hk.set({colorTag:s});},()=>tv.options.colorTag??'','HP',2))]:[]));inote();
+    const ins=h('div',''),inote=()=>ins.replaceChildren(...(tv.options.colorBy==='pairs'?[note(insertNote(tv))]:tv.options.colorBy==='tag'?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Color tag'),text('Color tag',tv.options.colorTag??'','52px',s=>{if(!s)hk.set({colorTag:undefined});else if(okTag(s))hk.set({colorTag:s});},()=>tv.options.colorTag??'','HP',2))]:[]));inote();renote=()=>{if(tv.options.colorBy==='pairs')inote();};
     kids.push(S('Display',[['expanded','Coverage and reads'],['density','Coverage only']],o.mode==='density'?'density':'expanded','mode'),
       radios('Color by',[['none','None'],['strand','Strand'],['firstOfPair','First-of-pair strand'],['mapq','MAPQ'],['pairs','Insert size and orientation'],['tag','Tag']],o.colorBy??'none',v=>{hk.set({colorBy:v==='none'?undefined:v as 'strand'});inote();}),ins);
-    // Group by and Sort at center are one at a time, so a change of one draws the other again from the options. Focus stays on the control that was used.
+    // Group by and Sort at center are one at a time, so a change of one draws the other again from the options. Focus stays on the radio that was used, checked or not: Allele at a position stays unchecked when the view holds no shared change.
     const grp=h('div',''),srt=h('div',''),sort=()=>srt.replaceChildren(S('Sort at center',[['none','None'],['base','Base'],['strand','Strand'],['mapq','MAPQ']],tv.options.sortBy??'none','sortBy','none',()=>group()));
-    const group=(focus?:boolean)=>{
-      const g=tv.options.group,did=(run:()=>void)=>{run();group(true);sort();};
+    const group=(focus?:string)=>{
+      const g=tv.options.group,did=(run:()=>void,v='none')=>{run();group(v);sort();};
       const tg=tv.options.groupBy==='tag';
-      grp.replaceChildren(radios('Group by',[['none','None'],['allele','Allele at a position'],['tag','Tag']],g?'allele':tg?'tag':'none',v=>did(()=>{if(v==='none'){hk.ungroup();if(tg)hk.set({groupBy:undefined,groupTag:undefined});}else if(v==='tag')hk.set({groupBy:'tag'});else if(!g)hk.group();})),
+      grp.replaceChildren(radios('Group by',[['none','None'],['allele','Allele at a position'],['tag','Tag']],g?'allele':tg?'tag':'none',v=>did(()=>{if(v==='none'){hk.ungroup();if(tg)hk.set({groupBy:undefined,groupTag:undefined});}else if(v==='tag')hk.set({groupBy:'tag'});else if(!g)hk.group();},v)),
         ...(g?[mrow(h('span','gb:pl-6',undefined,`Grouped at ${contig}:${num(g)}`),small('Clear',()=>did(()=>hk.ungroup())))]:[]),
         ...(tg?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Group tag'),text('Group tag',tv.options.groupTag??'','52px',s=>{if(!s)hk.set({groupTag:undefined});else if(okTag(s))hk.set({groupTag:s});},()=>tv.options.groupTag??'','HP',2))]:[]));
-      if(focus)grp.querySelector<HTMLElement>('[aria-checked=true]')?.focus();
+      if(focus)grp.querySelector<HTMLElement>(`[data-value=${focus}]`)?.focus();
     };
     group();sort();
     kids.push(grp,srt,check('View as pairs',!!o.pairs,v=>hk.set({pairs:v||undefined})),check('Shade by base quality',o.quality!==false,v=>hk.set({quality:v?undefined:false})),S('Show junctions',[['auto','Auto'],['on','On'],['off','Off']],o.junctions??'auto','junctions','auto'),rule(),
@@ -112,5 +113,5 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
     })),slot);
   }
   kids.push(rule(),item('Move up',()=>hk.move(-1),['Alt','↑']),item('Move down',()=>hk.move(1),['Alt','↓']),item('Remove track',()=>hk.remove(),[],'danger'));
-  return h('div','ak-pop ak-sheet gb:p-1 gb:@narrow:w-[324px]',{role:'dialog','aria-label':`${tv.name} track menu`},h('span','ak-grab'),...kids);
+  return Object.assign(h('div','ak-pop ak-sheet gb:p-1 gb:@narrow:w-[324px]',{role:'dialog','aria-label':`${tv.name} track menu`},h('span','ak-grab'),...kids),{renote});
 }

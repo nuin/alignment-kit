@@ -9,12 +9,14 @@ export interface LegendGroup{name:string;keys:LegendKey[];
   unit?:string;
   /** The summary a signal track draws: `mean`, `max` or `min`. */
   how?:string;
+  /** The `fwd` and `rev` keys color by first-of-pair strand: they read `first-of-pair forward` and `first-of-pair reverse`, and list beside those of a track colored by strand. */
+  first?:boolean;
   /** The values of Color by Tag, each a label with its tint, after the keys. A tint equal to the background draws as a dashed outline. */
   values?:{label:string;color:string}[];
   /** A line of text after the keys and values of this track. */
   note?:string}
 export interface Footer{el:HTMLElement;
-  /** Shows the groups in order. A key is listed once, under the first track that lists it. Groups that give the same items and colors as the last call leave the nodes in place. */
+  /** Shows the groups in order. A key is listed once, under the first track that lists it; the `fwd` and `rev` of a `first` group count as keys of their own. Groups that give the same items and colors as the last call leave the nodes in place. */
   legend(groups:LegendGroup[],c:Colors):void;
   /** The pointer position, or nothing. */
   pos(text:string):void;
@@ -29,8 +31,8 @@ export function footer():Footer{
   let last='';
   return {el,pos:t=>{pos.textContent=t;},widest:t=>{if(pos.dataset.max!==t)pos.dataset.max=t;},scale:t=>{scale.textContent=t;},
     legend(groups,c){
-      const seen=new Set<LegendKey>(),items:[LegendKey|''|'tag',string,string,string?][]=[];
-      for(const g of groups){let first=true;for(const k of g.keys){if(seen.has(k))continue;seen.add(k);items.push([k,first?g.name:'',k==='density'?`${g.unit??'items'} per bin`:k==='signal-pos'&&g.how?`${g.how} signal`:LABEL[k]]);first=false;}for(const v of g.values??[]){items.push(['tag',first?g.name:'',v.label,v.color]);first=false;}if(g.note)items.push(['',first?g.name:'',g.note]);}
+      const seen=new Set<string>(),items:[LegendKey|''|'tag',string,string,string?][]=[];
+      for(const g of groups){let first=true;for(const k of g.keys){const fp=g.first&&(k==='fwd'||k==='rev'),id=fp?'1'+k:k;if(seen.has(id))continue;seen.add(id);items.push([k,first?g.name:'',k==='density'?`${g.unit??'items'} per bin`:k==='signal-pos'&&g.how?`${g.how} signal`:fp?'first-of-pair '+LABEL[k]:LABEL[k]]);first=false;}for(const v of g.values??[]){items.push(['tag',first?g.name:'',v.label,v.color]);first=false;}if(g.note)items.push(['',first?g.name:'',g.note]);}
       const sig=JSON.stringify([items,c]);if(sig===last)return;last=sig;
       leg.replaceChildren(...items.map(([k,name,label,col])=>{
         if(!k)return h('span','',{'data-note':true},...(name?[h('b','',undefined,name)]:[]),label);

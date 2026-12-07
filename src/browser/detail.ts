@@ -16,7 +16,7 @@ export interface DetailHooks{
   jump(contig:string,pos:number):void;
   /** Draw the whole feature into a canvas of the glyph row. */
   glyph(canvas:HTMLCanvasElement,f:Fe):void;
-  /** True when a shown alignment track holds reads over the 1-based position `pos` of the item's contig. */
+  /** True when a shown alignment track holds a read over the 1-based position `pos` of the item's contig: depth plus deletions above 0 there. */
   holds(pos:number):boolean;
   /** Group the reads of those tracks by allele at `pos`: by base, or by the insertion before it or the deletion over it. */
   group(pos:number,kind?:'ins'|'del'):void;

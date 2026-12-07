@@ -63,6 +63,8 @@ export class GenomeBrowser{
   private hls:Mark[]=[];private hpanel?:{refresh():void};
   /** The track whose next grouped data the live region announces. */
   private gsay?:TrackView;
+  /** Draws the insert note of the open track menu again. */
+  private mnote?:()=>void;
   private depth=new WeakMap<TrackData,number>();private ptrs=new Map<number,number>();private drag?:{x:number;v:View};private pinch?:{d:number;at:number;v:View};
   /** @internal Use `createBrowser`. */
   constructor(private el:HTMLElement,private config:BrowserConfig,boot:Boot){
@@ -268,7 +270,7 @@ export class GenomeBrowser{
     const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,hb=this.bands();
     drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,tag:this.tag.textContent??'',highlights:hb,...(se?{selected:[se.start,se.end] as [number,number]}:{})});
     const groups:LegendGroup[]=[];
-    for(const t of this.tracks){if(!t.shown)continue;t.bands=hb;this.update(t,W,len);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
+    for(const t of this.tracks){if(!t.shown)continue;t.bands=hb;this.update(t,W,len);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
     this.ft.legend(groups,this.colors);
   }
   private count(d:TrackData):number{
@@ -329,10 +331,12 @@ export class GenomeBrowser{
       // A result that came back as a zoom request spans the whole job, so it is not held: a zoom-in inside it must fetch.
       if(d.type==='alignment'&&d.zoom){tv.capped=key;tv.data=tv.held=undefined;}
       // The insert range of the library comes from the first fetch with 1,000 proper pairs.
-      else{if(d.type==='alignment')tv.insert??=insertRange(d.batch);tv.data=d;tv.held={contig:v.contig,start:d.start,end:d.end,bpPerPx,grouped,density:d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density};}
+      else{if(d.type==='alignment'&&!tv.insert&&(tv.insert=insertRange(d.batch))&&this.menuFor===tv)this.mnote?.();tv.data=d;tv.held={contig:v.contig,start:d.start,end:d.end,bpPerPx,grouped,density:d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density};}
       if(this.gsay===tv){
-        const L=d.type==='alignment'?d.layout:undefined;this.gsay=undefined;
-        if(L?.groups&&L.groupAt!==undefined)this.sr.textContent=`Grouped at ${v.contig}:${num(L.groupAt!+1)}: ${L.groups.map(g=>groupLabel(g,L.groupKind!).replace(': ',' ')).join(', ')}`;
+        const a=d.type==='alignment'?d:undefined,L=a?.layout,G=L?.groups,tag=options.groupBy==='tag'?options.groupTag:undefined;this.gsay=undefined;
+        // An allele grouping says its groups and the counts of its column, which the pointer readout gives too; a tag grouping says the tag and the number of groups, never a value.
+        if(G&&L!.groupAt!==undefined){const at=`${v.contig}:${num(L!.groupAt+1)}`;this.sr.textContent=G.length?`Grouped at ${at}: ${G.map(g=>groupLabel(g,L!.groupKind!).replace(': ',' ')).join(', ')}; ${countsText(a!.cov,L!.groupAt-a!.cov.start)}`:`No reads at ${at}`;}
+        else if(G&&tag)this.sr.textContent=`Grouped by ${tag}: ${G.length} group${G.length===1?'':'s'}`;
       }
       this.refresh();
     },e=>{if(this.dead||tv.job!==n||isAbort(e))return;tv.loading=false;tv.pending=undefined;this.fail(tv,e);});
@@ -415,8 +419,8 @@ export class GenomeBrowser{
   }
   private menu(tv:TrackView,opener:HTMLElement):void{
     const same=this.menuFor===tv&&this.panels.has('menu');this.panels.close('menu');if(same)return;
-    const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv)},this.view.contig);
-    this.menuFor=tv;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=undefined;}});
+    const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if(p.groupBy==='tag'||p.groupTag)this.gsay=tv;this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv)},this.view.contig);
+    this.menuFor=tv;this.mnote=el.renote;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=undefined;}});
   }
   private tracksPanel(opener:HTMLElement):void{
     if(this.panels.has('tracks')){this.panels.close('tracks');return;}
@@ -509,7 +513,7 @@ export class GenomeBrowser{
   /** True while the position of a track's allele grouping is in view. */
   private grouped(tv:TrackView):boolean{const g=tv.options.group,v=this.view;return tv.type==='alignment'&&g!==undefined&&g>v.start&&g-1<v.end;}
   private ungroup(tv:TrackView):void{if(tv.options.group!==undefined)this.setOptions(tv,{group:undefined,groupKind:undefined});}
-  /** Groups the reads of a track by allele at the 0-based position `pos`; the live region says the groups once they load. With `toggle`, the same position and kind again ends the grouping. */
+  /** Groups the reads of a track by allele at the 0-based position `pos`; the live region says the groups and the counts of the column once they load, or `No reads at chr1:51` when no read is over it. With `toggle`, the same position and kind again ends the grouping. */
   private groupAt(tv:TrackView,pos:number,kind:GroupKind,toggle:boolean):void{
     const o=tv.options,k=kind==='base'?undefined:kind;
     if(toggle&&o.group===pos+1&&o.groupKind===k){this.ungroup(tv);this.sr.textContent='Grouping cleared';return;}
@@ -537,8 +541,8 @@ export class GenomeBrowser{
       holds:pos=>this.over(pos).length>0,group:(pos,kind)=>{for(const t of this.over(pos))this.groupAt(t,pos-1,kind??'base',false);}
     });
   }
-  /** The shown alignment tracks whose data holds the 1-based position `pos` of the contig of the open detail, while that contig is in view. */
-  private over(pos:number):TrackView[]{return this.dctx?.f.contig===this.view.contig?this.tracks.filter(t=>{const d=t.shown&&this.reads(t);return d&&pos>d.start&&pos<=d.end;}):[];}
+  /** The shown alignment tracks whose data holds a read over the 1-based position `pos` of the contig of the open detail, while that contig is in view: a column whose depth plus deletions is above 0. */
+  private over(pos:number):TrackView[]{return this.dctx?.f.contig===this.view.contig?this.tracks.filter(t=>{const c=t.shown?this.reads(t)?.cov:undefined,j=c?pos-1-c.start:-1;return !!c&&c.depth[j]+c.del[j]>0;}):[];}
   /** Shows the detail panel for `f`, an item or a coverage column of `tv`. A fill that is still on its way is dropped. */
   private showDetail(tv:TrackView,f:DetailFor,focus:boolean):[DetailPanel,number]{
     const d=this.panel();this.dctx={tv,f};

@@ -373,6 +373,23 @@ describe('tags: menu, state, config, share',()=>{
     for(const bad of ['RG','R:1','RG:'])  {type(ft2,bad);expect(m.st().filterTag,bad).toBe('RG:rg1');expect(ft2.value).toBe('RG:rg1');}
     type(ft2,'');expect('filterTag' in m.st()).toBe(false);
   });
+  it('setting Group by Tag says the tag and the number of groups, and never a value',async()=>{
+    const m=await mk({tracks:[rdt],locus:PAIRS}),menu=await m.open(),live=()=>m.$('div.ak-sr[aria-live=polite]')!.textContent!;
+    // Without a tag there are no groups, and nothing to say.
+    pick(menu,'Group by','Tag');await m.settle();expect(live()).toBe('');
+    type(input(menu,'Group tag')!,'RG');await until(()=>live()!=='');const G=(await m.data(m.jobs().length-1)).layout.groups!;
+    expect(G.map(g=>g.value??g.kind)).toEqual(['sample1','sample2','none']);expect(live()).toBe('Grouped by RG: 3 groups');
+    // A tag no read has gives the one group of the reads without it.
+    type(input(menu,'Group tag')!,'XX');await until(()=>live()!=='Grouped by RG: 3 groups');expect(live()).toBe('Grouped by XX: 1 group');
+    // A tag grouping that setState brings is not announced.
+    m.$('div.ak-sr[aria-live=polite]')!.textContent='';const s=m.b.getState();m.b.setState({...s,tracks:s.tracks.map(t=>t.groupBy?{...t,groupTag:'RG'}:t)});await m.settle();expect(m.st().groupTag).toBe('RG');expect(live()).toBe('');
+  });
+  it('under Color by Tag the legend lists the tag values and no quiet body; the other keys stay',async()=>{
+    const k=(m:{$$:(s:string)=>HTMLElement[]})=>m.$$('.ak-legend [data-key]').map(x=>x.dataset.key).filter(x=>x!=='seq'&&!x!.startsWith('junction'));
+    const m=await mk({tracks:[{...rdt,colorBy:'tag',colorTag:'RG'}],locus:PAIRS});expect(k(m)).toEqual(['shared','single','insertion','deletion','softclip']);expect(m.$$('.ak-legend [data-tag]').map(x=>x.textContent)).toEqual(['sample1','sample2','no RG']);
+    // Without a color tag every body is quiet, as the drawing has it.
+    const n=await mk({tracks:[{...rdt,colorBy:'tag'}],locus:PAIRS});expect(k(n)).toEqual(['quiet-fwd','quiet-rev','shared','single','insertion','deletion','softclip']);
+  });
   it('the filter hides every read the tag lacks, and the state keeps the keys',async()=>{
     const m=await mk({tracks:[{...rdt,filterTag:'RG:nope'}],locus:PAIRS});expect((await m.data(0)).keep!.length).toBe(0);expect((await m.data(0)).layout.idx.length).toBe(0);
     expect(m.sub()).not.toMatch(/Loading/);

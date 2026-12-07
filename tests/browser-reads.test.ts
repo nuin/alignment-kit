@@ -330,6 +330,9 @@ const ptr=(el:Element,type:string,o:{x?:number;y?:number}={})=>{
 const key=(el:Element,k:string)=>{const e=new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true});el.dispatchEvent(e);return e;};
 const SEQ={assembly:{sequence:H+'ref.fa'}},rdt:TrackConfig={url:H+'rd.bam',name:'Reads'},SNV='chr1:2,901-3,100',INS='chr1:5,901-6,100',DEL='chr1:8,901-9,100';
 const P=planted,T_SNV=`T ${P.snv.carriers} reads, reference ${P.snv.readsOver-P.snv.carriers} reads`;
+/** The counts of a column as `countsText` gives them: `base` holds every read of `depth`, less the `alt` reads of another base. */
+const col=(pos0:number,depth:number,o:{alt?:[string,number];ins?:number;del?:number}={})=>`depth ${depth}, ${[...'ACGT'].map(b=>`${b} ${b===CHR1[pos0]?depth-(o.alt?.[1]??0):b===o.alt?.[0]?o.alt[1]:0}`).join(', ')}, ins ${o.ins??0}, del ${o.del??0}`;
+const C_SNV=`depth ${P.snv.readsOver}, A 0, C ${P.snv.readsOver-P.snv.carriers}, G 0, T ${P.snv.carriers}, ins 0, del 0`,C_INS=col(6000,P.insertions.readsOver,{ins:P.insertions.len3.count+P.insertions.len2.count});
 const T_INS=`+3 insertion ${P.insertions.len3.count} reads, +2 insertion ${P.insertions.len2.count} reads, reference ${P.insertions.readsOver-P.insertions.len3.count-P.insertions.len2.count} reads`;
 async function mk(config:BrowserConfig={}){
   const el=document.createElement('div');document.body.append(el);
@@ -356,7 +359,7 @@ describe('reads: clicks',()=>{
     const m=await mk({tracks:[rdt],locus:SNV}),n=m.states.length;
     // Column 3,000 (0-based) spans x 435 to 439.35 at 4.35 px per base; y 20 is in the coverage bar.
     m.click(437,20);expect(m.st().group).toBe(3001);expect('groupKind' in m.st()).toBe(false);expect(m.states.length).toBe(n+1);expect(m.states[n].tracks.some(t=>t.group===3001)).toBe(true);
-    await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toBe(`Grouped at chr1:3,001: ${T_SNV}`);
+    await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toBe(`Grouped at chr1:3,001: ${T_SNV}; ${C_SNV}`);expect(m.live()).toBe('Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0');
     await m.settle();m.click(437,20);expect('group' in m.st()).toBe(false);expect(m.states.length).toBe(n+2);
     // A click on the band, in the read area, groups too.
     await m.settle();m.click(437,150);expect(m.st().group).toBe(3001);
@@ -369,9 +372,9 @@ describe('reads: clicks',()=>{
   it('a click on another shared change moves the grouping, with its kind',async()=>{
     const m=await mk({tracks:[{...rdt,group:3001}],locus:SNV});await m.go(INS);expect(m.st().group).toBe(3001);
     m.click(435,150);expect(m.st()).toMatchObject({group:6001,groupKind:'ins'});
-    await until(()=>m.live().startsWith('Grouped at chr1:6'));expect(m.live()).toBe(`Grouped at chr1:6,001: ${T_INS}`);
+    await until(()=>m.live().startsWith('Grouped at chr1:6'));expect(m.live()).toBe(`Grouped at chr1:6,001: ${T_INS}; ${C_INS}`);
     await m.go(DEL);m.click((9005-8900)*4.35+2,20);expect(m.st()).toMatchObject({group:9006,groupKind:'del'});
-    await until(()=>m.live().startsWith('Grouped at chr1:9'));expect(m.live()).toBe(`Grouped at chr1:9,006: 14 bp deletion ${P.deletion.carriers} reads, reference ${want('depth-del.txt')[9005-8950]} reads`);
+    await until(()=>m.live().startsWith('Grouped at chr1:9'));expect(m.live()).toBe(`Grouped at chr1:9,006: 14 bp deletion ${P.deletion.carriers} reads, reference ${want('depth-del.txt')[9005-8950]} reads; ${col(9005,want('depth-del.txt')[9005-8950],{del:P.deletion.carriers})}`);
   });
   it('Esc clears the grouping when no panel is open and no item is current; Clear in the menu clears it',async()=>{
     const m=await mk({tracks:[{...rdt,group:3001}],locus:SNV}),t=m.track();
@@ -388,8 +391,10 @@ describe('reads: clicks',()=>{
   });
   it('a move to another contig ends the grouping with one state event; setState keeps the group it carries',async()=>{
     const m=await mk({tracks:[{...rdt,group:6001,groupKind:'ins'}],locus:INS});await sleep(200);const n=m.states.length;
+    // The move says nothing: the live region keeps the text it had.
+    const sr=m.$('div.ak-sr[aria-live=polite]')!;expect(m.live()).toBe('');sr.textContent='x';
     m.b.setLocus('chr2:2,900-3,100');expect('group' in m.st()).toBe(false);expect('groupKind' in m.st()).toBe(false);
-    await sleep(250);expect(m.states.length).toBe(n+1);expect(m.states[n].locus).toBe('chr2:2,900-3,100');expect(JSON.stringify(m.states[n])).not.toContain('group');
+    await sleep(250);expect(m.states.length).toBe(n+1);expect(m.live()).toBe('x');await m.settle();expect(m.live()).toBe('x');sr.textContent='';expect(m.states[n].locus).toBe('chr2:2,900-3,100');expect(JSON.stringify(m.states[n])).not.toContain('group');
     const s=m.b.getState();m.b.setState({...s,locus:SNV,tracks:s.tracks.map(t=>t.id===m.track().dataset.id?{...t,group:3001}:t)});
     expect(m.st().group).toBe(3001);expect(m.b.getLocus()).toEqual({contig:'chr1',start:2901,end:3100});expect(m.states.length).toBe(n+2);
     // A grouping that setState brings is not announced: only a click, `g` and the panel button say the groups.
@@ -401,7 +406,7 @@ describe('reads: g',()=>{
   it('groups at the shared change nearest the center line, and clears on the next press',async()=>{
     const m=await mk({tracks:[rdt],locus:INS}),t=m.track();t.focus();
     const e=key(t,'g');expect(e.defaultPrevented).toBe(true);expect(m.st()).toMatchObject({group:6001,groupKind:'ins'});
-    await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toBe(`Grouped at chr1:6,001: ${T_INS}`);
+    await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toBe(`Grouped at chr1:6,001: ${T_INS}; ${C_INS}`);
     key(t,'g');expect('group' in m.st()).toBe(false);expect('groupKind' in m.st()).toBe(false);expect(m.live()).toBe('Grouping cleared');
     await m.go(SNV);key(t,'g');expect(m.st().group).toBe(3001);expect('groupKind' in m.st()).toBe(false);
   });
@@ -449,6 +454,17 @@ describe('reads: readout and panels',()=>{
     const m=await mk({tracks:[{...rdt,visible:false},{url:H+'v.vcf',name:'Calls'}],locus:SNV}),t=m.track('Calls');await m.settle('Calls');
     t.focus();key(t,'Enter');await until(()=>/QUAL/.test(m.$('.ak-detail')!.textContent!));expect(m.$('.ak-detail')!.textContent).not.toContain('Group reads here');
   });
+  it('the variant panel has no group button at a position of the loaded window that no read covers; a grouping there says No reads',async()=>{
+    // The first read of chr1 starts at position 7: chr1:3 is in the window and has depth 0, and chr1:60 has reads.
+    files['v.vcf']=te.encode(VCF.replace('chr1\t3001',`chr1\t3\tsnv0\t${CHR1[2]}\t${CHR1[2]==='T'?'G':'T'}\t.\tPASS\t.\nchr1\t3001`));
+    const m=await mk({tracks:[rdt,{url:H+'v.vcf',name:'Calls'}],locus:'chr1:1-200'}),t=m.track('Calls');await m.settle('Calls');
+    const br=m.b as unknown as {tracks:{id:string;data:AlignmentData}[];groupAt(t:unknown,pos:number,kind:string,toggle:boolean):void},tv=br.tracks.find(x=>x.id===m.track().dataset.id)!;
+    expect([tv.data.start,tv.data.cov.depth[2]+tv.data.cov.del[2]]).toEqual([0,0]);expect(tv.data.cov.depth[59]).toBeGreaterThan(0);
+    t.focus();key(t,'Enter');await until(()=>/QUAL/.test(m.$('.ak-detail')!.textContent!));expect(m.$('.ak-detail [role=heading]')!.textContent).toBe('snv0');expect(m.$('.ak-detail')!.textContent).not.toContain('Group reads here');
+    // A grouping that still lands on a column without reads: no groups to list.
+    br.groupAt(tv,2,'base',false);expect(m.st().group).toBe(3);await until(()=>m.live()!=='');expect(m.live()).toBe('No reads at chr1:3');
+    br.groupAt(tv,59,'base',false);await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toMatch(/^Grouped at chr1:60: reference \d+ reads; depth \d+, A \d+, C \d+, G \d+, T \d+, ins 0, del 0$/);
+  });
   it('a click on the coverage of a column that is not shared opens the coverage panel without a detail call',async()=>{
     const detail=vi.spyOn(BrowserWorker.prototype,'detail'),m=await mk({tracks:[rdt],locus:'chr1:1,901-2,100'}),n=m.states.length;
     m.click(437,20);const d=m.$('.ak-detail')!;expect(d).not.toBeNull();expect(d.getAttribute('aria-label')).toBe('Coverage detail');
@@ -485,6 +501,16 @@ describe('reads: legend and menu',()=>{
     [...menu.querySelectorAll('button')].find(x=>x.textContent==='Clear')!.click();expect('group' in m.st()).toBe(false);expect(on('Group by')).toEqual(['None']);
     // With no shared change in view the radio goes back to None.
     await m.go(P.noShared.locus);pick('Group by','Allele at a position');expect('group' in m.st()).toBe(false);expect(on('Group by')).toEqual(['None']);expect(m.live()).toBe('No shared change in view');
+  });
+  it('with no shared change in view, Down from None reaches Allele at a position and then Tag',async()=>{
+    const m=await mk({tracks:[rdt],locus:P.noShared.locus}),menu=await m.open(),rs=()=>[...menu.querySelectorAll<HTMLElement>('[role=radiogroup][aria-label="Group by"] [role=radio]')],on=()=>rs().filter(x=>x.getAttribute('aria-checked')==='true').map(x=>x.textContent);
+    rs()[0].focus();key(rs()[0],'ArrowDown');
+    // Nothing to group at: None stays checked and focus stays on the radio that was reached.
+    expect(document.activeElement).toBe(rs()[1]);expect(document.activeElement!.textContent).toBe('Allele at a position');expect('group' in m.st()).toBe(false);expect(on()).toEqual(['None']);expect(m.live()).toBe('No shared change in view');
+    key(document.activeElement!,'ArrowDown');expect(document.activeElement).toBe(rs()[2]);expect(document.activeElement!.textContent).toBe('Tag');expect(m.st().groupBy).toBe('tag');expect(on()).toEqual(['Tag']);
+    // Up from Tag: still nothing to group at, so the tag grouping stays until None is reached.
+    key(document.activeElement!,'ArrowUp');expect(document.activeElement).toBe(rs()[1]);expect(m.st().groupBy).toBe('tag');expect(on()).toEqual(['Tag']);
+    key(document.activeElement!,'ArrowUp');expect(document.activeElement).toBe(rs()[0]);expect('groupBy' in m.st()).toBe(false);expect(on()).toEqual(['None']);
   });
 });
 
@@ -537,7 +563,7 @@ describe('reads: without reference bases (Review Focus 10)',()=>{
     expect(d.noRef).toBe(true);expect(d.cov.shared.some(x=>x&15)).toBe(false);expect(d.cov.shared[6000-d.start]).toBe(16);
     expect(m.$('.ak-legend')!.textContent).toContain('Load a sequence to mark shared base changes');
     const t=m.track();t.focus();key(t,'g');expect(m.st()).toMatchObject({group:6001,groupKind:'ins'});
-    await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toBe(`Grouped at chr1:6,001: ${T_INS}`);
+    await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toBe(`Grouped at chr1:6,001: ${T_INS}; ${C_INS}`);
     // With a sequence the note is absent.
     expect((await mk({tracks:[rdt],locus:INS})).$('.ak-legend')!.textContent).not.toContain('Load a sequence');
   });
