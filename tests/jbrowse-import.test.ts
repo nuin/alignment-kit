@@ -241,7 +241,7 @@ describe('import command',()=>{
     expect(t.e.join('')).not.toContain('\u001b');expect(t.e.join('')).toContain('skipped track a?[31mb (HicTrack)');
   });
   it('a redirect from a config URL is refused',async()=>{
-    const t=io();expect(await run(['import',`${base}/redir.json`],t.io)).toBe(1);expect(t.e.join('')).toContain('redirects to another URL');
+    const t=io();expect(await run(['import',`${base}/redir.json`],t.io)).toBe(1);expect(t.e.join('')).toContain('answers 302 and redirects to http://127.0.0.1:1/x.json');
   });
   it('--assembly picks an assembly',async()=>{
     writeFileSync(join(dir,'two.json'),readFileSync('tests/fixtures/browser/jbrowse/two-assemblies.json'));const t=io();expect(await run(['import','two.json','--assembly','GRCh38'],t.io)).toBe(0);expect(JSON.parse(t.o.join('')).assembly.name).toBe('hg38');

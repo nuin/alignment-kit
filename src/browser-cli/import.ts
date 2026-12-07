@@ -16,7 +16,7 @@ async function load(src:string,io:Io):Promise<string>{
   try{
     if(!url){const f=resolve(io.cwd,src);if((await stat(f)).size>CAP)throw new CliError(M.imBig(src));return await readFile(f,'utf8');}
     const r=await fetch(src,{headers:{'Accept-Encoding':'identity'},redirect:'manual',signal:AbortSignal.timeout(30000)});
-    if(r.status>=300&&r.status<400)throw new CliError(M.ckConfig(src,'redirects to another URL',true));
+    if(r.status>=300&&r.status<400)throw new CliError(M.imRedirect(src,clean(r.headers.get('location')??'another URL'),r.status));
     if(r.status!==200)throw new CliError(M.ckConfig(src,`answers ${r.status}`,true));
     if(Number(r.headers.get('content-length'))>CAP){await r.body?.cancel();throw new CliError(M.imBig(src));}
     const ch:Uint8Array[]=[],rd=r.body?.getReader();let n=0;
@@ -24,6 +24,7 @@ async function load(src:string,io:Io):Promise<string>{
     return Buffer.concat(ch).toString('utf8');
   }catch(e){
     if(e instanceof CliError)throw e;
+    if((e as Error)?.name==='TimeoutError')throw new CliError(M.imTimeout(src));
     throw new CliError(M.ckConfig(src,url?`no response (${code((e as {cause?:unknown})?.cause??e)})`:code(e)==='ENOENT'?'no such file':`cannot read it (${code(e)})`,url));
   }
 }

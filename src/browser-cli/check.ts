@@ -18,7 +18,7 @@ export interface CheckResult{url:string;checks:CheckRow[]}
 export const OPTS={origin:{type:'string'},H:{type:'string',short:'H',multiple:true},config:{type:'string'},base:{type:'string'},json:{type:'boolean'}} as const;
 const DESC:Record<string,[string,string]>={origin:['url','origin of the page that loads the files (default https://example.com)'],H:['header','request header "name: value", for hosts that need auth; values are never printed'],config:['file|url','check every URL of a browser config'],base:['url','folder URL that relative URLs of --config resolve against'],json:['','print the results as JSON']};
 const HELP=()=>helpText('check','Test that a URL serves byte ranges, CORS headers, no transfer encoding, the right format and its index files. A local path gets the format and index checks.',OPTS,DESC,['genome-browser check https://data.example.org/genes.gff3.gz','genome-browser check --config out/browser.json --base https://data.example.org/hg38/']).replace('[options]','[options] [<url|path>...]');
-interface O{origin:string;headers:Record<string,string>;connect?:Io['connect'];format?:Format;index?:string;kind?:'plain'|'names'}
+interface O{origin:string;headers:Record<string,string>;connect?:Io['connect'];format?:Format;index?:string;kind?:'plain'|'names';allow?:Set<string>}
 const CAP=65536,MIB64=67108864,CONF=16777216,SUF=/\.(b?gz|bam)$/i,NAMESF=/\.tsv\.b?gz$/i;
 interface Res{status:number;headers:http.IncomingHttpHeaders;body:Uint8Array}
 const req=(u:URL,method:string,headers:Record<string,string>,cap:number,cn?:Io['connect']):Promise<Res>=>new Promise((ok,no)=>{
@@ -30,6 +30,7 @@ const req=(u:URL,method:string,headers:Record<string,string>,cap:number,cn?:Io['
   });
   r.setTimeout(20000,()=>r.destroy(Object.assign(new Error('timeout'),{code:'ETIMEDOUT'})));r.on('error',e=>done(()=>no(e)));r.end();
 });
+const href=(u:string,b?:string)=>{try{return new URL(u,b).href;}catch{return u;}},org=(u:string)=>{try{return new URL(u).origin;}catch{return '';}},ou=(u:string,o:O):O=>o.allow&&!o.allow.has(org(u))?{...o,headers:{}}:o;
 const code=(e:unknown)=>(e as NodeJS.ErrnoException)?.code??'error',hv=(r:Res,k:string)=>{const v=r.headers[k];return Array.isArray(v)?v.join(', '):v;};
 const mk=(name:CheckName,status:CheckRow['status'],detail:string,m?:Msg):CheckRow=>({name,status,detail,...m?{fix:m.fix}:{}}),fail=(n:CheckName,m:Msg)=>mk(n,'fail',m.cause,m),warn=(n:CheckName,m:Msg)=>mk(n,'warn',m.cause,m);
 const bgzf=(b:Uint8Array)=>{
@@ -52,12 +53,13 @@ function formatRow(url:string,fm:Format|undefined,kind:O['kind'],head:Uint8Array
   return mk('format','ok','plain text');
 }
 interface Pr{rows:CheckRow[];head:Uint8Array;size?:number;stop:boolean}
-async function probe(url:string,o:O):Promise<Pr>{
+async function probe(url:string,o0:O):Promise<Pr>{
+  const o=ou(url,o0);
   const rows:CheckRow[]=[],names=Object.keys(o.headers);let r:Res;
   try{r=await req(new URL(url),'GET',{Origin:o.origin,'Accept-Encoding':'gzip, deflate, br',Range:'bytes=0-65535',...o.headers},CAP,o.connect);}
   catch(e){rows.push(fail('ranges',M.ckNet(url,code(e))));return {rows,head:new Uint8Array(),stop:true};}
   let size:number|undefined;const cl=Number(hv(r,'content-length')),st=r.status;
-  if(st>=300&&st<400)rows.push(fail('ranges',M.ckRedirect(url,st,hv(r,'location'))));
+  if(st>=300&&st<400)rows.push(fail('ranges',M.ckRedirect(url,st,href(hv(r,'location')??'',url)||undefined)));
   else if(st===206){
     const m=/^bytes (\d+)-(\d+)\/(\d+|\*)$/.exec(hv(r,'content-range')??'');
     if(!m||m[1]!=='0')rows.push(fail('ranges',M.ckRange(url,'answers 206 without a Content-Range that starts at byte 0')));
@@ -75,7 +77,8 @@ async function probe(url:string,o:O):Promise<Pr>{
   rows.push(!ce||ce==='identity'?mk('encoding','ok','none'):fail('encoding',M.ckEnc(url,ce)));
   return {rows,head:r.body,size,stop:false};
 }
-async function preflight(url:string,o:O):Promise<CheckRow>{
+async function preflight(url:string,o0:O):Promise<CheckRow>{
+  const o=ou(url,o0);
   const names=['range',...Object.keys(o.headers).map(k=>k.toLowerCase())],hasH=names.length>1;let ok=false;
   try{
     const r=await req(new URL(url),'OPTIONS',{Origin:o.origin,'Access-Control-Request-Method':'GET','Access-Control-Request-Headers':names.join(',')},CAP,o.connect),al=(hv(r,'access-control-allow-headers')??'').split(',').map(x=>x.trim().toLowerCase());
@@ -113,7 +116,7 @@ export async function checkUrl(url:string,o:O):Promise<CheckResult>{
   checks.push({...row,detail:`${first.join('; ')}`});return {url,checks};
 }
 const HDR=/^([!#$%&'*+.^_`|~0-9A-Za-z-]+):\s*(.*)$/s;
-const abs=(u:string,base?:string)=>/^[a-z][a-z0-9+.-]*:/i.test(u)?u:base?new URL(u,base).href:undefined;
+const abs=(u:string,base?:string)=>/^[a-z][a-z0-9+.-]*:/i.test(u)?href(u):base?new URL(u,base).href:undefined;
 interface Tg{url:string;o:Partial<O>}
 /** Every URL a browser config names, with how to check each. A relative URL with no base comes back in `rel`. */
 function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[]}{
@@ -132,7 +135,7 @@ function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[]}{
 async function loadConfig(src:string,io:Io,o:O):Promise<BrowserConfig>{
   const url=/^https?:\/\//i.test(src);let text:string;
   try{
-    if(url){const r=await req(new URL(src),'GET',{'Accept-Encoding':'identity'},CONF,o.connect);if(r.status!==200)throw new CliError(M.ckConfig(src,`answers ${r.status}`,true));text=new TextDecoder().decode(r.body);}
+    if(url){const r=await req(new URL(src),'GET',{...o.headers,'Accept-Encoding':'identity'},CONF,o.connect);if(r.status!==200)throw new CliError(M.ckConfig(src,`answers ${r.status}`,true));text=new TextDecoder().decode(r.body);}
     else text=await readFile(resolve(io.cwd,src),'utf8');
   }catch(e){if(e instanceof CliError)throw e;throw new CliError(M.ckConfig(src,url?`no response (${code(e)})`:code(e)==='ENOENT'?'no such file':`cannot read it (${code(e)})`,url));}
   try{const j=JSON.parse(text);if(j&&typeof j==='object'&&!Array.isArray(j))return j;}catch{/* falls through */}
@@ -148,14 +151,20 @@ export async function check(argv:string[],io:Io):Promise<number>{
   let origin='https://example.com';
   if(o.origin!==undefined){let u:URL|undefined;try{u=new URL(o.origin);}catch{/* bad */}if(!u||!/^https?:$/.test(u.protocol))throw new CliError(M.ckOrig(o.origin));origin=u.origin;}
   if(!v.positionals.length&&!o.config)throw new CliError(M.ckNone());
-  const bo:O={origin,headers:hd,connect:io.connect},out:CheckResult[]=[];
-  const jobs:{url:string;o:Partial<O>}[]=v.positionals.map(p=>({url:/^https?:\/\//i.test(p)?p:resolve(io.cwd,p),o:{}})),seen=new Set(jobs.map(j=>j.url));
+  const jobs:{url:string;o:Partial<O>}[]=v.positionals.map(p=>({url:/^https?:\/\//i.test(p)?href(p):resolve(io.cwd,p),o:{}})),seen=new Set(jobs.map(j=>j.url)),
+    allow=new Set([...jobs.map(j=>org(j.url)),org(o.base??''),/^https?:\/\//i.test(o.config??'')?org(o.config!):''].filter(Boolean)),
+    bo:O={origin,headers:hd,connect:io.connect,allow},out:CheckResult[]=[];
   if(o.config){
-    const {t,rel}=targets(await loadConfig(o.config,io,bo),o.base);
+    const {t,rel}=targets(await loadConfig(/^https?:\/\//i.test(o.config)?href(o.config):o.config,io,{...bo,headers:ou(href(o.config),bo).headers}),o.base);
     for(const x of t)if(!seen.has(x.url)){seen.add(x.url);jobs.push(x);}
     for(const u of rel)out.push({url:u,checks:[fail('ranges',M.ckRel(u))]});
   }
-  const res:CheckResult[]=[];for(const j of jobs)res.push(await checkUrl(j.url,{...bo,...j.o}));
+  const res:CheckResult[]=[];
+  for(const j of jobs){
+    const x=await checkUrl(j.url,{...bo,...j.o});
+    if(Object.keys(hd).length)for(const u of new Set([j.url,j.o.index??j.url].filter(u=>/^https?:\/\//i.test(u)&&!allow.has(org(u))))){x.checks.push(warn('origin',M.ckAuth(org(u),u)));}
+    res.push(x);
+  }
   const all=[...res,...out];io.out(o.json?JSON.stringify(all,null,2)+'\n':text(all,origin));
   return all.some(r=>r.checks.some(c=>c.status==='fail'))?1:0;
 }

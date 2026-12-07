@@ -66,6 +66,9 @@ export const M:Record<string,(...a:any[])=>Msg>={
   imNone:()=>({what:'import',cause:'no config given',fix:'Name the config.json file or its URL:\ngenome-browser import config.json -o browser.json'}),
   imMany:(f:string)=>({what:f,cause:'import reads one config',fix:`Run import once for each config:\ngenome-browser import ${q(f)} -o ${q(f.replace(/(\.json)?$/,'.browser.json'))}`}),
   imBase:(v:string)=>({what:v,cause:'--base needs an http or https URL',fix:'Give the URL that relative paths of the config belong to:\ngenome-browser import --base https://data.example.org/jb/ config.json'}),
+  imRedirect:(f:string,loc:string,s:number)=>({what:f,cause:`answers ${s} and redirects to ${loc}; import follows no redirect`,fix:`Pass the final URL of the config:\ncurl -s -o /dev/null -w '%{url_effective}\\n' -L ${shq(f)}`}),
+  imTimeout:(f:string)=>({what:f,cause:'no answer within 30 seconds',fix:`Check that the host answers, then run import again:\ncurl -sI --max-time 20 ${shq(f)}`}),
+  ckAuth:(o:string,u:string)=>({what:o,cause:`not named on the command line, so no -H header was sent to it (${u})`,fix:`To send a header to this host, name its URL on the command line:\ngenome-browser check -H "Authorization: Bearer <token>" ${shq(u)}`}),
   imBig:(f:string)=>({what:f,cause:'is above 16 MiB, the most import reads',fix:`Check that it is a JBrowse config and not a data file:\nls -l ${q(f)}`}),
   imNothing:(f:string)=>({what:'import',cause:'no track and no sequence were imported; the skipped lines above say why',fix:`Pick another assembly or add tracks that use supported adapters, then run import again:\ngenome-browser import ${q(f)} --assembly <name>`}),
   imWrite:(f:string,why:string)=>({what:f,cause:`cannot write it (${why})`,fix:`Check the folder and its permissions, then run import again:\nls -ld ${q(dirname(f))}`})
