@@ -19,7 +19,11 @@ async function quiet(label) {
   const t0 = Date.now();
   for (;;) {
     const l = os.loadavg()[0];
-    if (l <= LOAD_MAX || Date.now() - t0 > LOAD_WAIT_MS) { loads.push({ before: label, load1: +l.toFixed(2), waitedS: Math.round((Date.now() - t0) / 1000), over: l > LOAD_MAX }); return; }
+    if (l <= LOAD_MAX || Date.now() - t0 > LOAD_WAIT_MS) {
+      loads.push({ before: label, load1: +l.toFixed(2), waitedS: Math.round((Date.now() - t0) / 1000), over: l > LOAD_MAX });
+      if (l > LOAD_MAX) console.warn(`WARNING: load average ${l.toFixed(2)} is above ${LOAD_MAX} before ${label} after ${Math.round((Date.now() - t0) / 1000)} s; its timing gates ran on a loaded machine`);
+      return;
+    }
     await new Promise(r => setTimeout(r, 15000));
   }
 }
@@ -49,7 +53,7 @@ writeFileSync(join(gen, 'genes.gff3'), genes()); writeFileSync(join(gen, 'chrom.
 await quiet('prep');
 const prepT0 = performance.now(), prepRun = spawnSync(process.execPath, [join(root, 'packages/genome-browser/bin/genome-browser.mjs'), 'prep', '-o', join(gen, 'out'), join(gen, 'genes.gff3')], { encoding: 'utf8', maxBuffer: 1 << 28 }), prepS = (performance.now() - prepT0) / 1000;
 if (prepRun.status !== 0) throw new Error(`prep exited ${prepRun.status}: ${prepRun.stderr}`);
-const prepOut = { lines: GENES + 1, seconds: prepS, gzBytes: statSync(join(gen, 'out/genes.gff3.gz')).size, namesBytes: statSync(join(gen, 'out/names.tsv.bgz')).size, idxBytes: statSync(join(gen, 'out/names.tsv.bgz.idx')).size, idxLines: readFileSync(join(gen, 'out/names.tsv.bgz.idx'), 'utf8').split('\n').length - 1 };
+const prepOut = { lines: GENES + 1, seconds: prepS, node: process.version, gzBytes: statSync(join(gen, 'out/genes.gff3.gz')).size, namesBytes: statSync(join(gen, 'out/names.tsv.bgz')).size, idxBytes: statSync(join(gen, 'out/names.tsv.bgz.idx')).size, idxLines: readFileSync(join(gen, 'out/names.tsv.bgz.idx'), 'utf8').split('\n').length - 1 };
 console.log(`prep: ${GENES.toLocaleString('en-US')} lines in ${prepS.toFixed(1)} s`);
 const served = []; // one entry per request for the names files: path, range, bytes sent
 
@@ -168,6 +172,14 @@ async function scenarios(page) {
 // Name search against the 1,000,000-name index: every page is a fresh context, so the worker and the HTTP cache start empty.
 const NAMES_URL = `http://127.0.0.1:${port}/gen/out/names.tsv.bgz`, NCFG = { assembly: { chromSizes: `http://127.0.0.1:${port}/gen/chrom.sizes` }, names: NAMES_URL, tracks: [], locus: 'chr1:1-100000' };
 const tally = from => { const a = served.slice(from); return { requests: a.length, bytes: a.reduce((n, x) => n + x.bytes, 0), files: a.map(x => `${x.path} ${x.range ?? 'whole'} ${x.bytes}`) }; };
+// Blocks a prefix search reads: from the last block whose key is below the prefix, up to 4 following blocks whose keys start with it (the rule of src/browser/names.ts), counted from the .idx file; the fetched ranges must cover them all.
+function prefixBlocks(k, reqs) {
+  const [head, ...rows] = readFileSync(join(gen, 'out/names.tsv.bgz.idx'), 'utf8').split('\n').filter(Boolean), bl = rows.map(r => { const [key, off, size] = r.split('\t'); return { key, off: +off, size: +size }; });
+  let a = 0; while (a + 1 < bl.length && bl[a + 1].key < k) a++;
+  let z = a + 1; while (z < bl.length && z - a < 4 && bl[z].key.startsWith(k)) z++;
+  const end = bl[z - 1].off + bl[z - 1].size, got = Math.max(0, ...reqs.filter(x => x.path === 'names.tsv.bgz').map(x => +/-(\d+)$/.exec(x.range ?? '')?.[1] + 1));
+  return { blocks: z - a, blocksEnd: end, rangeEnd: got, covered: got >= end, header: head };
+}
 async function names(browser) {
   const out = {}, fresh = async () => { const cx = await browser.newContext({ viewport: { width: 1440, height: 900 } }), page = await cx.newPage(); await page.addInitScript(lib); await page.goto(`http://127.0.0.1:${port}/`); await page.waitForFunction(() => !!window.MsaBrowser); await page.evaluate(c => window.B.open(c), NCFG); return { cx, page }; };
   let n0 = served.length, { cx, page } = await fresh();
@@ -175,8 +187,8 @@ async function names(browser) {
   const found = await page.evaluate(() => window.b.search('GENE500000', 10)); out.exactFirst = { ...tally(n0), hits: found.length, first: found[0] ? `${found[0].name} ${found[0].contig}:${found[0].start}-${found[0].end}` : null };
   n0 = served.length; const again = await page.evaluate(() => window.b.search('GENE123456', 10)); out.exactAgain = { ...tally(n0), hits: again.length };
   await cx.close();
-  n0 = served.length; ({ cx, page } = await fresh()); n0 = served.length;
-  const pre = await page.evaluate(() => window.b.search('GE', 100)); out.prefixFirst = { ...tally(n0), hits: pre.length };
+  ({ cx, page } = await fresh()); n0 = served.length;
+  const pre = await page.evaluate(() => window.b.search('GE', 100)); out.prefixFirst = { ...tally(n0), hits: pre.length, ...prefixBlocks('ge', served.slice(n0)) };
   await cx.close();
   // typeahead: type with 20 ms between keys, then time from the last input event to the first row that starts with the typed text
   ({ cx, page } = await fresh()); n0 = served.length;
@@ -214,7 +226,7 @@ try {
 } finally { await new Promise(r => server.close(r)); }
 
 // A display that refreshes at 60 Hz cannot show intervals under 16.7 ms, so the pan limit is the larger of 16 ms and 1.1 refresh intervals.
-report.loadAverages = loads; report.names = { generator: `seeded, ${GENES.toLocaleString('en-US')} gene lines on ${CONTIGS.length} contigs`, prep: prepOut, ...nameRes };
+report.loadAverages = loads; for (const l of loads) console.log(`load before ${l.before}: ${l.load1} (waited ${l.waitedS} s${l.over ? ', OVER ' + LOAD_MAX : ''})`); report.names = { generator: `seeded, ${GENES.toLocaleString('en-US')} gene lines on ${CONTIGS.length} contigs`, prep: prepOut, ...nameRes };
 const H = report.headed, lim = Math.max(GATES.panMs, 1.1 * H.refreshMs), gate = (name, value, limit, ok = value <= limit) => { report.gates.push({ name, value, limit, pass: ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${typeof value === 'number' ? value.toFixed(1) : value} (limit ${limit})`); };
 gate('BAM 100x decode and layout ms', H.reads100x.decodeLayoutMs, GATES.decodeMs);
 gate('BAM 100x pan p95 ms', H.reads100x.pan.p95FrameMs, lim);
@@ -229,6 +241,7 @@ gate('names: first exact search KB', nameRes.exactFirst.bytes / 1024, GATES.exac
 gate('names: first exact search hits', nameRes.exactFirst.hits, 1, nameRes.exactFirst.hits === 1);
 gate('names: first prefix search requests', nameRes.prefixFirst.requests, GATES.prefixReq);
 gate('names: first prefix search KB', nameRes.prefixFirst.bytes / 1024, GATES.prefixKB);
+gate('names: first prefix search blocks read', nameRes.prefixFirst.blocks, 4, nameRes.prefixFirst.blocks === 4 && nameRes.prefixFirst.covered);
 gate('names: second exact search requests', nameRes.exactAgain.requests, GATES.againReq);
 gate('names: last keystroke to rows ms', nameRes.typeahead.ms, GATES.typeMs);
 gate('6 frames at 20 px/base pan p95 ms', H.frames6['20pxPerBase'].pan.p95FrameMs, Math.max(GATES.framesMs, 1.1 * H.refreshMs));

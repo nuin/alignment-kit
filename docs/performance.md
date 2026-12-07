@@ -72,25 +72,25 @@ Method and limits:
 
 ### Release 2a gates
 
-Recorded 2026-12-07 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 26.14.0 for the benchmark, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms. Each timing gate waited for a 1-minute load average of at most 16. The load before each stage was 8.29 (prep), 10.89 (headed), 10.16 (names), 10.16 (headless); no stage waited. Run `npm run benchmark:genome-browser`; results are in `docs/genome-browser-benchmark-results.json`.
+Recorded 2026-12-07 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 26.14.0 for the benchmark and for the `prep` timing (the size rows use Node 22.14), Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms. Each timing gate waited for a 1-minute load average of at most 16. The load before each stage was 8.29 (prep), 8.08 (headed), 10.68 (names), 10.68 (headless); no stage waited. The script prints a warning when a stage runs above 16 after the 10-minute wait. Run `npm run benchmark:genome-browser`; results are in `docs/genome-browser-benchmark-results.json`.
 
 | Gate (headed Chromium) | Limit | Measured | Result |
 |---|---:|---:|---|
-| `prep` on a seeded 1,000,000-line GFF3 (13.7 MB gzip, 1,000,000 names, 1,004 name blocks) | 20 s | 8.1 s | met |
+| `prep` on a seeded 1,000,000-line GFF3 (13.7 MB gzip, 1,000,000 names, 1,004 name blocks) | 20 s | 7.6 s | met |
 | first search for `GENE500000`: requests, bytes | 2, 200 KB | 2, 88.7 KB | met |
-| first 2-character prefix search (`GE`, 100 hits): requests, bytes | 2, 256 KB | 2, 88.7 KB | met |
+| first 2-character prefix search (`GE`, 100 hits, 4 blocks read): requests, bytes | 2, 256 KB | 2, 88.7 KB | met |
 | second exact search: requests | 1 | 1 (64 KiB) | met |
-| last keystroke to suggestion rows (index not yet loaded) | 300 ms | 170.1 ms | met |
-| 6-frame sequence track at 20 px per base, pan p95 | 16 ms | 8.9 ms | met |
-| 6-frame sequence track at 0.5 px per base, pan p95 | 16 ms | 9.2 ms | met |
+| last keystroke to suggestion rows (index not yet loaded) | 300 ms | 164.3 ms | met |
+| 6-frame sequence track at 20 px per base, pan p95 | 16 ms | 9.7 ms | met |
+| 6-frame sequence track at 0.5 px per base, pan p95 | 16 ms | 9.4 ms | met |
 
-The release 1 gates in the table above were met again in the same run: 100x decode 66.6 ms, pan p95 8.9 ms, amplicon pan 9.1 ms, 20 tracks 8.8 ms, BigWig 24.9 ms.
+The release 1 gates in the table above were met again in the same run: 100x decode 66.7 ms, pan p95 9.3 ms, amplicon pan 9.9 ms, 20 tracks 9.8 ms, BigWig 25.0 ms.
 
 Method and limits:
 
 - The generator writes one `Name=GENE<n>` per line on 20 contigs in shuffled order, so the index holds 1,000,000 names. An `ID` attribute beside `Name` gives 3 names per gene and about 3,000,000 index lines; a first exact search then fetched 207 KB because its block crossed a 64 KiB page, which is over 200 KB. The worst case for the 1,000,000-name index is the 25 KB index plus 2 pages, 153 KB.
 - Requests and bytes come from the local server, which sends `cache-control: no-store`; every names scenario runs in a fresh browser context.
-- The prefix search read 1 block, because 100 hits fit in one block of about 16 KB. The 4-block limit is covered by a unit test and is not reached by this gate; its worst case is the index plus 3 pages, 217 KB.
+- The prefix search `GE` reads 4 blocks of about 16 KB each in one range, which fits one 64 KiB page. The script counts the blocks from the `.idx` file by the rule in `names.ts` and fails unless the count is 4 and the fetched range covers them. The worst case for 4 blocks is the index plus 3 pages, 217 KB.
 - The sequence track view is the canvas width divided by the pixels per base, rounded down. At 0.5 px per base that is exactly 2 bases per pixel, the limit at which bases still draw.
 - At a 120 Hz display a pan p95 shows only whether a frame was missed.
 

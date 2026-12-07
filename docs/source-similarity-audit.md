@@ -91,7 +91,7 @@ Two spans in new files were rewritten after the first run: the sort comparator i
 
 ### Release 2a files (2026-12-07)
 
-The screening was not run for these files: `src/browser-cli/`, `src/browser/names.ts`, `jbrowse.ts`, `codons.ts`, `data/alignment.ts`, `data/pairs.ts`, `draw/alignment.ts` and `src/formats/tags.ts`. The corpora clones (`../audit-corpora`) were deleted after the first audit, and re-cloning needs network access that this task did not have. The files were written from SAMv1, SAMtags, tabix, CSIv1, the jbrowse.org/jb2/docs pages and NCBI genetic code table 1. Nobody opened igv.js, JBrowse 2, `@gmod` or htslib source. The reads files are the ones whose features igv.js and JBrowse 2 also have, so the run stays open. Command, after cloning the nine repositories at the commits above:
+The screening was not run for these files: `src/browser-cli/`, `src/browser/names.ts`, `jbrowse.ts`, `codons.ts`, `data/alignment.ts`, `data/pairs.ts`, `draw/alignment.ts` and `src/formats/tags.ts`. The corpora clones (`../audit-corpora`) were deleted after the first audit. The fix round did not re-clone them: putting igv.js and JBrowse 2 source on this disk needs the maintainer's approval, which no ruling records, so the step waits for it. The files were written from SAMv1, SAMtags, tabix, CSIv1, the jbrowse.org/jb2/docs pages and NCBI genetic code table 1. Nobody opened igv.js, JBrowse 2, `@gmod` or htslib source. The reads files are the ones whose features igv.js and JBrowse 2 also have, so the run stays open. Command, after cloning the nine repositories at the commits above:
 
 ```sh
 node scripts/similarity-audit.mjs scripts/similarity-corpora-browser.json out.json 20 40

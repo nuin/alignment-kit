@@ -167,4 +167,13 @@ describe('genome browser release 2a docs',()=>{
     for(const [n,t] of [['cli',cli],['reference',ref],['ui',read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md')]])expect(t.match(BAN),n).toBeNull();
     const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0'));expect(un.match(BAN)).toBeNull();
   });
+  it('pins the names gates: a 4-block prefix search, the Node version of prep and the load record',()=>{
+    const r=JSON.parse(read('docs/genome-browser-benchmark-results.json')),src=read('scripts/genome-browser-benchmark.mjs');
+    expect(r.names.prefixFirst.blocks).toBe(4);expect(r.names.prefixFirst.covered).toBe(true);
+    expect(r.names.prep.node).toMatch(/^v\d+\./);
+    expect(r.loadAverages.length).toBeGreaterThan(0);for(const l of r.loadAverages)expect(l).toHaveProperty('over');
+    expect(r.gates.find((g:{name:string})=>g.name==='names: first prefix search blocks read').pass).toBe(true);
+    expect(src).toContain('console.warn(`WARNING: load average');
+    expect(src).not.toMatch(/n0 = served\.length; \(\{ cx, page \} = await fresh\(\)\); n0/);
+  });
 });
