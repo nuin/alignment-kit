@@ -5,6 +5,7 @@ import {mkdtempSync,readFileSync,readdirSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {gunzipSync,gzipSync,inflateRawSync} from 'node:zlib';
+import {BamFile} from '../src/formats/bam';
 const fx='tests/fixtures/browser',gen=(d:string)=>execFileSync('node',['scripts/browser-fixtures.mjs',d],{stdio:'pipe'});
 /** Number of gzip members: each header is skipped, the deflate stream length comes from the inflater, then the 8-byte trailer. */
 const members=(b:Buffer):number=>{let n=0,o=0;while(o<b.length){let e=o+10;const fl=b[o+3];if(fl&4)e+=2+b.readUInt16LE(e);for(const m of [8,16])if(fl&m)while(b[e++]!==0);if(fl&2)e+=2;const r=inflateRawSync(b.subarray(e),{info:true}) as unknown as {engine:{bytesWritten:number}};o=e+r.engine.bytesWritten+8;n++;}return n;};
@@ -56,6 +57,56 @@ describe('browser fixtures',()=>{
       expect(p.junctions.map((j:{count:number})=>j.count)).toEqual([41,12,5]);
       expect(p.zfzb.reads).toHaveLength(20);expect(p.qualStar.reads).toHaveLength(5);
     }finally{rmSync(t,{recursive:true,force:true})}
+  },60000);
+  it('takes the --reads value out of the positional search',()=>{
+    const t=mkdtempSync(join(tmpdir(),'bf-args-')),ref=join(fx,'ref.fa'),before=readFileSync(ref);
+    try{
+      for(const[i,a]of[[0,['--reads',ref,join(t,'a')]],[1,[join(t,'b'),'--reads',ref]]] as [number,string[]][]){
+        execFileSync('node',['scripts/browser-fixtures.mjs',...a],{stdio:'pipe'});
+        expect(readdirSync(join(t,i?'b':'a')).sort(),String(i)).toEqual(['expected','reads.sam']);
+      }
+      expect(readFileSync(ref).equals(before)).toBe(true);
+      expect(()=>execFileSync('node',['scripts/browser-fixtures.mjs','--reads',ref],{stdio:'pipe'})).toThrow();
+    }finally{rmSync(t,{recursive:true,force:true})}
+  },60000);
+  it('keeps reads.bam and the depth tables in step with planted.json',async()=>{
+    const d=join(fx,'reads'),p=JSON.parse(readFileSync(join(d,'expected/planted.json'),'utf8')),td=new TextDecoder();
+    expect([p.pairs.count,p.pairs.mapq0,p.snv.carriers,p.snv.readsOver,p.deletion.carriers,p.deletion.readsOver]).toEqual([1200,24,12,31,12,26]);
+    expect(Object.values(p.pairClasses).map((c:any)=>c.pairs)).toEqual([10,10,10,10,10,10,10]);
+    expect(Object.keys(p.pairClasses)).toHaveLength(7);
+    expect(p.deletion.ref).toMatch(/^[ACGT]{14}$/);expect(p.deletion.ref).toHaveLength(p.deletion.length);
+    expect(p.insertions.len3.seqs.map((x:string)=>x.length)).toEqual(Array(9).fill(3));expect(p.insertions.len2.seqs.map((x:string)=>x.length)).toEqual(Array(3).fill(2));
+    const bam=new BamFile(new Uint8Array(readFileSync(join(d,'reads.bam'))),new Uint8Array(readFileSync(join(d,'reads.bam.bai'))));
+    const refs=await bam.contigs(),rs:{c:string;name:string;start:number;end:number;flag:number;mapq:number;ops:[number,number][];seq:string}[]=[];
+    for(const c of refs){
+      const b=await bam.read(c.name,0,c.length);
+      for(let i=0;i<b.n;i++){
+        const ops:[number,number][]=[];for(let k=b.cigarOff[i];k<b.cigarOff[i+1];k++)ops.push([b.cigar[k]>>>4,b.cigar[k]&15]);
+        rs.push({c:c.name,name:td.decode(b.names.subarray(b.nameOff[i],b.nameOff[i+1])).replace(/\0$/,''),start:b.start[i],end:b.end[i],flag:b.flag[i],mapq:b.mapq[i],ops,seq:td.decode(b.seq.subarray(b.seqOff[i],b.seqOff[i+1]))});
+      }
+    }
+    expect(rs.length).toBe(p.reads);
+    const pr=rs.filter(r=>r.c==='chr1'&&/^p\d{4}$/.test(r.name));
+    expect(pr).toHaveLength(2*p.pairs.count);expect(new Set(pr.map(r=>r.name)).size).toBe(p.pairs.count);expect(pr.filter(r=>r.mapq===0)).toHaveLength(2*p.pairs.mapq0);
+    // base at a 1-based column and whether a read holds an insertion or deletion
+    const at=(r:typeof rs[0],col:number)=>{let q=0,x=r.start;for(const[l,o]of r.ops){if(o===0||o===7||o===8){if(col-1<x+l)return col-1>=x?r.seq[q+col-1-x]:'';x+=l;q+=l}else if(o===1||o===4)q+=l;else if(o===2||o===3){if(col-1<x+l&&col-1>=x)return '-';x+=l}}return ''};
+    const snv=pr.filter(r=>r.start<=p.snv.pos-1&&r.end>p.snv.pos-1);
+    expect(snv).toHaveLength(p.snv.readsOver);expect(snv.filter(r=>at(r,p.snv.pos)===p.snv.alt)).toHaveLength(p.snv.carriers);
+    const del=pr.filter(r=>r.start<p.deletion.start-1&&r.end>p.deletion.end&&!r.ops.some(x=>x[1]===1));
+    expect(del).toHaveLength(p.deletion.readsOver);
+    const dc=del.filter(r=>r.ops.some(x=>x[1]===2&&x[0]===p.deletion.length));expect(dc).toHaveLength(p.deletion.carriers);expect(dc.map(r=>r.name).length).toBe(p.deletion.carriers);
+    const ins=pr.filter(r=>r.ops.some(x=>x[1]===1)),ls=(n:number)=>ins.filter(r=>r.ops.find(x=>x[1]===1)![0]===n);
+    expect([ls(3).length,ls(2).length]).toEqual([p.insertions.len3.count,p.insertions.len2.count]);
+    const got=(n:number)=>ls(n).map(r=>{let q=0;for(const[l,o]of r.ops){if(o===1)return r.seq.slice(q,q+l);if(o===0||o===4)q+=l}return ''}).sort(),want=(a:string[])=>[...a].sort();
+    expect(got(3)).toEqual(want(p.insertions.len3.seqs));expect(got(2)).toEqual(want(p.insertions.len2.seqs));
+    for(const[k,c]of Object.entries<any>(p.pairClasses))expect(new Set(rs.filter(r=>c.names.includes(r.name)).map(r=>r.name)).size,k).toBe(10);
+    for(const[f,from,to]of[['depth-snv.txt',2951,3050],['depth-ins.txt',5951,6050],['depth-del.txt',8951,9064]] as [string,number,number][]){
+      const rows=readFileSync(join(d,'expected',f),'utf8').trim().split('\n').map(l=>l.split('\t'));
+      const want=rows.map(r=>[r[0],+r[1],+r[2]]),refs1=rs.filter(r=>r.c==='chr1'&&!(r.flag&(4|0x200|0x400)));
+      const cnt=rows.map(([,c])=>{let n=0;for(const r of refs1){if(r.start>+c-1||r.end<=+c-1)continue;const a=at(r,+c);if(a&&a!=='-')n++}return n});
+      expect(want.map(w=>w[0]).every(x=>x==='chr1'),f).toBe(true);expect(want[0][1],f).toBe(from);expect(want.at(-1)![1],f).toBe(to);
+      expect(want.map(w=>w[2]),f).toEqual(cnt);
+    }
   },60000);
   it('compares gzip fixtures by member count and content, plain files by bytes',()=>{
     const p=Buffer.from('a\tb\n'.repeat(500)),one=gzipSync(p,{level:9}),two=Buffer.concat([gzipSync(p.subarray(0,10)),gzipSync(p.subarray(10))]),other=gzipSync(p,{level:1});

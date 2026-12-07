@@ -1,5 +1,6 @@
 {
   "seed": 20261207,
+  "reads": 2623,
   "pairs": {
     "count": 1200,
     "region": "chr1:1-12000",
@@ -45,6 +46,17 @@
         "p1105/1",
         "p1135/2",
         "p1165/1"
+      ],
+      "seqs": [
+        "ACT",
+        "TGG",
+        "TCC",
+        "GGG",
+        "TGC",
+        "AAC",
+        "GGT",
+        "CTC",
+        "CAC"
       ]
     },
     "len2": {
@@ -53,6 +65,11 @@
         "p0295/1",
         "p0977/2",
         "p1084/1"
+      ],
+      "seqs": [
+        "CA",
+        "CG",
+        "GA"
       ]
     }
   },
@@ -60,6 +77,7 @@
     "start": 9001,
     "end": 9014,
     "length": 14,
+    "ref": "AAAGTTAAATATGC",
     "readsOver": 26,
     "carriers": 12,
     "carrierReads": [

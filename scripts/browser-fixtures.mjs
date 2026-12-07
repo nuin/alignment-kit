@@ -3,7 +3,7 @@
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
-const args=process.argv.slice(2),out=args.find(a=>!a.startsWith('--')),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
+const args=process.argv.slice(2),rv=args.includes('--reads')?args.indexOf('--reads')+1:-1,out=args.find((a,i)=>!a.startsWith('--')&&i!==rv),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
 if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--reads <ref.fa>]');process.exit(2)}
 const P={test:{len:[40000,12000],cov:20,amp:1000,genes:[8,3],snv:40,bins:100},demo:{len:[200000,60000],cov:8,amp:300,genes:[40,12],snv:400,bins:200},bench:{len:[30000,12000],cov:100,amp:10000,genes:[8,3],snv:200,bins:100}}[mode];
 const names=['chr1','chr2'],L=Object.fromEntries(names.map((n,i)=>[n,P.len[i]]));
@@ -71,7 +71,7 @@ if(args.includes('--r2a')){
 if(args.includes('--reads')){
   // reads track fixture: seed 20261207, reads.sam and expected/planted.json from the reference it is given
   st=20261207>>>0;
-  const fa=args[args.indexOf('--reads')+1];if(!fa||fa.startsWith('--')){console.error('usage: browser-fixtures.mjs <outdir> --reads <ref.fa>');process.exit(2)}
+  const fa=args[rv];if(!fa||fa.startsWith('--')){console.error('usage: browser-fixtures.mjs <outdir> --reads <ref.fa>');process.exit(2)}
   const R={};let cur='';for(const l of readFileSync(fa,'utf8').split('\n')){if(l[0]==='>'){cur=l.slice(1).split(/\s/)[0];R[cur]=''}else if(cur)R[cur]+=l.trim().toUpperCase()}
   mkdirSync(join(out,'expected'),{recursive:true});
   const shuf=a=>{const b=[...a];for(let i=b.length-1;i>0;i--){const j=ri(0,i);[b[i],b[j]]=[b[j],b[i]]}return b},oth=b=>pick([...B].filter(x=>x!==b)),rdna=n=>Array.from({length:n},()=>B[ri(0,3)]).join('');
@@ -129,11 +129,12 @@ if(args.includes('--reads')){
   const ph=[`@HD\tVN:1.6\tSO:unsorted`,...Object.keys(R).map(n=>`@SQ\tSN:${n}\tLN:${R[n].length}`),'@RG\tID:sample1\tSM:sample1\tPL:ILLUMINA','@RG\tID:sample2\tSM:sample2\tPL:ILLUMINA'];
   w('reads.sam',ph.join('\n')+'\n'+lines.join('\n')+'\n');
   const hp=n=>pairs.filter(r=>sOver.includes(r)&&r.tags.includes('HP:i:'+n)).length,ns=pairs.filter(r=>r.c==='chr1'&&r.p<=4200&&r.p+149>=4001).length;
-  w('expected/planted.json',JSON.stringify({seed:20261207,
+  const ins=a=>a.map(r=>[lab(r),r.ins]).sort((x,y)=>x[0]<y[0]?-1:x[0]>y[0]?1:0).map(x=>x[1]);
+  w('expected/planted.json',JSON.stringify({seed:20261207,reads:all.length,
     pairs:{count:1200,region:'chr1:1-12000',mapq0:pairs.filter(r=>r.mq===0).length/2,sample1:pairs.filter(r=>r.rg==='sample1').length/2,sample2:pairs.filter(r=>r.rg==='sample2').length/2},
     snv:{pos:SNV,ref:snvRef,alt:snvAlt,readsOver:sOver.length,carriers:sCar.size,hp1:hp(1),hp2:hp(2),carrierReads:[...sCar].map(lab).sort()},
-    insertions:{before:INS,readsOver:iOver.length,len3:{count:i3.length,reads:i3.map(lab).sort()},len2:{count:i2.length,reads:i2.map(lab).sort()}},
-    deletion:{start:DEL[0],end:DEL[1],length:dl,readsOver:dOver.length,carriers:dCar.length,carrierReads:dCar.map(lab).sort()},
+    insertions:{before:INS,readsOver:iOver.length,len3:{count:i3.length,reads:i3.map(lab).sort(),seqs:ins(i3)},len2:{count:i2.length,reads:i2.map(lab).sort(),seqs:ins(i2)}},
+    deletion:{start:DEL[0],end:DEL[1],length:dl,ref:R.chr1.slice(DEL[0]-1,DEL[1]),readsOver:dOver.length,carriers:dCar.length,carrierReads:dCar.map(lab).sort()},
     junctions:jn,
     pairClasses:Object.fromEntries(Object.entries(cp).map(([k,v])=>[k,{pairs:v.length,names:v}])),
     qualStar:{region:'chr1:10501-10950',reads:qr},
