@@ -88,3 +88,12 @@ node scripts/similarity-audit.mjs scripts/similarity-corpora-browser.json out.js
 ```
 
 Two spans in new files were rewritten after the first run: the sort comparator in `src/formats/bedgraph.ts:8` and the character loop in `src/formats/vcf.ts:12`. The jbrowse-components pass was repeated at the same commit: exact matches fell from 18 to 14 and distinct spans from 12 to 10, and the normalized count stayed 10,266. The other eight corpora were not re-run. The 14 normalized spans in new files stay: they are label, color and type literals, and rewording a table to dodge a token match would add no independence. Controller ruling: the target "no match above the thresholds" is met with explanation for the 14 normalized spans in new files, because they are literal tables and type lists and the screening normalizes literals away. `src/config.ts:12` and `src/genome/tabix.ts:8` are files from before the browser and were not touched.
+
+### Release 2a files (2026-12-07)
+
+The screening was not run for these files: `src/browser-cli/`, `src/browser/names.ts`, `jbrowse.ts`, `codons.ts`, `data/alignment.ts`, `data/pairs.ts`, `draw/alignment.ts` and `src/formats/tags.ts`. The corpora clones (`../audit-corpora`) were deleted after the first audit, and re-cloning needs network access that this task did not have. The files were written from SAMv1, SAMtags, tabix, CSIv1, the jbrowse.org/jb2/docs pages and NCBI genetic code table 1. Nobody opened igv.js, JBrowse 2, `@gmod` or htslib source. The reads files are the ones whose features igv.js and JBrowse 2 also have, so the run stays open. Command, after cloning the nine repositories at the commits above:
+
+```sh
+node scripts/similarity-audit.mjs scripts/similarity-corpora-browser.json out.json 20 40
+```
+

@@ -1,9 +1,9 @@
 // Genome browser acceptance gates: drives dist/genome-browser.global.js in headed Chromium (headless beside it) against fixtures served with Range support.
 // usage: npm run benchmark:genome-browser   (builds first; needs the tools of scripts/browser-fixtures.sh)
 import { chromium } from '@playwright/test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join, extname, normalize } from 'node:path';
 import os from 'node:os';
@@ -11,7 +11,18 @@ import os from 'node:os';
 const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = 4191;
 const env = { ...process.env, PATH: `${process.env.HOME}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` };
 const sh = (c, a, o = {}) => execFileSync(c, a, { env, encoding: 'utf8', maxBuffer: 1 << 28, ...o });
-const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200 }, PAN_MS = 5000;
+const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
+
+// Timing gates need a quiet machine: wait until the 1-minute load average is at most LOAD_MAX, up to 10 minutes, and record it.
+const loads = [];
+async function quiet(label) {
+  const t0 = Date.now();
+  for (;;) {
+    const l = os.loadavg()[0];
+    if (l <= LOAD_MAX || Date.now() - t0 > LOAD_WAIT_MS) { loads.push({ before: label, load1: +l.toFixed(2), waitedS: Math.round((Date.now() - t0) / 1000), over: l > LOAD_MAX }); return; }
+    await new Promise(r => setTimeout(r, 15000));
+  }
+}
 
 // Fixtures: the generator's bench mode (100x paired reads over 30 kb, 10,000x over 2 kb) and a 250 Mb contig BigWig.
 if (!existsSync(join(data, 'reads.bam'))) sh('bash', ['scripts/browser-fixtures.sh', 'bench', '.bench/browser'], { stdio: 'inherit' });
@@ -24,19 +35,39 @@ if (!existsSync(join(data, 'big.bw'))) {
   sh('bedGraphToBigWig', [join(data, 'big.bedgraph'), join(data, 'big.chrom.sizes'), join(data, 'big.bw')]);
 }
 
+// Names fixture: a seeded 1,000,000-line GFF3 (one `Name=GENE<n>` per line, so the index holds 1,000,000 names; an ID attribute would triple it), on 20 contigs in shuffled order, then `prep` timed in Node.
+const CONTIGS = Array.from({ length: 20 }, (_, i) => `chr${i + 1}`), CLEN = 250_000_000, gen = mkdtempSync(join(os.tmpdir(), 'gb-names-'));
+process.on('exit', () => rmSync(gen, { recursive: true, force: true }));
+function genes() {
+  let s = 20261206;
+  const rnd = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const out = ['##gff-version 3'];
+  for (let i = 1; i <= GENES; i++) { const a = 1 + Math.floor(rnd() * (CLEN - 5000)), c = CONTIGS[Math.floor(rnd() * CONTIGS.length)]; out.push(`${c}\tbench\tgene\t${a}\t${a + 200 + Math.floor(rnd() * 4000)}\t.\t${rnd() < 0.5 ? '+' : '-'}\t.\tName=GENE${i}`); }
+  return out.join('\n') + '\n';
+}
+writeFileSync(join(gen, 'genes.gff3'), genes()); writeFileSync(join(gen, 'chrom.sizes'), CONTIGS.map(c => `${c}\t${CLEN}`).join('\n') + '\n');
+await quiet('prep');
+const prepT0 = performance.now(), prepRun = spawnSync(process.execPath, [join(root, 'packages/genome-browser/bin/genome-browser.mjs'), 'prep', '-o', join(gen, 'out'), join(gen, 'genes.gff3')], { encoding: 'utf8', maxBuffer: 1 << 28 }), prepS = (performance.now() - prepT0) / 1000;
+if (prepRun.status !== 0) throw new Error(`prep exited ${prepRun.status}: ${prepRun.stderr}`);
+const prepOut = { lines: GENES + 1, seconds: prepS, gzBytes: statSync(join(gen, 'out/genes.gff3.gz')).size, namesBytes: statSync(join(gen, 'out/names.tsv.bgz')).size, idxBytes: statSync(join(gen, 'out/names.tsv.bgz.idx')).size, idxLines: readFileSync(join(gen, 'out/names.tsv.bgz.idx'), 'utf8').split('\n').length - 1 };
+console.log(`prep: ${GENES.toLocaleString('en-US')} lines in ${prepS.toFixed(1)} s`);
+const served = []; // one entry per request for the names files: path, range, bytes sent
+
 // Server with Range support, one origin for the page, the built package and the data.
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' };
 const server = createServer((q, r) => {
   const u = decodeURIComponent(q.url.split('?')[0]);
   if (u === '/') { r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/dist/style.css"></head><body style="margin:0"><div id="host" style="width:1440px"></div><script src="/dist/genome-browser.global.js"></script></body></html>'); }
-  const base = u.startsWith('/dist/') ? dist : u.startsWith('/data/') ? data : undefined;
-  const f = base && normalize(join(base, u.replace(/^\/(dist|data)\//, '')));
+  const base = u.startsWith('/dist/') ? dist : u.startsWith('/data/') ? data : u.startsWith('/gen/') ? gen : undefined;
+  const f = base && normalize(join(base, u.replace(/^\/(dist|data|gen)\//, '')));
   if (!f || !f.startsWith(base) || !existsSync(f) || !statSync(f).isFile()) { r.writeHead(404); return r.end(); }
   const size = statSync(f).size, h = { 'accept-ranges': 'bytes', 'content-type': MIME[extname(f)] ?? 'application/octet-stream' }, m = /^bytes=(\d*)-(\d*)$/.exec(q.headers.range ?? '');
-  if (!m) { r.writeHead(200, { ...h, 'content-length': size }); return createReadStream(f).pipe(r); }
+  const note = n => { if (u.startsWith('/gen/') && /names\.tsv\.bgz/.test(u)) served.push({ path: u.replace('/gen/out/', ''), range: q.headers.range ?? null, bytes: n }); };
+  if (u.startsWith('/gen/')) h['cache-control'] = 'no-store';
+  if (!m) { note(size); r.writeHead(200, { ...h, 'content-length': size }); return createReadStream(f).pipe(r); }
   const a = m[1] === '' ? Math.max(0, size - +m[2]) : +m[1], b = m[1] === '' || m[2] === '' ? size - 1 : Math.min(+m[2], size - 1);
   if (a > b || a >= size) { r.writeHead(416, { 'content-range': `bytes */${size}` }); return r.end(); }
-  r.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 }); createReadStream(f, { start: a, end: b }).pipe(r);
+  note(b - a + 1); r.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 }); createReadStream(f, { start: a, end: b }).pipe(r);
 });
 await new Promise((res, rej) => server.once('error', rej).listen(port, '127.0.0.1', res));
 
@@ -121,7 +152,44 @@ async function scenarios(page) {
   const warmB = await page.evaluate(async () => { await window.B.go('big:1-1000000'); return window.B.go('big'); });
   out.bigwig250Mb = { cold: { firstDrawMs: cold }, firstDrawAfterZoomFetchMs: warmB, values: (await page.evaluate(() => window.B.info()))[0].n };
   await page.evaluate(() => window.B.destroy());
+  // 6-frame sequence track, 20 and 0.5 px per base
+  const SEQ = { chromSizes: D + 'chrom.sizes', sequence: { url: D + 'ref.2bit', frames: 6 } };
+  out.frames6 = {};
+  for (const [ppb, step] of [[20, 40], [0.5, 6]]) {
+    cold = await page.evaluate(c => window.B.open(c), { assembly: SEQ, tracks: [], locus: 'chr1:1-100' });
+    await page.evaluate(p => window.B.go(`chr1:1-${Math.floor(document.querySelector('.ak-track canvas').getBoundingClientRect().width / p)}`), ppb);
+    out.frames6[`${ppb}pxPerBase`] = { cold: { loadMs: cold }, pan: await pan(0, 30000, step) };
+    await page.evaluate(() => window.B.destroy());
+  }
   if (errors.length) throw new Error(errors.join('\n'));
+  return out;
+}
+
+// Name search against the 1,000,000-name index: every page is a fresh context, so the worker and the HTTP cache start empty.
+const NAMES_URL = `http://127.0.0.1:${port}/gen/out/names.tsv.bgz`, NCFG = { assembly: { chromSizes: `http://127.0.0.1:${port}/gen/chrom.sizes` }, names: NAMES_URL, tracks: [], locus: 'chr1:1-100000' };
+const tally = from => { const a = served.slice(from); return { requests: a.length, bytes: a.reduce((n, x) => n + x.bytes, 0), files: a.map(x => `${x.path} ${x.range ?? 'whole'} ${x.bytes}`) }; };
+async function names(browser) {
+  const out = {}, fresh = async () => { const cx = await browser.newContext({ viewport: { width: 1440, height: 900 } }), page = await cx.newPage(); await page.addInitScript(lib); await page.goto(`http://127.0.0.1:${port}/`); await page.waitForFunction(() => !!window.MsaBrowser); await page.evaluate(c => window.B.open(c), NCFG); return { cx, page }; };
+  let n0 = served.length, { cx, page } = await fresh();
+  out.afterOpen = tally(n0); n0 = served.length;
+  const found = await page.evaluate(() => window.b.search('GENE500000', 10)); out.exactFirst = { ...tally(n0), hits: found.length, first: found[0] ? `${found[0].name} ${found[0].contig}:${found[0].start}-${found[0].end}` : null };
+  n0 = served.length; const again = await page.evaluate(() => window.b.search('GENE123456', 10)); out.exactAgain = { ...tally(n0), hits: again.length };
+  await cx.close();
+  n0 = served.length; ({ cx, page } = await fresh()); n0 = served.length;
+  const pre = await page.evaluate(() => window.b.search('GE', 100)); out.prefixFirst = { ...tally(n0), hits: pre.length };
+  await cx.close();
+  // typeahead: type with 20 ms between keys, then time from the last input event to the first row that starts with the typed text
+  ({ cx, page } = await fresh()); n0 = served.length;
+  out.typeahead = await page.evaluate(async () => {
+    const input = document.querySelector('input[aria-label="Locus or feature name"]'), q = 'GENE7771'; let last = 0; input.addEventListener('input', () => { last = performance.now(); });
+    input.focus();
+    const rows = () => [...document.querySelectorAll('[role=option]')];
+    return await new Promise(res => {
+      let i = 0; const key = () => { input.value = q.slice(0, ++i); input.dispatchEvent(new Event('input', { bubbles: true })); if (i < q.length) return setTimeout(key, 20); const poll = () => { const r = rows(); if (r.length && r[0].textContent.startsWith(q)) return res({ ms: performance.now() - last, rows: r.length }); if (performance.now() - last > 5000) return res({ ms: Infinity, rows: r.length }); requestAnimationFrame(poll); }; poll(); }; key();
+    });
+  });
+  out.typeahead.requests = tally(n0);
+  await cx.close();
   return out;
 }
 
@@ -132,17 +200,21 @@ const report = {
   method: { viewport: { width: 1440, height: 900 }, panMs: PAN_MS, gates: GATES, pan: 'wheel events (deltaX) on the track lane, one per animation frame, view bounces inside the contig; p95 of requestAnimationFrame intervals', decode: 'time from setLocus to the track holding and having drawn its data, with the bytes already in the worker page cache (a visit to another contig and back); cold load beside it includes the network', flags: 'headed and headless Chromium with background throttling off' },
   size: { globalBytes: global.length, globalGzipBytes: gz }, headed: undefined, headless: undefined, gates: []
 };
+let nameRes;
 const args = ['--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling'];
 try {
   for (const mode of ['headed', 'headless']) {
+    await quiet(mode);
     const browser = await chromium.launch({ headless: mode === 'headless', args });
     try { report.environment.browser ??= browser.version(); const page = await browser.newPage({ viewport: report.method.viewport }); report[mode] = await scenarios(page); }
     finally { await browser.close(); }
+    if (mode === 'headed') { await quiet('names'); const b2 = await chromium.launch({ headless: false, args }); try { nameRes = await names(b2); } finally { await b2.close(); } }
     console.log(`${mode}: refresh ${report[mode].refreshMs.toFixed(1)} ms`);
   }
 } finally { await new Promise(r => server.close(r)); }
 
 // A display that refreshes at 60 Hz cannot show intervals under 16.7 ms, so the pan limit is the larger of 16 ms and 1.1 refresh intervals.
+report.loadAverages = loads; report.names = { generator: `seeded, ${GENES.toLocaleString('en-US')} gene lines on ${CONTIGS.length} contigs`, prep: prepOut, ...nameRes };
 const H = report.headed, lim = Math.max(GATES.panMs, 1.1 * H.refreshMs), gate = (name, value, limit, ok = value <= limit) => { report.gates.push({ name, value, limit, pass: ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${typeof value === 'number' ? value.toFixed(1) : value} (limit ${limit})`); };
 gate('BAM 100x decode and layout ms', H.reads100x.decodeLayoutMs, GATES.decodeMs);
 gate('BAM 100x pan p95 ms', H.reads100x.pan.p95FrameMs, lim);
@@ -151,6 +223,16 @@ gate('Amplicon 10,000x coverage mismatches vs samtools depth', H.amplicon10000x.
 gate('Amplicon 10,000x pan p95 ms', H.amplicon10000x.pan.p95FrameMs, lim);
 gate('20 tracks pan p95 ms', H.tracks20.pan.p95FrameMs, lim);
 gate('BigWig 250 Mb first draw ms', H.bigwig250Mb.firstDrawAfterZoomFetchMs, GATES.bigwigMs);
+gate('prep 1,000,000-line GFF3 s', prepS, GATES.prepS);
+gate('names: first exact search requests', nameRes.exactFirst.requests, GATES.exactReq);
+gate('names: first exact search KB', nameRes.exactFirst.bytes / 1024, GATES.exactKB);
+gate('names: first exact search hits', nameRes.exactFirst.hits, 1, nameRes.exactFirst.hits === 1);
+gate('names: first prefix search requests', nameRes.prefixFirst.requests, GATES.prefixReq);
+gate('names: first prefix search KB', nameRes.prefixFirst.bytes / 1024, GATES.prefixKB);
+gate('names: second exact search requests', nameRes.exactAgain.requests, GATES.againReq);
+gate('names: last keystroke to rows ms', nameRes.typeahead.ms, GATES.typeMs);
+gate('6 frames at 20 px/base pan p95 ms', H.frames6['20pxPerBase'].pan.p95FrameMs, Math.max(GATES.framesMs, 1.1 * H.refreshMs));
+gate('6 frames at 0.5 px/base pan p95 ms', H.frames6['0.5pxPerBase'].pan.p95FrameMs, Math.max(GATES.framesMs, 1.1 * H.refreshMs));
 gate('genome-browser.global.js gzip KB', gz / 1024, GATES.globalGzipKB);
 report.panLimitMs = lim;
 writeFileSync(output, JSON.stringify(report, null, 2) + '\n'); console.log(`Report: ${output}`);
