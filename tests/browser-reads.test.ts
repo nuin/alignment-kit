@@ -1,0 +1,510 @@
+// @vitest-environment jsdom
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
+import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
+import {BamFile,type ReadBatch} from '../src/formats/bam';
+import {budget} from '../src/formats/limits';
+import {LIGHT as c} from '../src/browser/colors';
+import {checkConfig,resolveTrack} from '../src/browser/config';
+import {coverage,downsample,keepReads,layoutReads,shared} from '../src/browser/data/alignment';
+import type {AlignmentData,Coverage,ReadGroup} from '../src/browser/data/types';
+import {countsText,groupLabel} from '../src/browser/draw/alignment';
+import {TrackHost} from '../src/browser/host';
+import type {FetchJob} from '../src/browser/host-util';
+import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
+import {cleanState,readHash,writeHash} from '../src/browser/session';
+import type {TrackConfig} from '../src/browser/types';
+import {BrowserWorker} from '../src/browser/worker-client';
+vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
+const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),te=new TextEncoder();
+const planted=JSON.parse(readFileSync(dir+'reads/expected/planted.json','utf8'));
+const fa=readFileSync(dir+'ref.fa','utf8'),CHR1=fa.slice(fa.indexOf('\n')+1,fa.indexOf('>chr2')).replace(/\n/g,'');
+const want=(f:string)=>readFileSync(dir+'reads/expected/'+f,'utf8').trim().split('\n').map(l=>+l.split('\t')[2]);
+const OPS='MIDNSHP=X';
+interface R{start:number;cigar:string;seq?:string;flag?:number;mapq?:number;name?:string}
+/** A ReadBatch from SAM-like fields; `seq` defaults to C for every query base. */
+const mkb=(rs:R[]):ReadBatch=>{
+  const n=rs.length,cg:number[]=[],sq:number[]=[],nm:number[]=[],b={n,start:new Int32Array(n),end:new Int32Array(n),flag:new Uint16Array(n),mapq:new Uint8Array(n),cigarOff:new Uint32Array(n+1),seqOff:new Uint32Array(n+1),nameOff:new Uint32Array(n+1),mateRef:new Int32Array(n).fill(-1),matePos:new Int32Array(n).fill(-1),tlen:new Int32Array(n),tagOff:new Uint32Array(n+1),tags:new Uint8Array(0),truncated:false};
+  rs.forEach((r,i)=>{
+    let ref=0,q=0;for(const m of r.cigar.matchAll(/(\d+)([MIDNSHP=X])/g)){const l=+m[1],op=OPS.indexOf(m[2]);cg.push(l<<4|op);if('MDN=X'.includes(m[2]))ref+=l;if('MIS=X'.includes(m[2]))q+=l;}
+    b.start[i]=r.start;b.end[i]=r.start+Math.max(ref,1);b.flag[i]=r.flag??0;b.mapq[i]=r.mapq??60;
+    sq.push(...te.encode(r.seq??'C'.repeat(q)));nm.push(...te.encode(r.name??'r'+i));
+    b.cigarOff[i+1]=cg.length;b.seqOff[i+1]=sq.length;b.nameOff[i+1]=nm.length;
+  });
+  return {...b,cigar:Uint32Array.from(cg),seq:Uint8Array.from(sq),names:Uint8Array.from(nm)};
+};
+const all=(b:ReadBatch)=>keepReads(b,{hideSecondary:false,hideSupplementary:false,minMapq:0});
+/** `n` reads, the first `alt` of them made by `f(true)`. */
+const pile=(n:number,alt:number,f:(a:boolean)=>R)=>mkb(Array.from({length:n},(_,i)=>f(i<alt)));
+const cv=(b:ReadBatch,start:number,end:number,ref?:string)=>coverage(b,all(b),start,end,ref);
+const rd=()=>new BamFile(raw('reads/reads.bam'),raw('reads/reads.bam.bai'));
+
+describe('reads: coverage',()=>{
+  const snv=(a:boolean):R=>({start:0,cigar:'3M',seq:a?'CTC':'CCC'}),ins=(a:boolean):R=>({start:0,cigar:a?'1M3I2M':'3M'}),del=(a:boolean):R=>({start:0,cigar:a?'1M1D1M':'3M'});
+  it('the shared rule',()=>{
+    expect([shared(2,20),shared(3,20),shared(3,40)]).toEqual([false,true,false]);
+    const at=(n:number,k:number,f:(a:boolean)=>R,ref?:string)=>cv(pile(n,k,f),0,3,ref).shared[1];
+    expect([at(20,2,snv,'CCC'),at(20,3,snv,'CCC'),at(40,3,snv,'CCC')]).toEqual([0,8,0]);
+    expect([at(20,2,ins,'CCC'),at(20,3,ins,'CCC'),at(40,3,ins,'CCC')]).toEqual([0,16,0]);
+    expect([at(20,2,del,'CCC'),at(20,3,del,'CCC'),at(40,3,del,'CCC')]).toEqual([0,32,0]);
+    expect([at(20,3,snv),at(20,3,ins),at(20,3,del)]).toEqual([0,16,32]);
+    // Every other column of the piles stays 0.
+    expect([...cv(pile(20,3,snv),0,3,'CCC').shared]).toEqual([0,8,0]);expect([...cv(pile(20,3,ins),0,3,'CCC').shared]).toEqual([0,16,0]);
+  });
+  it('denominators are depth plus del',()=>{
+    const mix=(n:number,t:number,d:number)=>mkb([...Array.from({length:n},(_,i)=>snv(i<t)),...Array.from({length:d},()=>del(true))]);
+    const a=cv(mix(17,3,3),0,3,'CCC');expect([a.depth[1],a.del[1],a.shared[1]]).toEqual([17,3,8|32]);
+    // 3 T of 27 aligned reads would pass on depth alone; 4 deleted reads make it 3 of 31.
+    const b=cv(mix(27,3,4),0,3,'CCC');expect([b.depth[1],b.del[1],b.shared[1]]).toEqual([27,4,32]);
+    // An insertion before column 5 divides by column 4: 3 of 31 there, though only its 3 reads reach column 5.
+    const far=(n:number)=>mkb([...Array.from({length:n-3},()=>({start:0,cigar:'5M'})),...Array.from({length:3},()=>({start:0,cigar:'5M2I3M'}))]);
+    const k=cv(far(31),0,8,'CCCCCCCC');expect([k.ins[5],k.depth[5],k.depth[4],k.shared[5]]).toEqual([3,3,31,0]);
+    expect(cv(far(20),0,8).shared[5]).toBe(16);
+    // In a window that starts at the insertion, column 0 is the denominator.
+    const w=cv(far(31),5,8);expect([w.ins[0],w.depth[0],w.shared[0]]).toEqual([3,3,16]);
+  });
+  it('counts insertions, deletions and lengths',()=>{
+    const b=mkb([{start:0,cigar:'2M3I3M'},{start:0,cigar:'2M2D3M'},{start:0,cigar:'4M'}]),k=cv(b,0,7);
+    expect([...k.ins]).toEqual([0,0,1,0,0,0,0]);expect([...k.del]).toEqual([0,0,1,1,0,0,0]);expect([...k.depth]).toEqual([3,3,2,2,2,1,1]);
+    expect(k.insAt.length).toBe(0);expect(k.insLen.length).toBe(0);
+    const two=(p:number)=>mkb([...Array.from({length:p},()=>({start:0,cigar:'2M3I2M'})),...Array.from({length:10-p},()=>({start:0,cigar:'2M2I2M'})),...Array.from({length:10},()=>({start:0,cigar:'4M'}))]);
+    const t=cv(two(5),0,4);expect([...t.insAt]).toEqual([2]);expect([...t.insLen]).toEqual([2]);expect(t.ins[2]).toBe(10);
+    expect([...cv(two(6),0,4).insLen]).toEqual([3]);
+    expect(t.insAt).toBeInstanceOf(Int32Array);expect(t.insLen).toBeInstanceOf(Uint16Array);expect(t.insAt.byteLength).toBe(t.insAt.buffer.byteLength);
+  });
+  it('matches the planted fixture',async()=>{
+    const f=rd(),at=async(a:number,z:number)=>{const b=await f.read('chr1',a,z,{budget:budget()});return cv(b,a,z,CHR1.slice(a,z));};
+    const s=await at(2950,3050),p=planted.snv.pos-1-2950;expect([...s.depth]).toEqual(want('depth-snv.txt'));
+    expect(CHR1[planted.snv.pos-1]).toBe(planted.snv.ref);expect(s.counts[4*p+3]).toBe(planted.snv.carriers);expect(s.depth[p]+s.del[p]).toBe(planted.snv.readsOver);expect(s.shared[p]).toBe(8);
+    const i=await at(5950,6050),q=planted.insertions.before-1-5950;expect([...i.depth]).toEqual(want('depth-ins.txt'));
+    expect(i.ins[q]).toBe(planted.insertions.len3.count+planted.insertions.len2.count);expect(i.shared[q]&16).toBe(16);expect(i.insLen[[...i.insAt].indexOf(q)]).toBe(3);
+    const d=await at(8950,9064),r=planted.deletion.start-1-8950;expect([...d.depth]).toEqual(want('depth-del.txt'));
+    for(let j=r;j<r+planted.deletion.length;j++){expect(d.del[j]).toBe(planted.deletion.carriers);expect(d.shared[j]&32).toBe(32);}
+    expect(d.shared[r-1]&32).toBe(0);expect(d.shared[r+planted.deletion.length]&32).toBe(0);
+  });
+});
+
+describe('reads: groups',()=>{
+  const REF='C'.repeat(60),label=(g:ReadGroup,k:'base'|'ins'|'del')=>groupLabel(g,k,'C');
+  it('orders a base change: each alternate, the reference, then other, with the rest below',()=>{
+    const one=(s:string):R=>({start:0,cigar:'3M',seq:'C'+s+'C'}),rs:R[]=[];
+    // Mixed order, so the rows come from the groups and not from the input.
+    for(let i=0;i<11;i++){rs.push(one('C'));if(i<9)rs.push(one('T'));if(i<2)rs.push(one('G'));if(i<1)rs.push(one('N'),{start:0,cigar:'1M1D1M'},{start:6,cigar:'3M'},{start:2,cigar:'3M'});}
+    const b=mkb(rs),L=layoutReads(b,all(b),REF,0,undefined,{at:1,kind:'base'},all(b)),G=L.groups!;
+    expect(G.map(g=>[g.kind,g.key,g.row,g.rows,g.n,g.total])).toEqual([['alt',4,0,9,9,9],['alt',3,9,2,2,2],['ref',2,11,11,11,11],['other',0,22,2,2,2]]);
+    expect(L.groupAt).toBe(1);expect(L.groupKind).toBe('base');
+    expect(G.map(g=>label(g,'base'))).toEqual(['T: 9 reads','G: 2 reads','reference C: 11 reads','other: 2 reads']);
+    const base=(k:number)=>String.fromCharCode(b.seq[b.seqOff[L.idx[k]]+1]),rows=[...L.row].map((r,k)=>[r,b.start[L.idx[k]]?'-':b.cigarOff[L.idx[k]+1]-b.cigarOff[L.idx[k]]>1?'D':base(k)] as const).sort((x,y)=>x[0]-y[0]);
+    expect(rows.slice(0,24).map(x=>x[1]).join('')).toBe('T'.repeat(9)+'GG'+'C'.repeat(11)+'ND');
+    // Each read over the column has a row of its own; the 2 reads that miss it pack below the last group.
+    expect(new Set(rows.slice(0,24).map(x=>x[0])).size).toBe(24);expect(rows.slice(24).map(x=>x[0])).toEqual([24,24]);expect(L.rows).toBe(25);
+    // Equal totals order by key.
+    const t=mkb([one('T'),one('A'),one('C')]),T=layoutReads(t,all(t),REF,0,undefined,{at:1,kind:'base'},all(t));expect(T.groups!.map(g=>g.key)).toEqual([1,4,2]);
+  });
+  it('groups an insertion by inserted length',()=>{
+    const rs:R[]=[...Array.from({length:6},()=>({start:0,cigar:'4M'})),...Array.from({length:2},()=>({start:0,cigar:'2M2I2M'})),{start:0,cigar:'1M2D1M'},...Array.from({length:5},()=>({start:0,cigar:'2M3I2M'}))];
+    const b=mkb(rs),L=layoutReads(b,all(b),REF,0,undefined,{at:2,kind:'ins'},all(b));
+    expect(L.groups!.map(g=>label(g,'ins'))).toEqual(['+3 insertion: 5 reads','+2 insertion: 2 reads','reference C: 6 reads','other: 1 read']);expect(L.groupKind).toBe('ins');
+  });
+  it('groups a deletion by its length, wherever it starts',()=>{
+    const d=(s:number):R=>({start:0,cigar:`${s}M14D10M`}),b=mkb([d(10),{start:0,cigar:'50M'},d(15),d(20),d(10),{start:0,cigar:'50M'},d(15),d(20),{start:0,cigar:'18M4D10M'}]);
+    const L=layoutReads(b,all(b),REF,0,undefined,{at:20,kind:'del'},all(b));
+    expect(L.groups!.map(g=>label(g,'del'))).toEqual(['14 bp deletion: 6 reads','4 bp deletion: 1 read','reference C: 2 reads']);
+  });
+  it('a read with an insertion and a base change joins the group of the kind clicked',()=>{
+    const b=mkb([{start:0,cigar:'2M3I2M',seq:'CCAAATC'},{start:0,cigar:'4M'}]),g=(kind:'base'|'ins')=>layoutReads(b,all(b),REF,0,undefined,{at:2,kind},all(b)).groups!.map(x=>label(x,kind));
+    expect(g('base')).toEqual(['T: 1 read','reference C: 1 read']);expect(g('ins')).toEqual(['+3 insertion: 1 read','reference C: 1 read']);
+  });
+  it('counts the reads that downsampling dropped in the total',()=>{
+    const b=mkb(Array.from({length:200},(_,i)=>({start:0,cigar:'3M',seq:i%10<3?'CTC':'CCC',name:'n'+i}))),keep=all(b),ds=downsample(b,keep);expect(ds.length).toBe(100);
+    const L=layoutReads(b,ds,REF,0,undefined,{at:1,kind:'base'},keep),t=L.groups![0],k=coverage(b,keep,0,3,REF);
+    expect(t.total).toBe(60);expect(t.total).toBe(k.counts[4+3]);expect(t.n).toBeLessThan(60);expect(t.n).toBeGreaterThan(0);expect(label(t,'base')).toBe(`T: ${t.n} of 60 reads`);
+    expect(L.groups![1]).toMatchObject({kind:'ref',total:140,n:100-t.n});
+    // Without `keep` the totals are the laid-out counts.
+    expect(layoutReads(b,ds,REF,0,undefined,{at:1,kind:'base'}).groups![0].total).toBe(t.n);
+  });
+  it('lays out as before without a group',()=>{
+    const b=mkb([{start:0,cigar:'3M'},{start:0,cigar:'3M'}]),L=layoutReads(b,all(b),REF,0);expect(L.groups).toBeUndefined();expect(L.groupAt).toBeUndefined();expect([...L.row]).toEqual([0,1]);
+  });
+});
+
+type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts};
+class Rec implements Painter{
+  calls:Call[]=[];
+  rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
+  line(x1:number,y1:number,x2:number,y2:number,stroke:string){this.calls.push({k:'line',x1,y1,x2,y2,stroke});}
+  path(pts:number[],stroke:string|null,fill:string|null,a?:number,w?:number){this.calls.push({k:'path',pts,stroke,fill,a,w});}
+  text(s:string,x:number,y:number,o:TextOpts){this.calls.push({k:'text',s,x,y,o});}
+  clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
+  measure(s:string){return s.length*5;}
+  get rects(){return this.calls.filter((q):q is Extract<Call,{k:'rect'}>=>q.k==='rect');}
+  get paths(){return this.calls.filter((q):q is Extract<Call,{k:'path'}>=>q.k==='path');}
+  get texts(){return this.calls.filter((q):q is Extract<Call,{k:'text'}>=>q.k==='text');}
+  get lines(){return this.calls.filter((q):q is Extract<Call,{k:'line'}>=>q.k==='line');}
+}
+const win=(start:number,end:number,width:number):ViewWindow=>({contig:'c',start,end,width});
+interface Mk{read:number[];pos:number[];len:number[]}
+const marks=(m?:Mk)=>({read:Uint32Array.from(m?.read??[]),pos:Int32Array.from(m?.pos??[]),len:Int32Array.from(m?.len??[])});
+interface Opt{mm?:[number,number,number][];ins?:Mk;del?:Mk;rows?:number;sh?:Record<number,number>;counts?:Record<number,number[]>;insN?:Record<number,number>;delN?:Record<number,number>;insLen?:Record<number,number>;depth?:number;groups?:ReadGroup[];at?:number;kind?:'base'|'ins'|'del';n?:number}
+function aln(reads:{s:number;e:number;f?:number;q?:number;row?:number}[],o:Opt={}):AlignmentData{
+  const n=o.n??100,cov:Coverage={start:0,depth:new Uint32Array(n).fill(o.depth??10),counts:new Uint32Array(4*n),ins:new Uint32Array(n),del:new Uint32Array(n),shared:new Uint8Array(n),insAt:Int32Array.from(Object.keys(o.insLen??{}),Number),insLen:Uint16Array.from(Object.values(o.insLen??{}))};
+  for(const [j,v] of Object.entries(o.sh??{}))cov.shared[+j]=v;for(const [j,v] of Object.entries(o.counts??{}))cov.counts.set(v,4*+j);for(const [j,v] of Object.entries(o.insN??{}))cov.ins[+j]=v;for(const [j,v] of Object.entries(o.delN??{}))cov.del[+j]=v;
+  return {type:'alignment',start:0,end:n,truncated:false,cov,batch:{n:reads.length,start:Int32Array.from(reads,x=>x.s),end:Int32Array.from(reads,x=>x.e),flag:Uint16Array.from(reads,x=>x.f??0),mapq:Uint8Array.from(reads,x=>x.q??60)} as never,
+    layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(x,i)=>x.row??i),rows:o.rows??reads.length,mm:{read:Uint32Array.from(o.mm?.map(m=>m[0])??[]),pos:Int32Array.from(o.mm?.map(m=>m[1])??[]),base:Uint8Array.from(o.mm?.map(m=>m[2])??[])},ins:marks(o.ins),del:marks(o.del),clip:marks(),skip:marks(),
+      ...(o.groups?{groups:o.groups,groupAt:o.at,groupKind:o.kind??'base'}:{})}};
+}
+const draw=(d:AlignmentData,v:ViewWindow,h=100,o:TrackConfig={})=>{const p=new Rec(),r=drawTrack(p,d,v,h,o,c);return {p,r};};
+const v2=win(0,100,200),v7=win(0,100,700),vs=win(0,1000,100),one=[{s:0,e:100}],al=(q:{a?:number})=>q.a??1;
+
+describe('reads: marks',()=>{
+  const row=(p:Rec,fill:string)=>p.rects.filter(q=>q.fill===fill&&q.y>=47&&q.h<=12&&q.a!==0.12&&q.a!==0.08);
+  it('at 2 px per base a shared mark is 2 px at full color and a single-read mark 1 px at 0.3',()=>{
+    const {p}=draw(aln(one,{mm:[[0,10,4],[0,20,4]],sh:{10:8}}),v2);
+    expect(row(p,c.base.T).map(q=>[q.x,q.w,q.h,al(q)])).toEqual([[20,2,10,1],[40,1,10,0.3]]);
+    // A base that is not the shared one of its column is a single-read mark.
+    expect(row(draw(aln(one,{mm:[[0,10,3]],sh:{10:8}}),v2).p,c.base.G).map(q=>[q.w,al(q)])).toEqual([[1,0.3]]);
+  });
+  it('under 1 px per base a pixel that holds a shared mark draws it, and others draw 1 px at 0.3',()=>{
+    const {p}=draw(aln([{s:0,e:1000}],{n:1000,mm:[[0,100,4],[0,101,3],[0,200,3],[0,201,1],[0,300,3]],sh:{100:8}}),vs);
+    expect(row(p,c.base.T).map(q=>[q.x,q.w,al(q)])).toEqual([[10,2,1]]);expect(row(p,c.mismatch).map(q=>[q.x,q.w,al(q)])).toEqual([[20,1,0.3]]);expect(row(p,c.base.G).map(q=>[q.x,q.w,al(q)])).toEqual([[30,1,0.3]]);
+    expect(row(p,c.base.A)).toHaveLength(0);
+  });
+  it('a shared insertion is 2 px wide and a shared deletion 2 px high at full color; others are 1 px at 0.3',()=>{
+    const {p}=draw(aln(one,{ins:{read:[0,0],pos:[10,20],len:[3,1]},del:{read:[0,0],pos:[30,40],len:[2,2]},sh:{10:16,30:32,31:32}}),v2);
+    expect(row(p,c.insertion).map(q=>[q.x,q.w,q.h,al(q)])).toEqual([[19,2,10,1],[39.5,1,10,0.3]]);
+    expect(row(p,c.deletion).map(q=>[q.x,q.y,q.w,q.h,al(q)])).toEqual([[60,52,4,2,1],[80,52.5,4,1,0.3]]);
+  });
+  it('a deletion is shared or not column by column',()=>{
+    const {p}=draw(aln(one,{del:{read:[0],pos:[30],len:[4]},sh:{30:32,31:32}}),v2);
+    expect(row(p,c.deletion).map(q=>[q.x,q.w,q.h,al(q)])).toEqual([[60,4,2,1],[64,4,1,0.3]]);
+  });
+  it('tiles at 7 px per base keep their box; a shared tile has a c.bg letter and any other tile is at 0.3 with a c.ink letter',()=>{
+    const {p}=draw(aln(one,{mm:[[0,10,4],[0,20,4]],sh:{10:8}}),v7);
+    expect(row(p,c.base.T).map(q=>[q.x,q.w,q.h,al(q)])).toEqual([[70.5,6,10,1],[140.5,6,10,0.3]]);
+    const l=p.texts.filter(q=>q.s==='T');expect(l.map(q=>[q.x,q.o.fill])).toEqual([[73.5,c.bg],[143.5,c.ink]]);expect(l[0].o.font).toMatch(/^600 9px/);
+    // Insertions and deletions keep their size at 7 px per base, at 0.3 unless shared.
+    const q=draw(aln(one,{ins:{read:[0,0],pos:[10,20],len:[3,1]},del:{read:[0],pos:[30],len:[2]},sh:{10:16}}),v7).p;
+    expect(row(q,c.insertion).map(al)).toEqual([1,1,1,0.3,0.3,0.3]);expect(row(q,c.deletion).map(x=>[x.x,x.w,x.h,al(x)])).toEqual([[210,14,2,0.3]]);
+  });
+});
+
+describe('reads: bodies, bands and groups',()=>{
+  const fills=(p:Rec,...f:string[])=>p.rects.filter(q=>f.includes(q.fill)&&q.y>=48);
+  it('bodies are quiet with a 1.5 px cap at the 3\' end in rows of 10 and 4 px, and no point',()=>{
+    const d=aln([{s:0,e:50},{s:0,e:50,f:16},{s:60,e:61}]),{p,r}=draw(d,v7,200);
+    expect(fills(p,c.read.fwd,c.read.rev).map(q=>[q.fill,q.x,q.w,q.h])).toEqual([[c.read.fwd,0,350,10],[c.read.rev,0,350,10],[c.read.fwd,420,7,10]]);
+    expect(fills(p,c.strand.fwdEdge,c.strand.revEdge).map(q=>[q.fill,q.x,q.w,q.h])).toEqual([[c.strand.fwdEdge,348.5,1.5,10],[c.strand.revEdge,0,1.5,10],[c.strand.fwdEdge,425.5,1.5,10]]);
+    expect(p.paths.filter(q=>q.fill===c.strand.fwdEdge||q.fill===c.strand.revEdge)).toHaveLength(0);expect(fills(p,c.strand.fwd,c.strand.rev)).toHaveLength(0);
+    expect(r.legend).toEqual(['quiet-fwd','quiet-rev']);
+    const four=draw(aln(Array.from({length:15},(_,i)=>({s:0,e:50,row:i}))),v7,148).p;expect(fills(four,c.strand.fwdEdge).map(q=>[q.w,q.h])).toEqual(Array.from({length:15},()=>[1.5,4]));
+    const px1=draw(aln(Array.from({length:200},(_,i)=>({s:0,e:50,row:i}))),v7,148).p;expect(fills(px1,c.read.fwd)[0].h).toBe(1);expect(fills(px1,c.strand.fwdEdge)).toHaveLength(0);
+  });
+  it('colorBy strand keeps the strand tints with the same cap',()=>{
+    const {p,r}=draw(aln([{s:0,e:50},{s:0,e:50,f:16}]),v7,200,{colorBy:'strand'});
+    expect(fills(p,c.strand.fwd,c.strand.rev).map(q=>q.fill)).toEqual([c.strand.fwd,c.strand.rev]);expect(fills(p,c.read.fwd,c.read.rev)).toHaveLength(0);
+    expect(fills(p,c.strand.fwdEdge,c.strand.revEdge).map(q=>[q.x,q.w])).toEqual([[348.5,1.5],[0,1.5]]);expect(r.legend).toEqual(['fwd','rev']);
+  });
+  it('MAPQ 0 reads draw hollow, except under colorBy mapq, which draws as before',()=>{
+    const d=()=>aln([{s:0,e:50,q:0},{s:0,e:50,q:5}]);
+    for(const o of [{},{colorBy:'strand'}] as TrackConfig[]){
+      const p=draw(d(),v7,200,o).p,hollow=p.paths.filter(q=>q.fill===c.bg);
+      expect(hollow.map(q=>[q.stroke,q.w,q.pts])).toEqual([[c.softclip,1,[0.5,48.5,349.5,48.5,349.5,57.5,0.5,57.5]]]);expect(fills(p,c.read.fwd,c.strand.fwd)).toHaveLength(1);
+    }
+    const m=draw(d(),v7,200,{colorBy:'mapq'}).p;expect(m.paths.filter(q=>q.fill===c.bg).map(q=>q.stroke)).toEqual([c.softclip,c.strand.fwdEdge]);
+    // In 1 px rows a hollow read is a line in c.softclip.
+    const px1=draw(aln(Array.from({length:200},(_,i)=>({s:0,e:50,row:i,q:i?60:0}))),v7,148).p;expect(px1.rects.filter(q=>q.fill===c.softclip&&q.y===48)).toHaveLength(1);
+  });
+  it('each shared column draws a band over the read area and a 3 px coverage bar with its share in the change color',()=>{
+    const d=()=>aln(one,{sh:{10:8,30:16,50:32},counts:{10:[0,7,0,3],20:[0,5,0,5]},insN:{30:4},delN:{50:5},depth:10});
+    const {p}=draw(d(),v2,100),band=p.rects.filter(q=>q.a===0.12);
+    expect(band.map(q=>[q.fill,q.x,q.y,q.w,q.h])).toEqual([[c.base.T,19.5,48,3,52],[c.insertion,58.5,48,3,52],[c.deletion,99.5,48,3,52]]);
+    const bar=(x:number)=>p.rects.filter(q=>q.x===x&&q.y<40&&q.w===3).map(q=>[q.fill,+q.y.toFixed(2),+q.h.toFixed(2)]);
+    expect(bar(19.5)).toEqual([[c.coverage,6,23.8],[c.base.T,29.8,10.2]]);expect(bar(58.5)).toEqual([[c.coverage,6,20.4],[c.insertion,26.4,13.6]]);
+    // A deletion column spans depth plus del: 5 of 15 here, drawn to the height of the tallest column.
+    expect(bar(99.5)).toEqual([[c.coverage,6,22.67],[c.deletion,28.67,11.33]]);
+    // A column that is not shared stacks no base colors.
+    expect(p.rects.filter(q=>q.y<40&&(q.fill===c.base.C||q.x===40||q.x===39.5))).toHaveLength(0);
+    expect(draw(d(),v7,100).p.rects.filter(q=>q.a===0.12).map(q=>[q.x,q.w])).toEqual([[70,7],[206.5,7],[350,7]]);
+    // Coverage only: bars and no bands.
+    const dn=draw(d(),v2,100,{mode:'density'});expect(dn.p.rects.filter(q=>q.a===0.12)).toHaveLength(0);expect(dn.p.rects.filter(q=>q.fill===c.base.T)).toHaveLength(1);expect(dn.r.legend).toEqual(['shared']);
+  });
+  it('a column with a base bit and the insertion bit draws its bar in the base color',()=>{
+    const {p,r}=draw(aln(one,{sh:{10:24},counts:{10:[0,6,0,4]},insN:{10:4}}),v2,100);
+    expect(p.rects.filter(q=>q.y<40&&q.fill===c.base.T)).toHaveLength(1);expect(p.rects.filter(q=>q.y<40&&q.fill===c.insertion)).toHaveLength(0);
+    expect(r.hits.filter(x=>x.key[0]==='@').map(x=>x.key)).toEqual(['@10:b']);
+  });
+  it('under 7 px per base shared insertions and deletions get a size label on a c.bg chip at the top of the coverage area',()=>{
+    const sh:Record<number,number>={40:16};for(let j=60;j<74;j++)sh[j]=32;
+    const d=()=>aln(one,{sh,insN:{40:4,25:1},insLen:{40:3},ins:{read:[0],pos:[25],len:[7]}}),{p}=draw(d(),v2,100),t=p.texts.filter(q=>q.s==='+3'||q.s==='14 bp');
+    expect(t.map(q=>[q.s,q.x,q.o.align])).toEqual([['+3',80,'center'],['14 bp',134,'center']]);expect(t.every(q=>q.y<=14&&q.o.fill===c.ink)).toBe(true);
+    for(const q of t){const w=q.s.length*5+6;expect(p.rects.some(x=>x.fill===c.bg&&x.x===q.x-w/2&&x.w===w&&x.y<q.y)).toBe(true);}
+    expect(p.texts.some(q=>q.s==='+7')).toBe(false);expect(draw(d(),v7,100).p.texts.some(q=>q.s==='+3'||q.s==='14 bp')).toBe(false);
+  });
+  it('groups draw hairlines 120 px each side of the column, a band per group and a label at the column',()=>{
+    const G:ReadGroup[]=[{kind:'alt',key:4,row:0,rows:2,n:2,total:2},{kind:'ref',key:2,row:2,rows:1,n:1,total:5},{kind:'other',key:0,row:3,rows:1,n:1,total:1}];
+    const d=aln([0,1,2,3].map(row=>({s:0,e:100,row})),{groups:G,at:50,sh:{50:8}}),{p}=draw(d,v7,200),X=353.5;
+    expect(p.rects.filter(q=>q.a===0.08).map(q=>[q.fill,q.x,q.y,q.w,q.h])).toEqual([[c.base.T,X-120,47,240,24]]);
+    expect(p.rects.filter(q=>q.fill===c.accentSoft).map(q=>[q.x,q.y,q.w,q.h])).toEqual([[X-120,71,240,12]]);
+    expect(p.lines.filter(q=>q.stroke===c.line&&q.x1===X-120&&q.x2===X+120).map(q=>q.y1)).toEqual([71.5,83.5,95.5]);
+    expect(p.texts.filter(q=>/read/.test(q.s)).map(q=>q.s)).toEqual(['T: 2 reads','reference C: 1 of 5 reads','other: 1 read']);
+    // An insertion sits on the boundary before its column.
+    const i=draw(aln([{s:0,e:100,row:0}],{groups:[{kind:'alt',key:3,row:0,rows:1,n:1,total:1}],at:50,kind:'ins',sh:{50:16}}),v7,200).p;
+    expect(i.rects.filter(q=>q.a===0.08).map(q=>[q.fill,q.x])).toEqual([[c.insertion,230]]);expect(i.texts.map(q=>q.s)).toContain('+3 insertion: 1 read');
+    // A group column outside the view draws none of it.
+    expect(draw(d,win(60,100,280),200).p.rects.filter(q=>q.a===0.08)).toHaveLength(0);
+  });
+  it('hits run the coverage area, then the reads, then the shared columns',()=>{
+    const {r}=draw(aln(one,{sh:{10:8,30:16,50:32,51:32}}),v7,100);
+    expect(r.hits.map(x=>x.key)).toEqual(['c','0','@10:b','@30:i','@50:d','@51:d']);
+    expect(r.hits[0]).toEqual({x:0,y:0,w:700,h:44,key:'c'});expect(r.hits[2]).toEqual({x:69,y:0,w:9,h:100,key:'@10:b'});expect(r.hits[3]).toMatchObject({x:205.5,w:9});
+    // A hit is at least 9 px wide. Under 3 px per base a run of shared columns is one hit, at its column with the most reads.
+    const low=draw(aln(one,{sh:{50:32,51:32,52:32},delN:{50:3,51:5,52:4}}),v2,100).r.hits.filter(x=>x.key[0]==='@');
+    expect(low).toEqual([{x:98.5,y:0,w:9,h:100,key:'@51:d'}]);
+    expect(draw(aln(one,{sh:{10:8}}),v7,100,{mode:'density'}).r.hits.map(x=>x.key)).toEqual(['c']);
+  });
+  it('countsText gives the depth and the 6 counts of a column',()=>{
+    const d=aln(one,{counts:{10:[1,2,3,4]},insN:{10:5},delN:{10:6}});expect(countsText(d.cov,10)).toBe('depth 10, A 1, C 2, G 3, T 4, ins 5, del 6');
+  });
+});
+
+describe('reads: tokens',()=>{
+  const lum=(hex:string)=>{const h=hex.length===4?'#'+[...hex.slice(1)].map(x=>x+x).join(''):hex,k=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return k[0]*.2126+k[1]*.7152+k[2]*.0722;};
+  const ratio=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+  const css=readFileSync('src/browser/style.css','utf8');
+  it('every mark is at least 3:1 on --ak-read-fwd and --ak-read-rev in light, dark and auto',()=>{
+    const get=(name:string,from:number)=>new RegExp('--ak-'+name+':(#[0-9a-f]{3,6})').exec(css.slice(from))![1];
+    const dark=css.indexOf('data-theme=dark'),auto=css.indexOf('data-theme=auto');expect(dark).toBeGreaterThan(0);expect(auto).toBeGreaterThan(dark);
+    for(const from of [0,dark,auto])for(const body of ['read-fwd','read-rev'])for(const m of ['base-a','base-c','base-g','base-t','base-n','insertion','deletion','mismatch'])expect(ratio(get(m,from),get(body,from)),`${m} on ${body} from ${from}`).toBeGreaterThanOrEqual(3);
+    expect(get('read-fwd',dark)).not.toBe(get('read-fwd',0));expect(get('read-fwd',auto)).toBe(get('read-fwd',dark));
+    expect(c.read.fwd).toBe(get('read-fwd',0));expect(c.read.rev).toBe(get('read-rev',0));
+  });
+});
+
+const H='https://h.test/',VCF=['##fileformat=VCFv4.2','##contig=<ID=chr1,length=40000>','#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO','chr1\t3001\tsnv1\tC\tT\t.\tPASS\t.','chr1\t6000\tins1\tA\tAGGG\t.\tPASS\t.','chr1\t9000\tdel1\tACGTACGTACGTACG\tA\t.\tPASS\t.',''].join('\n');
+let files:Record<string,string|Uint8Array>={},W=870,made:{b:GenomeBrowser;el:HTMLElement}[]=[];
+const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+const reset=()=>history.replaceState(null,'',location.pathname+location.search);
+beforeEach(()=>{
+  files={'ref.fa':'ref.fa','ref.fa.fai':'ref.fa.fai','rd.bam':'reads/reads.bam','rd.bam.bai':'reads/reads.bam.bai','chrom.sizes':'chrom.sizes','v.vcf':te.encode(VCF)};W=870;reset();
+  vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+    const f=files[String(url).replace(H,'').replace(/\?.*$/,'')];if(f===undefined)return new Response('',{status:404});
+    const b=typeof f==='string'?raw(f):f,m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
+    const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
+    return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
+  });
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>ctx() as never);
+  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>W);
+});
+afterEach(()=>{for(const m of made){m.b.destroy();m.el.remove();}made=[];vi.unstubAllGlobals();vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);vi.restoreAllMocks();document.body.replaceChildren();reset();});
+const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();const v=await f();if(!v)throw new Error('not yet');},{timeout:4000,interval:5});
+const ptr=(el:Element,type:string,o:{x?:number;y?:number}={})=>{
+  const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:o.x??0,clientY:o.y??0,button:0});
+  Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'mouse'},isPrimary:{value:true}});el.dispatchEvent(e);return e;
+};
+const key=(el:Element,k:string)=>{const e=new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true});el.dispatchEvent(e);return e;};
+const SEQ={assembly:{sequence:H+'ref.fa'}},rdt:TrackConfig={url:H+'rd.bam',name:'Reads'},SNV='chr1:2,901-3,100',INS='chr1:5,901-6,100',DEL='chr1:8,901-9,100';
+const P=planted,T_SNV=`T ${P.snv.carriers} reads, reference ${P.snv.readsOver-P.snv.carriers} reads`;
+const T_INS=`+3 insertion ${P.insertions.len3.count} reads, +2 insertion ${P.insertions.len2.count} reads, reference ${P.insertions.readsOver-P.insertions.len3.count-P.insertions.len2.count} reads`;
+async function mk(config:BrowserConfig={}){
+  const el=document.createElement('div');document.body.append(el);
+  const b=await createBrowser(el,{worker:false,...SEQ,...config});made.push({b,el});
+  const root=el.querySelector<HTMLElement>('.ak-browser')!,$=<T extends HTMLElement=HTMLElement>(s:string)=>root.querySelector<T>(s),$$=(s:string)=>[...root.querySelectorAll<HTMLElement>(s)];
+  const track=(name='Reads')=>$$('.ak-track').find(x=>x.getAttribute('aria-label')!.startsWith(name+' track'))!;
+  const sub=(name='Reads')=>track(name).querySelector('[data-sub]')!.textContent!,body=(name='Reads')=>track(name).querySelector('.ak-body')!;
+  const states:BrowserState[]=[];b.on('state',s=>states.push(s));
+  /** The state of the track named `name`. */
+  const st=(name='Reads')=>{const i=$$('.ak-track').indexOf(track(name));return b.getState().tracks[i] as Record<string,unknown>;};
+  const live=()=>$('div.ak-sr[aria-live=polite]')!.textContent!;
+  /** Waits for the fetch of the view to settle. */
+  const settle=async(name='Reads')=>{await frame();await until(()=>!/Loading/.test(sub(name)));await frame();};
+  const click=(x:number,y:number,name='Reads')=>{ptr(body(name),'pointerdown',{x,y});ptr(body(name),'pointerup',{x,y});};
+  const open=async(name='Reads')=>{track(name).querySelector<HTMLElement>('.ak-more')!.click();await frame();return $<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
+  const go=async(l:string)=>{b.setLocus(l);await settle();};
+  await settle(track()?'Reads':'Sequence');
+  return {b,el,root,$,$$,track,sub,body,states,st,live,settle,click,open,go};
+}
+const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
+
+describe('reads: clicks',()=>{
+  it('a click on a shared change groups there and says the counts; the same click clears it',async()=>{
+    const m=await mk({tracks:[rdt],locus:SNV}),n=m.states.length;
+    // Column 3,000 (0-based) spans x 435 to 439.35 at 4.35 px per base; y 20 is in the coverage bar.
+    m.click(437,20);expect(m.st().group).toBe(3001);expect('groupKind' in m.st()).toBe(false);expect(m.states.length).toBe(n+1);expect(m.states[n].tracks.some(t=>t.group===3001)).toBe(true);
+    await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toBe(`Grouped at chr1:3,001: ${T_SNV}`);
+    await m.settle();m.click(437,20);expect('group' in m.st()).toBe(false);expect(m.states.length).toBe(n+2);
+    // A click on the band, in the read area, groups too.
+    await m.settle();m.click(437,150);expect(m.st().group).toBe(3001);
+  });
+  it('a click on another shared change moves the grouping, with its kind',async()=>{
+    const m=await mk({tracks:[{...rdt,group:3001}],locus:SNV});await m.go(INS);expect(m.st().group).toBe(3001);
+    m.click(435,150);expect(m.st()).toMatchObject({group:6001,groupKind:'ins'});
+    await until(()=>m.live().startsWith('Grouped at chr1:6'));expect(m.live()).toBe(`Grouped at chr1:6,001: ${T_INS}`);
+    await m.go(DEL);m.click((9005-8900)*4.35+2,20);expect(m.st()).toMatchObject({group:9006,groupKind:'del'});
+    await until(()=>m.live().startsWith('Grouped at chr1:9'));expect(m.live()).toBe(`Grouped at chr1:9,006: 14 bp deletion ${P.deletion.carriers} reads, reference ${want('depth-del.txt')[9005-8950]} reads`);
+  });
+  it('Esc clears the grouping when no panel is open and no item is current; Clear in the menu clears it',async()=>{
+    const m=await mk({tracks:[{...rdt,group:3001}],locus:SNV}),t=m.track();
+    t.focus();key(t,']');key(t,'Enter');await frame();expect(m.$('.ak-detail')).not.toBeNull();
+    key(m.root,'Escape');expect(m.$('.ak-detail')).toBeNull();expect(m.st().group).toBe(3001);
+    key(m.root,'Escape');expect(m.st().group).toBe(3001);
+    key(m.root,'Escape');expect('group' in m.st()).toBe(false);
+    m.click(437,20);expect(m.st().group).toBe(3001);const menu=await m.open();expect(menu.textContent).toContain('Grouped at chr1:3,001');
+    [...menu.querySelectorAll('button')].find(x=>x.textContent==='Clear')!.click();expect('group' in m.st()).toBe(false);expect(menu.textContent).not.toContain('Grouped at');
+  });
+  it('a move to another contig ends the grouping with one state event; setState keeps the group it carries',async()=>{
+    const m=await mk({tracks:[{...rdt,group:6001,groupKind:'ins'}],locus:INS});await sleep(200);const n=m.states.length;
+    m.b.setLocus('chr2:2,900-3,100');expect('group' in m.st()).toBe(false);expect('groupKind' in m.st()).toBe(false);
+    await sleep(250);expect(m.states.length).toBe(n+1);expect(m.states[n].locus).toBe('chr2:2,900-3,100');expect(JSON.stringify(m.states[n])).not.toContain('group');
+    const s=m.b.getState();m.b.setState({...s,locus:SNV,tracks:s.tracks.map(t=>t.id===m.track().dataset.id?{...t,group:3001}:t)});
+    expect(m.st().group).toBe(3001);expect(m.b.getLocus()).toEqual({contig:'chr1',start:2901,end:3100});expect(m.states.length).toBe(n+2);
+    await m.settle();await until(()=>m.live().startsWith('Grouped at')===false);
+  });
+});
+
+describe('reads: g',()=>{
+  it('groups at the shared change nearest the center line, and clears on the next press',async()=>{
+    const m=await mk({tracks:[rdt],locus:INS}),t=m.track();t.focus();
+    const e=key(t,'g');expect(e.defaultPrevented).toBe(true);expect(m.st()).toMatchObject({group:6001,groupKind:'ins'});
+    await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toBe(`Grouped at chr1:6,001: ${T_INS}`);
+    key(t,'g');expect('group' in m.st()).toBe(false);expect('groupKind' in m.st()).toBe(false);expect(m.live()).toBe('Grouping cleared');
+    await m.go(SNV);key(t,'g');expect(m.st().group).toBe(3001);expect('groupKind' in m.st()).toBe(false);
+  });
+  it('says so when the view holds no shared change, and types a g in the locus field',async()=>{
+    const m=await mk({tracks:[rdt],locus:P.noShared.locus}),t=m.track();t.focus();
+    key(t,'g');expect('group' in m.st()).toBe(false);expect(m.live()).toBe('No shared change in view');
+    const input=m.$<HTMLInputElement>('input')!;input.focus();expect(key(input,'g').defaultPrevented).toBe(false);expect('group' in m.st()).toBe(false);
+    // The key acts on a focused alignment track only.
+    expect(key(m.track('Sequence'),'g').defaultPrevented).toBe(false);
+  });
+});
+
+describe('reads: the grouping holds while panning',()=>{
+  it('the fetch job carries group only while the position is in view',async()=>{
+    const fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),m=await mk({tracks:[{...rdt,group:3001}],locus:SNV}),id=m.track().dataset.id;
+    const jobs=()=>fetch.mock.calls.map((x,i)=>({j:x[0],i})).filter(x=>x.j.track===id),data=async(k:number)=>await fetch.mock.results[jobs()[k].i].value as AlignmentData;
+    expect(jobs()).toHaveLength(1);expect(jobs()[0].j.options.group).toBe(3001);expect([jobs()[0].j.start,jobs()[0].j.end]).toEqual([2700,3300]);
+    expect((await data(0)).layout.groups!.map(g=>g.kind)).toEqual(['alt','ref']);expect((await data(0)).layout.groupAt).toBe(3000);
+    // Inside the held window, with chr1:3,001 out of view: one fetch, laid out without groups.
+    await m.go('chr1:3,051-3,250');expect(jobs()).toHaveLength(2);expect('group' in jobs()[1].j.options).toBe(false);expect('groupKind' in jobs()[1].j.options).toBe(false);
+    expect((await data(1)).layout.groups).toBeUndefined();expect(m.st().group).toBe(3001);
+    await m.go('chr1:3,061-3,260');expect(jobs()).toHaveLength(2);
+    // Back in view: one fetch, grouped again.
+    await m.go(SNV);expect(jobs()).toHaveLength(3);expect(jobs()[2].j.options.group).toBe(3001);expect((await data(2)).layout.groups).toHaveLength(2);expect(m.st().group).toBe(3001);
+    await m.go('chr1:2,911-3,110');expect(jobs()).toHaveLength(3);
+  });
+});
+
+describe('reads: readout and panels',()=>{
+  it('the pointer readout over the coverage gives the counts, and over the reads the position only',async()=>{
+    const m=await mk({tracks:[rdt],locus:SNV}),tip=()=>m.$('.ak-tip')!;
+    ptr(m.body(),'pointermove',{x:437,y:20});expect(tip().querySelector('b')!.textContent).toBe('3,001');
+    expect(tip().querySelector('span')!.textContent).toBe(`depth ${P.snv.readsOver}, A 0, C ${P.snv.readsOver-P.snv.carriers}, G 0, T ${P.snv.carriers}, ins 0, del 0`);
+    ptr(m.body(),'pointermove',{x:437,y:100});expect(tip().querySelector('b')!.textContent).toBe('3,001');expect(tip().querySelector('span')!.textContent).toBe('');
+    ptr(m.body('Sequence'),'pointermove',{x:437,y:10});expect(tip().querySelector('span')!.textContent).toBe('');
+  });
+  it('the variant panel groups the reads at an SNV, an insertion and a deletion',async()=>{
+    const m=await mk({tracks:[rdt,{url:H+'v.vcf',name:'Calls'}],locus:SNV}),t=m.track('Calls'),btn=()=>[...m.root.querySelectorAll<HTMLElement>('.ak-detail button')].find(x=>x.textContent==='Group reads here');
+    for(const [l,want] of [[SNV,{group:3001}],[INS,{group:6001,groupKind:'ins'}],[DEL,{group:9001,groupKind:'del'}]] as const){
+      await m.go(l);await m.settle('Calls');t.focus();key(t,'Enter');await until(btn);btn()!.click();
+      expect(m.st()).toMatchObject(want);expect('groupKind' in m.st()).toBe('groupKind' in want);
+    }
+  });
+  it('the variant panel has no group button where no alignment track holds the position',async()=>{
+    const m=await mk({tracks:[{...rdt,visible:false},{url:H+'v.vcf',name:'Calls'}],locus:SNV}),t=m.track('Calls');await m.settle('Calls');
+    t.focus();key(t,'Enter');await until(()=>/QUAL/.test(m.$('.ak-detail')!.textContent!));expect(m.$('.ak-detail')!.textContent).not.toContain('Group reads here');
+  });
+  it('a click on the coverage of a column that is not shared opens the coverage panel without a detail call',async()=>{
+    const detail=vi.spyOn(BrowserWorker.prototype,'detail'),m=await mk({tracks:[rdt],locus:'chr1:1,901-2,100'}),n=m.states.length;
+    m.click(437,20);const d=m.$('.ak-detail')!;expect(d).not.toBeNull();expect(d.getAttribute('aria-label')).toBe('Coverage detail');
+    expect(d.querySelector('[role=heading]')!.textContent).toBe('Coverage chr1:2,001');expect([...d.querySelectorAll('dt')].map(x=>x.textContent)).toEqual(['Depth','A','C','G','T','Insertions','Deletions']);
+    expect([...d.querySelectorAll('dd')].map(x=>+x.textContent!).slice(1,5).reduce((a,x)=>a+x,0)).toBe(+d.querySelector('dd')!.textContent!);
+    expect(detail).not.toHaveBeenCalled();expect('group' in m.st()).toBe(false);expect(m.states.length).toBe(n);
+  });
+});
+
+describe('reads: legend and menu',()=>{
+  const keys=(m:{$$:(s:string)=>HTMLElement[]})=>m.$$('.ak-legend [data-key]').map(x=>x.dataset.key).filter(k=>k!=='seq');
+  it('the legend lists the quiet bodies and the shared and single-read marks; strand puts its bodies first; coverage only gives shared',async()=>{
+    expect(keys(await mk({tracks:[rdt],locus:SNV}))).toEqual(['quiet-fwd','quiet-rev','shared','single','insertion','deletion','softclip']);
+    expect(keys(await mk({tracks:[{...rdt,colorBy:'strand'}],locus:SNV}))).toEqual(['fwd','rev','shared','single','insertion','deletion','softclip']);
+    const d=await mk({tracks:[{...rdt,mode:'density'}],locus:SNV});expect(keys(d)).toEqual(['shared']);
+    expect(d.$('.ak-legend')!.textContent).toContain('shared change');expect(d.$('.ak-legend')!.textContent).not.toContain('Load a sequence');
+  });
+  it('Color by and Group by are radio lists; Group by acts as g and shows the position with Clear',async()=>{
+    const m=await mk({tracks:[rdt],locus:SNV});let menu=await m.open();
+    const radios=(g:string)=>[...menu.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)],on=(g:string)=>radios(g).filter(x=>x.getAttribute('aria-checked')==='true').map(x=>x.textContent),pick=(g:string,t:string)=>radios(g).find(x=>x.textContent===t)!.click();
+    expect(radios('Color by').map(x=>x.textContent)).toEqual(['None','Strand','MAPQ']);expect(on('Color by')).toEqual(['None']);expect(radios('Color by').every(x=>x.classList.contains('ak-item')&&x.querySelector('.ak-check'))).toBe(true);
+    pick('Color by','Strand');expect(m.st().colorBy).toBe('strand');expect(on('Color by')).toEqual(['Strand']);pick('Color by','None');expect('colorBy' in m.st()).toBe(false);
+    // Up and Down move, select and wrap; one radio is a Tab stop.
+    const cb=radios('Color by');cb[0].focus();key(cb[0],'ArrowUp');expect(document.activeElement).toBe(cb[2]);expect(m.st().colorBy).toBe('mapq');key(cb[2],'ArrowDown');expect(document.activeElement).toBe(cb[0]);expect('colorBy' in m.st()).toBe(false);
+    expect(cb.map(x=>x.tabIndex)).toEqual([0,-1,-1]);
+    expect(radios('Group by').map(x=>x.textContent)).toEqual(['None','Allele at a position']);expect(on('Group by')).toEqual(['None']);expect(menu.textContent).not.toContain('Grouped at');
+    pick('Group by','Allele at a position');expect(m.st().group).toBe(3001);expect(on('Group by')).toEqual(['Allele at a position']);expect(menu.textContent).toContain('Grouped at chr1:3,001');
+    // Sort at center and the grouping are one at a time.
+    const sort=(t:string)=>[...menu.querySelectorAll<HTMLElement>('[role=radiogroup][aria-label="Sort at center"] [role=radio]')].find(x=>x.textContent===t)!;
+    sort('Base').click();expect(m.st().sortBy).toBe('base');expect('group' in m.st()).toBe(false);expect(on('Group by')).toEqual(['None']);expect(menu.textContent).not.toContain('Grouped at');
+    pick('Group by','Allele at a position');expect(m.st().group).toBe(3001);expect('sortBy' in m.st()).toBe(false);expect(sort('None').getAttribute('aria-checked')).toBe('true');
+    pick('Group by','None');expect('group' in m.st()).toBe(false);
+    m.click(437,20);menu=await m.open();menu=menu??await m.open();expect(on('Group by')).toEqual(['Allele at a position']);
+    [...menu.querySelectorAll('button')].find(x=>x.textContent==='Clear')!.click();expect('group' in m.st()).toBe(false);expect(on('Group by')).toEqual(['None']);
+    // With no shared change in view the radio goes back to None.
+    await m.go(P.noShared.locus);pick('Group by','Allele at a position');expect('group' in m.st()).toBe(false);expect(on('Group by')).toEqual(['None']);expect(m.live()).toBe('No shared change in view');
+  });
+});
+
+describe('reads: state and config',()=>{
+  it('group, groupKind and colorBy round-trip through getState, the hash and setState',async()=>{
+    const m=await mk({tracks:[{...rdt,group:6001,groupKind:'ins',colorBy:'mapq'}],locus:INS}),s=m.b.getState();
+    expect(m.st()).toMatchObject({group:6001,groupKind:'ins',colorBy:'mapq'});expect(readHash(writeHash(s,''))).toEqual(s);
+    const bare={...s,tracks:s.tracks.map(({group:_g,groupKind:_k,colorBy:_c,...t})=>t)};m.b.setState(bare as BrowserState);expect(m.b.getState()).toEqual(bare);
+    m.b.setState(s);expect(m.b.getState()).toEqual(s);
+  });
+  it('cleanState drops a group that is not a whole number of 1 or more and an unknown groupKind',()=>{
+    const t=(o:Record<string,unknown>)=>cleanState({v:1,locus:'chr1',tracks:[{id:'a',visible:true,height:100,...o}]})!.tracks[0];
+    for(const g of [0,1.5,'3001',-3,NaN])expect('group' in t({group:g}),String(g)).toBe(false);
+    expect(t({group:3001,groupKind:'snv'})).toEqual({id:'a',visible:true,height:100,group:3001});expect(t({group:3001,groupKind:'del'})).toMatchObject({group:3001,groupKind:'del'});
+    expect('groupKind' in t({groupKind:'ins'})).toBe(false);expect('colorBy' in t({colorBy:'x'})).toBe(false);expect(t({colorBy:'strand'}).colorBy).toBe('strand');
+  });
+  it('checkConfig reports a bad group, groupKind and colorBy, and the track does not apply them',async()=>{
+    const e=checkConfig({tracks:[{url:'a.bam',group:-1,colorBy:'x' as never,groupKind:'snv' as never},{url:'b.bam',group:3001,groupKind:'del',colorBy:'mapq'}]});
+    expect(e.map(x=>x.message)).toEqual(['tracks[0].group: -1 is not a whole number of 1 or more','tracks[0].groupKind: "snv" is not \'ins\' or \'del\'','tracks[0].colorBy: "x" is not \'strand\' or \'mapq\'']);
+    expect(e.every(x=>x.code==='format'&&x.trackId==='config')).toBe(true);expect(e[0].fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', group: 3001 }]");
+    const m=await mk({tracks:[{...rdt,group:1.5,colorBy:'x' as never}],locus:SNV});expect('group' in m.st()).toBe(false);expect('colorBy' in m.st()).toBe(false);
+    const k=await mk({tracks:[{...rdt,group:3001,sortBy:'base'}],locus:SNV});expect(k.st().group).toBe(3001);expect('sortBy' in k.st()).toBe(false);
+  });
+});
+
+describe('reads: without reference bases (Review Focus 10)',()=>{
+  const file=(n:string,as=n)=>new File([raw(n)],as),sig=()=>new AbortController().signal;
+  const job=(track:string,start:number,end:number,options:TrackConfig={}):FetchJob=>({track,contig:'chr1',start,end,bpPerPx:1,options});
+  const bits=(d:AlignmentData,from:number,to:number)=>[...d.cov.shared.subarray(from-d.start,to-d.start)];
+  const check=(i:AlignmentData,d:AlignmentData)=>{
+    expect(i.noRef).toBe(true);expect(d.noRef).toBe(true);expect(i.cov.shared.some(x=>x&15)).toBe(false);expect(d.cov.shared.some(x=>x&15)).toBe(false);
+    expect(i.cov.shared[6000-i.start]).toBe(16);expect(bits(d,9000,9014)).toEqual(new Array(14).fill(32));expect(i.layout.groups!.map(g=>groupLabel(g,'ins'))).toEqual(['+3 insertion: 9 reads','+2 insertion: 3 reads','reference: 19 reads']);
+  };
+  it('a host with no reference track sets no base bits and keeps shared insertions and deletions',async()=>{
+    const h=new TrackHost(),t=resolveTrack({file:file('reads/reads.bam','reads.bam'),index:file('reads/reads.bam.bai','reads.bam.bai')});await h.open(t,{});
+    check(await h.fetch(job(t.id,5900,6100,{group:6001,groupKind:'ins'}),sig()) as AlignmentData,await h.fetch(job(t.id,8950,9064),sig()) as AlignmentData);
+  });
+  it('a reference that holds only chr2 does the same for chr1, and a full one sets the base bit',async()=>{
+    const h=new TrackHost(),t=resolveTrack({file:file('reads/reads.bam','reads.bam'),index:file('reads/reads.bam.bai','reads.bam.bai')});await h.open(t,{});
+    const two=fa.slice(fa.indexOf('>chr2')),f2=resolveTrack({file:new File([two],'two.fa'),index:new File(['chr2\t12000\t6\t60\t61\n'],'two.fa.fai')});await h.open(f2,{});h.assembly({ref:f2.id});
+    check(await h.fetch(job(t.id,5900,6100,{group:6001,groupKind:'ins'}),sig()) as AlignmentData,await h.fetch(job(t.id,8950,9064),sig()) as AlignmentData);
+    const on2=await h.fetch({...job(t.id,100,200),contig:'chr2'},sig()) as AlignmentData;expect(on2.noRef).toBeUndefined();
+    const f=resolveTrack({file:file('ref.fa'),index:file('ref.fa.fai')});await h.open(f,{});h.assembly({ref:f.id});
+    const s=await h.fetch(job(t.id,2950,3050),sig()) as AlignmentData;expect(s.noRef).toBeUndefined();expect(s.cov.shared[3000-2950]).toBe(8);
+    // A contig the file lacks is not a missing reference.
+    expect((await h.fetch({...job(t.id,0,100),contig:'chrZ'},sig()) as AlignmentData).noRef).toBeUndefined();
+  });
+  it('with no assembly sequence the legend asks for one and g groups at the shared insertion',async()=>{
+    const fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),m=await mk({assembly:{chromSizes:H+'chrom.sizes'},tracks:[rdt],locus:INS}),d=await fetch.mock.results[0].value as AlignmentData;
+    expect(d.noRef).toBe(true);expect(d.cov.shared.some(x=>x&15)).toBe(false);expect(d.cov.shared[6000-d.start]).toBe(16);
+    expect(m.$('.ak-legend')!.textContent).toContain('Load a sequence to mark shared base changes');
+    const t=m.track();t.focus();key(t,'g');expect(m.st()).toMatchObject({group:6001,groupKind:'ins'});
+    await until(()=>m.live().startsWith('Grouped at'));expect(m.live()).toBe(`Grouped at chr1:6,001: ${T_INS}`);
+    // With a sequence the note is absent.
+    expect((await mk({tracks:[rdt],locus:INS})).$('.ak-legend')!.textContent).not.toContain('Load a sequence');
+  });
+});

@@ -118,7 +118,7 @@ it('results list their typed array buffers for transfer',async()=>{
   const h=new TrackHost(),t=local('reads.bam','reads.bam.bai');await h.open(t,{});
   const d=await h.fetch(job(t.id,'chr1',5000,6000),sig()) as AlignmentData,list=transferList(d);
   expect(d.batch.n).toBe(133);
-  for(const a of [d.batch.start,d.batch.seq,d.batch.cigar,d.batch.tags,d.cov.depth,d.cov.counts,d.cov.allele,d.layout.idx,d.layout.row,d.layout.mm.read,d.layout.ins.pos,d.layout.del.len,d.layout.clip.read])expect(list).toContain(a.buffer);
+  for(const a of [d.batch.start,d.batch.seq,d.batch.cigar,d.batch.tags,d.cov.depth,d.cov.counts,d.cov.ins,d.cov.del,d.cov.shared,d.cov.insAt,d.cov.insLen,d.layout.idx,d.layout.row,d.layout.mm.read,d.layout.ins.pos,d.layout.del.len,d.layout.clip.read])expect(list).toContain(a.buffer);
   expect(new Set(list).size).toBe(list.length);
   const c=structuredClone(d,{transfer:list});
   expect(c.batch.n).toBe(133);expect(c.cov.depth.length).toBe(1000);expect(d.batch.start.byteLength).toBe(0);
@@ -180,7 +180,7 @@ it('keeps a feature on its row while panning and clears rows on a new contig',as
 });
 it('lays out reads against the assembly reference track, through its alias rows',async()=>{
   const h=new TrackHost(),bam=local('reads.bam','reads.bam.bai'),mm=async(c='chr1',s=5000,e=6000)=>((await h.fetch(job(bam.id,c,s,e),sig())) as AlignmentData).layout.mm.read.length;await h.open(bam,{});
-  const no=await h.fetch(job(bam.id,'chr1',5000,6000),sig()) as AlignmentData;expect(no.layout.mm.read).toHaveLength(0);expect(no.cov.allele.some(x=>x>0)).toBe(false);
+  const no=await h.fetch(job(bam.id,'chr1',5000,6000),sig()) as AlignmentData;expect(no.layout.mm.read).toHaveLength(0);expect(no.cov.shared.some(x=>x&15)).toBe(false);expect(no.noRef).toBe(true);
   // An open FASTA gives no reference until the assembly names it.
   const fa=local('ref.fa','ref.fa.fai');await h.open(fa,{});expect(await mm()).toBe(0);
   h.assembly({ref:fa.id});

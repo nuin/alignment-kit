@@ -1,11 +1,13 @@
 import type {BedRecord} from '../formats/bed';
 import type {Feature} from '../formats/gff';
 import type {VcfRecord} from '../formats/vcf';
+import type {Coverage} from './data/types';
 import {copier,h,icon,num} from './dom';
+import {sm} from './track-view';
 type Res=Record<string,unknown>;
 type Fe=Feature|BedRecord;
 /** What the panel needs of the item and the page around it. `contig` is the assembly's name for the item's contig; `file` the name of the track's file. */
-export interface DetailFor{name:string;what:'feature'|'variant'|'read';kind:string;contig:string;file:string;start:number;end:number;canonical(name:string):string|undefined}
+export interface DetailFor{name:string;what:'feature'|'variant'|'read'|'coverage';kind:string;contig:string;file:string;start:number;end:number;canonical(name:string):string|undefined}
 export interface DetailHooks{
   close():void;
   /** Zoom to the extent of the item. */
@@ -14,6 +16,10 @@ export interface DetailHooks{
   jump(contig:string,pos:number):void;
   /** Draw the whole feature into a canvas of the glyph row. */
   glyph(canvas:HTMLCanvasElement,f:Fe):void;
+  /** True when a shown alignment track holds reads over the 1-based position `pos` of the item's contig. */
+  holds(pos:number):boolean;
+  /** Group the reads of those tracks by allele at `pos`: by base, or by the insertion before it or the deletion over it. */
+  group(pos:number,kind?:'ins'|'del'):void;
 }
 const mono=(t:string)=>h('code','',undefined,t);
 const dl=(rows:[string|Node,string|Node][])=>h('dl','ak-dl',undefined,...rows.flatMap(([k,v])=>[h('dt','',undefined,k),h('dd','',undefined,v)]));
@@ -51,7 +57,12 @@ export class DetailPanel{
   private begin(f:DetailFor):void{
     this.title.textContent=f.name;this.subtitle.textContent='';this.glyph.replaceChildren();this.status.textContent='';
     this.locus=`${f.contig}:${num(f.start+1)}-${num(f.end)}`;this.body.setAttribute('aria-label',`Fields of ${f.name}`);
-    this.zoom.replaceChildren(icon('target',14),`Zoom to ${f.what}`);this.el.setAttribute('aria-label',`${f.what[0].toUpperCase()+f.what.slice(1)} detail`);
+    this.zoom.replaceChildren(icon('target',14),`Zoom to ${f.what==='coverage'?'position':f.what}`);this.el.setAttribute('aria-label',`${f.what[0].toUpperCase()+f.what.slice(1)} detail`);
+  }
+  /** The counts of column `j` of an alignment track's coverage, from the data in hand. */
+  coverage(f:DetailFor,c:Coverage,j:number):void{
+    this.begin(f);this.subtitle.textContent=f.kind;
+    this.body.replaceChildren(dl([['Depth',c.depth[j]],...['A','C','G','T'].map((b,i)=>[b,c.counts[4*j+i]] as [string,number]),['Insertions',c.ins[j]],['Deletions',c.del[j]]].map(([k,n])=>[k as string,num(n as number)])));
   }
   /** Shows what the worker read back: `{kind:'feature'|'variant'|'alignment',...}`. */
   fill(f:DetailFor,r:Res):void{
@@ -81,6 +92,9 @@ export class DetailPanel{
     const rows:[string,string|Node][]=[['Location',where(f.contig,r.start+1,r.end)],['ID',r.id||'.'],['QUAL',r.qual===null?'.':String(r.qual)],['FILTER',r.filter||'.']];
     if(r.mate)rows.push(['Mate',this.link(f,r.mate.contig,r.mate.pos)]);
     const out:Node[]=[dl(rows)],keys=Object.keys(r.info);
+    // POS is the changed base of an SNV and the base before an insertion or a deletion.
+    const at=r.cls==='snv'?r.pos:r.pos+1,kind=r.cls==='ins'||r.cls==='del'?r.cls:undefined;
+    if((kind||r.cls==='snv')&&this.hk.holds(at))out.push(h('div','',undefined,sm('Group reads here',()=>this.hk.group(at,kind))));
     if(keys.length)out.push(section(`INFO, as given in ${f.file}`,table(['Key','Value','Description'],keys.map(k=>[mono(k),r.info[k]===true?'true':String(r.info[k]),info?.[k]??'']))));
     if(r.samples)out.push(section('Samples, as given',h('p','gb:font-mono gb:text-xs gb:whitespace-pre gb:overflow-x-auto',{tabindex:0,role:'group','aria-label':'Samples'},r.samples.replace(/\t/g,'  '))));
     this.body.replaceChildren(...out);

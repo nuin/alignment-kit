@@ -7,7 +7,7 @@ import type {BrowserState,Highlight} from './types';
 /** The shortcuts of UI spec section 7 as the sheet lists them: group, then rows of a label and its keys. A key of 6 or more lower-case letters is a gesture and shows as text. */
 const KEYS:[string,string[][]][]=[
   ['Move',[['Pan','←','→'],['Zoom in, zoom out','+','-'],['Type a locus or a feature name','/'],['Zoom to a region','drag on the ruler'],['Zoom in 2x at a point','double-click'],['Highlight the selected item, or the view','h'],['Highlight a region','Shift','drag on the ruler']]],
-  ['Tracks',[['Next control or track','Tab'],['Move the focused track up or down','Alt','↑','↓'],['Previous or next item in the focused track','[',']'],['Open the detail of that item','Enter']]],
+  ['Tracks',[['Next control or track','Tab'],['Move the focused track up or down','Alt','↑','↓'],['Previous or next item in the focused track','[',']'],['Open the detail of that item','Enter'],['Group reads at the nearest shared change','g']]],
   ['Panels',[['Close a menu, a panel or this sheet','Esc'],['Show this sheet','?']]]
 ];
 /** The head of a dialog: its title and a close button. */
@@ -79,7 +79,7 @@ export function sharePanel(hk:ShareHooks):{el:HTMLElement;dispose():void}{
     const c=cp=copier(status,on=>{label.textContent=on?'Copied':'Copy link';status.textContent=on?'The link is on the clipboard.':'';ic.replaceChildren(icon(on?'check':'copy',14));},()=>{link.focus();link.select();});
     copy.addEventListener('click',()=>c.copy(link.value));
     kids.push(h('div','gb:flex gb:gap-1.5',undefined,h('label','ak-field gb:flex-1',undefined,link),copy),status,
-      h('div','gb:grid gb:grid-cols-2 gb:gap-3',undefined,list('In the link',true,['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights']),list('Never in the link',false,['Track URLs','File names','Sample names'])),
+      h('div','gb:grid gb:grid-cols-2 gb:gap-3',undefined,list('In the link',true,['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights']),list('Never in the link',false,['Track URLs','File names','Sample columns of VCF files'])),
       h('div','',undefined,h('p','gb:text-muted gb:pb-1',undefined,'The part after ',h('code','',undefined,'#gb='),', decoded'),
         h('pre','gb:bg-panel gb:bd gb:rounded-sm gb:px-2 gb:py-1.5 gb:overflow-x-auto gb:whitespace-pre',{tabindex:0,role:'group','aria-label':'Decoded link'},stateText(hk.state))),
       h('p','gb:text-xs gb:text-muted',undefined,'The link opens this view on a page whose config has the same track IDs.'));

@@ -1,8 +1,8 @@
-import {h,icon,kbd} from './dom';
-import {HEIGHT_MAX,HEIGHT_MIN,type TrackView} from './track-view';
+import {h,icon,kbd,num} from './dom';
+import {HEIGHT_MAX,HEIGHT_MIN,sm as small,type TrackView} from './track-view';
 import type {TrackConfig} from './types';
-/** What the menu does to its track. `set` writes options; a key whose value is undefined is deleted. */
-export interface MenuHooks{set(patch:Partial<TrackConfig>):void;height(n:number):void;move(d:-1|1):void;remove():void}
+/** What the menu does to its track. `set` writes options; a key whose value is undefined is deleted. `group` acts as the `g` key on the track and `ungroup` ends its allele grouping. */
+export interface MenuHooks{set(patch:Partial<TrackConfig>):void;height(n:number):void;move(d:-1|1):void;remove():void;group():void;ungroup():void}
 const sm={type:'button','data-variant':'outline','data-size':'sm'};
 /** A row of the menu: a muted label and its control. */
 const mrow=(label:string|HTMLElement,control:HTMLElement):HTMLElement=>h('div','gb:flex gb:items-center gb:justify-between gb:gap-2 gb:px-2 gb:py-1',undefined,typeof label==='string'?h('span','gb:text-muted gb:whitespace-nowrap',undefined,label):label,control);
@@ -16,6 +16,16 @@ export function seg(label:string,opts:[string,string][],on:string,pick:(v:string
     b.addEventListener('keydown',e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(!d)return;e.preventDefault();const n=(i+d+bs.length)%bs.length;bs[n].focus();set(n);});
   });
   return g;
+}
+/** A radio list for more options than a segmented row holds: a muted label over a vertical radiogroup of rows with the check mark. One is a Tab stop; Up and Down move focus and select, and wrap. */
+function radios(label:string,opts:[string,string][],on:string,pick:(v:string)=>void):HTMLElement{
+  const bs=opts.map(([v,t])=>h('button','ak-item',{type:'button',role:'radio','aria-checked':String(v===on),tabindex:v===on?0:-1,'data-value':v},h('span','ak-check',undefined,icon('check',12)),h('span','gb:flex-1',undefined,t)));
+  const set=(i:number)=>{bs.forEach((b,k)=>{b.setAttribute('aria-checked',String(k===i));b.tabIndex=k===i?0:-1;});pick(opts[i][0]);};
+  bs.forEach((b,i)=>{
+    b.addEventListener('click',()=>set(i));
+    b.addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;if(!d)return;e.preventDefault();const n=(i+d+bs.length)%bs.length;bs[n].focus();set(n);});
+  });
+  return h('div','',undefined,h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,label),h('div','',{role:'radiogroup','aria-label':label},...bs));
 }
 /** A checkbox row: a button with `role=checkbox` whose box carries no ARIA of its own. */
 function check(label:string,on:boolean,pick:(v:boolean)=>void):HTMLElement{
@@ -39,20 +49,29 @@ function top(tv:TrackView):number{
 }
 /**
  * The menu of a track (UI spec section 4): a `dialog` that is not modal, with segmented controls, checkbox buttons, fields and plain buttons. `file` is the name of the track's file.
- * Every change goes to `hk`, and the controls show the state they set.
+ * Every change goes to `hk`, and the controls show the state they set. `contig` is the contig in view, which the line of an allele grouping names.
  */
-export function trackMenu(tv:TrackView,file:string,hk:MenuHooks):HTMLElement{
+export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLElement{
   const o=tv.options,type=tv.type,kids:HTMLElement[]=[];
   kids.push(h('div','gb:flex gb:items-baseline gb:gap-2 gb:px-2 gb:pt-1.5 gb:pb-1.5',undefined,h('div','gb:semibold gb:text-md',{role:'heading','aria-level':2},tv.name),h('span','gb:text-xs gb:text-muted gb:truncate',undefined,tv.info?.index?`${file}, ${tv.info.index}`:file)));
   // Height: minus, field, plus.
   const [hf,hbox]=field('Height in px',String(tv.height),'68px',n=>{if(n!==undefined)hk.height(n);},()=>String(tv.height),'px',`${HEIGHT_MIN} to ${HEIGHT_MAX} px`);
   const step=(label:string,ic:'minus'|'plus',d:number)=>{const b=h('button','ak-btn',{...sm,'data-icon':true,'aria-label':label},icon(ic,12));b.addEventListener('click',()=>{hk.height(tv.height+d);hf.value=String(tv.height);});return b;};
   kids.push(mrow('Height',h('div','gb:flex gb:items-center gb:gap-1',undefined,step('Lower','minus',-10),hbox,step('Taller','plus',10))));
-  const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string)=>mrow(label,seg(label,opts,on,v=>hk.set({[key]:v===none?undefined:v})));
+  const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string,then?:()=>void)=>mrow(label,seg(label,opts,on,v=>{hk.set({[key]:v===none?undefined:v});then?.();}));
   if(type==='alignment'){
     kids.push(S('Display',[['expanded','Coverage and reads'],['density','Coverage only']],o.mode==='density'?'density':'expanded','mode'),
-      S('Color by',[['strand','Strand'],['mapq','MAPQ']],o.colorBy??'strand','colorBy'),
-      S('Sort at center',[['none','None'],['base','Base'],['strand','Strand'],['mapq','MAPQ']],o.sortBy??'none','sortBy','none'),rule(),
+      radios('Color by',[['none','None'],['strand','Strand'],['mapq','MAPQ']],o.colorBy??'none',v=>hk.set({colorBy:v==='none'?undefined:v as 'strand'})));
+    // Group by and Sort at center are one at a time, so a change of one draws the other again from the options. Focus stays on the control that was used.
+    const grp=h('div',''),srt=h('div',''),sort=()=>srt.replaceChildren(S('Sort at center',[['none','None'],['base','Base'],['strand','Strand'],['mapq','MAPQ']],tv.options.sortBy??'none','sortBy','none',()=>group()));
+    const group=(focus?:boolean)=>{
+      const g=tv.options.group,did=(run:()=>void)=>{run();group(true);sort();};
+      grp.replaceChildren(radios('Group by',[['none','None'],['allele','Allele at a position']],g?'allele':'none',v=>did(()=>{if(v==='none')hk.ungroup();else if(!g)hk.group();})),
+        ...(g?[mrow(h('span','gb:pl-6',undefined,`Grouped at ${contig}:${num(g)}`),small('Clear',()=>did(()=>hk.ungroup())))]:[]));
+      if(focus)grp.querySelector<HTMLElement>('[aria-checked=true]')?.focus();
+    };
+    group();sort();
+    kids.push(grp,srt,rule(),
       h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Filters'),
       check('Hide secondary reads',!!o.hideSecondary,v=>hk.set({hideSecondary:v||undefined})),check('Hide supplementary reads',!!o.hideSupplementary,v=>hk.set({hideSupplementary:v||undefined})),check('Show soft clips',!!o.softClips,v=>hk.set({softClips:v||undefined})));
     const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));

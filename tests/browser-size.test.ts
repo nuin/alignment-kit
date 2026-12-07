@@ -145,7 +145,7 @@ describe('canvas text and rows follow the text sizes',()=>{
   });
   it('the deletion length in a 10 px read row uses textXs',()=>{
     const n=100,d:AlignmentData={type:'alignment',start:0,end:n,truncated:false,batch:{n:1,start:Int32Array.from([0]),end:Int32Array.from([60]),flag:Uint16Array.from([0]),mapq:Uint8Array.from([60])} as never,
-      cov:{start:0,depth:new Uint32Array(n).fill(10),counts:new Uint32Array(4*n),allele:new Uint8Array(n)},
+      cov:{start:0,depth:new Uint32Array(n).fill(10),counts:new Uint32Array(4*n),ins:new Uint32Array(n),del:new Uint32Array(n),shared:new Uint8Array(n),insAt:new Int32Array(0),insLen:new Uint16Array(0)},
       layout:{idx:Uint32Array.from([0]),row:Int32Array.from([0]),rows:1,mm:{read:new Uint32Array(),pos:new Int32Array(),base:new Uint8Array()},ins:{read:new Uint32Array(),pos:new Int32Array(),len:new Int32Array()},
         del:{read:Uint32Array.from([0]),pos:Int32Array.from([20]),len:Int32Array.from([4])},clip:{read:new Uint32Array(),pos:new Int32Array(),len:new Int32Array()},skip:{read:new Uint32Array(),pos:new Int32Array(),len:new Int32Array()}}} as AlignmentData;
     const p=new Rec();drawTrack(p,d,win(0,100,700),245,{},big);expect(p.texts.find(t=>t.s==='4')!.o.font).toMatch(/^12px /);
@@ -192,7 +192,7 @@ describe('the footer legend',()=>{
   const keys=(root:HTMLElement)=>[...root.querySelectorAll<HTMLElement>('.ak-legend [data-key]')].map(x=>x.dataset.key);
   const nodes=(root:HTMLElement)=>[...root.querySelectorAll('.ak-legend *')];
   const busy=(root:HTMLElement)=>!!root.querySelector('[role=progressbar]');
-  const ALL=['seq','snv','mnv','ins','del','sv','bnd','fwd','rev','bases','mismatch','insertion','deletion','softclip','cds','utr','signal-pos','signal-neg'];
+  const ALL=['seq','snv','mnv','ins','del','sv','bnd','quiet-fwd','quiet-rev','shared','single','insertion','deletion','softclip','cds','utr','signal-pos','signal-neg'];
   /** A painter that draws nothing, for the legend a drawing returns. */
   const none:Painter={rect(){},line(){},path(){},text(){},clip(_x,_y,_w,_h,fn){fn();},measure:s=>s.length*5};
   it('is a fixed list per track type, so panning across windows with and without an MNV keeps the same footer nodes',async()=>{
@@ -212,7 +212,7 @@ describe('the footer legend',()=>{
   it('keeps the keys of a track while it loads, before its first data and on a contig switch',async()=>{
     const real=BrowserWorker.prototype.fetch,held:(()=>void)[]=[];
     const hold=vi.spyOn(BrowserWorker.prototype,'fetch').mockImplementation(function(this:BrowserWorker,j,p){return new Promise((ok,no)=>{held.push(()=>{real.call(this,j,p).then(ok,no);});});});
-    const {b,root}=await mk({tracks:[bam],locus:'chr1:1101-1900'}),A=['seq','fwd','rev','bases','mismatch','insertion','deletion','softclip'];
+    const {b,root}=await mk({tracks:[bam],locus:'chr1:1101-1900'}),A=['seq','quiet-fwd','quiet-rev','shared','single','insertion','deletion','softclip'];
     await until(()=>busy(root)&&held.length);expect(keys(root)).toEqual(A);
     held.splice(0).forEach(go=>go());await until(()=>!busy(root));const n0=nodes(root);
     b.setLocus('chr2:1001-1800');await until(()=>busy(root)&&held.length);await frame();
@@ -220,10 +220,10 @@ describe('the footer legend',()=>{
     hold.mockRestore();held.splice(0).forEach(go=>go());await until(()=>!busy(root));expect(keys(root)).toEqual(A);
   });
   it('changes when an alignment track switches to density and back',async()=>{
-    const {b,root}=await mk({tracks:[bam],locus:'chr1:1101-1900'}),A=['seq','fwd','rev','bases','mismatch','insertion','deletion','softclip'];
+    const {b,root}=await mk({tracks:[bam],locus:'chr1:1101-1900'}),A=['seq','quiet-fwd','quiet-rev','shared','single','insertion','deletion','softclip'];
     await until(()=>!busy(root)&&keys(root).length>1);expect(keys(root)).toEqual(A);
     const id=root.querySelector('.ak-track[aria-label^="Sample A"]')!.getAttribute('data-id'),set=(mode:string)=>{const s=b.getState();b.setState({...s,tracks:s.tracks.map(t=>t.id===id?{...t,mode}:t)});};
-    set('density');await until(()=>keys(root).length===2);expect(keys(root)).toEqual(['seq','bases']);
+    set('density');await until(()=>keys(root).length===2);expect(keys(root)).toEqual(['seq','shared']);
     set('expanded');await until(()=>keys(root).length>2);expect(keys(root)).toEqual(A);
   });
   it('gives feature and variant tracks the density key in density display, under the unit they count',async()=>{

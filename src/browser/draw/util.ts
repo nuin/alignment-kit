@@ -8,10 +8,10 @@ export function rrect(x:number,y:number,w:number,h:number,r:number):number[]{
 /** The outline of a selected mark: 1.5 px in `selection`, 3 px radius, over `accentSoft`. */
 export const ring=(p:Painter,x:number,y:number,w:number,h:number,c:Colors)=>p.path(rrect(x,y,w,h,3),c.selection,c.accentSoft,1,1.5);
 const num=(n:number)=>String(+n.toPrecision(3));
-/** The value range of a track at its top left, on a `bg` plate `textXs`+3 px high. */
-export function scaleLabel(p:Painter,lo:number,hi:number,c:Colors):void{
-  const s=`${num(lo)} to ${num(hi)}`,z=c.textXs,font=`${z}px ${c.font}`;
-  p.rect(0,0,Math.ceil(p.measure(s,font))+12,z+3,c.bg);p.text(s,6,z,{fill:c.muted,font});
+/** The value range of a track at its top left, on a `bg` plate `textXs`+3 px high. Returns the width of the plate. */
+export function scaleLabel(p:Painter,lo:number,hi:number,c:Colors):number{
+  const s=`${num(lo)} to ${num(hi)}`,z=c.textXs,font=`${z}px ${c.font}`,w=Math.ceil(p.measure(s,font))+12;
+  p.rect(0,0,w,z+3,c.bg);p.text(s,6,z,{fill:c.muted,font});return w;
 }
 /** A highlighted region of the contig in view: 0-based half-open positions and a custom color. */
 export interface Band{start:number;end:number;color?:string}

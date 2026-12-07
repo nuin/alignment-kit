@@ -77,22 +77,19 @@ describe('coverage',()=>{
     expect(at(10)).toEqual([1,0,0,0]);expect(at(11)).toEqual([0,1,0,0]);expect(at(12)).toEqual([0,0,2,0]);
     expect(at(13)).toEqual([1,0,1,0]);expect(at(14)).toEqual([1,0,0,0]);expect(at(15)).toEqual([1,0,0,0]);
     expect(at(17)).toEqual([0,1,0,0]);expect(at(18)).toEqual([0,1,0,0]);expect(at(19)).toEqual([0,0,1,0]);expect(at(23)).toEqual([1,0,0,0]);expect(at(24)).toEqual([0,1,0,0]);expect(at(16)).toEqual([0,0,0,0]);
-    expect([...c.allele]).toEqual(new Array(18).fill(0));
+    expect([...c.shared]).toEqual(new Array(18).fill(0));
     const e=coverage(b,all(b),0,3);expect([...e.depth]).toEqual([1,1,1]);expect([...e.counts]).toEqual(new Array(12).fill(0));
     expect(coverage(b,all(b),5,5).depth.length).toBe(0);
   });
-  it('allele colors at fraction 0.2 and not at 0.19',()=>{
+  it('marks a base shared at 3 of 20 reads and not at 2 of 20 or 3 of 40',()=>{
     const pile=(alt:number,n:number,base='G')=>mk(Array.from({length:n},(_,i)=>({start:0,cigar:'3M',seq:i<alt?'A'+base+'A':'AAA'})));
-    const a=pile(20,100),b=pile(19,100),c=pile(1,5);
-    expect([...coverage(a,all(a),0,3,'AAA').allele]).toEqual([0,3,0]);
-    expect([...coverage(b,all(b),0,3,'AAA').allele]).toEqual([0,0,0]);
-    expect([...coverage(c,all(c),0,3,'aaa').allele]).toEqual([0,3,0]);
-    expect([...coverage(a,all(a),0,3).allele]).toEqual([0,0,0]);
-    expect([...coverage(a,all(a),0,3,'ANA').allele]).toEqual([0,0,0]);
-    expect([...coverage(a,all(a),0,3,'A').allele]).toEqual([0,0,0]);
-    // The stored base is the most frequent non-reference one; '=' counts as the reference base.
-    const m=mk([...Array.from({length:6},()=>({start:0,cigar:'1M',seq:'='})),{start:0,cigar:'1M',seq:'C'},{start:0,cigar:'1M',seq:'T'},{start:0,cigar:'1M',seq:'T'},{start:0,cigar:'1M',seq:'N'}]),k=coverage(m,all(m),0,1,'G');
-    expect([...k.counts]).toEqual([0,1,6,2]);expect(k.depth[0]).toBe(10);expect(k.allele[0]).toBe(4);
+    const sh=(alt:number,n:number,ref?:string)=>{const b=pile(alt,n);return [...coverage(b,all(b),0,3,ref).shared];};
+    expect(sh(3,20,'AAA')).toEqual([0,4,0]);expect(sh(2,20,'AAA')).toEqual([0,0,0]);expect(sh(3,40,'AAA')).toEqual([0,0,0]);
+    expect(sh(3,20,'aaa')).toEqual([0,4,0]);
+    expect(sh(3,20)).toEqual([0,0,0]);expect(sh(3,20,'ANA')).toEqual([0,0,0]);expect(sh(3,20,'A')).toEqual([0,0,0]);
+    // Each shared base other than the reference sets its bit; '=' counts as the reference base.
+    const m=mk([...Array.from({length:6},()=>({start:0,cigar:'1M',seq:'='})),...['C','C','C','T','T','T','A','N'].map(seq=>({start:0,cigar:'1M',seq}))]),k=coverage(m,all(m),0,1,'G');
+    expect([...k.counts]).toEqual([1,3,6,3]);expect(k.depth[0]).toBe(14);expect(k.shared[0]).toBe(2|8);
   });
 });
 

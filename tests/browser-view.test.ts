@@ -515,10 +515,10 @@ describe('chrome',()=>{
     const {$,$$,b,track}=await mk({tracks:[genes,bam,bw,vcf],locus:'chr1:1001-25000'});
     await until(()=>$$('.ak-legend [data-key]').length>=5&&!track('Sample A').querySelector('[role=progressbar]')&&!track('Variants').querySelector('[role=progressbar]'));
     const keys=$$('.ak-legend [data-key]').map(x=>x.dataset.key!),at=(k:string)=>keys.indexOf(k);
-    expect(new Set(keys).size).toBe(keys.length);expect(at('cds')).toBeGreaterThanOrEqual(0);expect(at('cds')).toBeLessThan(at('fwd'));expect(at('fwd')).toBeLessThan(at('signal-pos'));expect(at('signal-pos')).toBeLessThan(at('snv'));
+    expect(new Set(keys).size).toBe(keys.length);expect(at('cds')).toBeGreaterThanOrEqual(0);expect(at('cds')).toBeLessThan(at('quiet-fwd'));expect(at('quiet-fwd')).toBeLessThan(at('signal-pos'));expect(at('signal-pos')).toBeLessThan(at('snv'));
     const leg=$('.ak-legend')!;expect(leg.getAttribute('role')).toBe('group');expect(leg.getAttribute('aria-label')).toBe('Legend');
     // A group name sits inside the first item of its track.
-    expect(leg.querySelector('[data-key=cds] b')!.textContent).toBe('Genes');expect(leg.querySelector('[data-key=cds]')!.textContent).toBe('GenesCDS');expect(leg.querySelector('[data-key=fwd] b')!.textContent).toBe('Sample A');expect(leg.querySelector('[data-key=rev] b')).toBeNull();
+    expect(leg.querySelector('[data-key=cds] b')!.textContent).toBe('Genes');expect(leg.querySelector('[data-key=cds]')!.textContent).toBe('GenesCDS');expect(leg.querySelector('[data-key=quiet-fwd] b')!.textContent).toBe('Sample A');expect(leg.querySelector('[data-key=quiet-rev] b')).toBeNull();
     expect(leg.querySelector('[data-key=signal-pos]')!.textContent).toBe('ATACmean signal');
     expect(leg.querySelector('[data-key=snv]')!.textContent).toBe('VariantsSNV');for(const s of $$('.ak-legend [data-key]'))expect(s.querySelector('canvas')!.getAttribute('aria-hidden')).toBe('true');
     expect(leg.nextElementSibling!.hasAttribute('data-pos')).toBe(true);expect($('[data-scale]')!.textContent).toBe('27.6 bp/px');expect($('[data-scale]')!.previousElementSibling!.hasAttribute('data-pos')).toBe(true);

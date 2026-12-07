@@ -12,7 +12,7 @@ export type IndexType='BAI'|'CSI'|'tabix';
 export interface TrackInfo{contigs:string[];lengths?:Contig[];index?:IndexType}
 /** The assembly as the host sees it: `ref` is the ID of the open sequence track that gives reference bases for mismatch and allele colors; `aliases` are the alias table rows, each naming one contig. */
 export interface HostAssembly{ref?:string;aliases?:string[][]}
-/** Widest alignment window the host reads (ruling R11), whatever `visibilityWindow` says: coverage costs 21 bytes per base. A wider job comes back with `zoom` set and no reads. */
+/** Widest alignment window the host reads (ruling R11), whatever `visibilityWindow` says: coverage costs 29 bytes per base. A wider job comes back with `zoom` set and no reads. */
 export const READS_MAX=1_000_000;
 /** What `detail` looks up: the item's span and its key from `featureKey`, `variantKey` or `readKey`. `contig` is the file's name for the contig the item was drawn on; without it `detail` uses the contig of the track's last delivered fetch. */
 export interface DetailItem{start:number;end:number;key:string;contig?:string}

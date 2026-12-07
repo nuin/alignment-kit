@@ -359,8 +359,8 @@ test.describe('the full-window demo',()=>{
     expect(await root(page).evaluate(e=>getComputedStyle(e).fontSize)).toBe('14px');
     for(const n of ['Zoom out','Zoom in','Tracks','Export','Share'])expect((await box(page.getByRole('button',{name:n,exact:true}))).height,n).toBe(32);
     expect(Math.round((await box(track(page,'Genes').locator('.ak-label'))).width)).toBe(184);
-    // the boxes of the last drawing of Sample A, read from the browser's private track list
-    const hits=await page.evaluate(()=>{const tv=(window.browserDemo.browser as unknown as {tracks:{name:string;hits:{h:number}[]}[]}).tracks.find(t=>t.name==='Sample A')!;return {n:tv.hits.length,h:[...new Set(tv.hits.map(x=>x.h))]};});
+    // the read boxes of the last drawing of Sample A, read from the browser's private track list; a read's key is its number, and the coverage area and the shared columns have other keys
+    const hits=await page.evaluate(()=>{const tv=(window.browserDemo.browser as unknown as {tracks:{name:string;hits:{h:number;key:string}[]}[]}).tracks.find(t=>t.name==='Sample A')!,rd=tv.hits.filter(x=>/^\d+$/.test(x.key));return {n:rd.length,h:[...new Set(rd.map(x=>x.h))]};});
     expect(hits.n).toBeGreaterThan(20);expect(hits.h).toEqual([10]);
   });
   test('Sample A takes the height a window resize leaves',async({page})=>{

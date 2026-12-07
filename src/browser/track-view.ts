@@ -7,6 +7,7 @@ import type {TrackInfo} from './host-util';
 import {bytesText} from './nav';
 import {bands,type Band} from './draw/util';
 import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
+import {okGroup} from './config';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
@@ -14,15 +15,17 @@ export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
 const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40},HEIGHT_LG:Record<TrackType,number>={sequence:30,feature:88,alignment:245,signal:72,variant:50};
 /** The default height of a sequence track: 24 px, or 30 px large; with `frames` 3 or 6 the rows of the frames, the forward and the reverse strand at 16 px each, or 18 px large. */
 export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
-/** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. Coverage alone colors its mismatch columns by base. */
-const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['fwd','rev','bases','mismatch','insertion','deletion','softclip'],['bases']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
+/** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its 2 read bodies in front, by `colorBy`. */
+const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['shared','single','insertion','deletion','softclip'],['shared']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
 const SWATCH:Record<TrackType,string>={sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
 const FORMAT:Record<Format,string>={bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
 /** What a track holds, for its messages: `Loading reads`, `No features in <locus>`. */
 export const ITEMS:Record<TrackType,string>={sequence:'bases',feature:'features',alignment:'reads',signal:'signal',variant:'variants'};
 const TITLE:Record<ErrorCode,string>={cors:'Request blocked','no-range':'Byte ranges are off',redirect:'Redirect not followed','no-index':'No index found','too-large':'File too large to load whole',contig:'No contig named ',format:'Cannot read ',http:'Request failed'};
 /** A window of data a track holds or has asked for. */
-export interface Held{contig:string;start:number;end:number;bpPerPx:number;density?:boolean}
+export interface Held{contig:string;start:number;end:number;bpPerPx:number;density?:boolean;
+  /** The job carried the allele grouping of the track, because its position was in view. */
+  grouped?:boolean}
 export interface TrackHooks{
   /** Open or fetch the track again after an error. */
   retry(tv:TrackView):void;
@@ -66,14 +69,20 @@ export class TrackView{
   /** The view an alignment result came back for with `zoom` set. */
   capped?:string;
   /** The legend keys of the footer, from the type, the display mode and the `frames` of a sequence track alone: the drawing in view, the loading and an error leave them as they are. */
-  get legend():LegendKey[]{return this.type==='sequence'&&this.options.frames?['seq','start','stop']:this.type?KEYS[this.type][this.options.mode==='density'?1:0]:[];}
+  get legend():LegendKey[]{
+    const o=this.options,k=this.type?KEYS[this.type][o.mode==='density'?1:0]:[];
+    return this.type==='sequence'&&o.frames?['seq','start','stop']:this.type==='alignment'&&o.mode!=='density'&&o.colorBy!=='mapq'?[...(o.colorBy?['fwd','rev'] as const:['quiet-fwd','quiet-rev'] as const),...k]:k;
+  }
   /** The data of the last drawing, for the export figure; absent when the track drew a message or nothing. */
   last?:TrackData;
   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
   private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';private cp?:Copier;
   /** `large` picks the default height of `size: 'large'` for a track with no `height`. */
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
-    this.options={...options};if(![0,3,6].includes(options.frames as number))delete this.options.frames;this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
+    const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
+    // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort.
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||o.groupKind!=='ins'&&o.groupKind!=='del')delete o.groupKind;if(o.colorBy!=='strand'&&o.colorBy!=='mapq')delete o.colorBy;if(o.group!==undefined)delete o.sortBy;
+    this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
     // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.

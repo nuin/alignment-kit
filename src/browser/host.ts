@@ -53,15 +53,15 @@ const noReads=():ReadBatch=>{
   const i=()=>new Int32Array(0),o=()=>new Uint32Array(1),b=()=>new Uint8Array(0);
   return {n:0,start:i(),end:i(),flag:new Uint16Array(0),mapq:b(),cigarOff:o(),cigar:new Uint32Array(0),seqOff:o(),seq:b(),nameOff:o(),names:b(),mateRef:i(),matePos:i(),tlen:i(),tagOff:o(),tags:b(),truncated:false};
 };
-/** Downsamples the padded batch `b`, then keeps the reads that overlap the window: the result's batch, coverage and layout hold those only. */
+/** Downsamples the padded batch `b`, then keeps the reads that overlap the window: the result's batch, coverage and layout hold those only. `ref` is undefined when no reference bases were read, which sets `noRef`; a window without reads passes ''. */
 function readData(b:ReadBatch,ref:string|undefined,j:FetchJob,c:Ctx):AlignmentData{
   const o=j.options,f={hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0},ds=downsample(b,keepReads(b,f));
   const to=new Int32Array(b.n).fill(-1),inn:number[]=[];for(let i=0;i<b.n;i++)if(b.end[i]>j.start&&b.start[i]<j.end)to[i]=inn.push(i)-1;
-  const w=inn.length===b.n?b:subset(b,Uint32Array.from(inn)),idx=Uint32Array.from(Array.from(ds,i=>to[i]).filter(i=>i>=0));
-  return {type:'alignment',...span(j,c),cov:coverage(w,keepReads(w,f),j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined),batch:w};
+  const w=inn.length===b.n?b:subset(b,Uint32Array.from(inn)),kp=keepReads(w,f),idx=Uint32Array.from(Array.from(ds,i=>to[i]).filter(i=>i>=0));
+  return {type:'alignment',...span(j,c),cov:coverage(w,kp,j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined,o.group?{at:o.group-1,kind:o.groupKind??'base'}:undefined,kp),batch:w,...(ref===undefined?{noRef:true as const}:{})};
 }
 /** The zoom-in state: the window of the job without reads, coverage or a reference read. */
-const zoomed=(j:FetchJob,c:Ctx):AlignmentData=>({...readData(noReads(),undefined,{...j,end:j.start},c),end:j.end,zoom:true});
+const zoomed=(j:FetchJob,c:Ctx):AlignmentData=>({...readData(noReads(),'',{...j,end:j.start},c),end:j.end,zoom:true});
 /** The largest number of 100 bp buckets left of an alignment query that `whole` reads. */
 const EDGE=16;
 /** Adds to `b`, the reads of job `j` from `a` on, the reads it lacks from each 100 bp bucket left of `a` where a read of the window starts, so downsampling sees those buckets whole: the bucket's reads that end by `a`. Each bucket is a query of its own 100 bp, nearest the window first. At most EDGE of them run, on one budget of their own; a bucket that budget cuts short is left out, with every bucket past it. */
@@ -108,7 +108,7 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
       const a=Math.floor(j.start/100)*100,[b,ref]=await Promise.all([bf.read(j.contig,a,Math.ceil(j.end/100)*100,q(c)),c.ref(j.contig,j.start,j.end)]);
       return readData(await whole(bf,b,a,j,c),ref,j,c);
     },
-    none:(j,c)=>readData(noReads(),undefined,j,c),
+    none:(j,c)=>readData(noReads(),'',j,c),
     one:async(contig,it,c)=>{
       const b=await bf.read(contig,...wide(it),q(c));
       for(let i=0;i<b.n;i++){

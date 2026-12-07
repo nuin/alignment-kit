@@ -83,6 +83,8 @@ function namesOf(n:unknown,abs0=abs):{names?:ResolvedNames;local?:string;bad?:Ba
 export const namesBad=(n:unknown):Bad|undefined=>namesOf(n,u=>new URL(u,'https://page.invalid/').href).bad;
 /** The name index of a config, or the file name a session waits for. A `names` value that `checkConfig` reports gives neither. */
 export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?:string}=>n===undefined?{}:namesOf(n);
+/** True for the `group` of an alignment track: a whole number of 1 or more. */
+export const okGroup=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>0;
 /** The most highlights a browser holds. */
 export const HL_MAX=100;
 /** The track color rule: at most 64 characters of names, numbers and CSS function punctuation, and no `url(`. */
@@ -109,7 +111,12 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
     });
   }
   const U="'https://data.example.org/ref.2bit'",fr=(x:unknown,p:string,e=`tracks: [{ url: ${U}, frames: 3 }]`)=>{if(x!==undefined&&x!==0&&x!==3&&x!==6)no(p,x,'0, 3 or 6',e);};
-  if(Array.isArray(c.tracks))c.tracks.forEach((t,i)=>{if(typeof t==='object'&&t!==null)fr(t.frames,`tracks[${i}].frames`);});
+  const B="tracks: [{ url: 'https://data.example.org/reads.bam', ",en=(x:unknown,p:string,ok:string[],e:string)=>{if(x!==undefined&&!ok.includes(x as string))no(p,x,ok.map(v=>`'${v}'`).join(' or '),B+e+' }]');};
+  if(Array.isArray(c.tracks))c.tracks.forEach((t,i)=>{
+    if(typeof t!=='object'||t===null)return;const p=`tracks[${i}].`;fr(t.frames,p+'frames');
+    if(t.group!==undefined&&!okGroup(t.group))no(p+'group',t.group,'a whole number of 1 or more',B+'group: 3001 }]');
+    en(t.groupKind,p+'groupKind',['ins','del'],"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',['strand','mapq'],"colorBy: 'strand'");
+  });
   const sq=c.assembly?.sequence;if(typeof sq==='object'&&sq!==null&&!(typeof Blob!=='undefined'&&sq instanceof Blob))fr((sq as TrackConfig).frames,'assembly.sequence.frames',`assembly: { sequence: { url: ${U}, frames: 3 } }`);
   return out;
 }

@@ -1,14 +1,14 @@
 import {BrowserTrackError} from '../formats/errors';
-import {fnv8,formatOf,HL_MAX,indexCandidates,okColor} from './config';
+import {fnv8,formatOf,HL_MAX,indexCandidates,okColor,okGroup} from './config';
 import type {LocalFile} from './selector';
 import {HEIGHT_MAX,HEIGHT_MIN} from './track-view';
 import type {NamesConfig} from './names';
 import type {BrowserState,Highlight,ResolvedTrack,TrackConfig,TrackState} from './types';
 /** The options of a track that `getState` keeps. */
-export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','sortBy','softClips','frames'] as const;
+export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','sortBy','group','groupKind','softClips','frames'] as const;
 /** The hash key of the state, and the longest hash `readHash` decodes. */
 const KEY='gb',MAX=65536;
-const ENUM:Record<string,string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','mapq'],sortBy:['base','strand','mapq']};
+const ENUM:Record<string,string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','mapq'],sortBy:['base','strand','mapq'],groupKind:['ins','del']};
 const FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips'],NUM=['min','max','minMapq','visibilityWindow'];
 const obj=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
 /** A state from untrusted input (a link, a page's `state`): only the known keys with the right types stay, a height is clamped to 24 to 1,000 px, and anything else is dropped. Of `highlights`, when it is a list, the first 100 entries with a locus of 1 to 500 characters stay, each without a color that breaks the color rule; whether a locus lies on the assembly is for the browser to check. Undefined when it is not a state of version 1. */
@@ -22,6 +22,8 @@ export function cleanState(x:unknown):BrowserState|undefined{
     for(const k of BOOL)if(typeof t[k]==='boolean')o[k]=t[k];
     for(const k of NUM)if(typeof t[k]==='number'&&Number.isFinite(t[k]))o[k]=t[k];
     if(typeof t.frames==='number'&&FRAMES.includes(t.frames))o.frames=t.frames;
+    // `group` is a 1-based position; a kind without a position says nothing.
+    if(okGroup(t.group))o.group=t.group;else delete o.groupKind;
     if(okColor(t.color))o.color=t.color;
     tracks.push(o);
   }
