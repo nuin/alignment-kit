@@ -64,7 +64,11 @@ describe('genome browser guide',()=>{
   it('shows a read display config',()=>{
     const s=section(9),b=fences(s).find(f=>f.info==='json config')?.body??'';
     for(const t of ['sample-b.bam',"colorBy: 'tag'","colorTag: 'HP'",'pairs: true','quality: false',"junctions: 'on'","filterTag: 'RG:sample1'"])expect(b,t).toContain(t);
-    for(const t of ['click','`g`','Lower','Height in px','Taller','Display','Color by','Group by','Sort at center','View as pairs','Shade by base quality','Show junctions','Hide secondary reads','Hide supplementary reads','Show soft clips','Minimum MAPQ','Tag'])expect(s,t).toContain(t);
+    for(const t of ['click','`g`','Lower','Height in px','Taller','Display','Color by','Group by','Sort at center','View as pairs','Shade by base quality','Show junctions','Hide secondary reads','Hide supplementary reads','Show soft clips','Minimum MAPQ'])expect(s,t).toContain(t);
+    const rows=s.slice(s.indexOf('The menu of an alignment track holds these rows')).split('\n\n')[1]??'';
+    for(const t of ['Color tag','Group tag','Allele at a position','Filters','Display','Lower','Taller'])expect(rows,t).toMatch(new RegExp('^- .*\\b'+t+'\\b','m'));
+    expect(rows).toMatch(/^- Tag: the tag filter/m);
+    expect(s).toContain('Grouping cleared');
   });
   it('troubleshoots every code',()=>{
     const s=section(12),at=s.indexOf('### '),mid=s.indexOf('### ',at+4);
@@ -136,7 +140,7 @@ describe('genome browser guide',()=>{
     const urls:Record<string,RegExp>={nginx:/nginx\.org/,caddy:/caddyserver\.com/,apache:/httpd\.apache\.org/,'json s3':/docs\.aws\.amazon\.com/};
     for(const f of hosts){const next=guide.slice(f.end).split('\n').find(l=>l.trim())??'';expect(next,f.info).toMatch(/\]\(https:\/\//);expect(next,f.info).toMatch(urls[f.info]);}
   });
-  it('has a README row and a render',()=>{
+  it('has a README row',()=>{
     expect(read('README.md')).toContain('| [Genome browser guide](docs/reference/genome-browser-guide.md) |');
   });
 });

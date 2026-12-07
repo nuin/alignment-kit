@@ -409,9 +409,11 @@ An alignment track draws coverage on top and reads below. Each option has a menu
 The menu of an alignment track holds these rows, in this order:
 
 - Lower, Height in px and Taller: the track height.
-- Display, Color by, Group by and Sort at center.
-- View as pairs, Shade by base quality and Show junctions.
-- Hide secondary reads, Hide supplementary reads, Show soft clips and Minimum MAPQ.
+- Display, Color by, Color tag and Group by.
+- Color tag: a field that shows while Color by is Tag.
+- Group by has 3 options: None, Allele at a position and Tag. Group tag is a field that shows while Group by is Tag.
+- Sort at center, View as pairs, Shade by base quality and Show junctions.
+- Filters: Hide secondary reads, Hide supplementary reads, Show soft clips and Minimum MAPQ.
 - Tag: the tag filter.
 
 - `colorBy`: `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'` or `'tag'`. `colorTag` names the tag, such as `HP`. Without `colorBy` reads draw quiet.
@@ -420,7 +422,7 @@ The menu of an alignment track holds these rows, in this order:
 - `junctions: 'on'`: Show junctions draws an arc for each `N` operation. Without the key the band shows when the window holds a junction.
 - `filterTag: 'RG:sample1'`: only reads whose tag `RG` equals `sample1` pass, coverage included. A list is `TAG:value1,value2`.
 
-Allele grouping works by click and by key. Click a shared change, on its coverage bar, band or mark, and the reads at that position split into groups: one per base, one per inserted length and one per deleted length, with the reference group and the reads that do not cover the position after them. Press `g` on a focused alignment track to group at the shared change nearest the center line. Press `g` again, click the same change, press Esc or choose `Clear` to end it. The live region reads out the counts, for example `Grouped at chr1:3,001: T 12 reads, reference 19 reads`.
+Allele grouping works by click and by key. Click a shared change, on its coverage bar, band or mark, and the reads at that position split into groups: one per base, one per inserted length and one per deleted length, with the reference group and the reads that do not cover the position after them. Press `g` on a focused alignment track to group at the shared change nearest the center line. Press `g` again, click the same change, choose `Clear`, or press Esc until the live region reads `Grouping cleared`, to end it. The live region reads out the counts, for example `Grouped at chr1:3,001: T 12 reads, reference 19 reads`.
 
 A change is shared when 3 or more reads and 10% or more of the reads at the column carry it. The threshold only picks a color. To group by a tag, choose Group by Tag in the menu, or set `groupBy: 'tag'` and `groupTag: 'HP'`. A tag grouping keeps the 64 values with the most reads and merges the rest into `other values`.
 
