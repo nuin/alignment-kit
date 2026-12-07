@@ -104,6 +104,12 @@ describe.each(Object.entries(split))('packages/%s',(name,spec)=>{
     expect(css).toBe(readFileSync('src/fonts.css','utf8')+'\n'+viewCss(readFileSync('src/style.css','utf8'),spec.view.slice(3))+'\n');
   });
 });
+it('gives genome-browser a bin that runs dist/cli.js, packed with bin and dist',()=>{
+  const m=JSON.parse(readFileSync('packages/genome-browser/package.json','utf8')),sh=readFileSync('packages/genome-browser/bin/genome-browser.mjs','utf8');
+  expect(m.bin).toEqual({'genome-browser':'bin/genome-browser.mjs'});expect(m.files).toEqual(['dist','bin','README.md','LICENSE']);expect(m.dependencies).toBeUndefined();
+  expect(sh.startsWith('#!/usr/bin/env node\n')).toBe(true);expect(sh).toContain('../dist/cli.js');expect(existsSync('packages/genome-browser/dist/cli.js')).toBe(true);
+  const deno=JSON.parse(readFileSync('deno.json','utf8'));expect(deno.publish.exclude).toContain('src/browser-cli');expect(JSON.parse(readFileSync('knip.json','utf8')).entry).toContain('src/browser-cli/main.ts');
+});
 it('gives synteny-canvas a prep bin and an optional msa-canvas peer, and genome-canvas neither',()=>{
   const syn=JSON.parse(readFileSync('packages/synteny-canvas/package.json','utf8')),gen=JSON.parse(readFileSync('packages/genome-canvas/package.json','utf8'));
   expect(syn.bin).toEqual({'synteny-canvas':'bin/synteny-canvas.mjs'});expect(existsSync('packages/synteny-canvas/bin/synteny-canvas.mjs')).toBe(true);expect(existsSync('packages/synteny-canvas/dist/synteny-prep.js')).toBe(true);

@@ -53,7 +53,7 @@ export { BrowserReact, genomeBrowser, BrowserSvelte, BrowserVue, made, props, re
 if(!renderToString(createElement(R,{})).includes('<div')||typeof action!=='function'||typeof core.createBrowser!=='function'||typeof formats.BamFile!=='function')throw Error('Browser SSR failed');
 if(await renderVue(createSSRApp(()=>h(V,{class:'host'})))!=='<div class="host"></div>')throw Error('Browser Vue SSR failed');
 if(typeof E!=='function'||typeof customElements!=='undefined')throw Error('Browser element import is not SSR-safe');`,
-    worker:'browser-worker',global:{file:'genome-browser.global.js',name:'MsaBrowser',tag:'msa-browser',api:'createBrowser',el:'MsaBrowserElement',cls:'.ak-browser',prop:'config',init:`{worker:false,assembly:{chromSizes:'https://x.test/sizes'},locus:'chr1:1-100'}`},define:'msa-browser',required:['dist/svelte/GenomeBrowser.svelte','dist/svelte/GenomeBrowser.svelte.d.ts']
+    worker:'browser-worker',global:{file:'genome-browser.global.js',name:'MsaBrowser',tag:'msa-browser',api:'createBrowser',el:'MsaBrowserElement',cls:'.ak-browser',prop:'config',init:`{worker:false,assembly:{chromSizes:'https://x.test/sizes'},locus:'chr1:1-100'}`},define:'msa-browser',required:['dist/svelte/GenomeBrowser.svelte','dist/svelte/GenomeBrowser.svelte.d.ts','bin/genome-browser.mjs','dist/cli.js']
   },
   'synteny-canvas':{
     types:`import { createSyntenyViewer, type SyntenyLoad, type SyntenyViewerOptions } from '@nuin/synteny-canvas';
@@ -146,6 +146,11 @@ console.log('${scope}: server imports pass');`;
     }
     execFileSync('node',[join(dir,manifest.bin['synteny-canvas']),'--help'],{cwd:tmp,stdio:'pipe'});
     console.log(`${scope}: synteny-canvas prep writes the same .syn bytes as msa-canvas synteny prep`);
+  }
+  if(name==='genome-browser'){
+    const help=execFileSync('node',[join(dir,manifest.bin['genome-browser']),'--help'],{cwd:tmp,encoding:'utf8',stdio:['ignore','pipe','pipe']});
+    for(const ex of ['genome-browser prep -o out genes.gff3 variants.vcf','genome-browser check https://data.example.org/genes.gff3.gz','genome-browser import config.json -o browser.json'])assert.ok(help.includes(ex),`genome-browser --help lacks ${ex}`);
+    console.log(`${scope}: genome-browser --help prints the 3 examples`);
   }
   console.log(`${scope} packed consumer checks passed. Inspection directory: ${tmp}`);
 }

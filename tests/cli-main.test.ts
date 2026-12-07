@@ -1,0 +1,36 @@
+// @vitest-environment node
+import {describe,expect,it} from 'vitest';
+import {CMDS,run} from '../src/browser-cli/main';
+import {CliError,fmt} from '../src/browser-cli/msg';
+import {err,line} from '../src/browser/msg';
+import {BrowserTrackError} from '../src/formats/errors';
+const io=()=>{const o:string[]=[],e:string[]=[];return {o,e,io:{out:(s:string)=>{o.push(s);},err:(s:string)=>{e.push(s);},cwd:'/'}};};
+const EX=['genome-browser prep -o out genes.gff3 variants.vcf','genome-browser check https://data.example.org/genes.gff3.gz','genome-browser import config.json -o browser.json'];
+describe('cli main',()=>{
+  it('prints usage with one example per command for no command, -h and --help',async()=>{
+    for(const a of [[],['-h'],['--help']]){const t=io();expect(await run(a,t.io)).toBe(0);for(const x of EX)expect(t.o.join('')).toContain(x);expect(t.e).toEqual([]);}
+  });
+  it('names an unknown command with the command list',async()=>{
+    const t=io();expect(await run(['frob'],t.io)).toBe(1);
+    expect(t.e.join('')).toBe('genome-browser: frob: not a command\n  Use one of these commands:\n  genome-browser prep -o out genes.gff3\n  genome-browser check https://data.example.org/genes.gff3.gz\n  genome-browser import config.json -o browser.json\n');
+  });
+  it('says a known command is not built yet until its task adds it',async()=>{
+    const t=io();expect(await run(['prep'],t.io)).toBe(1);expect(t.e.join('')).toContain('genome-browser: prep: ');
+  });
+  it('prints no stack trace unless --debug',async()=>{
+    CMDS.prep=async()=>{throw new Error('boom');};
+    try{
+      let t=io();expect(await run(['prep'],t.io)).toBe(1);expect(t.e.join('')).toBe('genome-browser: boom\n');
+      t=io();expect(await run(['prep','--debug'],t.io)).toBe(1);expect(t.e.join('')).toMatch(/^genome-browser: boom\n.*at /s);
+    }finally{delete CMDS.prep;}
+  });
+  it('prints a CliError through fmt and passes the rest of argv to the handler',async()=>{
+    let got:string[]=[];CMDS.check=async a=>{got=a;throw new CliError({what:'w',cause:'c',fix:'f1\nf2'});};
+    try{const t=io();expect(await run(['--debug','check','u'],t.io)).toBe(1);expect(got).toEqual(['u']);expect(t.e.join('')).toBe('genome-browser: w: c\n  f1\n  f2\n');}finally{delete CMDS.check;}
+  });
+  it('fmt indents fix lines by 2 spaces',()=>{expect(fmt({what:'a',cause:'b',fix:'x\ny'})).toBe('genome-browser: a: b\n  x\n  y');});
+  it('err builds a BrowserTrackError whose message is line(m) and fix is m.fix',()=>{
+    const m={what:'a',cause:'b',fix:'x\ny'},e=err('format',m,'t1');
+    expect(e).toBeInstanceOf(BrowserTrackError);expect(e.message).toBe(line(m));expect(e.fix).toBe('x\ny');expect(e.code).toBe('format');expect(e.trackId).toBe('t1');
+  });
+});

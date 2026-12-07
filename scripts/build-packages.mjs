@@ -24,7 +24,7 @@ export const packages={
     entries:{index:'src/genome-browser.ts',react:'src/genome-browser-react.tsx',svelte:'src/genome-browser-svelte.ts',vue:'src/genome-browser-vue.ts',element:'src/genome-browser-element.ts',formats:'src/formats.ts','browser-worker':'src/browser-worker.js'},
     dts:{index:'genome-browser',react:'genome-browser-react',svelte:'genome-browser-svelte',vue:'genome-browser-vue',element:'genome-browser-element'},
     worker:'src/browser-worker.js',define:'__MSA_BROWSER_WORKER__',global:{src:'src/genome-browser-global.ts',out:'genome-browser.global.js',name:'MsaBrowser'},
-    component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind'
+    component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind',cli:true
   }
 };
 const topCommas=head=>{const out=[];let d=0,at=0;for(let i=0;i<head.length;i++){const c=head[i];if(c==='('||c==='[')d++;else if(c===')'||c===']')d--;else if(c===','&&d===0){out.push(head.slice(at,i));at=i+1;}}out.push(head.slice(at));return out;};
@@ -68,6 +68,7 @@ export async function buildPackage(name) {
   if(p.prep){
     await build({entryPoints:['src/synteny/prep.ts'],outfile:`${out}/synteny-prep.js`,bundle:true,format:'esm',platform:'node',target:'node22',logLevel:'info'});
   }
+  if(p.cli)await build({entryPoints:['src/browser-cli/main.ts'],outfile:`${out}/cli.js`,bundle:true,minify:true,format:'esm',platform:'node',target:'node22',logLevel:'info'});
   if(p.component){
     const {name:c,action}=p.component;await mkdir(`${out}/svelte`,{recursive:true});
     await writeFile(`${out}/svelte/${c}.svelte`,(await readFile(`src/svelte/${c}.svelte`,'utf8')).replace(`'../${action}.js'`,"'../svelte.js'"));
