@@ -5,6 +5,7 @@ import {drawAlignment} from './draw/alignment';
 import {drawFeatures} from './draw/feature';
 import {drawSequence} from './draw/sequence';
 import {drawSignal} from './draw/signal';
+import {bands,type Band} from './draw/util';
 import {drawVariants,variantGlyph} from './draw/variant';
 /** `alpha` is 1 when absent. `font` is a CSS font shorthand: `600 12px family`. */
 export interface TextOpts{fill:string;font?:string;align?:CanvasTextAlign;alpha?:number}
@@ -24,7 +25,8 @@ export interface ViewWindow{contig:string;start:number;end:number;width:number}
 export interface Hit{x:number;y:number;w:number;h:number;key:string}
 export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'seq'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
 export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[]}
-export type DrawOpts=TrackConfig&{selected?:string};
+/** `highlights` are the highlighted regions on the contig of the window, in its 0-based half-open positions. */
+export type DrawOpts=TrackConfig&{selected?:string;highlights?:Band[]};
 export class CanvasPainter implements Painter{
   constructor(readonly ctx:CanvasRenderingContext2D){}
   private a(alpha:number|undefined,fn:()=>void){const c=this.ctx,o=c.globalAlpha;if(alpha!==undefined&&alpha!==1)c.globalAlpha=o*alpha;fn();c.globalAlpha=o;}
@@ -65,10 +67,11 @@ export class SvgPainter implements Painter{
   }
   toString(){return `<svg xmlns="http://www.w3.org/2000/svg" width="${f(this.w)}" height="${f(this.h)}" viewBox="0 0 ${f(this.w)} ${f(this.h)}">${this.o.join('')}</svg>`;}
 }
-/** Draws one track's data into the box 0,0 to `v.width`,`h`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. */
+/** Draws one track's data into the box 0,0 to `v.width`,`h`, over the highlights of `o`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. */
 export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors):Drawn{
   const r:Drawn={hidden:0,hits:[],legend:[]};
   p.clip(0,0,v.width,h,()=>{
+    bands(p,v,0,h,o.highlights,c);
     if(d.type==='sequence')drawSequence(p,d,v,h,c,r);
     else if(d.type==='feature')drawFeatures(p,d,v,h,o,c,r);
     else if(d.type==='variant')drawVariants(p,d,v,h,o,c,r);

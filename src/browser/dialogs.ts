@@ -2,10 +2,10 @@ import {copier,h,icon,kbd,num,type Copier} from './dom';
 import {cleanName,download,sizeText} from './export';
 import {seg} from './menu';
 import {stateText} from './session';
-import type {BrowserState} from './types';
+import type {BrowserState,Highlight} from './types';
 /** The shortcuts of UI spec section 7 as the sheet lists them: group, then rows of a label and its keys. A key of 6 or more lower-case letters is a gesture and shows as text. */
 const KEYS:[string,string[][]][]=[
-  ['Move',[['Pan','←','→'],['Zoom in, zoom out','+','-'],['Type a locus or a feature name','/'],['Zoom to a region','drag on the ruler'],['Zoom in 2x at a point','double-click']]],
+  ['Move',[['Pan','←','→'],['Zoom in, zoom out','+','-'],['Type a locus or a feature name','/'],['Zoom to a region','drag on the ruler'],['Zoom in 2x at a point','double-click'],['Highlight the selected item, or the view','h'],['Highlight a region','Shift','drag on the ruler']]],
   ['Tracks',[['Next control or track','Tab'],['Move the focused track up or down','Alt','↑','↓'],['Previous or next item in the focused track','[',']'],['Open the detail of that item','Enter']]],
   ['Panels',[['Close a menu, a panel or this sheet','Esc'],['Show this sheet','?']]]
 ];
@@ -78,7 +78,7 @@ export function sharePanel(hk:ShareHooks):{el:HTMLElement;dispose():void}{
     const c=cp=copier(status,on=>{label.textContent=on?'Copied':'Copy link';status.textContent=on?'The link is on the clipboard.':'';ic.replaceChildren(icon(on?'check':'copy',14));},()=>{link.focus();link.select();});
     copy.addEventListener('click',()=>c.copy(link.value));
     kids.push(h('div','gb:flex gb:gap-1.5',undefined,h('label','ak-field gb:flex-1',undefined,link),copy),status,
-      h('div','gb:grid gb:grid-cols-2 gb:gap-3',undefined,list('In the link',true,['The locus','The ID of every track, shown or hidden, in order','Height and display options']),list('Never in the link',false,['Track URLs','File names','Sample names'])),
+      h('div','gb:grid gb:grid-cols-2 gb:gap-3',undefined,list('In the link',true,['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights']),list('Never in the link',false,['Track URLs','File names','Sample names'])),
       h('div','',undefined,h('p','gb:text-muted gb:pb-1',undefined,'The part after ',h('code','',undefined,'#gb='),', decoded'),
         h('pre','gb:bg-panel gb:bd gb:rounded-sm gb:px-2 gb:py-1.5 gb:overflow-x-auto gb:whitespace-pre',{tabindex:0,role:'group','aria-label':'Decoded link'},stateText(hk.state))),
       h('p','gb:text-xs gb:text-muted',undefined,'The link opens this view on a page whose config has the same track IDs.'));
@@ -90,4 +90,34 @@ export function sharePanel(hk:ShareHooks):{el:HTMLElement;dispose():void}{
       h('div','gb:flex gb:items-center gb:gap-2',undefined,h('span','gb:flex-1 gb:flex gb:items-center gb:gap-2',undefined,'Session file',h('span','ak-chip',{'data-tone':'warn'},'contains URLs')),save),
       h('p','gb:text-xs gb:text-muted',undefined,'The file lists every track URL. Local files are listed by name and must be reopened.')));
   return {el,dispose:()=>cp?.dispose()};
+}
+const small=(text:string,run:()=>void,label?:string):HTMLElement=>{const b=h('button','ak-btn',{type:'button','data-size':'sm','data-variant':'outline','aria-label':label},text);b.addEventListener('click',run);return b;};
+/** The popover of one highlight, opened from its band on the ruler: the locus, `Zoom to` and `Remove`. Not modal. */
+export function highlightPopover(locus:string,zoom:()=>void,remove:()=>void):HTMLElement{
+  return h('div','ak-pop ak-sheet gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-1.5',{role:'dialog','aria-label':'Highlight'},h('span','ak-grab'),
+    h('span','gb:font-mono gb:text-xs gb:whitespace-nowrap',undefined,locus),h('div','gb:flex gb:gap-1.5',undefined,small('Zoom to',zoom),small('Remove',remove)));
+}
+export interface HighlightsHooks{
+  list():Highlight[];
+  /** Act on the highlight at a list position. */
+  zoom(i:number):void;remove(i:number):void;
+  clear():void;close():void;
+}
+/** The Highlights panel: every highlight with its color and locus, `Zoom to` and `Remove`, then `Clear all`. A popover, not modal. `refresh` lists them again and keeps focus on the same button of the list. */
+export function highlightsPanel(hk:HighlightsHooks):{el:HTMLElement;refresh():void}{
+  const ul=h('ul',''),none=h('p','gb:text-muted gb:py-1.5',undefined,'No highlights. Hold Shift and drag on the ruler, or press h.'),clear=h('button','ak-btn',{type:'button','data-variant':'outline'},'Clear all') as HTMLButtonElement;
+  const hd=head('Highlights','Close highlights',hk.close),bs=()=>[...ul.querySelectorAll<HTMLElement>('button')];
+  // Focus goes to the button at `j` of the list, the last one when the list is shorter, and to Close when it is empty.
+  const focus=(j:number)=>{const b=bs();(b[Math.min(j,b.length-1)]??hd.querySelector<HTMLElement>('button'))?.focus();};
+  const refresh=()=>{
+    const j=bs().indexOf(document.activeElement as HTMLElement),l=hk.list();
+    ul.replaceChildren(...l.map((x,i)=>{
+      const sw=h('span','gb:w-5 gb:h-4 gb:rounded-sm gb:bd',{'data-swatch':true});sw.style.background=x.color??'var(--ak-highlight)';
+      return h('li','gb:flex gb:items-center gb:gap-1.5 gb:py-1.5 gb:bd-b',undefined,sw,h('span','gb:flex-1 gb:font-mono gb:text-xs gb:truncate',{'data-locus':true},x.locus),
+        small('Zoom to',()=>hk.zoom(i),`Zoom to ${x.locus}`),small('Remove',()=>{hk.remove(i);focus(2*i+1);},`Remove ${x.locus}`));
+    }));
+    none.hidden=l.length>0;clear.disabled=!l.length;if(j>=0)focus(j);
+  };
+  clear.addEventListener('click',()=>{hk.clear();focus(0);});refresh();
+  return {refresh,el:h('div','ak-pop ak-sheet gb:@narrow:w-[344px]',{role:'dialog','aria-label':'Highlights'},h('span','ak-grab'),hd,h('div','gb:px-3',undefined,none,ul),h('div','gb:flex gb:justify-end gb:px-3 gb:py-2',undefined,clear))};
 }

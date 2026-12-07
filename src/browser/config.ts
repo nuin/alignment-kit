@@ -1,8 +1,10 @@
 import {BrowserTrackError,fileName} from '../formats/errors';
 import type {Input} from '../formats/source';
-import {badKey,err,namesAlone} from './msg';
+import type {Assembly} from './assembly';
+import {isLocus} from './locus';
+import {badKey,badLocus,err,manyHighlights,namesAlone} from './msg';
 import {idxUrl,type NamesConfig} from './names';
-import type {BrowserConfig,Format,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
+import type {BrowserConfig,Format,Highlight,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
 const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
 const TYPE:Record<Format,TrackType>={bam:'alignment',vcf:'variant',gff3:'feature',gtf:'feature',bed:'feature',bigbed:'feature',bedgraph:'signal',bigwig:'signal',fasta:'sequence',twobit:'sequence'};
 const path=(u:string)=>u.replace(/[?#].*$/,''),query=(u:string)=>{const i=u.search(/[?#]/);return i<0?'':u.slice(i);};
@@ -81,10 +83,30 @@ function namesOf(n:unknown,abs0=abs):{names?:ResolvedNames;local?:string;bad?:Ba
 export const namesBad=(n:unknown):Bad|undefined=>namesOf(n,u=>new URL(u,'https://page.invalid/').href).bad;
 /** The name index of a config, or the file name a session waits for. A `names` value that `checkConfig` reports gives neither. */
 export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?:string}=>n===undefined?{}:namesOf(n);
-/** The 2a config values that are wrong, each as a `format` error with `trackId` `config` that names the key path, the value and an example. The rest of the config still loads. */
-export function checkConfig(c:BrowserConfig):BrowserTrackError[]{
-  const out:BrowserTrackError[]=[],b=c.names===undefined?undefined:namesOf(c.names).bad;
-  if(b)out.push(err('format',badKey(...b),'config'));
+/** The most highlights a browser holds. */
+export const HL_MAX=100;
+/** The track color rule: at most 64 characters of names, numbers and CSS function punctuation, and no `url(`. */
+export const okColor=(c:unknown):c is string=>typeof c==='string'&&c.length<=64&&/^[\w#(),.%\s-]+$/.test(c)&&!/url\s*\(/i.test(c);
+/** A `highlights` entry by its shape: a string is the locus, and a color that breaks the color rule is left out. Undefined for any other value. */
+export function highlightOf(x:unknown):Highlight|undefined{
+  if(typeof x==='string')return {locus:x};if(typeof x!=='object'||x===null)return undefined;
+  const {locus,color}=x as Record<string,unknown>;return typeof locus==='string'?{locus,...(okColor(color)?{color}:{})}:undefined;
+}
+const EXH="highlights: ['chr1:1,000-2,000']",EXC="highlights: [{ locus: 'chr1:1,000-2,000', color: '#c33' }]";
+/** The 2a config values that are wrong, each as a `format` error with `trackId` `config` that names the key path, the value and an example. The rest of the config still loads. With `a`, a highlight may name a contig of the assembly that holds a colon. */
+export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
+  const out:BrowserTrackError[]=[],b=c.names===undefined?undefined:namesOf(c.names).bad,hl:unknown=c.highlights,no=(...k:Bad)=>out.push(err('format',badKey(...k),'config'));
+  if(b)no(...b);
+  if(hl!==undefined&&!Array.isArray(hl))no('highlights',hl,'a list of loci',EXH);
+  else if(hl){
+    if(hl.length>HL_MAX)out.push(err('format',manyHighlights(hl.length),'config'));
+    hl.slice(0,HL_MAX).forEach((x:unknown,i)=>{
+      const p=`highlights[${i}]`,o=typeof x==='object'&&x!==null&&!Array.isArray(x)?x as Record<string,unknown>:undefined,l=o?o.locus:x;
+      if(typeof x!=='string'&&!o){no(p,x,'a locus or { locus, color }',EXC);return;}
+      if(typeof l!=='string'||!isLocus(l,a))out.push(err('format',badLocus(o?p+'.locus':p,l),'config'));
+      if(o&&o.color!==undefined&&!okColor(o.color))no(p+'.color',o.color,'a CSS color of at most 64 characters',EXC);
+    });
+  }
   return out;
 }
 /** True for a URL or file name that ends in .gzi, the query aside. */

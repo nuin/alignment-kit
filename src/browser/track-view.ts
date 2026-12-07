@@ -5,6 +5,7 @@ import type {TrackData} from './data/types';
 import {copier,h,icon,num,type Copier} from './dom';
 import type {TrackInfo} from './host-util';
 import {bytesText} from './nav';
+import {bands,type Band} from './draw/util';
 import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
@@ -45,6 +46,8 @@ export class TrackView{
   hits:Hit[]=[];
   /** The key of the item drawn with the selection outline. */
   selected?:string;
+  /** The highlighted regions on the contig in view, drawn under the data and on a canvas without data. */
+  bands?:Band[];
   info?:TrackInfo;err?:BrowserTrackError;data?:TrackData;held?:Held;pending?:Held;
   /** The number of the newest open or fetch; a result of an older one is dropped. */
   job=0;opening=false;loading=false;
@@ -180,8 +183,8 @@ export class TrackView{
   }
   /** Draws `d` for the window `v`, or clears the canvas without data, and keeps the hits and the hidden row count of the drawing. */
   draw(d:TrackData|undefined,v:ViewWindow,c:Colors):void{
-    const ctx=prepareCanvas(this.canvas,v.width,this.height);this.last=d;
-    if(!d){this.hits=[];this.setHidden(0);return;}
-    const r=drawTrack(new CanvasPainter(ctx),d,v,this.height,{...this.options,selected:this.selected},c);this.hits=r.hits;this.setHidden(r.hidden);
+    const p=new CanvasPainter(prepareCanvas(this.canvas,v.width,this.height));this.last=d;
+    if(!d){this.hits=[];this.setHidden(0);bands(p,v,0,this.height,this.bands,c);return;}
+    const r=drawTrack(p,d,v,this.height,{...this.options,selected:this.selected,highlights:this.bands},c);this.hits=r.hits;this.setHidden(r.hidden);
   }
 }

@@ -1,9 +1,9 @@
 import {BrowserTrackError} from '../formats/errors';
-import {fnv8,formatOf,indexCandidates} from './config';
+import {fnv8,formatOf,HL_MAX,indexCandidates,okColor} from './config';
 import type {LocalFile} from './selector';
 import {HEIGHT_MAX,HEIGHT_MIN} from './track-view';
 import type {NamesConfig} from './names';
-import type {BrowserState,ResolvedTrack,TrackConfig,TrackState} from './types';
+import type {BrowserState,Highlight,ResolvedTrack,TrackConfig,TrackState} from './types';
 /** The options of a track that `getState` keeps. */
 export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','sortBy','softClips'] as const;
 /** The hash key of the state, and the longest hash `readHash` decodes. */
@@ -11,7 +11,7 @@ const KEY='gb',MAX=65536;
 const ENUM:Record<string,string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','mapq'],sortBy:['base','strand','mapq']};
 const BOOL=['hideSecondary','hideSupplementary','softClips'],NUM=['min','max','minMapq','visibilityWindow'];
 const obj=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
-/** A state from untrusted input (a link, a page's `state`): only the known keys with the right types stay, a height is clamped to 24 to 1,000 px, and anything else is dropped. Undefined when it is not a state of version 1. */
+/** A state from untrusted input (a link, a page's `state`): only the known keys with the right types stay, a height is clamped to 24 to 1,000 px, and anything else is dropped. Of `highlights` the first 100 entries with a locus of 1 to 500 characters stay, each without a color that breaks the color rule; whether a locus lies on the assembly is for the browser to check. Undefined when it is not a state of version 1. */
 export function cleanState(x:unknown):BrowserState|undefined{
   if(!obj(x)||x.v!==1||typeof x.locus!=='string'||x.locus.length>500||!Array.isArray(x.tracks)||x.tracks.length>1000)return undefined;
   const tracks:TrackState[]=[];
@@ -21,16 +21,21 @@ export function cleanState(x:unknown):BrowserState|undefined{
     for(const k in ENUM)if(typeof t[k]==='string'&&ENUM[k].includes(t[k] as string))o[k]=t[k];
     for(const k of BOOL)if(typeof t[k]==='boolean')o[k]=t[k];
     for(const k of NUM)if(typeof t[k]==='number'&&Number.isFinite(t[k]))o[k]=t[k];
-    if(typeof t.color==='string'&&t.color.length<=64&&/^[\w#(),.%\s-]+$/.test(t.color)&&!/url\s*\(/i.test(t.color))o.color=t.color;
+    if(okColor(t.color))o.color=t.color;
     tracks.push(o);
   }
-  return {v:1,locus:x.locus,tracks};
+  const hl:Highlight[]=[];
+  if(Array.isArray(x.highlights))for(const q of x.highlights){
+    if(hl.length>=HL_MAX)break;
+    if(obj(q)&&typeof q.locus==='string'&&q.locus&&q.locus.length<=500)hl.push({locus:q.locus,...(okColor(q.color)?{color:q.color}:{})});
+  }
+  return {v:1,locus:x.locus,tracks,...(hl.length?{highlights:hl}:{})};
 }
 const b64=(s:string)=>{let b='';for(const c of new TextEncoder().encode(s))b+=String.fromCharCode(c);return btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');};
 const unb64=(s:string)=>{const b=atob(s.replace(/-/g,'+').replace(/_/g,'/'));return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(b,c=>c.charCodeAt(0)));};
-/** The decoded text of a state as the share panel shows it: one track per line. It parses to the same value as `s`. */
-export const stateText=(s:BrowserState):string=>'{"v":1,"locus":'+JSON.stringify(s.locus)+',"tracks":[\n'+s.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']}';
-/** `hash` with its `gb` key set to `s` as base64url JSON, as `#` and the keys. The other keys stay as they are. The state holds track IDs, never a URL or a file name. */
+/** The decoded text of a state as the share panel shows it: one track per line, then the highlights on one line when there are any. It parses to the same value as `s`. */
+export const stateText=(s:BrowserState):string=>'{"v":1,"locus":'+JSON.stringify(s.locus)+',"tracks":[\n'+s.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']'+(s.highlights?.length?',\n"highlights":'+JSON.stringify(s.highlights):'')+'}';
+/** `hash` with its `gb` key set to `s` as base64url JSON, as `#` and the keys. The other keys stay as they are. The state holds track IDs and the loci and colors of highlights, never a URL or a file name. */
 export function writeHash(s:BrowserState,hash:string):string{
   const rest=hash.replace(/^#/,'').split('&').filter(p=>p&&p.split('=')[0]!==KEY);
   return '#'+[...rest,`${KEY}=${b64(JSON.stringify(s))}`].join('&');

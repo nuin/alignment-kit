@@ -9,8 +9,8 @@ export const THEMES:Theme[]=['auto','light','dark'];
 const FOCUS='button:not([disabled]):not([tabindex="-1"]),input:not([hidden]):not([type=file]),a[href],[tabindex="0"]';
 const stops=(el:HTMLElement)=>[...el.querySelectorAll<HTMLElement>(FOCUS)].filter(x=>!x.closest('[hidden]')&&x.checkVisibility?.()!==false);
 interface Open{name:string;el:HTMLElement;host:HTMLElement;opener?:HTMLElement;back?:HTMLElement;modal:boolean;sticky?:boolean;onClose?:()=>void}
-/** How a panel opens. `mount` is the parent, the root without it. `sticky` keeps it open while the pointer presses elsewhere (the detail panel). `focus:'opener'` returns focus to the opener, not to the element that had it. `scrim` puts a bottom sheet (a root under 560 px) on a scrim. `anchor` places it at its opener on a root of 560 px or more. `quiet` leaves focus where it is. */
-export interface ShowOpts{mount?:HTMLElement;sticky?:boolean;focus?:'opener';scrim?:boolean;anchor?:boolean;quiet?:boolean;onClose?:()=>void}
+/** How a panel opens. `mount` is the parent, the root without it. `sticky` keeps it open while the pointer presses elsewhere (the detail panel). `focus:'opener'` returns focus to the opener, not to the element that had it. `scrim` puts a bottom sheet (a root under 560 px) on a scrim. `anchor` places it at its opener on a root of 560 px or more, or at `at` for a panel that no control opens. `quiet` leaves focus where it is. */
+export interface ShowOpts{mount?:HTMLElement;sticky?:boolean;focus?:'opener';scrim?:boolean;anchor?:boolean;at?:HTMLElement;quiet?:boolean;onClose?:()=>void}
 /**
  * The open menus, sheets and dialogs of one browser, the top one last.
  *
@@ -59,7 +59,7 @@ export class Panels{
     }
     (o.mount??this.root).append(host);this.list.push({name,el,host,opener,back,modal,sticky:o.sticky,onClose:o.onClose});
     if(this.list.length===1)this.listen(true);
-    this.place();if(o.anchor&&opener&&!sheet&&this.root.clientWidth>=560)this.anchor(el,opener);
+    const at=o.at??opener;this.place();if(o.anchor&&at&&!sheet&&this.root.clientWidth>=560)this.anchor(el,at);
     if(!o.quiet)(stops(el)[0]??el).focus();
   }
   /** Closes the top panel, or the named one, and returns focus. False when none is open. */
@@ -84,8 +84,8 @@ export interface ToolbarHooks{
   /** Go to a row of the list; false when the view did not move. Absent without a name index. */
   pick?:(h:NameHit)=>Promise<boolean>;
   zoom(factor:number):void;
-  /** Open the track selector, the export dialog or the share panel. */
-  panel(name:'tracks'|'export'|'share',opener:HTMLElement):void;
+  /** Open the track selector, the export dialog, the share panel or the Highlights panel. */
+  panel(name:'tracks'|'export'|'share'|'highlights',opener:HTMLElement):void;
   /** Switch to the next theme and return it. */
   theme():Theme;
 }
@@ -176,17 +176,17 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'>&{fiel
   names();
   return {field,input,names,locus:(text,span)=>{chip.textContent=span;cur=text;if(!bad&&document.activeElement!==input)input.value=text;}};
 }
-/** The toolbar of UI spec section 4: locus field, zoom out, zoom in, Tracks, Export, Share, Theme, Keyboard shortcuts and, under 560 px, More. */
+/** The toolbar of UI spec section 4: locus field, zoom out, zoom in, Tracks, Export, Share, Highlights, Theme, Keyboard shortcuts and, under 560 px, More. */
 export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
   const btn=(cls:string,label:string,ic:IconName,text?:string,attrs:Record<string,string|boolean>={})=>h('button',cls,{type:'button','aria-label':label,...attrs},icon(ic),...(text?[h('span','gb:@max-mid:hidden',undefined,text)]:[]));
   const pop={'aria-haspopup':'dialog','aria-expanded':'false'};
   const lf=locusField(hk),{field,input}=lf;
   const out=btn('ak-btn','Zoom out','minus',undefined,{'data-icon':true}),inn=btn('ak-btn','Zoom in','plus',undefined,{'data-icon':true});
-  const tracks=btn('ak-btn','Tracks','layers','Tracks',pop),exp=btn('ak-btn gb:@max-narrow:hidden','Export','export','Export',pop),share=btn('ak-btn gb:@max-narrow:hidden','Share','link','Share',pop);
+  const tracks=btn('ak-btn','Tracks','layers','Tracks',pop),exp=btn('ak-btn gb:@max-narrow:hidden','Export','export','Export',pop),share=btn('ak-btn gb:@max-narrow:hidden','Share','link','Share',pop),marks=btn('ak-btn gb:@max-narrow:hidden','Highlights','mark','Highlights',pop);
   const th=btn('ak-btn gb:@max-narrow:hidden','Theme: '+theme,'theme',undefined,{'data-icon':true}),keys=btn('ak-btn gb:@max-narrow:hidden','Keyboard shortcuts','keys',undefined,{'data-icon':true,...pop});
   const more=btn('ak-btn gb:@narrow:hidden','More: export, share, theme, shortcuts','more',undefined,{'data-icon':true,'aria-haspopup':'menu','aria-expanded':'false'});
   const el=h('div','gb:flex gb:items-center gb:gap-1 gb:px-2 gb:py-1.5',{role:'toolbar','aria-label':'Genome browser'},field,
-    h('div','gb:flex gb:items-center',{role:'group','aria-label':'Zoom'},out,inn),h('span','gb:flex-1 gb:@max-narrow:hidden'),tracks,exp,share,
+    h('div','gb:flex gb:items-center',{role:'group','aria-label':'Zoom'},out,inn),h('span','gb:flex-1 gb:@max-narrow:hidden'),tracks,exp,share,marks,
     h('span','gb:w-px gb:h-4 gb:bg-line gb:mx-1 gb:@max-narrow:hidden'),th,keys,more);
   let now=theme;
   const showKeys=()=>panels.show('keys',keysSheet(()=>panels.close()),keys,true);
@@ -194,12 +194,12 @@ export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
   const api:Toolbar={el,input,keys:showKeys,names:lf.names,locus:lf.locus,
     theme:t=>{now=t;th.setAttribute('aria-label','Theme: '+t);}};
   out.addEventListener('click',()=>hk.zoom(0.5));inn.addEventListener('click',()=>hk.zoom(2));
-  tracks.addEventListener('click',()=>hk.panel('tracks',tracks));exp.addEventListener('click',()=>hk.panel('export',exp));share.addEventListener('click',()=>hk.panel('share',share));
+  tracks.addEventListener('click',()=>hk.panel('tracks',tracks));exp.addEventListener('click',()=>hk.panel('export',exp));share.addEventListener('click',()=>hk.panel('share',share));marks.addEventListener('click',()=>hk.panel('highlights',marks));
   th.addEventListener('click',nextTheme);keys.addEventListener('click',showKeys);
   more.addEventListener('click',()=>{
     if(panels.has('more')){panels.close();return;}
     const item=(text:string,run:()=>void)=>{const b=h('button','ak-item',{type:'button',role:'menuitem'},h('span','gb:flex-1',undefined,text));b.addEventListener('click',()=>{panels.close();run();});return b;};
-    const items=[item('Export',()=>hk.panel('export',more)),item('Share',()=>hk.panel('share',more)),item('Theme: '+now,nextTheme),item('Keyboard shortcuts',showKeys)];
+    const items=[item('Export',()=>hk.panel('export',more)),item('Share',()=>hk.panel('share',more)),item('Highlights',()=>hk.panel('highlights',more)),item('Theme: '+now,nextTheme),item('Keyboard shortcuts',showKeys)];
     const menu=h('div','ak-pop ak-sheet gb:p-1',{role:'menu','aria-label':'More'},...items);
     menu.addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;if(!d)return;e.preventDefault();items[(items.indexOf(document.activeElement as HTMLElement)+d+items.length)%items.length].focus();});
     panels.show('more',menu,more);

@@ -2,14 +2,15 @@ import type {Colors} from './colors';
 import type {TrackData} from './data/types';
 import {num} from './dom';
 import {drawRuler} from './draw/ruler';
+import {bands,type Band} from './draw/util';
 import {CanvasPainter,drawTrack,SvgPainter,type DrawOpts,type Painter} from './painter';
 import type {Locus,TrackType} from './types';
 /** The height of the ruler head: the overview, then the ruler. */
 const HEAD=44;
 /** The largest side of a PNG in px, and its largest area: browsers refuse a canvas above these. */
 const SIDE=16384,AREA=268_435_456;
-/** What an export draws: the view, the label column and the tracks that show, top to bottom. A track has its label, its height and what it drew; `note` is the title line of a message or an error. `danger` is the label stripe of a track that could not be placed. */
-export interface Figure{contig:string;length:number;start:number;end:number;label:number;width:number;tracks:{name:string;sub:string;type?:TrackType;h:number;data?:TrackData;opts:DrawOpts;note?:string}[];colors:Colors;danger:string}
+/** What an export draws: the view, the label column and the tracks that show, top to bottom. A track has its label, its height and what it drew; `note` is the title line of a message or an error. `danger` is the label stripe of a track that could not be placed. `highlights` are the highlighted regions of the contig, 0-based half-open: they draw on the ruler and under each track but an error row (`err`), as on screen. */
+export interface Figure{contig:string;length:number;start:number;end:number;label:number;width:number;tracks:{name:string;sub:string;type?:TrackType;h:number;data?:TrackData;opts:DrawOpts;note?:string;err?:boolean}[];colors:Colors;danger:string;highlights?:Band[]}
 type FigTrack=Figure['tracks'][number];
 /** The label column in px for a root of `w` px: the gutter of UI spec section 6, and 152 where the column is hidden. */
 export const labelWidth=(w:number):number=>w>=560&&w<768?120:152;
@@ -33,7 +34,7 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
   at(p,0,0,()=>{
     p.rect(0,0,W,HEAD,c.panel);p.rect(L,HEAD-24,f.width,24,c.bg);p.line(L-0.5,0,L-0.5,HEAD,c.line);
     p.text(fit(p,f.contig,bold,L-16),12,20,{fill:c.ink,font:bold});p.text(`${num(f.length)} bp`,12,35,{fill:c.muted,font:small});
-    at(p,L,0,()=>drawRuler(p,win,HEAD,c,{contigLength:f.length}));
+    at(p,L,0,()=>drawRuler(p,win,HEAD,c,{contigLength:f.length,highlights:f.highlights}));
   },'ruler');
   let y=HEAD;
   for(const t of f.tracks){
@@ -44,7 +45,7 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
         p.rect(0,0,L,t.h,c.panel);p.rect(0,0,3,t.h,swatch(t,c,f.danger));p.line(L-0.5,0,L-0.5,t.h,c.line);
         p.text(fit(p,t.name,name,L-20),12,16,{fill:c.ink,font:name});p.text(fit(p,t.sub,small,L-20),12,31,{fill:c.muted,font:small});
         at(p,L,0,()=>{
-          if(t.data)drawTrack(p,t.data,win,t.h,{...t.opts,selected:undefined},c);
+          if(t.data)drawTrack(p,t.data,win,t.h,{...t.opts,selected:undefined,highlights:f.highlights},c);else if(!t.err)bands(p,win,0,t.h,f.highlights,c);
           if(t.note)p.text(t.note,8,18,{fill:c.muted,font:small});
         });
       }));

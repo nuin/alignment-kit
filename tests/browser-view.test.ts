@@ -443,18 +443,18 @@ describe('chrome',()=>{
     const d=await mk();expect(d.root.dataset.theme).toBe('auto');expect(d.root.dataset.pointer).toBe('coarse');expect(mm).toHaveBeenCalledWith('(prefers-color-scheme: dark)');
     const lis=mm.mock.results.find((_,i)=>mm.mock.calls[i][0]==='(prefers-color-scheme: dark)')!.value;expect(lis.addEventListener).toHaveBeenCalledWith('change',expect.any(Function));d.b.destroy();expect(lis.removeEventListener).toHaveBeenCalled();
   });
-  it('the toolbar holds 9 labelled controls',async()=>{
+  it('the toolbar holds 10 labelled controls',async()=>{
     const {$,$$,b,btn,root}=await mk({assembly:{chromSizes:H+'big.sizes'},locus:'big:1001-25000'}),tb=$('[role=toolbar]')!;
-    expect([...tb.querySelectorAll('input,button')].map(x=>x.getAttribute('aria-label'))).toEqual(['Locus or feature name','Zoom out','Zoom in','Tracks','Export','Share','Theme: auto','Keyboard shortcuts','More: export, share, theme, shortcuts']);
+    expect([...tb.querySelectorAll('input,button')].map(x=>x.getAttribute('aria-label'))).toEqual(['Locus or feature name','Zoom out','Zoom in','Tracks','Export','Share','Highlights','Theme: auto','Keyboard shortcuts','More: export, share, theme, shortcuts']);
     expect(tb.getAttribute('aria-label')).toBe('Genome browser');const chip=$('.ak-field .ak-chip')!;expect(chip.textContent).toBe('24 kb');
     b.setLocus('big:1001-1080');expect(chip.textContent).toBe('80 bp');b.setLocus('big');expect(chip.textContent).toBe('5 Mb');
-    for(const n of ['Tracks','Export','Share']){expect(btn(n).getAttribute('aria-haspopup')).toBe('dialog');expect(btn(n).getAttribute('aria-expanded')).toBe('false');if(n!=='Tracks'){btn(n).click();expect(btn(n).getAttribute('aria-expanded')).toBe('true');key(root,'Escape');expect(btn(n).getAttribute('aria-expanded')).toBe('false');}}
+    for(const n of ['Tracks','Export','Share','Highlights']){expect(btn(n).getAttribute('aria-haspopup')).toBe('dialog');expect(btn(n).getAttribute('aria-expanded')).toBe('false');if(n!=='Tracks'){btn(n).click();expect(btn(n).getAttribute('aria-expanded')).toBe('true');key(root,'Escape');expect(btn(n).getAttribute('aria-expanded')).toBe('false');}}
     const more=btn('More: export, share, theme, shortcuts');more.click();
     const menu=$('[role=menu]')!;expect(menu.classList.contains('ak-pop')&&menu.classList.contains('ak-sheet')).toBe(true);expect(more.getAttribute('aria-expanded')).toBe('true');
-    const items=[...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];expect(items.map(x=>x.textContent)).toEqual(['Export','Share','Theme: auto','Keyboard shortcuts']);expect([...menu.children].filter(x=>x.tagName==='BUTTON')).toHaveLength(4);
-    expect(document.activeElement).toBe(items[0]);key(items[0],'ArrowDown');expect(document.activeElement).toBe(items[1]);key(items[1],'ArrowUp');key(items[0],'ArrowUp');expect(document.activeElement).toBe(items[3]);key(items[3],'ArrowDown');expect(document.activeElement).toBe(items[0]);
+    const items=[...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];expect(items.map(x=>x.textContent)).toEqual(['Export','Share','Highlights','Theme: auto','Keyboard shortcuts']);expect([...menu.children].filter(x=>x.tagName==='BUTTON')).toHaveLength(5);
+    expect(document.activeElement).toBe(items[0]);key(items[0],'ArrowDown');expect(document.activeElement).toBe(items[1]);key(items[1],'ArrowUp');key(items[0],'ArrowUp');expect(document.activeElement).toBe(items[4]);key(items[4],'ArrowDown');expect(document.activeElement).toBe(items[0]);
     expect(root.style.getPropertyValue('--ak-vh')).not.toBe('');
-    items[2].click();expect(root.dataset.theme).toBe('light');expect($('[role=menu]')).toBeNull();expect(more.getAttribute('aria-expanded')).toBe('false');expect(root.style.getPropertyValue('--ak-vh')).toBe('');
+    items[3].click();expect(root.dataset.theme).toBe('light');expect($('[role=menu]')).toBeNull();expect(more.getAttribute('aria-expanded')).toBe('false');expect(root.style.getPropertyValue('--ak-vh')).toBe('');
     more.click();[...$$('[role=menuitem]')].find(x=>x.textContent==='Keyboard shortcuts')!.click();expect($('[role=menu]')).toBeNull();expect($('[role=dialog][aria-label="Keyboard shortcuts"]')).toBeTruthy();
   });
   it('/ focuses the locus field',async()=>{

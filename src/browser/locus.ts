@@ -24,4 +24,10 @@ export function parseLocus(text:string,a:Assembly,names?:(q:string)=>Locus|undef
   }
   const n=names?.(text.trim());return n?clampLocus(n.contig,n.start,n.end,len(n.contig)):undefined;
 }
+/** True when `text` has the form of a locus in coordinates: a contig name, or a position or a range after the last colon. With `a`, a contig name of the assembly that holds a colon passes too. */
+export function isLocus(text:string,a?:Assembly):boolean{
+  const t=text.trim().replace(/,/g,''),i=t.lastIndexOf(':');if(!t)return false;if(i<0||a?.canonical(t)!==undefined)return true;
+  const r=t.slice(i+1),m=/^([^-.]+\.?\d*[kmg]?)(?:-|\.\.)(.+)$/i.exec(r);
+  return i>0&&(m?num(m[1])!==undefined&&num(m[2])!==undefined:num(r)!==undefined);
+}
 export const formatLocus=(l:Locus):string=>{const f=(n:number)=>String(n).replace(/\B(?=(\d{3})+$)/g,',');return `${l.contig}:${f(l.start)}-${f(l.end)}`;};

@@ -8,7 +8,10 @@ export interface TrackConfig{url?:string;file?:File;text?:string;index?:string|F
 export type TrackInput=string|TrackConfig;
 export interface AssemblyConfig{name?:string;sequence?:string|File|TrackConfig;chromSizes?:string;aliases?:string|Record<string,string[]>}
 export interface TrackState{id:string;visible:boolean;height:number;mode?:string;[option:string]:unknown}
-export interface BrowserState{v:1;locus:string;tracks:TrackState[]}
+/** A highlighted region: a locus as `chr1:1,001-2,000` on a contig of the assembly, and a CSS color (the `--ak-highlight` token without one). */
+export interface Highlight{locus:string;color?:string}
+/** `highlights` is present when the browser holds any. */
+export interface BrowserState{v:1;locus:string;tracks:TrackState[];highlights?:Highlight[]}
 /**
  * `theme` is the first value of the root's `data-theme`; `auto` follows `prefers-color-scheme`. It is not part of `BrowserState`.
  *
@@ -16,9 +19,11 @@ export interface BrowserState{v:1;locus:string;tracks:TrackState[]}
  *
  * `names` is the gene-name index that `genome-browser prep` writes: `search` and `goTo` read it, and `locus` may then be a name from it.
  *
+ * `highlights` are regions drawn under the data of every track: at most 100, each a locus in coordinates (`chr1:1,001-2,000`, `chr1:5000`, `chr1`) or `{locus, color}`. A `state`, or a link, wins over them.
+ *
  * `hash: true` writes the state to the page address under the `gb` key and opens a link from it; without it the address is never read or written. Browsers on one page share that key, so give it to one of them.
  */
-export interface BrowserConfig{assembly?:AssemblyConfig;tracks?:TrackInput[];locus?:string;theme?:'auto'|'light'|'dark';size?:'compact'|'large';hash?:boolean;worker?:boolean|WorkerSource;fetchInit?:RequestInit;allowOrigins?:string[];state?:BrowserState;names?:NamesConfig}
+export interface BrowserConfig{assembly?:AssemblyConfig;tracks?:TrackInput[];locus?:string;theme?:'auto'|'light'|'dark';size?:'compact'|'large';hash?:boolean;worker?:boolean|WorkerSource;fetchInit?:RequestInit;allowOrigins?:string[];state?:BrowserState;names?:NamesConfig;highlights?:(string|Highlight)[]}
 export interface ResolvedTrack{id:string;type:TrackType;format:Format;name:string;data:Input;index?:Input;gzi?:Input;indexTried:string[];options:TrackConfig}
 export type Locus={contig:string;start:number;end:number};
 /** A name from the name index. `contig` is the assembly's contig and `start` and `end` are 1-based inclusive. `track` is the ID of the track whose file holds the feature. `missing` marks a contig the assembly lacks; `contig` is then the file's name for it. */

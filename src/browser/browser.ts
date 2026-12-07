@@ -2,14 +2,15 @@ import {prepareCanvas} from '../canvas';
 import {BrowserTrackError,fileName,FIX,isAbort,startsWith} from '../formats/errors';
 import {Assembly,sequenceTrack} from './assembly';
 import {LIGHT,readColors,type Colors} from './colors';
-import {checkConfig,fileOf,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
+import {checkConfig,fileOf,highlightOf,HL_MAX,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
 import type {FeatureData,TrackData} from './data/types';
 import type {Feature} from '../formats/gff';
 import {frame,h,num} from './dom';
 import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} from './export';
 import {DetailPanel,type DetailFor} from './detail';
-import {exportDialog,sharePanel} from './dialogs';
+import {exportDialog,highlightPopover,highlightsPanel,sharePanel} from './dialogs';
 import {drawRuler} from './draw/ruler';
+import type {Band} from './draw/util';
 import {footer,type Footer,type LegendGroup} from './footer';
 import {needsFetch,padWindow,READS_MAX,readKey,type TrackInfo} from './host-util';
 import {itemsOf,nearest,type Item} from './items';
@@ -23,7 +24,7 @@ import {filesOf,isFiles,selector,type LocalFile} from './selector';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
 import {ITEMS,TrackView} from './track-view';
-import type {BrowserConfig,BrowserState,Locus,NameHit,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
+import type {BrowserConfig,BrowserState,Highlight,Locus,NameHit,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
 import {BrowserWorker} from './worker-client';
 /** `locus` fires on every view change. `state` fires at once when a track changes, 150 ms after the last of a run of view changes, and once per `setState`. */
 export interface BrowserEvents{locus:Locus;select:{trackId:string;item:Record<string,unknown>};error:BrowserTrackError;state:BrowserState}
@@ -34,15 +35,17 @@ const SEQ_BP_PER_PX=2;
 /** The center line is one base wide from this many pixels per base. */
 const COL_PX=7;
 /** The single keys of UI spec section 7 that this module handles. They act while focus is inside the root, outside a text field, with no panel open. Left and Right stay with a command box, which they scroll. */
-const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys'};
+const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'|'mark'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys',h:'mark'};
 /** The options that only change how the data in hand is drawn; any other change loads the window again. */
 const DRAWN=new Set<string>(['colorBy','style','min','max','color','softClips','height']);
 const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?matchMedia(q):undefined;
 type OnProgress=(read:number,total:number)=>void;
 /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
 interface Opening{p:Promise<TrackInfo>;at?:[number,number];on?:OnProgress}
-/** What `createBrowser` loads before the view exists. */
-interface Boot{worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
+/** A highlight as the browser holds it: the locus on a contig of the assembly, and a custom color. */
+interface Mark{l:Locus;color?:string}
+/** What `createBrowser` loads before the view exists. `marks` is the highlight list to apply: that of the state when there is one, else that of the config. */
+interface Boot{marks?:unknown;worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
 type Fn=(v:never)=>void;
 /** A linear genome browser in one element. Make it with `createBrowser`. */
 export class GenomeBrowser{
@@ -55,10 +58,11 @@ export class GenomeBrowser{
   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
   private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private ndown=false;
+  private hls:Mark[]=[];private hpanel?:{refresh():void};
   private depth=new WeakMap<TrackData,number>();private ptrs=new Map<number,number>();private drag?:{x:number;v:View};private pinch?:{d:number;at:number;v:View};
   /** @internal Use `createBrowser`. */
   constructor(private el:HTMLElement,private config:BrowserConfig,boot:Boot){
-    this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=this.asmSeq=boot.ref;this.locals=[...boot.locals];this.nsrc=boot.names;this.ncfg=boot.ncfg;this.theme=config.theme??'auto';this.large=config.size==='large';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
+    this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=this.asmSeq=boot.ref;this.locals=[...boot.locals];this.nsrc=boot.names;this.ncfg=boot.ncfg;this.hls=this.marksOf(boot.marks);this.theme=config.theme??'auto';this.large=config.size==='large';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
     // The locus of a link or a state, else `config.locus`, else the whole first contig: a locus this assembly cannot place falls through.
     const c0=this.asm.contigs[0],at=(t?:string)=>t?parseLocus(t,this.asm):undefined,placed=at(boot.locus)??at(config.state?.locus)??at(config.locus),first=placed??{contig:c0.name,start:1,end:Math.max(1,c0.length)};
     this.view=fromLocus(first);
@@ -71,7 +75,7 @@ export class GenomeBrowser{
       const l=parseLocus(t,this.asm,q=>this.named(q));if(l)this.setView(fromLocus(l));
       // A locus or a loaded name answers at once; only a name index lookup waits.
       return l||!this.nsrc||!t.trim()?!!l:this.byName(t).then(x=>x&&live()?this.goToHit(x):undefined).then(x=>!!x||(this.ndown?'Name search unavailable':false));
-    },zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
+    },zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else if(n==='highlights')this.marksPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
     this.ft=footer();
     const name=h('span','gb:semibold gb:truncate'),len=h('span','gb:text-xs gb:text-muted gb:truncate');
     this.head=h('canvas','gb:absolute gb:left-0 gb:top-0 gb:pointer-events-none',{'aria-hidden':'true'}) as HTMLCanvasElement;
@@ -131,6 +135,7 @@ export class GenomeBrowser{
       if(k==='left'||k==='right')this.setView(pan(this.view,(k==='left'?-0.1:0.1)*s,this.length(),this.width()));
       else if(k==='in'||k==='out')this.zoomBy(k==='in'?2:0.5);
       else if(k==='locus'){this.tb.input.focus();this.tb.input.select();}
+      else if(k==='mark'){const q=this.sel,it=q&&q.tv.held?.contig===this.view.contig?q.it:undefined;this.mark(it?{contig:this.view.contig,start:it.start+1,end:Math.max(it.end,it.start+1)}:toLocus(this.view));}
       else this.tb.keys();
     });
     // Drag pans; two pointers zoom around their first midpoint.
@@ -159,17 +164,18 @@ export class GenomeBrowser{
       if(e.ctrlKey||e.metaKey){e.preventDefault();this.zoomBy(Math.exp(-e.deltaY*0.002),Math.max(0,Math.min(1,this.x(e)/W)));}
       else if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&!(e.target as Element).closest('.ak-cmd')){e.preventDefault();this.setView(pan(this.view,e.deltaX*s/W,this.length(),W));}
     },{passive:false});
-    // A drag on the ruler zooms to the region under it.
-    let from:number|undefined,sel:HTMLElement|undefined;const end=()=>{from=undefined;sel?.remove();sel=undefined;};
-    this.listen(ruler,'pointerdown',(e:PointerEvent)=>{if(e.button!==0)return;from=this.x(e);try{ruler.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}e.preventDefault();});
+    // A drag on the ruler zooms to the region under it; with Shift held at the press it highlights that region. A press and release in place opens the popover of the highlight there.
+    let from:number|undefined,sel:HTMLElement|undefined,mark=false;const end=()=>{from=undefined;sel?.remove();sel=undefined;};
+    this.listen(ruler,'pointerdown',(e:PointerEvent)=>{if(e.button!==0)return;from=this.x(e);mark=e.shiftKey;try{ruler.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}e.preventDefault();});
     this.listen(ruler,'pointermove',(e:PointerEvent)=>{
       if(from===undefined)return;const W=this.width(),x=Math.max(0,Math.min(W,this.x(e)));
-      if(!sel)ruler.append(sel=h('div','gb:absolute gb:inset-y-0 gb:bg-accent-soft gb:bd-l gb:bd-r',{'data-sel':true}));
+      if(!sel){ruler.append(sel=h('div','gb:absolute gb:inset-y-0 gb:bg-accent-soft gb:bd-l gb:bd-r',{'data-sel':true,'data-mark':mark}));if(mark)sel.style.background='var(--ak-highlight)';}
       sel.style.left=Math.min(from,x)+'px';sel.style.width=Math.abs(x-from)+'px';
     });
     this.listen(ruler,'pointerup',(e:PointerEvent)=>{
       if(from===undefined)return;const W=this.width(),x=Math.max(0,Math.min(W,this.x(e))),a=Math.min(from,x),z=Math.max(from,x),v=this.view,k=(v.end-v.start)/W;end();
-      if(z-a>=3)this.setView({contig:v.contig,start:v.start+a*k,end:v.start+z*k});
+      const r={contig:v.contig,start:v.start+a*k,end:v.start+z*k};
+      if(z-a<3)this.bandAt(x);else if(mark)this.mark(toLocus(r));else this.setView(r);
     });
     this.listen(ruler,'pointercancel',end);
     // Files dropped anywhere on the browser become tracks.
@@ -185,6 +191,40 @@ export class GenomeBrowser{
     if(!this.cursor){const b=h('b','');this.cursor=[h('div','ak-cursor gb:@max-narrow:hidden'),h('div','ak-tip gb:@max-narrow:hidden',{role:'tooltip'},b),b];this.lane.append(this.cursor[0],this.cursor[1]);}
     const at=String(x/W),v=this.view,p=num(Math.min(Math.floor(v.start+(v.end-v.start)*x/W),Math.ceil(v.end)-1)+1),[line,tip,b]=this.cursor;
     line.style.setProperty('--ak-at',at);tip.style.setProperty('--ak-at',at);tip.style.top=e.clientY-this.lane.getBoundingClientRect().top+12+'px';b.textContent=p;this.ft.pos(`${v.contig}:${p}`);
+  }
+  /** The highlights of a list that this assembly can place, in order: of its first 100 entries, each with a locus in coordinates on a contig of the assembly, without exact duplicates. */
+  private marksOf(list:unknown):Mark[]{
+    const out:Mark[]=[],seen=new Set<string>();
+    for(const x of Array.isArray(list)?list.slice(0,HL_MAX):[]){
+      const e=highlightOf(x),l=e&&parseLocus(e.locus,this.asm);if(!l)continue;
+      const k=formatLocus(l)+' '+(e.color??'');if(!seen.has(k)){seen.add(k);out.push({l,...(e.color?{color:e.color}:{})});}
+    }
+    return out;
+  }
+  /** The highlights on the contig in view, as the painter takes them. */
+  private bands():Band[]{const c=this.view.contig;return this.hls.filter(x=>x.l.contig===c).map(x=>({start:x.l.start-1,end:x.l.end,...(x.color?{color:x.color}:{})}));}
+  /** The highlight list changed: the open panel, the drawing, the `state` event and the link follow. */
+  private marked():void{this.hpanel?.refresh();this.refresh();this.state();}
+  /** Adds a highlight over `l` in the token color and says so. The same locus again, and a 101st highlight, add nothing and say why. */
+  private mark(l:Locus):void{
+    const t=formatLocus(l);
+    if(this.hls.some(x=>!x.color&&formatLocus(x.l)===t)){this.sr.textContent=`${t} is highlighted already`;return;}
+    if(this.hls.length>=HL_MAX){this.sr.textContent=`${HL_MAX} highlights is the most a view holds. Remove one first.`;return;}
+    this.hls.push({l});this.sr.textContent=`Highlighted ${t}`;this.marked();
+  }
+  /** A press and release at `x` px of the ruler: the popover of the highlight there, the last of the list when several overlap, with 2 px to spare at each side. */
+  private bandAt(x:number):void{
+    const v=this.view,k=this.width()/(v.end-v.start),m=[...this.hls].reverse().find(q=>q.l.contig===v.contig&&x>=(q.l.start-1-v.start)*k-2&&x<=(q.l.end-v.start)*k+2);
+    this.panels.close('highlight');if(!m)return;
+    // The popover hangs from a mark at the press, so the ruler takes no `aria-expanded`.
+    const at=h('span','gb:absolute gb:inset-y-0',{'aria-hidden':'true'}),done=()=>{this.panels.close('highlight');};at.style.left=x+'px';this.ruler.append(at);
+    this.panels.show('highlight',highlightPopover(formatLocus(m.l),()=>{done();this.setView(fromLocus(m.l));},()=>{done();this.hls=this.hls.filter(q=>q!==m);this.marked();}),undefined,false,
+      {anchor:true,at,onClose:()=>{at.remove();if(!this.root.contains(document.activeElement))this.root.focus();}});
+  }
+  private marksPanel(opener:HTMLElement):void{
+    if(this.panels.has('highlights')){this.panels.close('highlights');return;}
+    const p=highlightsPanel({list:()=>this.getHighlights(),zoom:i=>{const m=this.hls[i];if(m)this.setView(fromLocus(m.l));},remove:i=>{this.hls.splice(i,1);this.marked();},clear:()=>{this.hls=[];this.marked();},close:()=>{this.panels.close('highlights');}});
+    this.hpanel=p;this.panels.show('highlights',p.el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{this.hpanel=undefined;}});
   }
   private zoomBy(f:number,at=0.5):void{this.setView(zoom(this.view,f,at,this.length(),this.width()));}
   private setView(v:View):void{
@@ -213,10 +253,10 @@ export class GenomeBrowser{
   private paint():void{
     const W=this.width();if(!(W>0))return;
     const v=this.view,len=this.length(),win={contig:v.contig,start:v.start,end:v.end,width:W};
-    const se=this.sel?.tv.type==='feature'?this.sel.it:undefined;
-    drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,tag:this.tag.textContent??'',...(se?{selected:[se.start,se.end] as [number,number]}:{})});
+    const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,hb=this.bands();
+    drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,tag:this.tag.textContent??'',highlights:hb,...(se?{selected:[se.start,se.end] as [number,number]}:{})});
     const groups:LegendGroup[]=[];
-    for(const t of this.tracks){if(!t.shown)continue;this.update(t,W,len);if(t.legend.length)groups.push({name:t.name,keys:t.legend,unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean'});}
+    for(const t of this.tracks){if(!t.shown)continue;t.bands=hb;this.update(t,W,len);if(t.legend.length)groups.push({name:t.name,keys:t.legend,unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean'});}
     this.ft.legend(groups,this.colors);
   }
   private count(d:TrackData):number{
@@ -493,16 +533,20 @@ export class GenomeBrowser{
     const tv=h.track===undefined?undefined:this.tracks.find(t=>t.id===h.track);if(tv&&!tv.shown)this.toggle(tv,true);
     this.setView(fromLocus(l));return l;
   }
+  /** The highlights in order, each with its locus on the assembly's contig as `chr1:1,001-2,000` and its color when it has one. */
+  getHighlights():Highlight[]{return this.hls.map(x=>({locus:formatLocus(x.l),...(x.color?{color:x.color}:{})}));}
+  /** Replaces every highlight. An entry is a locus in coordinates or `{locus, color}`; the first 100 entries count. Left out: an entry that is not a locus, one on a contig the assembly lacks, and an exact duplicate (same locus and color). A color that breaks the track color rule gives the token color. Emits `state`. */
+  setHighlights(list:(string|Highlight)[]):void{if(this.dead)return;this.hls=this.marksOf(list);this.marked();}
   /** The view as a 1-based inclusive locus in whole bases. */
   getLocus():Locus{return toLocus(this.view);}
-  /** The locus and every track in order with its ID, visibility, height and display options. Hidden tracks are in; no URL or file name is. */
+  /** The locus, every track in order with its ID, visibility, height and display options and, when there are any, the highlights. Hidden tracks are in; no URL or file name is. */
   getState():BrowserState{
     return {v:1,locus:formatLocus(toLocus(this.view)),tracks:this.tracks.map(tv=>{
       const o:Record<string,unknown>={};for(const k of STATE_KEYS)if(tv.options[k]!==undefined)o[k]=tv.options[k];
       return {id:tv.id,visible:tv.shown,height:tv.height,...o} as TrackState;
-    })};
+    }),...(this.hls.length?{highlights:this.getHighlights()}:{})};
   }
-  /** Applies a state: the locus, then the order, visibility, height and options of each track it lists. Tracks it lists that the browser lacks are ignored, and tracks it leaves out follow the listed ones. Emits one `state` event. Throws for a value that is not a state of version 1. */
+  /** Applies a state: the locus, the order, visibility, height and options of each track it lists, and its highlights, none when it has no `highlights`. Tracks it lists that the browser lacks are ignored, and tracks it leaves out follow the listed ones. Emits one `state` event. Throws for a value that is not a state of version 1. */
   setState(s:BrowserState):void{
     const st=cleanState(s);if(!st)throw new Error('Not a browser state: expected {v:1,locus,tracks}.');
     const by=new Map(this.tracks.map(t=>[t.id,t])),seen=new Set<TrackView>(),order:[TrackView,TrackState][]=[];
@@ -517,6 +561,7 @@ export class GenomeBrowser{
         this.toggle(tv,e.visible);
       }
       this.sync();const l=parseLocus(st.locus,this.asm);if(l)this.setView(fromLocus(l));
+      this.hls=this.marksOf(st.highlights);this.hpanel?.refresh();this.refresh();
     }finally{this.hold=false;}
     this.state();
   }
@@ -530,8 +575,8 @@ export class GenomeBrowser{
   /** What an export draws: the view and the tracks that show, as they are now, at the current size. */
   private figure():Figure{
     const v=this.view,c=this.colors,danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843';
-    return {contig:v.contig,length:this.length(),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:this.width(),colors:c,danger,
-      tracks:this.tracks.filter(t=>t.shown).map(tv=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.last,opts:{...tv.options},note:tv.title}))};
+    return {contig:v.contig,length:this.length(),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:this.width(),colors:c,danger,highlights:this.bands(),
+      tracks:this.tracks.filter(t=>t.shown).map(tv=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.last,opts:{...tv.options},note:tv.title,err:!!tv.err}))};
   }
   /** The ruler and the tracks that show, with the track names at the left, as an SVG document. Text stays text. */
   exportSvg():string{return figureSvg(this.figure());}
@@ -569,7 +614,7 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     const state=(config.hash===true&&typeof location!=='undefined'?readHash(location.hash):undefined)??(config.state?cleanState(config.state):undefined),locals:LocalFile[]=[];
     const wait=(c:TrackConfig)=>{const l=localOf(c);taken.add(l.id);locals.push(l);};
     // `names` is the ID of the name index in errors and in the list of local files, so no track takes it.
-    const errors=checkConfig(config),nm=resolveNames(config.names);
+    const nm=resolveNames(config.names);
     if(nm.names||nm.local!==undefined)taken.add('names');if(nm.local!==undefined)locals.push(localNames(nm.local));
     if(nm.names)worker.nameIndex({data:nm.names.data,index:nm.names.index});
     let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
@@ -584,6 +629,6 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     const asm=await Assembly.load(config.assembly&&{...config.assembly,sequence:seq?config.assembly.sequence:undefined},tracks.flatMap(x=>x!==sx&&x.open?[lengths(x.open)]:[]),{policy,...(sx?{sequence:lengths(sx.open!)}:{})});
     if(!asm.contigs.length)throw new BrowserTrackError('contig','Neither the assembly nor a track lists contig lengths.','Give assembly.sequence or assembly.chromSizes, or add a track whose file lists contig lengths (BAM, BigWig, BigBed, 2bit, indexed FASTA).');
     worker.assembly({...(seq?{ref:seq.id}:{}),aliases:asm.aliases});
-    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
+    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors:checkConfig(config,asm),marks:state?state.highlights??[]:config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
   }catch(e){worker.destroy();throw e;}
 }
