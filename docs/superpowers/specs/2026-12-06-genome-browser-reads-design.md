@@ -87,7 +87,7 @@ A survey of 68 read display options in IGV desktop, igv.js, JBrowse 2, UCSC and 
 - Labels sit at the column: `T: 9 reads`, `+3 insertion: 5 reads`, `14 bp deletion: 6 reads`, `reference C: 11 reads`. Where downsampling dropped reads they read `T: 9 of 36 reads`, with the total from the coverage counts.
 - A hairline separates the groups for 120 px each side of the column. Each group's rows get a band over the same span: the change color at 8% for alternate groups and `--ak-accent-soft` for the reference group.
 - A click on the same change, Esc, or `Clear` in the menu ends the grouping. A click on another shared change moves it. The grouping stays while the view pans. When the position leaves the view, rows lay out ungrouped and the labels hide.
-- Keyboard: `g` on a focused alignment track groups at the shared change nearest the center line in view. `g` again clears it. The live region says `Grouped at chr1:3,001: +3 insertion 5 reads, reference 6 reads`, or `No shared change in view`.
+- Keyboard: `g` on a focused alignment track groups at the shared change nearest the center line in view. `g` again clears it. The live region says `Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0`, which ends with the column counts, or `No shared change in view`. A position with no reads says `No reads at chr1:51`. A tag grouping says `Grouped by HP: N groups`. Esc says `Grouping cleared`.
 - With View as pairs on, a pair joins the alternate group when either mate carries the change at the position. It joins the reference group when a mate covers the position without the change.
 
 ### Pairs

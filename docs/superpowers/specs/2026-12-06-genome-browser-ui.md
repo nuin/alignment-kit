@@ -33,8 +33,24 @@ All values are custom properties on `.ak-browser`. The first row group has the s
 | `--ak-base-n` | `#445060` | `#8994a7` | Base N | 8.20 on bg, 5.99 on strand-fwd, 5.50 on strand-rev, 6.00 on coverage at 30% over bg | 5.18 on bg, 3.47 on strand-fwd, 3.31 on strand-rev, 3.34 on coverage at 30% over bg |
 | `--ak-strand-fwd` | `#d0ddf5` | `#2b3f5e` | Forward read body, and strand under 12 px per read. Under 3:1 by design: see the exception below | 1.37 on bg | 1.49 on bg |
 | `--ak-strand-rev` | `#e3d1ba` | `#523d33` | Reverse read body, and strand under 12 px per read. Under 3:1 by design: see the exception below | 1.49 on bg | 1.57 on bg |
-| `--ak-strand-fwd-edge` | `#6583b4` | `#6d8fc4` | Forward read 12 px or longer: 3' end, read against bg; 10 px rows: bottom line on the body (decorative) | 3.85 on bg, 2.81 on strand-fwd | 4.81 on bg, 3.23 on strand-fwd |
-| `--ak-strand-rev-edge` | `#b0764f` | `#bd8763` | Reverse read 12 px or longer: 3' end, read against bg; 10 px rows: bottom line on the body (decorative) | 3.78 on bg, 2.54 on strand-rev | 5.14 on bg, 3.28 on strand-rev |
+| `--ak-strand-fwd-edge` | `#6583b4` | `#6d8fc4` | Cap at the 3' end of a forward read in rows of 4 px and taller: 1.5 px wide, or the read's width if narrower | 3.85 on bg, 2.81 on strand-fwd, 3.21 on read-fwd | 4.81 on bg, 3.23 on strand-fwd, 4.04 on read-fwd |
+| `--ak-strand-rev-edge` | `#b0764f` | `#bd8763` | Cap at the 3' end of a reverse read in rows of 4 px and taller | 3.78 on bg, 2.54 on strand-rev, 3.14 on read-rev | 5.14 on bg, 3.28 on strand-rev, 4.39 on read-rev |
+| `--ak-read-fwd` | `#e6ebf2` | `#26303f` | Quiet forward read body, the default. Under 3:1 by design: see the exception below | 1.20 on bg | 1.19 on bg |
+| `--ak-read-rev` | `#efe9e3` | `#332d2b` | Quiet reverse read body, the default. Under 3:1 by design | 1.20 on bg | 1.17 on bg |
+| `--ak-pair-short` | `#2051d6` | `#3d6acc` | Color by insert size and orientation, insert shorter than expected: the cap and the pair line at full color. The body is this color at 25% over bg, a pale tint under 3:1 by design | 6.54 on bg | 3.12 on bg |
+| `--ak-pair-long` | `#b86e8d` | `#d68baa` | Color by insert size and orientation, insert longer than expected: the cap and the pair line at full color. The body is this color at 25% over bg, a pale tint under 3:1 by design | 3.71 on bg | 6.14 on bg |
+| `--ak-pair-rl` | `#2c6600` | `#338500` | Color by insert size and orientation, RL orientation: the cap and the pair line at full color. The body is this color at 25% over bg, a pale tint under 3:1 by design | 6.98 on bg | 3.39 on bg |
+| `--ak-pair-ll` | `#225970` | `#37777a` | Color by insert size and orientation, LL orientation: the cap and the pair line at full color. The body is this color at 25% over bg, a pale tint under 3:1 by design | 7.69 on bg | 3.08 on bg |
+| `--ak-pair-rr` | `#a77af5` | `#ce80ff` | Color by insert size and orientation, RR orientation: the cap and the pair line at full color. The body is this color at 25% over bg, a pale tint under 3:1 by design | 3.11 on bg | 6.16 on bg |
+| `--ak-pair-other` | `#cc820a` | `#b8a412` | Color by insert size and orientation, mate on another contig: the cap and the pair line at full color. The body is this color at 25% over bg, a pale tint under 3:1 by design | 3.10 on bg | 6.31 on bg |
+| `--ak-tag-1` | `#bfe6ff` | `#1e3a56` | Color by Tag: body of a read whose tag value ranks 1st by read count. Under 3:1 by design | 1.31 on bg | 1.35 on bg |
+| `--ak-tag-2` | `#ffd3bb` | `#512d1c` | Color by Tag: body of a read whose tag value ranks 2nd by read count. Under 3:1 by design | 1.37 on bg | 1.32 on bg |
+| `--ak-tag-3` | `#c1efc9` | `#1f4127` | Color by Tag: body of a read whose tag value ranks 3rd by read count. Under 3:1 by design | 1.28 on bg | 1.39 on bg |
+| `--ak-tag-4` | `#fdd1f8` | `#492c47` | Color by Tag: body of a read whose tag value ranks 4th by read count. Under 3:1 by design | 1.34 on bg | 1.31 on bg |
+| `--ak-tag-5` | `#f0e2ad` | `#42370d` | Color by Tag: body of a read whose tag value ranks 5th by read count. Under 3:1 by design | 1.30 on bg | 1.35 on bg |
+| `--ak-tag-6` | `#aaf0f4` | `#004144` | Color by Tag: body of a read whose tag value ranks 6th by read count. Under 3:1 by design | 1.27 on bg | 1.39 on bg |
+| `--ak-tag-7` | `#ffcfce` | `#532a2b` | Color by Tag: body of a read whose tag value ranks 7th by read count. Under 3:1 by design | 1.39 on bg | 1.31 on bg |
+| `--ak-tag-8` | `#dcdcff` | `#353356` | Color by Tag: body of a read whose tag value ranks 8th by read count. Under 3:1 by design | 1.34 on bg | 1.33 on bg |
 | `--ak-coverage` | `#7f8ea0` | `#7689a0` | Coverage histogram: top line at full strength, fill at 30% | 3.34 on bg | 4.42 on bg |
 | `--ak-allele` | `#6d1ebb` | `#b58cff` | Non-reference allele that is not one base (indel) | 8.22 on bg | 6.16 on bg |
 | `--ak-mismatch` | `#101a24` | `#ffffff` | Mismatch tick under 1 px per base when one pixel holds 2 or more different bases | 17.57 on bg, 12.84 on strand-fwd, 11.79 on strand-rev | 15.85 on bg, 10.63 on strand-fwd, 10.13 on strand-rev |
@@ -54,6 +70,8 @@ All values are custom properties on `.ak-browser`. The first row group has the s
 | `--ak-utr` | `#c27489` | `#a8647a` | UTR block, half height; legend swatch on the footer | 3.41 on bg, 3.21 on panel | 3.60 on bg, 3.26 on panel |
 | `--ak-selection` | `#2463a6` | `#82b5ef` | Outline of the selected feature, overview lens, extent on the ruler | 6.16 on bg | 7.40 on bg |
 | `--ak-highlight` | `#ffe9a8` | `#5a4a14` | Fill of a highlighted region, under the data. Text over it is ink. Muted text keeps a bg chip | n/a | n/a |
+| `--ak-codon-start` | `#b9e0f2` | `#1d5a78` | Start codon block (`ATG`) of a translation row. The amino acid letter on it is ink | 9.06 for ink on it | 6.31 for ink on it |
+| `--ak-codon-stop` | `#f5cf8f` | `#7a5614` | Stop codon block (`*`) of a translation row. The letter on it is ink | 8.57 for ink on it | 5.55 for ink on it |
 | `--ak-shadow` | `0 8px 28px #17273733` | `0 8px 28px #0009` | Popovers, menus, sheets | n/a | n/a |
 | `--ak-shadow-sm` | `0 1px 3px #17273714` | `0 1px 3px #0006` | Pointer readout | n/a | n/a |
 | `--ak-font` | `"Alignment Sans","Source Sans 3",system-ui,sans-serif` | `same` | UI text and coordinates (tabular figures) | n/a | n/a |
@@ -73,11 +91,32 @@ All values are custom properties on `.ak-browser`. The first row group has the s
 
 `--ak-strand-fwd` and `--ak-strand-rev` sit at 1.37 and 1.49:1 in light, 1.49 and 1.57:1 in dark. That is under the 3:1 graphic minimum (my call). A pale body lets every mark on a read reach 3:1 or more.
 
-Strand has 2 carriers. The body tints carry it at every zoom: the "Strand bodies" row below gives their distance, 7.6 in light and 7.7 in dark at the least. A read 12 px or longer also draws its 3' end in `--ak-strand-fwd-edge` or `--ak-strand-rev-edge` at 3:1 or more, and 10 px rows add a 1.5 px line in the same color along the bottom of the body. That line is decorative: on the body it is 2.54:1 in light and 3.23:1 in dark at the least. The 3' end is drawn outside the body, against the background, at 3.78:1 or more. At 24 kb a 150 bp read is 5 to 8 px long, so there the tints alone carry strand. Depth is carried by the coverage line at 3:1 or more.
+The quiet bodies `--ak-read-fwd` and `--ak-read-rev` (the default look), the 6 pale pair tints (`--ak-pair-*` at 25% over the background) and the 8 tag tints take the same exception, all under 3:1 by design. A pale body keeps every mark on it at 3:1 or more. The table gives the ratio of each mark on each body, in the order A, C, G, T, N, insertion, deletion, mismatch, measured from `src/browser/style.css` by `tests/docs-genome-browser.test.ts`. The last column is a `c.ink` letter on a base tile at 30% opacity over the body, the strength of a single-read tile (ruling C22: a tile below full opacity draws its letter in ink, and a full tile draws it in `bg`). At 30% every letter reaches 4.5:1, and at the 10% floor of quality shading 7.08:1. A shared tile at its quality floor of 60% is the weakest case: its ink letter reads 2.61 to 5.03:1 over these bodies, which is under 4.5:1 for some bases. That case is open. The tag tints host the same marks and sit at 1.27 to 1.39:1 on the background.
+
+| Body | Theme | Color | Body against background | A, C, G, T, N, insertion, deletion, mismatch on the body | Ink letter on a 30% tile over the body |
+|---|---|---|---|---|---|
+| `read-fwd` | light | `#e6ebf2` | 1.20 on bg | 3.84 7.39 4.07 7.16 6.84 6.87 10.58 14.67 | 5.85 to 7.29 |
+| `read-rev` | light | `#efe9e3` | 1.20 on bg | 3.82 7.35 4.05 7.12 6.80 6.83 10.52 14.59 | 5.83 to 7.26 |
+| `pair-short` | light | `#c7d4f5` | 1.48 on bg | 3.10 5.97 3.29 5.78 5.53 5.55 8.55 11.85 | 4.81 to 6.18 |
+| `pair-long` | light | `#eddbe3` | 1.33 on bg | 3.47 6.68 3.68 6.47 6.18 6.20 9.56 13.25 | 5.40 to 6.69 |
+| `pair-rl` | light | `#cad9bf` | 1.48 on bg | 3.11 5.99 3.29 5.79 5.54 5.56 8.56 11.87 | 4.84 to 6.16 |
+| `pair-ll` | light | `#c8d6db` | 1.49 on bg | 3.09 5.95 3.27 5.76 5.50 5.52 8.51 11.79 | 4.82 to 6.14 |
+| `pair-rr` | light | `#e9defd` | 1.29 on bg | 3.58 6.89 3.79 6.67 6.37 6.40 9.85 13.66 | 5.51 to 6.87 |
+| `pair-other` | light | `#f2e0c2` | 1.29 on bg | 3.55 6.84 3.76 6.62 6.33 6.35 9.79 13.57 | 5.52 to 6.83 |
+| `read-fwd` | dark | `#26303f` | 1.19 on bg | 7.94 4.04 7.14 4.02 4.35 5.17 11.15 13.32 | 5.70 to 7.90 |
+| `read-rev` | dark | `#332d2b` | 1.17 on bg | 8.07 4.11 7.26 4.08 4.42 5.26 11.34 13.54 | 5.88 to 7.75 |
+| `pair-short` | dark | `#213559` | 1.30 on bg | 7.29 3.71 6.56 3.69 3.99 4.75 10.23 12.22 | 5.31 to 7.61 |
+| `pair-long` | dark | `#473d51` | 1.55 on bg | 6.09 3.10 5.48 3.08 3.34 3.97 8.56 10.22 | 4.83 to 6.37 |
+| `pair-rl` | dark | `#1e3c26` | 1.31 on bg | 7.24 3.68 6.51 3.66 3.97 4.72 10.17 12.14 | 5.20 to 7.61 |
+| `pair-ll` | dark | `#1f3845` | 1.29 on bg | 7.32 3.73 6.59 3.70 4.01 4.77 10.28 12.28 | 5.28 to 7.64 |
+| `pair-rr` | dark | `#453a66` | 1.55 on bg | 6.11 3.11 5.50 3.09 3.34 3.98 8.58 10.24 | 4.92 to 6.40 |
+| `pair-other` | dark | `#3f432b` | 1.55 on bg | 6.11 3.11 5.50 3.09 3.35 3.98 8.58 10.25 | 4.76 to 6.50 |
+
+Strand has 2 carriers. Under Color by strand the body tints carry it at every zoom: the "Strand bodies" row below gives their distance, 7.6 in light and 7.7 in dark at the least. In every color mode a read in rows of 4 px and taller draws a 1.5 px cap at its 3' end in `--ak-strand-fwd-edge` or `--ak-strand-rev-edge` (the width of the read if that is narrower), in place of the 5 px point of the first draft. On the quiet bodies the cap is 3.14:1 or more in light and 4.04:1 or more in dark, and on the strand tints 2.54:1 in light, so there the tints are the carrier and the cap repeats them. Under pairs the cap takes the pair color. Depth is carried by the coverage line at 3:1 or more.
 
 ### Base letters in read rows
 
-Read rows are 10 px high (plan default). A mismatch letter in a row is 9 px semibold monospace in the background color on a base tile, at 4.60:1 or more in light and 4.78:1 or more in dark. All other text is 11 px or larger.
+Read rows are 10 px high (plan default). A mismatch letter in a row is 9 px semibold monospace in the background color on a base tile, at 4.60:1 or more in light and 4.78:1 or more in dark. A tile below full opacity draws its letter in `ink` instead; the exception section gives those ratios. All other text is 11 px or larger.
 
 ### Color vision
 
@@ -194,11 +233,14 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
   --ak-control-line:#8091a3;--ak-on-accent:#fff;--ak-warn-bg:#fff6e5;--ak-scrim:#17273752;
   /* Added by the browser: data. */
   --ak-base-a:#098474;--ak-base-c:#1e35c5;--ak-base-g:#b05a00;--ak-base-t:#9d001a;--ak-base-n:#445060;
-  --ak-strand-fwd:#d0ddf5;--ak-strand-rev:#e3d1ba;--ak-strand-fwd-edge:#6583b4;--ak-strand-rev-edge:#b0764f;
+  --ak-strand-fwd:#d0ddf5;--ak-strand-rev:#e3d1ba;--ak-strand-fwd-edge:#6583b4;--ak-strand-rev-edge:#b0764f;--ak-read-fwd:#e6ebf2;--ak-read-rev:#efe9e3;
+  --ak-pair-short:#2051d6;--ak-pair-long:#b86e8d;--ak-pair-rl:#2c6600;--ak-pair-ll:#225970;--ak-pair-rr:#a77af5;--ak-pair-other:#cc820a;
+  --ak-tag-1:#bfe6ff;--ak-tag-2:#ffd3bb;--ak-tag-3:#c1efc9;--ak-tag-4:#fdd1f8;--ak-tag-5:#f0e2ad;--ak-tag-6:#aaf0f4;--ak-tag-7:#ffcfce;--ak-tag-8:#dcdcff;
   --ak-coverage:#7f8ea0;--ak-allele:#6d1ebb;--ak-mismatch:#101a24;--ak-insertion:#6d1ebb;--ak-deletion:#243447;--ak-softclip:#8794a5;
   --ak-signal-pos:#167f8c;--ak-signal-neg:#b05e18;
   --ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;
   --ak-gene:#a63d59;--ak-cds:#a63d59;--ak-utr:#c27489;--ak-selection:#2463a6;--ak-highlight:#ffe9a8;
+  --ak-codon-start:#b9e0f2;--ak-codon-stop:#f5cf8f;
   /* Type, shape and size. */
   --ak-font:"Alignment Sans","Source Sans 3",system-ui,sans-serif;
   --ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
@@ -216,11 +258,14 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
     --ak-shadow:0 8px 28px #0009;--ak-shadow-sm:0 1px 3px #0006;
     --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
     --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
-    --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;
+    --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
+    --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
+    --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
     --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
     --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
     --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
     --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
+    --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -230,11 +275,14 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
       --ak-shadow:0 8px 28px #0009;--ak-shadow-sm:0 1px 3px #0006;
       --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
       --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
-      --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;
+      --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
+      --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
+      --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
       --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
       --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
       --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
       --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
+      --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
       color-scheme: dark;
     }
   }
@@ -447,10 +495,10 @@ Sizes are CSS px. "Coarse" means `data-pointer="coarse"` on the root.
 | Component | Class and markup | States |
 |---|---|---|
 | Root | `div.ak-browser[data-theme][data-pointer]` | light, dark, auto; fine, coarse; container steps under 560, 560 to 767, 768 to 1279, 1280 and wider |
-| Toolbar | `div[role=toolbar]`, 40 px high | locus field, zoom out, zoom in, Tracks, Export, Share, Theme, Keyboard shortcuts, More (9 controls). Labels hide under 768. Under 560 Export, Share, Theme and Keyboard hide and More opens them in `.ak-pop.ak-sheet[role=menu]` that holds only 4 `button.ak-item[role=menuitem]`; Up and Down move between them. At 560 and wider More hides |
+| Toolbar | `div[role=toolbar]`, 40 px high | locus field, zoom out, zoom in, Tracks, Export, Share, Highlights, Theme, Keyboard shortcuts, More (10 controls). Labels hide under 768. Under 560 Export, Share, Highlights, Theme and Keyboard hide and More opens them in `.ak-pop.ak-sheet[role=menu]`: the More menu holds 5 items, `button.ak-item[role=menuitem]`, Export, Share, Highlights, Theme and Keyboard shortcuts; Up and Down move between them. At 560 and wider More hides. Highlights opens the highlights panel |
 | Button | `button.ak-btn` | rest; hover (`--ak-hover`); focus (2 px ring); `aria-pressed=true` or `aria-expanded=true` (accent-soft fill, accent text); disabled (muted text); `data-variant=outline` (1 px control-line border); `data-variant=primary` (accent fill, 600 weight); `data-size=sm` (24 px, 44 px coarse); `data-icon` (square) |
 | Field | `label.ak-field > input` | rest; focus-within ring; placeholder in muted; `data-size=sm` (24 px, 44 px coarse); text that does not fit ends in an ellipsis |
-| Locus field | `.ak-field` 316 px, search icon, input, span chip (`24 kb`, `80 bp`, `5 Mb`), `/` key cap | focus; invalid input keeps the text, sets `aria-invalid=true` and shows `No contig or feature named <text>` under the field in danger color (my call) |
+| Locus field | `.ak-field`, search icon, input, span chip (`24 kb`, `80 bp`, `5 Mb`), `/` key cap. The input is a combobox (`role=combobox`, `aria-autocomplete=list`, `aria-expanded`, `aria-controls`, `aria-activedescendant`). 316 px wide; at roots of 768 to 840 px the 10 toolbar controls shrink it to 245 to 299 px; under 560 it fills the row | focus; invalid input keeps the text, sets `aria-invalid=true` and shows `No contig or feature named <text>` under the field in danger color (my call); `aria-busy=true` while `goTo` runs; `Name search unavailable` in the same line when the name index cannot be read |
 | Key cap | `kbd.ak-kbd`, 20 px | static |
 | Chip | `span.ak-chip`, 18 px | neutral; `data-tone=danger` (error code, monospace); `warn` (truncated, synthetic, contains URLs); `accent` |
 | Segmented control | `div.ak-seg[role=radiogroup] > button[role=radio][aria-checked]` | unchecked; hover; checked (accent-soft fill, 1 px accent ring, 600); focus. Left and Right move and select. 24 px, 44 px coarse |
@@ -466,13 +514,18 @@ Sizes are CSS px. "Coarse" means `data-pointer="coarse"` on the root.
 | Resize edge | `.ak-edge[role=separator][aria-orientation=horizontal]`, 7 px target | hover or drag: 2 px accent line and a tag `<n> px`. Hidden when coarse and under 560; Height in the menu replaces it. Height range 24 to 1,000 px, menu step 10 px (my call) |
 | Drop line | `.ak-dropline` | shown at the landing gap while a label is dragged |
 | Center line | `.ak-center` | dashed 1 px at the view center; `data-col` with `--ak-cols`: one base wide at 7 px per base or more |
+| Name list | `div.ak-pop[role=listbox]` under the locus field, up to 10 `role=option` rows | row: name, type, `contig:start-end`, track name; hover and active (`--ak-hover`); `aria-disabled=true` and `<contig> is not in this assembly` for a hit off the assembly. Down and Up move, Enter picks, Esc and Tab close. 150 ms after the last key, from 2 characters. The `aria-live` line says `<n> names found` |
+| Highlight band | a fill over the ruler row and under the data of every track, in `--ak-highlight`; a custom color at alpha 0.3. The overview row marks it over the whole contig | a press and release under 3 px on the ruler opens the popover; Shift+drag of 3 px or more on the ruler adds one, with a preview in `--ak-highlight`. in the config, a single position highlights 100 bp around it; touch cannot add a highlight, because both ways need a key |
+| Highlight popover | `.ak-pop` under the ruler: the locus in monospace, `Zoom to`, `Remove`. Not modal | opens from a band; Esc closes it |
+| Highlights panel | `.ak-pop.ak-sheet` under the Highlights button, not modal: a list with a color swatch, the locus, `Zoom to` and `Remove` per row, then `Clear all`; with no highlight `No highlights. Hold Shift and drag on the ruler, or press h.` | list; empty |
+| Translation rows | in a sequence track with `frames` 3 or 6: rows +1, +2, +3, forward strand, reverse strand, then -1, -2, -3, each `textSm` plus 4 px high (16 px compact, 18 px large), with the label at the left edge on a `bg` chip. Default height (2 + frames) times that pitch: 80 or 128 px compact, 90 or 144 px large | from 4 px per base: blocks in 2 neutral shades (`panel`, `line` at half alpha, so a highlight shows through) with the amino acid in ink; start blocks `--ak-codon-start`, stop blocks `--ak-codon-stop`; from 0.5 to 4 px per base only start and stop blocks; hidden below 0.5 |
 | Pointer line | `.ak-cursor` and `.ak-tip[role=tooltip]` | follows the pointer over the data area; hidden when coarse and under 560 |
 | Track message | `.ak-msg` | `Zoom in to see bases`; `Zoom in to see reads` with `Zoom to 30 kb`; `Zoom in to see variants` with `Load anyway`; `No features in <locus>` |
 | Loading | `.ak-bar[role=progressbar] > i`, `.ak-skel`, pill `Loading reads` | determinate by bytes (`Loading 1.4 of 3.1 MiB` in the sub line); indeterminate: bar at 100% width and 40% opacity. The body keeps `--h` |
 | Truncated | chip `truncated`, text `1,000,000 records drawn. One query stops at 1,000,000 records or 256 MiB.`, `Zoom in` | text hides under 560 |
 | Rows hidden | pill `+N rows hidden` bottom-left | at 1 px rows adds ` at 1 px per row. Drag the track edge to show more.` at 560 and wider |
 | Error row | `div[role=alert]`: alert tile (20 px, danger-bg), title (600, ink), `.ak-chip[data-tone=danger]` with the code, message, fix line, `.ak-cmd`, `Retry` | one per code: cors, no-range, redirect, no-index, too-large, contig, format, http. Sub line `<format>, not loaded`. 3 lines: title with chip and message; fix line; command box with `Retry` at its right. The command box fills the row, so every box and every `Retry` ends at the same x. Under 560 `Retry` sits under the box. The body is 80 px and grows when text wraps |
-| Footer | 26 px: `.ak-legend`, pointer position, scale | the legend shows one line (2 lines and a 42 px footer under 560) and leaves out whole items that do not fit, from the end; it never scrolls. A group name sits inside its first item, so no name is left alone. Position hides under 768 |
+| Footer | 26 px: `.ak-legend`, pointer position, scale | the legend, for an alignment track, names `forward` and `reverse` (the 2 quiet bodies; under Color by first-of-pair strand `first-of-pair forward` and `first-of-pair reverse`), the 6 pair colors under Color by insert size and orientation, the tag values under Color by Tag, `shared change`, `single-read change`, insertion, deletion, soft clip and the 3 junction strands (plus, minus, no strand tag) while the junction band shows; a sequence track with frames adds `start codon` and `stop codon`. The legend shows one line (2 lines and a 42 px footer under 560) and leaves out whole items that do not fit, from the end; it never scrolls. A group name sits inside its first item, so no name is left alone. Position hides under 768 |
 | Detail panel | `aside.ak-detail` | 296 px in flow at 768 and wider, 336 px at 1280 and wider; 560 to 767: overlays the tracks at the right; under 560: bottom sheet, at most 50% of the visible root height. The field list is `div[tabindex=0][role=group][aria-label="Fields of <name>"]` and scrolls. Feature, variant and read variants below |
 | Track menu | `.ak-pop.ak-sheet[role=dialog][aria-label="<name> track menu"]`, not modal, 324 px. It holds radiogroups, checkbox buttons, fields and plain buttons. Its opener has `aria-haspopup=dialog` | per track type, below |
 | Track selector | `.ak-pop.ak-sheet[role=dialog]`, 344 px | idle; URL typed; drag-over (`.ak-drop[data-over]`, `Drop to add N tracks`); local files to reopen |
@@ -486,11 +539,11 @@ All menus start with the name and `file name, index type`, then Height (minus, f
 
 | Track type | Rows between | Maps to `TrackConfig` |
 |---|---|---|
-| Alignment | Display: Coverage and reads, Coverage only. Color by: Strand, MAPQ. Sort at center: None, Base, Strand, MAPQ. Filters: Hide secondary reads, Hide supplementary reads, Show soft clips, Minimum MAPQ. Note: `Unmapped, QC-fail and duplicate reads are never drawn.` | `mode` `expanded` or `density` (my call), `colorBy`, `sortBy` (None deletes it), `hideSecondary`, `hideSupplementary`, `softClips`, `minMapq` |
+| Alignment | Display: Coverage and reads, Coverage only. Color by: None, Strand, First-of-pair strand, MAPQ, Insert size and orientation, Tag (a `Color tag` field and, for insert size, the note `Expected insert 280 to 420 bp, from 1,204 pairs` or `Insert size needs 1,000 proper pairs in view, or insertMin and insertMax`). Group by: None, Allele at a position (the line `Grouped at chr1:3,001` with `Clear`), Tag (a `Group tag` field). Sort at center: None, Base, Strand, MAPQ. View as pairs. Shade by base quality. Show junctions: Auto, On, Off. Filters: Hide secondary reads, Hide supplementary reads, Show soft clips, Minimum MAPQ, Tag (a field such as `RG:sample1`). Note: `Unmapped, QC-fail and duplicate reads are never drawn.` | `mode` `expanded` or `density` (my call), `colorBy`, `colorTag`, `groupBy`, `groupTag`, `group` and `groupKind`, `sortBy` (None deletes it), `pairs`, `quality`, `junctions`, `hideSecondary`, `hideSupplementary`, `softClips`, `minMapq`, `filterTag`, `insertMin`, `insertMax` |
 | Feature | Display: Expanded, Collapsed, Density. Note: `Density replaces the rows above 5,000 features in view.` | `mode` |
 | Signal | Summary: Mean, Max, Min. Style: Bars, Line, Points. Scale: Auto, Fixed. Range (2 fields, shown for Fixed) | `summary`, `style`, `min`, `max` (Auto deletes both) |
 | Variant | none | |
-| Sequence | none | |
+| Sequence | Translation: Off, 3 frames, 6 frames. Choosing one sets the track height to its default | `frames` |
 
 ### Detail panel content
 
@@ -503,8 +556,9 @@ All menus start with the name and `file name, index type`, then Height (minus, f
 ### Share rules
 
 - The link is `location.href` without its hash, then `#`, the other hash keys as they are, and `gb=<base64url of the state JSON>`. `writeHash` builds it.
-- The state in the link is `getState()`: the locus and every configured track in order, each with `id`, `visible`, `height` and its display options. Hidden tracks are in, so order and heights come back and a hidden track stays hidden. An ID is the caller's `id` or an 8-hex hash, so it holds no URL and no file name (my call: the design spec says "the visible track IDs"; plan Task 14 `getState` returns every track. The user must confirm).
-- The decoded text is `'{"v":1,"locus":'+JSON.stringify(locus)+',"tracks":[\n'+tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']}'`. It parses to the same value as `getState()`.
+- The state in the link is `getState()`: the locus, the highlights and every configured track in order, each with `id`, `visible`, `height` and its display options. Hidden tracks are in, so order and heights come back and a hidden track stays hidden. An ID is the caller's `id` or an 8-hex hash, so it holds no URL and no file name (my call: the design spec says "the visible track IDs"; plan Task 14 `getState` returns every track. The user must confirm).
+- The decoded text is `'{"v":1,"locus":'+JSON.stringify(locus)+',"tracks":[\n'+tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']'+(highlights?',\n"highlights":'+JSON.stringify(highlights):'')+'}'`. It parses to the same value as `getState()`. The `"highlights"` line follows `"tracks"` whenever the state holds the key, and `getState()` always writes it, an empty list included. A state without the key keeps the highlights of the config at start-up; after that `setState` replaces the whole view state.
+- The panel lists `In the link`: The locus, The ID of every track, shown or hidden, in order, Height and display options, Highlights, and Read filters and tag values. Tag values (read groups, samples) come from file content, which is why they have their own item. `Never in the link`: Track URLs, File names and Sample columns of VCF files. A name index and its text are never in the link either.
 - `BrowserConfig.hash:false`: the page URL is never written. The Share button stays. The panel hides the link field, `Copy link`, the 2 lists and the decoded text, and shows the line `This page does not put the view in its address.` above the Session file part (my call).
 - `Copy link` needs `navigator.clipboard`. Without it the field text is selected and the status line reads `Press Ctrl+C or Cmd+C to copy.` (my call).
 
@@ -564,6 +618,8 @@ interface Colors{
   ink:string;muted:string;bg:string;panel:string;line:string;lineStrong:string;controlLine:string;accent:string;accentSoft:string;warn:string;
   base:Record<'A'|'C'|'G'|'T'|'N',string>;
   strand:{fwd:string;rev:string;fwdEdge:string;revEdge:string};
+  read:{fwd:string;rev:string};pair:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;pairBody:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;
+  tag:string[];tagOther:string;codon:{start:string;stop:string};
   coverage:string;allele:string;mismatch:string;insertion:string;deletion:string;softclip:string;
   signal:{pos:string;neg:string};
   variant:Record<'snv'|'mnv'|'ins'|'del'|'sv'|'bnd',string>;
@@ -574,9 +630,13 @@ interface Colors{
 | `Colors` field | Token | Drawn as |
 |---|---|---|
 | `ink`, `muted`, `bg`, `panel`, `line`, `lineStrong`, `controlLine`, `accent`, `accentSoft`, `warn` | `--ak-ink`, `--ak-muted`, `--ak-bg`, `--ak-panel`, `--ak-line`, `--ak-line-strong`, `--ak-control-line`, `--ak-accent`, `--ak-accent-soft`, `--ak-warn` | feature labels in `ink`; axis labels and scale text in `muted`, 11 px `font`; zero lines in `line`; minor ruler ticks `lineStrong` (y 20 to 24), major ticks `controlLine` (y 9 to 24); truncation edge dashed in `warn` |
-| `base.A` … `base.N` | `--ak-base-a` … `--ak-base-n` | Sequence track: letters 12 px `mono`, 600 for the forward row and 400 for the reverse row, at 7 px per base or more; blocks 12 px high down to 0.5 px per base. Reads: a mismatch tile in the base color with a 9 px 600 `mono` letter in `bg` at 7 px per base or more; a tick in the base color below that |
+| `base.A` … `base.N` | `--ak-base-a` … `--ak-base-n` | Sequence track: letters 12 px `mono`, 600 for the forward row and 400 for the reverse row, at 7 px per base or more; blocks 12 px high down to 0.5 px per base. Reads: a mismatch tile in the base color with a 9 px 600 `mono` letter at 7 px per base or more, in `bg` on a full tile and in `ink` on a tile below full opacity; a tick in the base color below that. A shared change draws at full color and any other mark at 0.3 |
 | `strand.fwd`, `strand.rev` | `--ak-strand-fwd`, `--ak-strand-rev` | read body. Under 12 px per read the 2 tints are the only strand cue |
-| `strand.fwdEdge`, `strand.revEdge` | `--ak-strand-fwd-edge`, `--ak-strand-rev-edge` | the 3' end of a read 12 px or longer: a 2 px cap at 4 px rows, a 5 px point at 10 px rows. At 10 px rows also a 1.5 px line along the bottom of the body. The label stripe of an alignment track |
+| `strand.fwdEdge`, `strand.revEdge` | `--ak-strand-fwd-edge`, `--ak-strand-rev-edge` | the 3' end of a read in rows of 4 px and taller: a 1.5 px cap, or the read's width if narrower, in place of the 5 px point of the first draft. The label stripe of an alignment track |
+| `read.fwd`, `read.rev` | `--ak-read-fwd`, `--ak-read-rev` | the quiet read body, the default |
+| `pair`, `pairBody` | `--ak-pair-short` to `--ak-pair-other` | `pair`: the cap and the pair line of a read of that class. `pairBody` is derived: each `pair` color mixed 25% into `bg`, the body of that class |
+| `tag`, `tagOther` | `--ak-tag-1` to `--ak-tag-8` | the body of a read by the rank of its tag value. `tagOther` is `coverage` mixed 25% into `bg`: the body of a value past the 8th |
+| `codon.start`, `codon.stop` | `--ak-codon-start`, `--ak-codon-stop` | the start and stop blocks of a translation row |
 | `coverage` | `--ak-coverage` | histogram fill at alpha 0.3 and a 1.25 px top line at alpha 1. Allele bars in base colors are 3:1 or more against that fill |
 | `allele` | `--ak-allele` | the part of a coverage bar that belongs to an indel allele |
 | `mismatch` | `--ak-mismatch` | under 1 px per base, a pixel of one read row that holds 2 or more different mismatch bases. A pixel with one mismatch base uses that base color (my call) |
@@ -647,11 +707,15 @@ The root is often taller than the screen: 8 tracks on a phone are about 1,000 px
 | Tab in the track menu; Left, Right in a segmented control | Tab moves through the controls of the menu; a segmented control is one Tab stop and a segment is selected as it gets focus | WAI-ARIA dialog and radiogroup |
 | Esc | close the top menu, panel or dialog and return focus to the control that opened it | (my call) |
 | `?` | open the shortcuts sheet | (my call) |
+| `h` | highlight the extent of the selected item, or the visible window when nothing is selected. Says `Highlighted chr1:1,001-2,000` in the live region | release 2a design |
+| Shift+drag on the ruler | highlight the dragged region; a drag of 3 px or more counts, and a plain drag zooms. The modifier is read at the press | release 2a design |
+| `g` on a focused alignment track | group the reads by allele at the shared change nearest the center line, or clear the grouping. The live region says the groups and the counts of the column (`Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0`), `No shared change in view`, `No reads at chr1:51` or, for a tag grouping, `Grouped by HP: N groups`. Esc says `Grouping cleared` | reads design |
+| Down, Up, Enter, Esc, Tab in the locus field | move the active name row, pick it (Enter runs `goTo` when no row is active, and does nothing while an input method editor composes), close the list | release 2a design |
 
 - Single-key shortcuts act only while focus is inside the root and outside a text field.
 - The current item draws the selection outline. The root holds one `div.ak-sr[aria-live=polite]`, and each step writes the item there: `<name>, <type>, <locus>, item <i> of <n>`, for example `SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4`. A read is named by its read name. Esc clears the current item when no panel is open. Closing the detail panel returns focus to the track.
 - Export and Keyboard shortcuts are modal: `aria-modal="true"`, focus trapped, scrim. The track menu, the selector, Share and the detail panel are not modal.
-- Removed from the earlier mockups: pan buttons and the M, H, T and E keys.
+- Removed from the earlier mockups: pan buttons and the M, T and E keys. `h` now means highlight.
 
 ## 8. Motion
 
@@ -666,7 +730,7 @@ The root is often taller than the screen: 8 tracks on a phone are about 1,000 px
 - Bases including N are 12.0 or more apart (OKLab x 100) under deuteranopia and protanopia in both themes, and variant classes 14.3 or more. Each variant class also has its own glyph.
 - One focus ring: 2 px `--ak-accent`, 1 px offset, on every control; inside the edge on a track.
 - Targets are 28 px with a fine pointer (24 px for small buttons, WCAG 2.5.8) and 44 px when coarse.
-- Roles: `toolbar`, `group` per track with `aria-label`, `dialog` (track menu, selector, share, export, shortcuts), `menu` with `menuitem` (the More menu only), `checkbox`, `radiogroup` and `radio`, `alert` on error rows, `progressbar` on loading, `status` on `Copied`, `separator` on resize edges, `tooltip` on the pointer readout.
+- Roles: `toolbar`, `group` per track with `aria-label`, `combobox` (the locus field) with its `listbox` and `option` rows, `dialog` (track menu, selector, share, export, shortcuts, highlights panel), `menu` with `menuitem` (the More menu only), `checkbox`, `radiogroup` and `radio`, `alert` on error rows, `progressbar` on loading, `status` on `Copied`, `separator` on resize edges, `tooltip` on the pointer readout.
 - Every icon button has an `aria-label`. Canvases are `aria-hidden`; each track's `aria-label` gives name and state, for example `Sample C track, error no-index`.
 - 11 px is the smallest UI text. The 9 px letter on a mismatch tile in a 10 px read row is data, and the detail panel gives the same base as text.
 - Axe (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`) reports 0 violations in both themes at 1280 and 400 px. The mockup page gives 0 with axe-core 4.14.1 at 1440 and 400 px. The track menu is not `role=menu`, because a menu may hold only menu items. The More menu is one, and holds only menu items. Every box that scrolls (`.ak-cmd > code`, the detail field list, the decoded link) has `tabindex=0`. The legend does not scroll.

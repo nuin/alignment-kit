@@ -1,5 +1,9 @@
 import {readFileSync,readdirSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
+import {checkConfig} from '../src/browser/config';
+import {OPTS as CHECK} from '../src/browser-cli/check';
+import {OPTS as IMPORT} from '../src/browser-cli/import';
+import {OPTS as PREP} from '../src/browser-cli/prep';
 const read=(p:string)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 describe('genome browser docs',()=>{
   const ref=read('docs/reference/genome-browser.md');
@@ -81,5 +85,86 @@ describe('genome browser docs',()=>{
     expect(a).toContain('Controller ruling: the target "no match above the thresholds" is met with explanation');
     expect(a).not.toContain('stays unmet');
     expect(a).not.toContain('does not meet the target');
+  });
+});
+
+const BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
+const T=(t:object)=>({tracks:[t]});
+/** Each 2a option: a config the check rejects and the example the row shows. */
+const OPT2A:[string,object,string][]=[
+  ['names',{names:5},"names: 'https://data.example.org/names.tsv.bgz'"],['highlights',{highlights:'chr1:1-2'},"highlights: ['chr1:1,000-2,000']"],
+  ['frames',T({url:'x.2bit',frames:4}),'frames: 3'],['colorBy',T({url:'x.bam',colorBy:'red'}),"colorBy: 'strand'"],['colorTag',T({url:'x.bam',colorTag:'H'}),"colorTag: 'HP'"],
+  ['group',T({url:'x.bam',group:0}),'group: 3001'],['groupKind',T({url:'x.bam',group:3001,groupKind:'snv'}),"groupKind: 'ins'"],['groupBy',T({url:'x.bam',groupBy:'name'}),"groupBy: 'tag'"],['groupTag',T({url:'x.bam',groupTag:'1'}),"groupTag: 'HP'"],
+  ['pairs',T({url:'x.bam',pairs:'yes'}),'pairs: true'],['quality',T({url:'x.bam',quality:'no'}),'quality: false'],['junctions',T({url:'x.bam',junctions:'yes'}),"junctions: 'on'"],
+  ['filterTag',T({url:'x.bam',filterTag:'RG'}),"filterTag: 'RG:sample1'"],['insertMin',T({url:'x.bam',insertMin:-1}),'insertMin: 250'],['insertMax',T({url:'x.bam',insertMax:1.5}),'insertMax: 450']
+];
+describe('genome browser release 2a docs',()=>{
+  const ref=read('docs/reference/genome-browser.md'),cli=read('docs/reference/genome-browser-cli.md'),rows=(t:string,k:string)=>t.split('\n').filter(l=>l.startsWith('| `'+k+'`'));
+  it('gives every 2a option a row with type, default, example and the checkConfig message',()=>{
+    for(const [k,c,ex] of OPT2A){
+      const r=rows(ref.slice(ref.indexOf('### Options of release 2a')),k);expect(r.length,k).toBe(1);const cells=r[0].split(' | ');expect(cells.length,k).toBeGreaterThanOrEqual(6);
+      expect(r[0],k).toContain('`'+ex+'`');
+      const e=checkConfig(c as never);expect(e.length,k).toBeGreaterThan(0);expect(r[0],k).toContain('`'+e[0].message+'`');
+    }
+  });
+  it('writes the combined option checks and the precedence of the groupings',()=>{
+    for(const t of ['`groupKind` without `group`','`group` or `sortBy` beside `groupBy: \'tag\'`','`insertMin` above `insertMax`','tag grouping, then allele grouping, then Sort at center'])expect(ref,t).toContain(t);
+  });
+  it('lists the API methods with the signatures of browser.ts',()=>{
+    const b=read('src/browser/browser.ts').replace(/\s/g,''),d=ref.replace(/\s/g,'');
+    for(const m of ['search(query:string,limit=10):Promise<NameHit[]>','goTo(text:string):Promise<Locus|undefined>','getHighlights():Highlight[]','setHighlights(list:(string|Highlight)[]):void']){expect(b.includes('async'+m)||b.includes(m),m).toBe(true);expect(d.replace(/[`\\]/g,''),m).toContain(m);}
+    expect(ref).toContain('| `/jbrowse` |');
+  });
+  it('has the keyboard rows for h, Shift-drag and g',()=>{
+    for(const t of ['| `h` |','| Shift+drag on the ruler |','| `g` on a focused alignment track |'])expect(ref,t).toContain(t);
+  });
+  it('rewrites the 4 release 1 reads lines and the legend line',()=>{
+    for(const t of ['Without a sequence, reads draw without mismatch or allele colors.',"| `colorBy` | alignment | `'strand'` (default), `'mapq'` |",'Deletions, insertions and soft clips are not counted.','so the choice stays the same while panning.','alignment forward, reverse, mismatch by base'])expect(ref,t).not.toContain(t);
+    for(const t of ['reads without a sequence still mark shared insertions and deletions and show `Load a sequence to mark shared base changes`','29 bytes per base','`other values: N reads`','`filterTag` holds at most 200 characters','cut a tag value past 32 characters','counts only junctions inside the fetched window','`not known: no XS or TS tag, or the tags differ`','one top row, keyed by its leftmost mate over the column','Precedence','no keyboard path','`first-of-pair forward`','`No reads at chr1:51`','`Grouped by HP: N groups`','`Grouping cleared`','Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0','a pair can appear or drop on a pan','insertions and deletions are counted','the junction keys follow the fetched window'])expect(ref,t).toContain(t);
+  });
+  it('documents the dynamic host chunk and the highlights state rule',()=>{
+    for(const t of ['`worker: false` loads the track host by dynamic import, one extra file on first use','a state without the `highlights` key keeps `config.highlights`','`setState` replaces the whole view state'])expect(ref,t).toContain(t);
+    const d=read('docs/superpowers/specs/2026-12-06-genome-browser-r2a-design.md');
+    for(const t of ['dynamic import','one extra file on first use','a state without the key clears the highlights'])expect(d,t).toContain(t);
+  });
+  it('lists every option of prep, check and import in the CLI page',()=>{
+    for(const [n,o] of [['prep',PREP],['check',CHECK],['import',IMPORT]] as const)for(const [k,v] of Object.entries(o)){expect(cli,`${n} --${k}`).toContain('`--'+k);const s=(v as {short?:string}).short;if(s)expect(cli,`${n} -${s}`).toContain('`-'+s);}
+    for(const t of ['## `prep`','## `check`','## `import`'])expect(cli,t).toContain(t);
+  });
+  it('links the CLI page from the README and the package README',()=>{
+    expect(read('README.md')).toContain('(docs/reference/genome-browser-cli.md)');
+    const pk=read('packages/genome-browser/README.md');expect(pk).toContain('genome-browser prep');expect(pk).toContain('/jbrowse');
+  });
+  it('lists the 2a lines and the reads lines under Unreleased',()=>{
+    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0'));
+    for(const t of ['`genome-browser prep`','`genome-browser check`','`genome-browser import`','`names`','`search(query, limit)`','`goTo(text)`','`./jbrowse`','`highlights`','`getHighlights()`','`setHighlights(list)`','`frames`','one extra file on first use','The reads track draws quiet','1.5 px cap','`Coverage.shared`','Coverage stacks base colors only at shared columns','29 bytes per base','Old links and states keep working','the junction keys follow the fetched window'])expect(un,t).toContain(t);
+    expect(un).not.toContain('0.7.0');
+  });
+  it('keeps the UI spec current with the toolbar, tokens, rows and keys',()=>{
+    const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
+    for(const t of ['10 controls','the More menu holds 5 items','245 to 299 px','a single position highlights 100 bp','touch cannot add a highlight','| `--ak-codon-start` |','| `--ak-codon-stop` |','| `--ak-read-fwd` |','| `--ak-read-rev` |','| `--ak-pair-short` |','| `--ak-pair-other` |','| `--ak-tag-1` |','| `--ak-tag-8` |','role=combobox','Shift+drag','`h` now means highlight','`"highlights"`','Read filters and tag values','Sample columns of VCF files','First-of-pair strand','Allele at a position','Shade by base quality','Show junctions','shared change','single-read change','read:{fwd:string;rev:string}','pairBody:Record','tag:string[]','1.5 px cap','`g` on a focused alignment track'])expect(u,t).toContain(t);
+    expect(u).not.toContain('a 5 px point at 10 px rows');
+  });
+  it('gives the measured ratio of every mark on each quiet body',()=>{
+    const css=read('src/browser/style.css'),get=(n:string,dark:boolean)=>{const m=[...css.matchAll(new RegExp('--ak-'+n+':(#[0-9a-f]{3,6})\\b','g'))],v=m[dark?1:0][1];return v.length===4?'#'+[...v.slice(1)].map(c=>c+c).join(''):v;};
+    const rgb=(h:string)=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),lum=(h:string)=>{const [r,g,b]=rgb(h).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;};
+    const ratio=(a:string,b:string)=>{const x=lum(a),y=lum(b);return ((Math.max(x,y)+.05)/(Math.min(x,y)+.05)).toFixed(2);};
+    const mix=(a:string,b:string,t:number)=>'#'+rgb(a).map((v,i)=>Math.round(t*v+(1-t)*rgb(b)[i]).toString(16).padStart(2,'0')).join('');
+    const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
+    for(const dark of [false,true]){
+      const bg=get('bg',dark),ink=get('ink',dark),bodies:Record<string,string>={'read-fwd':get('read-fwd',dark),'read-rev':get('read-rev',dark)};
+      for(const k of ['short','long','rl','ll','rr','other'])bodies['pair-'+k]=mix(get('pair-'+k,dark),bg,.25);
+      for(const [n,b] of Object.entries(bodies)){
+        const marks=[...['a','c','g','t','n'].map(x=>get('base-'+x,dark)),get('insertion',dark),get('deletion',dark),get('mismatch',dark)].map(m=>ratio(m,b)).join(' ');
+        const L=['a','c','g','t','n'].map(x=>+ratio(ink,mix(get('base-'+x,dark),b,.3)));
+        const row=u.split('\n').find(l=>l.startsWith(`| \`${n}\` | ${dark?'dark':'light'} |`));expect(row,`${n} ${dark}`).toBeTruthy();
+        expect(row,`${n} ${dark}`).toContain(marks);expect(row,`${n} ${dark}`).toContain(`${Math.min(...L).toFixed(2)} to ${Math.max(...L).toFixed(2)}`);
+        expect(row).toContain(ratio(b,bg));
+      }
+    }
+  });
+  it('follows the writing rules in the 2a docs',()=>{
+    for(const [n,t] of [['cli',cli],['reference',ref],['ui',read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md')]])expect(t.match(BAN),n).toBeNull();
+    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0'));expect(un.match(BAN)).toBeNull();
   });
 });
