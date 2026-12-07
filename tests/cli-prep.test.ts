@@ -92,4 +92,23 @@ describe('prep',()=>{
     for(const n of ls(join(d,'a')))expect(readFileSync(join(d,'a',n)).equals(readFileSync(join(d,'b',n))),n).toBe(true);
     expect(ls(join(d,'a'))).toEqual(ls(join(d,'b')));expect(td.decode(readFileSync(join(d,'a/names.tsv.bgz.idx'))).startsWith('#gb-names\t1\t')).toBe(true);
   });
+  it('handles 300,000 names without overflowing the call stack',async()=>{
+    const d=dir(),n=300000;let t='##gff-version 3\n';for(let i=0;i<n;i++)t+=`chr1\ts\tgene\t${i*10+1}\t${i*10+5}\t.\t+\t.\tID=g${i};Name=N${i}\n`;
+    writeFileSync(join(d,'big.gff3'),t);const r=await go(d,['-o','out','big.gff3']);expect(r.c,r.e.slice(0,300)).toBe(0);expect(r.e).toContain('600,000 names');
+  },120000);
+  it('--force with a CSI index removes the old TBI, and the reverse',async()=>{
+    const d=dir();cp(d,'unsorted.vcf');expect((await go(d,['-o','out','unsorted.vcf'])).c).toBe(0);expect(ls(join(d,'out'))).toContain('unsorted.vcf.gz.tbi');
+    let r=await go(d,['-o','out','--csi','unsorted.vcf']);expect(r.c).toBe(1);expect(r.e).toContain('out/unsorted.vcf.gz.tbi: the file exists');
+    expect(ls(join(d,'out'))).not.toContain('unsorted.vcf.gz.csi');
+    r=await go(d,['-o','out','--csi','--force','unsorted.vcf']);expect(r.c).toBe(0);expect(ls(join(d,'out'))).toContain('unsorted.vcf.gz.csi');expect(ls(join(d,'out'))).not.toContain('unsorted.vcf.gz.tbi');
+    r=await go(d,['-o','out','unsorted.vcf']);expect(r.c).toBe(1);expect(r.e).toContain('out/unsorted.vcf.gz.csi: the file exists');
+    r=await go(d,['-o','out','--force','unsorted.vcf']);expect(r.c).toBe(0);expect(ls(join(d,'out'))).toContain('unsorted.vcf.gz.tbi');expect(ls(join(d,'out'))).not.toContain('unsorted.vcf.gz.csi');
+  });
+  it('commands in messages use the input path and the -o value as typed, quoted',async()=>{
+    const d=dir();mkdirSync(join(d,'data'));copyFileSync(FX+'noheader.txt',join(d,'data/noheader.txt'));
+    let r=await go(d,['-o','my out','data/noheader.txt']);expect(r.c).toBe(1);expect(r.e).toContain("genome-browser prep --format gff3 -o 'my out' data/noheader.txt");
+    writeFileSync(join(d,'data/bad.bed'),'chr1\tx\t5\n');r=await go(d,['-o','out','data/bad.bed']);expect(r.e).toContain("sed -n '1p' 'data/bad.bed'");expect(r.e).toContain('data/bad.bed line 1');
+    r=await go(d,['-o','out','data/nope.bed']);expect(r.e).toContain('ls -l data/nope.bed');expect(r.e).not.toContain(d);
+    cp(d,'unsorted.gff3');r=await go(d,['-o','my out','unsorted.gff3']);expect(r.c).toBe(0);expect(r.e).toContain("--config 'my out/browser.json'");
+  });
 });

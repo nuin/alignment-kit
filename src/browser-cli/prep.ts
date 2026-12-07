@@ -28,7 +28,7 @@ export async function prep(argv:string[],io:Io):Promise<number>{
     if(ins.includes(f))throw new CliError(M.sameIn(`${shown}/${n}`));owner.set(n,from);
   };
   ins.forEach((p,i)=>{const b=basename(p),f=forced??formatOf(b);if(f)claim(outName(b,f as PrepFormat,ext),v.positionals[i]);});
-  const seen=new Set(owner.keys()),tmps:string[]=[],finals:string[]=[],fail=(f:string,e:unknown)=>new CliError(M.cantWrite(`${shown}/${f}`,(e as NodeJS.ErrnoException)?.code??String(e)));
+  const seen=new Set(owner.keys()),tmps:string[]=[],stale:string[]=[],finals:string[]=[],fail=(f:string,e:unknown)=>new CliError(M.cantWrite(`${shown}/${f}`,(e as NodeJS.ErrnoException)?.code??String(e)));
   let made=false;
   const put=async(name:string,data:Uint8Array)=>{
     const f=join(dir,name),t=`${f}.tmp-${process.pid}`;
@@ -40,19 +40,22 @@ export async function prep(argv:string[],io:Io):Promise<number>{
   };
   try{
     for(let i=0;i<ins.length;i++){
-      const s=await readSorted(ins[i],{format:forced,maxBytes:mb}),name=outName(ins[i],s.format,ext);
+      const s=await readSorted(ins[i],{format:forced,maxBytes:mb,shown:v.positionals[i],out:od}),name=outName(ins[i],s.format,ext);
       if(!seen.has(name))claim(name,v.positionals[i]);
       for(const w of s.warnings)io.err(fmt(w)+'\n');
       let parts:Uint8Array[]=[];const b=new IndexBuilder(PRESET[s.format],s.contigs),w=new BgzfWriter(x=>{parts.push(x);});
       for(const h of s.header)w.line(h);
       for(let j=0;j<s.n;j++){const v0=w.line(s.line(j));b.add(s.tid[j],s.beg[j],s.end[j],v0,w.voff());}
       w.end();const data=cat(parts),csi=o.csi||b.maxEnd>TBI_MAX,x=bgzf(csi?b.csi(depthFor(b.maxEnd)):b.tbi()),xn=`${name}.${csi?'csi':'tbi'}`;parts=[];
+      const od2=join(dir,`${name}.${csi?'tbi':'csi'}`),sh2=`${shown}/${name}.${csi?'tbi':'csi'}`;
+      if(await stat(od2).then(()=>true,()=>false)){if(!o.force)throw new CliError(M.exists(sh2));stale.push(od2);}
       await put(name,data);await put(xn,x);tracks.push(name);info.push(T.wrote(name,s.n,data.length,xn));
-      if(!o['no-names']&&NAMED.has(s.format)){named=true;recs.push(...extract(s,name,attrs));}
+      if(!o['no-names']&&NAMED.has(s.format)){named=true;for(const x of extract(s,name,attrs))recs.push(x);}
     }
     if(named){const r=writeNames(recs);await put('names.tsv.bgz',r.data);await put('names.tsv.bgz.idx',new TextEncoder().encode(r.idx));info.push(T.wroteNames('names.tsv.bgz',r.names,r.data.length,'names.tsv.bgz.idx'));}
     const json=JSON.stringify(named?{names:'names.tsv.bgz',tracks}:{tracks},null,2)+'\n';await put('browser.json',new TextEncoder().encode(json));
     for(let i=0;i<finals.length;i++){try{await rename(tmps[i],finals[i]);}catch(e){throw fail(basename(finals[i]),e);}}
+    for(const f of stale)await rm(f,{force:true});
     for(const l of info)io.err(l+'\n');io.err(T.next(shown)+'\n');io.out(json);return 0;
   }finally{for(const t of tmps)await rm(t,{force:true});}
 }

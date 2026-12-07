@@ -116,3 +116,35 @@ describe('outName',()=>{
     expect(outName('/a/b/genes.gff3','gff3','bgz')).toBe('genes.gff3.bgz');
   });
 });
+describe('readSorted range and format checks',()=>{
+  it('stops on a VCF POS of 0 with the file and line',async()=>{
+    const e=await rej(readSorted(w('p0.vcf','##fileformat=VCFv4.2\nchr1\t0\t.\tA\tC\t.\t.\t.\n'),{maxBytes:1e9}));
+    expect(e.m).toEqual(M.line('p0.vcf',2,'column 2 is "0"; VCF position must be at least 1'));
+  });
+  it('stops on an end past 2^44 in GFF3, BED, VCF END and VCF SVLEN',async()=>{
+    const cases:[string,string,number][]=[['big.gff3','##gff-version 3\nchr1\ts\tgene\t5\t99999999999999\t.\t+\t.\tID=x\n',2],['big.bed','chr1\t5\t99999999999999\n',1],
+      ['end.vcf','##fileformat=VCFv4.2\nchr1\t5\t.\tA\t<DEL>\t.\t.\tEND=99999999999999\n',2],['len.vcf','##fileformat=VCFv4.2\nchr1\t5\t.\tA\t<DEL>\t.\t.\tSVTYPE=DEL;SVLEN=-99999999999999\n',2]];
+    for(const [n,t,l] of cases){const e=await rej(readSorted(w(n,t),{maxBytes:1e9}));expect(e.m.what,n).toBe(`${n} line ${l}`);expect(e.m.cause,n).toContain('2^44');expect(e.m.fix,n).toBe(FIX.line(n,l));}
+  });
+  it('accepts an end of 2^44 - 1',async()=>{const s=await readSorted(w('ok.bed',`chr1\t5\t${2**44-1}\n`),{maxBytes:1e9});expect(s.end[0]).toBe(2**44-1);});
+  it('stops a .bam on its suffix before reading it',async()=>{
+    const e=await rej(readSorted(join(tmp,'absent.bam'),{maxBytes:10}));expect(e.m).toEqual(M.format('bam'));
+  });
+  it('stops a gzip .bam on its suffix before it is unpacked, not at --max-bytes',async()=>{
+    const e=await rej(readSorted(w('big.bam',gzipSync('x'.repeat(5000))),{maxBytes:10}));expect(e.m.cause).toBe('not a format prep reads');
+  });
+  it('knows the format of a file with no suffix before --max-bytes stops it',async()=>{
+    const e=await rej(readSorted(w('plain.txt','##gff-version 3\nchr1\ts\tgene\t1\t2\t.\t+\t.\tID=x\n'),{maxBytes:10}));
+    expect(e.m).toEqual(M.tooLarge('plain.txt',10,'gff3'));expect(e.m.fix).toContain('tabix -p gff');
+  });
+  it('gives M.tooLarge a command for every format',async()=>{
+    for(const [n,k] of [['a.gff3','tabix -p gff'],['a.gtf','tabix -p gff'],['a.bed','tabix -p bed'],['a.bedgraph','tabix -p bed'],['a.vcf','tabix -p vcf']]){
+      const e=await rej(readSorted(w(n,'chr1\t1\t2\t3\t4\t5\t6\t7\t8\n'),{maxBytes:5}));expect(e.m.fix.split('\n').length,n).toBe(2);expect(e.m.fix,n).toContain(k);
+    }
+  });
+  it('uses the path as typed in messages',async()=>{
+    const p=w('t.bed','chr1\tx\t5\n'),e=await rej(readSorted(p,{maxBytes:1e9,shown:'data/t.bed'}));expect(e.m.what).toBe('data/t.bed line 1');expect(e.m.fix).toContain("'data/t.bed'");
+    const m=await rej(readSorted(join(tmp,'none.bed'),{maxBytes:1e9,shown:'data/none.bed'}));expect(m.m).toEqual(M.noFile('data/none.bed'));
+  });
+});
+
