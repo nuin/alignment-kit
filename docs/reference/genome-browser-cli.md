@@ -124,7 +124,7 @@ genome-browser check [options] [<url|path>...]
 | Option | Value | Meaning |
 |---|---|---|
 | `--origin <url>` | an http or https origin | The origin of the page that loads the files. Default `https://example.com`, and the report names the origin used. A host that allows only listed origins fails with the wrong one |
-| `--header <header>`, `-H` | `name: value`, repeatable | A request header, for a host that needs authentication. It goes only to the hosts of the URLs named on the command line, `--base` and `--config`. Values are never printed |
+| `--header <header>`, `-H` | `name: value`, repeatable | A request header, for a host that needs authentication. It goes only to the origins (scheme, host and port) of the URLs named on the command line, `--base` and `--config`. Values are never printed |
 | `--config <file or url>` | a browser config | Check every URL in it: assembly sequence, `.fai`, `.gzi`, aliases, chromSizes, names and `.idx`, tracks and their indexes |
 | `--base <url>` | an http or https folder URL | The folder that relative URLs of `--config` resolve against. A relative URL without it fails, with the fix naming `--base` |
 | `--json` | none | Print the results as JSON |

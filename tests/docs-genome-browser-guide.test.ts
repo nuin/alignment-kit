@@ -59,7 +59,7 @@ describe('genome browser guide',()=>{
   });
   it('states the same --header scope as the CLI page, and the fixture demo mode builds first',()=>{
     const cli=read('docs/reference/genome-browser-cli.md'),row=(t:string)=>t.split('\n').find(l=>l.startsWith('| `--header'))!;
-    for(const r of [row(guide),row(cli)])expect(r).toContain('`--base` and `--config`');
+    for(const r of [row(guide),row(cli)]){expect(r).toContain('`--base` and `--config`');expect(r).toContain('origins (scheme, host and port)');}
     const sh=read('scripts/browser-fixtures.sh'),demo=sh.slice(sh.indexOf('if [ "$mode" = demo ]'));
     expect(demo.indexOf('npm run build:packages')).toBeGreaterThan(-1);
     expect(demo.indexOf('npm run build:packages')).toBeLessThan(demo.indexOf('genome-browser.mjs'));

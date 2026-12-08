@@ -277,7 +277,7 @@ Options of `check`:
 | Option | Meaning |
 |---|---|
 | `--origin <url>` | The origin of the page that loads the files. Default `https://example.com`. A host that allows only listed origins fails with the wrong one |
-| `--header <header>`, `-H` | A request header such as `Authorization: Bearer ...`, repeatable. It goes only to the hosts of the URLs named on the command line, `--base` and `--config`. Values are never printed |
+| `--header <header>`, `-H` | A request header such as `Authorization: Bearer ...`, repeatable. It goes only to the origins (scheme, host and port) of the URLs named on the command line, `--base` and `--config`. Values are never printed |
 | `--config <file or url>` | Check every URL of a browser config: sequence, names, tracks and their indexes |
 | `--base <url>` | The folder that relative URLs of `--config` resolve against |
 | `--json` | Print the results as JSON: `url` and a `checks` list of `name`, `status`, `detail` and `fix` |

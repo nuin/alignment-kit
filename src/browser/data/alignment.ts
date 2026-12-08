@@ -98,7 +98,7 @@ export function gather(p:[ReadBatch,Uint32Array][]):ReadBatch{
 class Mk{
   r:number[]=[];p:number[]=[];v:number[]=[];
   add(r:number,p:number,v:number){this.r.push(r);this.p.push(p);this.v.push(v);}
-  get marks():Marks{return {read:Uint32Array.from(this.r),pos:Int32Array.from(this.p),len:Int32Array.from(this.v)};}
+  get marks():Marks{const f=<T extends Uint32Array|Int32Array>(C:{from(a:number[]):T},a:number[])=>C.from(a);return {read:f(Uint32Array,this.r),pos:f(Int32Array,this.p),len:f(Int32Array,this.v)};}
 }
 /** What read `i` has at position `at`. Kind 0: its base there as a code 1 to 4, 5 for any other base, 6 for a deletion or a skip. Kind 1 the length of its insertion before `at`, kind 2 the length of its deletion over `at`; for both 0 is an aligned base without that change and -1 any other gap. */
 function seen(b:ReadBatch,i:number,at:number,kind:number,ref:string|undefined,refStart:number):number{

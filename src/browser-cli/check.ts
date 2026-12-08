@@ -121,7 +121,7 @@ export async function checkUrl(url:string,o:O):Promise<CheckResult>{
   const tried:string[]=[],first:string[]=[];let html:string|undefined,hf:CheckRow|undefined;
   for(const c of cands){
     let why:string|undefined;
-    if(net){const q=await probe(c,o),b=bad(q.rows);why=b?.detail??ixBad(c,names,q.head);if(b&&!hf&&!/status 404$/.test(b.detail))hf=b;}
+    if(net){const q=await probe(c,o),b=bad(q.rows);why=b?.detail??ixBad(c,names,q.head);if(b&&!hf&&b.name!=='ranges')hf=b;}
     else why=await open(c,'r').then(async h=>{try{const b=new Uint8Array(CAP),{bytesRead}=await h.read(b,0,CAP,0);return ixBad(c,names,b.subarray(0,bytesRead));}catch(e){return code(e);}finally{await h.close();}},e=>code(e)==='ENOENT'?'no such file':code(e));
     if(why===undefined){if(!req2){checks.push(mk('index','ok',D(leaf(E(c)))));return {url,checks};}tried.push(D(leaf(E(c))));}
     else{first.push(`${D(leaf(E(c)))}: ${why}`);if(why===HTMLWHY&&net&&html===undefined)html=c;}
