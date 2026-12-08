@@ -21,11 +21,11 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 - Typing `BRCA1 BRCA2 chr13:32,315,508-32,400,268` in the locus field opens 3 regions side by side. Names resolve as `goTo` resolves them today.
 - Each region pans and zooms on its own. Every visible track draws once in each region, in one row whose height all regions share.
 - A link, a session file, `getState` and `exportSvg` keep the regions. A 0.7.0 build that opens a 2b link with several regions keeps its tracks and highlights and opens at its configured locus.
-- One region looks and behaves as 0.7.0: same DOM, same pixels, same events, except the overview row's click and drag and the ideogram when cytobands are set.
+- One region looks and behaves as 0.7.0: same DOM, same pixels, same events. The additions at 1 region are the ideogram when cytobands are set and the overview row's new click and drag.
 
 ## Non-goals
 
-- Regions joined into one strip with one shared scale (JBrowse 2 `displayedRegions` layout), a whole-genome view of all contigs end to end, and an exon-only view with introns collapsed. Each needs one coordinate space across contigs, which every draw function would have to learn (my call).
+- Regions joined into one strip with one shared scale (the JBrowse 2 "discontinuous view" built from `displayedRegions`; its exact layout comes from memory and is unverified), a whole-genome view of all contigs end to end, and an exon-only view with introns collapsed. Each needs one coordinate space across contigs, which every draw function would have to learn (my call).
 - Lines, arcs or ribbons between regions. Breakpoint arcs are roadmap stage 5 and synteny ribbons stage 4.
 - Dragging regions to reorder them. The order of the loci in the locus field sets the order.
 - More than 8 regions, and a gene-list file or panel picker. A caller passes a list through `config.locus`, `setLocus` or `setLoci`.
@@ -35,7 +35,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 
 ## Anti-goals
 
-- Any change at one region beyond the overview row. The single-region path keeps every pixel, DOM node, event and state field of 0.7.0, and its tests pass unchanged. The one deliberate change: a click or drag on the 20 px overview row moves in contig coordinates (see Ideogram), at every region count and with or without cytobands. The CHANGELOG names it.
+- Any change at one region beyond the overview row. The single-region path keeps every pixel, DOM node, event and state field of 0.7.0, and its tests pass unchanged. The 20 px overview row gains a click and a drag (see Ideogram). In 0.7.0 that row has no pointer handler, so this adds behavior and changes none.
 - A 2b link that breaks a 0.7.0 build. An older build must keep the tracks and highlights of the link.
 - Requests the caller did not ask for. The cytoband file is fetched only from the URL in the config, through `fetchInit` and `allowOrigins` like every other file.
 - Clinical meaning in the ideogram. Bands are cytogenetic coordinates as the file gives them, with no gene, disease or dosage layer.
@@ -44,7 +44,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 ## Constraints
 
 - Size. `check:size` today: `index.js` 79.5 KiB gzip against an 80 KiB row, the 4 wrappers 80.4 to 81.0 KiB against 81 to 82 KiB rows, `browser-worker.js` 38.0 KiB against 39 KiB, `jbrowse.js` 5.4 against 6.0, `style.css` 5.8 against 14.0. Release 2a's caps were 92 KiB (94,208 bytes) for `index.js` and the 4 wrappers and 41 KiB (41,984 bytes) for the worker. Release 2b needs about 6 to 9 KiB more in `index.js` (estimate). **Proposed 2b caps, for the user to approve: the same 94,208 and 41,984 bytes.** Rows are raised to the next KiB above the Node 22 size (ruling R23), and the PR names each raised row.
-- The worker should not grow. Cytoband files are read on the main thread with the chromSizes reader (`src/browser/assembly.ts:16-21`), and each region's fetch is the fetch a single window makes today.
+- The worker grows by one fetch field at most. Cytoband files are read on the main thread with the chromSizes reader (`src/browser/assembly.ts:16-21`), and each region's fetch is the fetch a single window makes today, plus a `share` field (the column count) that divides the alignment query budget, since `budget()` runs in the worker.
 - No edits to `src/genome/bgzf.ts`, `tabix.ts`, `contigs.ts` or `source.ts` (ruling R15). They are bundled into the msa-canvas `genome-worker.js`, which sits at its 12,288-byte budget.
 - `BrowserState` stays `v: 1` (see State below). `cleanState` must accept every 0.7.0 state unchanged.
 - Contig names hold no whitespace. chromSizes rows split on whitespace (`assembly.ts:24`), FASTA names end at the first whitespace, and SAM `@SQ SN` allows none. A space therefore separates loci without ambiguity, as it does in igv.js and JBrowse 2 locus boxes.
@@ -58,7 +58,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 | Option | What the reader gets | Cost |
 |---|---|---|
 | 1. Columns: one per region, each with its own header, overview, ruler and zoom; each track draws once per column (igv.js multi-locus view) | Regions of any length stay readable: a 2 kb exon and a 200 kb gene each fill their column | Draw functions run unchanged once per column at an x offset; the view state becomes a list of windows. Estimate 6 to 8 KiB gzip |
-| 2. One strip: regions joined end to end with a gap, one ruler, one zoom (JBrowse 2 discontinuous view) | One scale for all; a collapsed-intron view later | Every draw function, hit box and the worker's window math map pixels to (contig, position) across contigs. A 2 kb region beside a 200 kb one draws 1 to 2 px wide at a shared scale. Estimate 10 KiB or more |
+| 2. One strip: regions joined end to end with a gap, one ruler, one zoom (the JBrowse 2 docs call their form a discontinuous view; the layout here is from memory, unverified) | One scale for all; a collapsed-intron view later | Every draw function, hit box and the worker's window math map pixels to (contig, position) across contigs. A 2 kb region beside a 200 kb one draws 1 to 2 px wide at a shared scale. Estimate 10 KiB or more |
 | 3. Stacked browsers: several full browser views one above the other | Each view complete | A page can already mount 2 browsers; tracks repeat per view and nothing is new for the reader |
 
 Option 1 fits the reviews that motivate the feature: a gene panel, two breakpoints, a gene and its enhancer, all at different lengths. It reuses every draw path as it is. Stage 5's breakpoint split view can be 2 columns with arcs added.
@@ -88,14 +88,14 @@ Drawing (`drawRuler`, overview row, `y` 0 to 20):
 - The contig body spans x 8 to W-8, y 5 to 12 (7 px), with 3.5 px rounded ends on the outer ends and at the 2 sides of the centromere.
 - `gneg` fills with `--ak-bg` inside a 1 px `--ak-line-strong` outline. `gposN` fills with `--ak-band` at alpha N/100. `gvar` fills with `--ak-band-var`. `stalk` draws as a bar 3 px tall at the body's middle, in `--ak-band-var`. `acen` draws as 2 triangles in `--ak-band-acen` that meet at the centromere point, the boundary between the `p` and `q` rows (the 2 `acen` rows meet there).
 - A band narrower than 1 px merges into its neighbor by the darker stain, so a 20,000-band file draws at most W rectangles.
-- The lens, its 2 lines to the ruler ends, the highlight marks and the selected extent draw over the bands as today. The lens fill stays `--ak-selection` at alpha 0.35, so the bands under it stay visible.
+- The lens, its 2 lines to the ruler ends, the highlight marks and the selected extent draw over the bands. Today the lens box fills with opaque `--ak-bg` and an inner `--ak-selection` bar at alpha 0.35 (`ruler.ts:15`), which would hide the bands under it. With cytobands loaded the lens draws as its 1.5 px `--ak-selection` outline only, so the bands inside stay visible. Without cytobands it draws as in 0.7.0 (my call).
 - New tokens, light and dark, in `src/tokens.json`: `--ak-band`, `--ak-band-acen`, `--ak-band-var`. `gpos100` and `acen` each reach at least 3:1 against `--ak-bg`. The centromere is told apart from `gpos100` by its hue and its pinched shape. The UI token spec gets their contrast rows. Starting values (my call, the builder checks contrast): light `#44566b`, `#b4566c`, `#8b97a6`; dark `#c3d2e2`, `#e0899c`, `#6b7a8c`.
 - `paintFigure` passes the bands to `drawRuler`, so SVG and PNG exports show the ideogram.
 
 Reading it:
 
 - Pointer over the overview row: the footer position readout shows the contig position under the pointer and its band, as `chr17:43,100,000 q21.31`. Without cytobands it shows the position only.
-- A press and release under 3 px on the overview row centers the region on that contig position, keeping the span. A drag of 3 px or more on the overview row zooms to the dragged contig range in overview coordinates. Today a drag anywhere on the 44 px head zooms in ruler coordinates. The ruler row keeps that behavior, and Shift on the ruler row still adds a highlight (my call). This applies with or without cytobands, because the row shows the whole contig either way. Existing Playwright specs that drag at y 0 to 20 of the head move to the ruler row.
+- A press and release under 3 px on the overview row centers the region on that contig position, keeping the span. A drag of 3 px or more on the overview row zooms to the dragged contig range in overview coordinates. In 0.7.0 the overview row is a separate 20 px `.ak-ruler` div with no pointer handler (`browser.ts:91`); the drag-to-zoom and Shift-drag handlers sit on the 24 px ruler row and stay as they are (my call). This applies with or without cytobands, because the row shows the whole contig either way. `tests/genome-browser.spec.ts:534` taps `.ak-ruler` first only to set the coarse pointer; that tap would now move the view, and the builder checks the test still holds.
 - The contig cell in the label column adds the band at the view center as a third line, `q21.31`, when cytobands are loaded. The cell hides under 560 px as today.
 
 JBrowse import:
@@ -114,6 +114,9 @@ Entering regions:
 - Locus field: the whole text first resolves as one locus or one name, exactly as in 0.7.0, so a feature name that holds a space (`Name=heat shock protein` in GFF3, a BED name) still works. Only when that fails does the text split into tokens: on runs of whitespace, with a double-quoted run (`"heat shock protein" BRCA2`) kept as one token (my call). 2 to 8 tokens each resolve the way `goTo` resolves one: a locus, then a name a shown track holds, then an exact name in the name index. When every token resolves, the regions open in token order. When a token fails, nothing changes, the text stays in the field, and the line under it names the token: `BRCA3 is not a contig or a name; 2 of 3 regions found.` A 9th token gives `At most 8 regions; remove 1.` (Msg rule).
 - Typeahead: the name list completes the token at the caret, from 2 characters, as today; with no space in the field that token is the whole text, as in 0.7.0. Picking a row replaces that token and applies the whole field. A picked name that holds a space goes in double-quoted when the field holds other tokens.
 - `config.locus`, `setLocus(text)`, `goTo(text)` and the `locus` attribute and prop of every wrapper take the same space-separated text. A locus a 0.7.0 caller passes has no space, so it behaves as before.
+  - `setLocus` stays synchronous and never reads the name index, as in 0.7.0: each token resolves as a locus or a name a shown track holds. It throws on the first token that fails, naming it (`No contig or feature named BRCA3`), and changes nothing. The wrappers' `locus` prop goes through `setLocus` (`genome-browser-integration.ts:19`) and reports that error through `onError` as today.
+  - `goTo` also reads the name index. It resolves with the first region's locus when every token resolves, and with `undefined`, changing nothing, when any fails.
+  - A host that echoes the `locus` event back into the `locus` prop must not collapse the regions. So a `setLocus` or `goTo` whose text is one token resolving, in whole bases, to the first region's current locus changes nothing and keeps the other regions (my call).
 - New API (additive): `getLoci(): Locus[]`, `setLoci(list: (string | Locus)[])`, and a `loci` event carrying `Locus[]` on every change of any region. `getLocus()` returns the first region, and the `locus` event fires only when the first region changes, so a 0.7.0 listener sees what it saw before. The React, Svelte, Vue and element wrappers add `onLoci` and `browser-loci` alongside their `locus` handlers.
 - `Open beside` in the detail panel of a feature, variant or read adds a region to the right of the region the item sits in, on the item's extent. At 8 regions the button is disabled with the reason as its title.
 - Regions may repeat a contig and may overlap.
@@ -152,8 +155,8 @@ Data and limits:
 
 State and links (my call):
 
-- `BrowserState` keeps `v: 1`. `locus` holds the regions as space-separated loci in coordinates (`chr17:43044295-43125483 chr13:32315508-32400268`), never as names, so a link opens without the name index. The `locus` cap in `cleanState` rises from 500 to 2,400 characters (8 regions of up to 300). `MAXLOC` in `locus.ts` stays 500 and applies to each token.
-- A 0.7.0 build that reads such a link: `cleanState` accepts it when the locus is at most 500 characters, `parseLocus` fails on the spaced text, and start-up falls through to `config.locus` with the link's tracks, options and highlights applied (`browser.ts:72-73`). Above 500 characters the 0.7.0 build ignores the whole link, which needs 8 regions with contig names longer than 30 characters.
+- `BrowserState` keeps `v: 1`. `locus` holds the regions as space-separated `formatLocus` loci in coordinates (`chr17:43,044,295-43,125,483 chr13:32,315,508-32,400,268`), never as names, so a link opens without the name index. With 1 region the text is byte for byte what 0.7.0 writes. The `locus` cap in `cleanState` rises from 500 to 2,400 characters (8 regions of up to 300). `MAXLOC` in `locus.ts` stays 500 and applies to each token.
+- A 0.7.0 build that reads such a link: `cleanState` accepts it when the locus is at most 500 characters, `parseLocus` fails on the spaced text, and start-up falls through to `config.locus` with the link's tracks, options and highlights applied (`browser.ts:72-73`). Above 500 characters the 0.7.0 build ignores the whole link. That needs 8 regions with contig names of about 38 characters or more (8 tokens of up to 24 characters of positions each, plus 7 spaces).
 - A `v: 2` state was rejected: 0.7.0 `cleanState` returns `undefined` for it, and that build would drop the link's tracks and highlights too.
 - `groupContig` joins `STATE_KEYS` as a string of 1 to 200 characters. A 0.7.0 build drops it as an unknown key. With 1 region the state never writes it, so 1-region states keep the fields of 0.7.0.
 - `exportSession` writes the same `locus` text.
