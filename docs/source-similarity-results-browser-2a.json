@@ -3,7 +3,7 @@
   "method": {
     "exactMinimumTokens": 20,
     "normalizedMinimumTokens": 40,
-    "scope": "all of src/ against each corpus, at commit 96a5f98 of feat/genome-browser-r2a"
+    "scope": "all of src/ against each corpus, at commit 96a5f98 of feat/genome-browser-r2a; pileup.js added for release 2a"
   },
   "local": {
     "files": 233,
@@ -247,6 +247,28 @@
         "matches": 0,
         "longest": 0,
         "distinctLocalSpans": 0
+      }
+    },
+    {
+      "name": "pileup.js",
+      "url": "https://github.com/hammerlab/pileup.js",
+      "revision": "88290d0c74e62e5d3849d03a0b211153e2fd33d2",
+      "sourceDirs": [
+        "src/main",
+        "style"
+      ],
+      "files": 71,
+      "tokens": 44318,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 0,
+        "longest": 0,
+        "localSpans": []
+      },
+      "normalized": {
+        "matches": 216,
+        "longest": 47,
+        "distinctLocalSpans": 38
       }
     }
   ]

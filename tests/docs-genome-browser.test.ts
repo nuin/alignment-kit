@@ -90,7 +90,7 @@ describe('genome browser docs',()=>{
   it('records the release 2a screening as run, with its result file',()=>{
     const a=read('docs/source-similarity-audit.md'),r=JSON.parse(read('docs/source-similarity-results-browser-2a.json'));
     expect(a).not.toContain('The screening was not run for these files');expect(a).toContain('source-similarity-results-browser-2a.json');
-    expect(r.corpora.map((c:{name:string})=>c.name)).toHaveLength(9);expect(r.corpora.every((c:{byteIdenticalFiles:number})=>c.byteIdenticalFiles===0)).toBe(true);
+    expect(r.corpora.map((c:{name:string})=>c.name)).toHaveLength(10);expect(r.corpora.find((c:{name:string})=>c.name==='pileup.js').exact.matches).toBe(0);expect(r.corpora.every((c:{byteIdenticalFiles:number})=>c.byteIdenticalFiles===0)).toBe(true);
     expect(r.corpora.find((c:{name:string})=>c.name==='igv.js').exact.matches).toBe(0);
   });
 });
