@@ -119,7 +119,7 @@ genome-browser: out/genes.gff3.gz: the file exists
 
 ## Host the files
 
-Upload the whole `out/` folder to one folder of a static host. Relative URLs in `browser.json` and in the name index resolve against that folder. The host must do 4 things:
+Upload the whole `out/` folder to one folder of a static host. The host must do 4 things:
 
 1. Answer a request with a `Range` header with status 206 and a `Content-Range` header.
 2. Send `Access-Control-Allow-Origin` with `*` or the origin of your page.
@@ -127,6 +127,20 @@ Upload the whole `out/` folder to one folder of a static host. Relative URLs in 
 4. Send no `Content-Encoding` header for `.gz`, `.bgz` and `.bam` files. A host that decodes them changes the byte offsets that the index points to.
 
 A host that ignores `Range` and answers 200 still works for files under 64 MiB, because the browser reads the whole file once. Larger files fail. The headers are the part that most often goes wrong, so each server below shows them.
+
+### Load `browser.json` in a page
+
+A relative URL in `browser.json` resolves against the URL of the page that calls `createBrowser`, as a string track does. The name index file resolves against the `names` URL. A page in the upload folder needs no change. A page in another folder or on another host would request the wrong URLs. Such a page fetches `browser.json` and resolves each URL against the data folder with `new URL(u, base)`:
+
+```js
+const base = 'https://data.example.org/hg38/';
+const abs = (u) => new URL(u, base).href;
+const place = (t) => (typeof t === 'string' ? abs(t) : { ...t, url: abs(t.url), ...(t.index && { index: abs(t.index) }) });
+const cfg = await (await fetch(abs('browser.json'))).json();
+await createBrowser(el, { ...cfg, ...(cfg.names && { names: abs(cfg.names) }), tracks: cfg.tracks.map(place) });
+```
+
+The fetch of `browser.json` needs the same CORS headers as the data files. `check --base` resolves against the folder, so it passes URLs that a page elsewhere still loads wrong until it resolves them as above.
 
 ### nginx
 

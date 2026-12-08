@@ -35,7 +35,7 @@ The container needs a height. `createBrowser` resolves after the contig list loa
 | Key | Meaning |
 |---|---|
 | `assembly` | `{ name?, sequence?, chromSizes?, aliases? }`. Optional. See Assembly |
-| `tracks` | A URL string or a `TrackConfig`. A string is always a URL, resolved against the page URL. Inline text needs `{ text }` |
+| `tracks` | A URL string or a `TrackConfig`. A string is always a URL, resolved against the page URL, as are the relative URLs of a `browser.json`; the guide shows how to resolve them against a data folder. Inline text needs `{ text }` |
 | `locus` | Start view. Default: the whole first contig. With `names` set it may be a feature name; it resolves after the browser is ready, and without a match the default view stays |
 | `names` | A gene-name index for search across tracks that are not loaded. See Name search |
 | `highlights` | Regions to mark on the ruler and under the data. See Highlights |
@@ -289,7 +289,7 @@ LC_ALL=C sort -k1,1 -k2,2n '<f>' | bgzip > '<f>.gz' && tabix -p bed '<f>.gz'
 
 - The ESM build loads `browser-worker.js` from the package URL. The page needs `worker-src 'self'`, or the origin the bundler serves it from.
 - `genome-browser.global.js` creates its worker from a blob. The page needs `worker-src blob:`.
-- `worker: false` loads the track host by dynamic import, one extra file on first use, and then runs on the main thread under any policy. `script-src` must allow the package's own origin for that file. The entries that run a worker do not carry the host.
+- With the ESM build, `worker: false` loads the track host by dynamic import, one extra file on first use, and then runs on the main thread under any policy. `script-src` must allow the package's own origin for that file. The entries that run a worker do not carry the host. `genome-browser.global.js` carries the host inline and loads no extra file.
 - The package uses no `eval` and no `new Function`. File text reaches the DOM only through `textContent`.
 - Data fetches need `connect-src` for each host that serves a file.
 

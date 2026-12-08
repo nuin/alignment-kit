@@ -1,7 +1,7 @@
 import type {Assembly} from './assembly';
 import type {Locus} from './types';
 const num=(s:string)=>{const m=/^(\d+(?:\.\d+)?)([kmg])?$/i.exec(s);return m?Math.round(+m[1]*({k:1e3,m:1e6,g:1e9}[(m[2]||'').toLowerCase() as 'k']||1)):undefined;};
-const WIN=100;
+const WIN=100,MAXLOC=500;
 /** A range after the last colon: `[start, end]` as numbers when both parse, `null` for a range of the wrong shape, `undefined` when `r` is no range. */
 const range=(r:string):[number,number]|null|undefined=>{const m=/^([^-.]+\.?\d*[kmg]?)(?:-|\.\.)(.+)$/i.exec(r);if(!m)return undefined;const s=num(m[1]),e=num(m[2]);return s!==undefined&&e!==undefined?[s,e]:null;};
 /** 1-based inclusive locus clamped to the contig; a single position centers a 100 bp window. */
@@ -12,6 +12,7 @@ function clampLocus(contig:string,s:number,e:number,len:number):Locus{
   return {contig,start:s,end:e};
 }
 export function parseLocus(text:string,a:Assembly,names?:(q:string)=>Locus|undefined):Locus|undefined{
+  if(text.length>MAXLOC)return undefined;
   const t=text.trim().replace(/,/g,''),len=(c:string)=>a.contigs.find(x=>x.name===c)?.length??0;
   const whole=a.canonical(t);if(whole!==undefined)return {contig:whole,start:1,end:Math.max(1,len(whole))};
   const i=t.lastIndexOf(':');
@@ -28,6 +29,7 @@ export function parseLocus(text:string,a:Assembly,names?:(q:string)=>Locus|undef
 }
 /** True when `text` has the form of a locus in coordinates: a contig name, or a position or a range after the last colon. With `a`, a contig name of the assembly that holds a colon passes too. */
 export function isLocus(text:string,a?:Assembly):boolean{
+  if(text.length>MAXLOC)return false;
   const t=text.trim().replace(/,/g,''),i=t.lastIndexOf(':');if(!t)return false;if(i<0||a?.canonical(t)!==undefined)return true;
   const r=t.slice(i+1),m=range(r);
   return i>0&&(m===undefined?num(r)!==undefined:m!==null);

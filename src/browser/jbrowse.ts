@@ -32,6 +32,8 @@ export const SKIP:Record<string,string>={
   otherAssembly:'the track belongs to another assembly; pass --assembly to import that one',
   tooManyTracks:'the importer reads 10,000 tracks; split the config.json into parts and run genome-browser import on each',
   noAdapter:'the track has no adapter and no uri; add a uri to it',
+  noAdapterType:'the adapter has no type; set adapter.type to BamAdapter or another adapter that reads the file, as JBrowse 2 names it',
+  noAssemblies:'the config lists no assemblies, so there is nothing to match; check that this is the config.json of JBrowse 2, or leave out --assembly',
   noFormat:'the suffix of the uri names no format; use a typed adapter in JBrowse 2 or name the format in the browser config',
   noLocation:'the adapter has no readable location; add its uri',
   notObject:'is not a JSON object; pass the config.json of JBrowse 2',
@@ -79,10 +81,10 @@ function sequence(a:AssemblyConfig,sa:O,x:Ctx,sk:(w:string,k:string)=>void):void
   const pick=(k:string)=>{const l=at(sa,k,x);if(l&&'skip' in l){sk('assembly sequence',l.skip);return undefined;}return l?.u;};
   if(t==='IndexedFastaAdapter'||t==='BgzipFastaAdapter'){
     const u=pick('fastaLocation'),i=sa.faiLocation!==undefined?pick('faiLocation'):u&&suf(u,'.fai'),g=t==='BgzipFastaAdapter'?(sa.gziLocation!==undefined?pick('gziLocation'):u&&suf(u,'.gzi')):undefined;
-    if(u){const q:TrackConfig={url:u};if(i)q.index=i;if(g)q.gzi=g;a.sequence=q;}
+    if(u){const q:TrackConfig={url:u,format:'fasta'};if(i)q.index=i;if(g)q.gzi=g;a.sequence=q;}
   }else if(t==='TwoBitAdapter'){
     const u=pick('twoBitLocation'),c=!u&&sa.chromSizesLocation!==undefined?pick('chromSizesLocation'):undefined;
-    if(u)a.sequence=u;else if(c)a.chromSizes=c;
+    if(u)a.sequence=formatOf(u)==='twobit'?u:{url:u,format:'twobit'};else if(c)a.chromSizes=c;
   }else if(t==='ChromSizesAdapter'){const u=pick('chromSizesLocation');if(u)a.chromSizes=u;}
   else if(t||sa.uri!==undefined||Object.keys(sa).some(k=>/Location$/.test(k)))sk('assembly sequence','unknownSequence');
 }
@@ -92,7 +94,7 @@ const IDS=(l:string[])=>l.length>1?`${l.length} tracks`:`track ${l[0]}`;
  * `opts.assembly` matches an assembly name or alias; `opts.base` resolves relative URLs that carry no baseUri.
  */
 export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:string;baseFlag?:string}={}):{config:BrowserConfig;skipped:Skip[];notes:string[]}{
-  const config:BrowserConfig={},skipped:Skip[]=[],notes:string[]=[],x:Ctx={base:opts.base,rel:0},seen=new Set<string>(),sk=(what:string,kind:string)=>{if(!seen.has(what+kind)){seen.add(what+kind);skipped.push({what,reason:SKIP[kind]});}};
+  const config:BrowserConfig={},skipped:Skip[]=[],notes:string[]=[],x:Ctx={base:opts.base,rel:0},seen=new Set<string>(),sk=(what:string,kind:string)=>{if(!seen.has(what+kind)){seen.add(what+kind);skipped.push({what,reason:Object.hasOwn(SKIP,kind)?SKIP[kind]:SKIP.unknownAdapter});}};
   const kinds=new Map<string,string[]>(),many=(kind:string,id:string)=>{const l=kinds.get(kind)??[];l.push(id);kinds.set(kind,l);};
   const r=obj(json);
   if(!r){sk('config','notObject');return {config,skipped,notes};}
@@ -100,6 +102,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   let names=new Set<string>();
   if(r.assemblies!==undefined&&!Array.isArray(r.assemblies))sk('assemblies','notList');
   const as=(Array.isArray(r.assemblies)?r.assemblies:[]).map(obj).filter((a):a is O=>!!a);
+  if(!as.length&&opts.assembly!==undefined&&(r.assemblies===undefined||Array.isArray(r.assemblies)))sk(`${opts.assembly} (no assemblies in the config)`,'noAssemblies');
   if(as.length){
     let i=0;
     if(opts.assembly!==undefined){const j=as.findIndex(a=>a.name===opts.assembly||(Array.isArray(a.aliases)&&a.aliases.includes(opts.assembly)));if(j>=0)i=j;else sk(`${opts.assembly} (assemblies: ${as.map((o,j)=>str(o.name)??`#${j+1}`).join(', ')})`,'badAssembly');}
@@ -124,7 +127,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     const t=obj(v);if(!t){sk(`track ${n+1}`,'notObject');continue;}
     const id=str(t.trackId),w=`track ${id??n+1}`,an=Array.isArray(t.assemblyNames)?t.assemblyNames:undefined;
     if(names.size&&an?.length&&!an.some(a=>names.has(a as string))){sk(w,'otherAssembly');continue;}
-    const ty=str(t.type);if(ty&&TYPES[ty]){sk(`${w} (${ty})`,ty);continue;}
+    const ty=str(t.type);if(ty&&Object.hasOwn(TYPES,ty)){sk(`${w} (${ty})`,ty);continue;}
     const ad=obj(t.adapter);let an2=str(ad?.type),a:O|undefined=ad;
     if(t.adapter!==undefined&&!ad){sk(w,'noAdapter');continue;}
     if(!ad){
@@ -133,8 +136,8 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     }else if(!an2&&str(ad.uri))an2=infer(ad.uri as string);
     if(an2==='HicTrack'){sk(`${w} (HicTrack)`,'HicTrack');continue;}
     if(an2==='CramAdapter'){sk(`${w} (CramAdapter)`,'CramAdapter');continue;}
-    const d=an2&&ADS[an2];
-    if(!d||!a){sk(an2?`${w} (${an2})`:w,an2?'unknownAdapter':'noAdapter');continue;}
+    const d=an2&&Object.hasOwn(ADS,an2)&&ADS[an2];
+    if(!d||!a){sk(an2?`${w} (${an2})`:w,an2?'unknownAdapter':ad?'noAdapterType':'noAdapter');continue;}
     const l=at(a,d.key,x);
     if(!l){sk(w,'noLocation');continue;}
     if('skip' in l){sk(`${w} (${l.skip})`,l.skip);continue;}
@@ -150,7 +153,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   if(ds&&vs.length){
     const lgs=vs.map(obj).filter((v):v is O=>v?.type==='LinearGenomeView'),lg=lgs.find(v=>{const a=str(v.assembly);return !a||!names.size||names.has(a);});
     if(lgs.length&&!lg)sk('defaultSession','badView');
-    for(const v of vs){const o=obj(v);if(!o||o.type!=='LinearGenomeView')sk(`defaultSession view ${str(o?.type)??'of unknown type'}`,'view');}
+    vs.forEach((v,j)=>{const o=obj(v);if(!o||o.type!=='LinearGenomeView')sk(`defaultSession view ${str(o?.type)??'of unknown type'}`,'view');else if(lg&&o!==lg)sk(`defaultSession view LinearGenomeView ${j+1}`,'view');});
     if(lg){
       const lc=str(lg.loc);if(lc)config.locus=lc;
       if(lg.displayedRegions!==undefined||lg.offsetPx!==undefined||lg.bpPerPx!==undefined)sk('defaultSession','sessionState');
@@ -164,7 +167,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   if(Array.isArray(ts)||config.assembly)config.tracks=out;
   return {config,skipped,notes};
 }
-const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases'],trk:['id','name','type','format','url','index'],seq:['url','index','gzi']};
+const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases'],trk:['id','name','type','format','url','index'],seq:['url','format','index','gzi']};
 const ord=<T extends object>(o:T,keys:string[]):T=>{const r:Record<string,unknown>={},s=o as Record<string,unknown>;for(const k of [...keys,...Object.keys(s)])if(k in s&&!(k in r))r[k]=s[k];return r as T;};
 /** The config with keys in the fixed order `assembly`, `names`, `locus`, `tracks`; a track starts `id`, `name`, `type`, `format`, `url`, `index`. Two imports then diff cleanly. */
 export function orderConfig(c:BrowserConfig):BrowserConfig{

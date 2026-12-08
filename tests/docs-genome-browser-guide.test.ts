@@ -156,6 +156,14 @@ describe('genome browser guide',()=>{
     const urls:Record<string,RegExp>={nginx:/nginx\.org/,caddy:/caddyserver\.com/,apache:/httpd\.apache\.org/,'json s3':/docs\.aws\.amazon\.com/};
     for(const f of hosts){const next=guide.slice(f.end).split('\n').find(l=>l.trim())??'';expect(next,f.info).toMatch(/\]\(https:\/\//);expect(next,f.info).toMatch(urls[f.info]);}
   });
+  it('says that relative URLs resolve against the page and shows how to resolve them against the data folder',()=>{
+    expect(guide).not.toContain('resolve against that folder');
+    expect(guide).toContain('resolves against the URL of the page that calls `createBrowser`');
+    const js=FS.find(f=>f.info==='js'&&f.body.includes('browser.json'));expect(js?.body).toContain('new URL(u, base)');expect(js?.body).toContain('createBrowser(el,');
+    const ref=read('docs/reference/genome-browser.md');expect(ref).toContain('A string is always a URL, resolved against the page URL, as are the relative URLs of a `browser.json`');
+    expect(read('README.md')).toMatch(/\| `@nuin\/genome-browser` \|[^\n]*`\/jbrowse`[^\n]*`genome-browser` command/);
+    expect(ref).toContain('`genome-browser.global.js` carries the host inline and loads no extra file');
+  });
   it('has a README row',()=>{
     expect(read('README.md')).toContain('| [Genome browser guide](docs/reference/genome-browser-guide.md) |');
   });

@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import {describe,expect,it,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {fnv8,formatOf,indexCandidates,pairFiles,resolveTrack,resolveTracks as all} from '../src/browser/config';
+import {fnv8,formatOf,indexCandidates,leaf,pairFiles,resolveTrack,resolveTracks as all} from '../src/browser/config';
 import type {TrackInput} from '../src/browser/types';
 import {Assembly} from '../src/browser/assembly';
-import {formatLocus,parseLocus} from '../src/browser/locus';
+import {formatLocus,isLocus,parseLocus} from '../src/browser/locus';
 import {BrowserTrackError} from '../src/formats/errors';
 const bp=Blob.prototype as {arrayBuffer?:()=>Promise<ArrayBuffer>};
 bp.arrayBuffer??=function(this:Blob){return new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result as ArrayBuffer);f.readAsArrayBuffer(this);});};
@@ -134,5 +134,17 @@ describe('locus',()=>{
   it('formats a locus with thousands separators',()=>{
     expect(formatLocus({contig:'chr17',start:43044295,end:43125483})).toBe('chr17:43,044,295-43,125,483');
     expect(formatLocus({contig:'c',start:1,end:100})).toBe('c:1-100');
+  });
+});
+describe('long input',()=>{
+  it('a locus text over 500 characters is no locus, as in a saved state',async()=>{
+    const a=await asm(),big='chr1:'+'1'.repeat(600);
+    expect(parseLocus(big,a)).toBeUndefined();expect(isLocus(big,a)).toBe(false);
+    const t=Date.now();expect(isLocus('chr1:'+'1'.repeat(200_000),a)).toBe(false);expect(parseLocus('chr1:'+'1'.repeat(200_000),a)).toBeUndefined();expect(Date.now()-t).toBeLessThan(500);
+    expect(parseLocus('chr1:10-20',a)).toEqual({contig:'chr1',start:10,end:20});
+  });
+  it('leaf drops trailing slashes in linear time',()=>{
+    expect(leaf('https://h.org/a/b///')).toBe('b');expect(leaf('https://h.org/a/b')).toBe('b');expect(leaf('///')).toBe('');
+    const t=Date.now();expect(leaf('https://h.org/'+'/'.repeat(200_000)+'a')).toBe('a');expect(leaf('/'.repeat(200_000)+'?x')).toBe('');expect(Date.now()-t).toBeLessThan(500);
   });
 });

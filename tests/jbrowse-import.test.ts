@@ -15,9 +15,9 @@ const D='https://example.org/data/',BAN=/[–—]|\b(significant|robust|comprehe
 const trk=(r:ReturnType<typeof imp>,id:string)=>(r.config.tracks as TrackConfig[]).find(t=>t.id===id);
 describe('assembly rows',()=>{
   it('BgzipFastaAdapter with refNameAlias gives sequence url, index, gzi and aliases',()=>{
-    const r=imp('full');expect(r.config.assembly).toEqual({name:'hg38',sequence:{url:D+'ref.fa.gz',index:D+'ref.fa.gz.fai',gzi:D+'ref.fa.gz.gzi'},aliases:D+'aliases.txt'});expect(r.skipped).toEqual([]);expect(r.notes).toEqual([]);
+    const r=imp('full');expect(r.config.assembly).toEqual({name:'hg38',sequence:{url:D+'ref.fa.gz',format:'fasta',index:D+'ref.fa.gz.fai',gzi:D+'ref.fa.gz.gzi'},aliases:D+'aliases.txt'});expect(r.skipped).toEqual([]);expect(r.notes).toEqual([]);
   });
-  it('IndexedFastaAdapter gives url and index, and a refNameAliases uri',()=>{expect(imp('shorthand').config.assembly).toEqual({name:'hg38',sequence:{url:D+'ref.fa',index:D+'ref.fa.fai'},aliases:D+'aliases.txt'});});
+  it('IndexedFastaAdapter gives url and index, and a refNameAliases uri',()=>{expect(imp('shorthand').config.assembly).toEqual({name:'hg38',sequence:{url:D+'ref.fa',format:'fasta',index:D+'ref.fa.fai'},aliases:D+'aliases.txt'});});
   it('TwoBitAdapter gives the url alone',()=>{expect(imp('baseuri').config.assembly).toEqual({name:'hg38',sequence:'https://example.org/jb/data/ref.2bit'});});
   it('ChromSizesAdapter and TwoBit chromSizesLocation without a sequence give chromSizes',()=>{
     const a=(adapter:object)=>fromJBrowseConfig({assemblies:[{name:'x',sequence:{adapter}}]}).config.assembly;
@@ -27,10 +27,10 @@ describe('assembly rows',()=>{
   });
   it('the uri shorthand infers the adapter from the suffix and derives the index files',()=>{
     const a=(as:object)=>fromJBrowseConfig({assemblies:[as]}).config.assembly;
-    expect(a({name:'a',uri:D+'g.fa.gz'})).toEqual({name:'a',sequence:{url:D+'g.fa.gz',index:D+'g.fa.gz.fai',gzi:D+'g.fa.gz.gzi'}});
-    expect(a({name:'a',sequence:{adapter:{uri:D+'g.fa?sig=1'}}})).toEqual({name:'a',sequence:{url:D+'g.fa?sig=1',index:D+'g.fa.fai?sig=1'}});
+    expect(a({name:'a',uri:D+'g.fa.gz'})).toEqual({name:'a',sequence:{url:D+'g.fa.gz',format:'fasta',index:D+'g.fa.gz.fai',gzi:D+'g.fa.gz.gzi'}});
+    expect(a({name:'a',sequence:{adapter:{uri:D+'g.fa?sig=1'}}})).toEqual({name:'a',sequence:{url:D+'g.fa?sig=1',format:'fasta',index:D+'g.fa.fai?sig=1'}});
     expect(a({name:'a',uri:D+'g.2bit'})).toEqual({name:'a',sequence:D+'g.2bit'});
-    expect(a({name:'a',sequence:{adapter:{type:'BgzipFastaAdapter',uri:D+'g.fa.gz'}}})).toEqual({name:'a',sequence:{url:D+'g.fa.gz',index:D+'g.fa.gz.fai',gzi:D+'g.fa.gz.gzi'}});
+    expect(a({name:'a',sequence:{adapter:{type:'BgzipFastaAdapter',uri:D+'g.fa.gz'}}})).toEqual({name:'a',sequence:{url:D+'g.fa.gz',format:'fasta',index:D+'g.fa.gz.fai',gzi:D+'g.fa.gz.gzi'}});
   });
   it('a refNameAliases uri and a RefNameAliasAdapter location both give aliases',()=>{
     expect(fromJBrowseConfig({assemblies:[{name:'a',refNameAliases:{uri:D+'a.txt'}}]}).config.assembly?.aliases).toBe(D+'a.txt');
@@ -42,7 +42,7 @@ describe('skipped locations and schemes',()=>{
   const sq=(adapter:object)=>fromJBrowseConfig({assemblies:[{name:'x',sequence:{adapter}}]});
   it('a gziLocation that is a local path is a skipped entry',()=>{
     const r=sq({type:'BgzipFastaAdapter',fastaLocation:{uri:D+'g.fa.gz'},gziLocation:{localPath:'/a/g.gzi'}});
-    expect(r.config.assembly?.sequence).toEqual({url:D+'g.fa.gz',index:D+'g.fa.gz.fai'});expect(r.skipped).toEqual([{what:'assembly sequence',reason:SKIP.LocalPathLocation}]);
+    expect(r.config.assembly?.sequence).toEqual({url:D+'g.fa.gz',format:'fasta',index:D+'g.fa.gz.fai'});expect(r.skipped).toEqual([{what:'assembly sequence',reason:SKIP.LocalPathLocation}]);
   });
   it('a chromSizesLocation that is a local path is a skipped entry',()=>{
     const r=sq({type:'TwoBitAdapter',chromSizesLocation:{localPath:'/a/x.sizes'}});
@@ -170,6 +170,37 @@ describe('format',()=>{
   it('format is bed from the adapter even when the suffix says otherwise',()=>{
     const t=trk(imp('suffix'),'regions');expect(t).toMatchObject({format:'bed',type:'feature',url:D+'regions.txt.gz',index:D+'regions.txt.gz.tbi'});
     expect(()=>resolveTrack(t!)).not.toThrow();expect(resolveTrack(t!).format).toBe('bed');
+  });
+});
+describe('final review fixes',()=>{
+  const sq=(adapter:object)=>fromJBrowseConfig({assemblies:[{name:'x',sequence:{adapter}}]}).config.assembly?.sequence;
+  it('a typed sequence adapter keeps its format when the suffix does not name it',()=>{
+    const f=sq({type:'IndexedFastaAdapter',fastaLocation:{uri:D+'genome.fas'},faiLocation:{uri:D+'genome.fas.fai'}}) as TrackConfig;
+    expect(f).toEqual({url:D+'genome.fas',format:'fasta',index:D+'genome.fas.fai'});expect(()=>resolveTrack(f)).not.toThrow();
+    const t=sq({type:'TwoBitAdapter',twoBitLocation:{uri:'https://h.org/d/genome'}}) as TrackConfig;
+    expect(t).toEqual({url:'https://h.org/d/genome',format:'twobit'});expect(()=>resolveTrack(t)).not.toThrow();
+    expect(sq({type:'TwoBitAdapter',twoBitLocation:{uri:D+'g.2bit'}})).toBe(D+'g.2bit');
+    expect(Object.keys(orderConfig({assembly:{sequence:{index:'i',url:'u',format:'fasta'}}}).assembly!.sequence as object)).toEqual(['url','format','index']);
+  });
+  it('track and adapter types named after Object.prototype keys are skipped with a listed reason',()=>{
+    for(const k of ['constructor','toString','__proto__','hasOwnProperty']){
+      const r=fromJBrowseConfig({tracks:[{trackId:'a',type:k,adapter:{type:'BamAdapter',uri:D+'a.bam'}},{trackId:'b',adapter:{type:k,uri:D+'b.bam'}}]});
+      for(const s of r.skipped)expect(typeof s.reason).toBe('string');
+      expect(r.skipped.map(s=>s.what)).toContain(`track b (${k})`);expect((r.config.tracks as TrackConfig[]).find(t=>t.id==='b')).toBeUndefined();
+      expect(Object.values(SKIP)).toContain(r.skipped.find(s=>s.what==='track b ('+k+')')!.reason);
+    }
+  });
+  it('a second LinearGenomeView of the chosen assembly is named in skipped',()=>{
+    const r=fromJBrowseConfig({defaultSession:{views:[{type:'LinearGenomeView',loc:'chr1:1-100'},{type:'LinearGenomeView',loc:'chr2:1-100'}]}});
+    expect(r.config.locus).toBe('chr1:1-100');expect(r.skipped).toEqual([{what:'defaultSession view LinearGenomeView 2',reason:SKIP.view}]);
+  });
+  it('--assembly on a config with no assemblies is named in skipped',()=>{
+    expect(fromJBrowseConfig({tracks:[]},{assembly:'hg19'}).skipped).toEqual([{what:'hg19 (no assemblies in the config)',reason:SKIP.noAssemblies}]);
+    expect(fromJBrowseConfig({tracks:[]}).skipped).toEqual([]);
+  });
+  it('an adapter with a location and no type asks for adapter.type',()=>{
+    expect(fromJBrowseConfig({tracks:[{trackId:'a',adapter:{bamLocation:{uri:D+'a.bam'}}}]}).skipped).toEqual([{what:'track a',reason:SKIP.noAdapterType}]);
+    expect(SKIP.noAdapterType).toContain('adapter.type');
   });
 });
 describe('odd shapes',()=>{

@@ -23,7 +23,7 @@ export function fnv8(s:string):string{let h=0x811c9dc5;for(const b of new TextEn
 const base=()=>typeof location!=='undefined'?location.href:undefined;
 const abs=(u:string)=>{try{return new URL(u,base()).href;}catch{throw new BrowserTrackError('format',`${u} is not a valid URL.`,'Give an absolute URL, or a path relative to the page.');}};
 /** The file name of a URL or path, without its query and decoded. */
-export const leaf=(u:string)=>{const p=path(u).replace(/\/+$/,'');try{return decodeURIComponent(p.slice(p.lastIndexOf('/')+1))||p;}catch{return p.slice(p.lastIndexOf('/')+1)||p;}};
+export const leaf=(u:string)=>{const q=path(u);let n=q.length;while(n>0&&q[n-1]==='/')n--;const p=q.slice(0,n);try{return decodeURIComponent(p.slice(p.lastIndexOf('/')+1))||p;}catch{return p.slice(p.lastIndexOf('/')+1)||p;}};
 const ext=(x:string|File|undefined,ab=abs):Input|undefined=>x===undefined?undefined:typeof x==='string'?ab(x):x;
 /** What the default ID hashes: the URL without its query, a file's name and size, or the start of a text. */
 const keyOf=(c:TrackConfig)=>{if(c.url!==undefined){try{return path(abs(c.url));}catch{return c.url;}}return c.file?`${c.file.name}:${c.file.size}`:c.text!==undefined?`text:${c.text.length}:${c.text.slice(0,64)}`:'';};

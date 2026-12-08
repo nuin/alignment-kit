@@ -18,7 +18,7 @@ The four packages are released together at one version and one `v*` tag, have no
 | Browse or annotate a multiple sequence alignment | `@nuin/msa-canvas` | `createViewer`, `/react`, `/svelte`, `/vue`, `/element` |
 | Compare coverage and genotypes of a cohort over exons | `@nuin/genome-canvas` | `createGenomeViewer`, `/react`, `/svelte`, `/vue`, `/element` |
 | See where two assemblies align, and open a block as an alignment | `@nuin/synteny-canvas` | `createSyntenyViewer`, `/react`, `/svelte`, `/vue`, `/element`, `/msa`, `synteny-canvas prep` |
-| Browse reads, signal, features and variants along one coordinate axis from indexed files | `@nuin/genome-browser` | `createBrowser`, `/react`, `/svelte`, `/vue`, `/element`, `/formats` |
+| Browse reads, signal, features and variants along one coordinate axis from indexed files | `@nuin/genome-browser` | `createBrowser`, `/react`, `/svelte`, `/vue`, `/element`, `/formats`, `/jbrowse`, `genome-browser` command |
 
 Deprecation: `@nuin/msa-canvas/genome*` and `@nuin/msa-canvas/synteny*` still work in 0.7.0, are marked `@deprecated`, and are removed in 0.8.0. Switch the import specifier to the new package (`@nuin/msa-canvas/genome/react` becomes `@nuin/genome-canvas/react`). `msa-canvas synteny prep` still works and prints a deprecation line; use `npx synteny-canvas prep`.
 
