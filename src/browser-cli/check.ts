@@ -8,7 +8,7 @@ import {formatOf,indexCandidates,leaf,namesBad,resolveTrack} from '../browser/co
 import {idxUrl} from '../browser/names';
 import type {BrowserConfig,Format,TrackConfig} from '../browser/types';
 import type {Io} from './main';
-import {CliError,HELP_OPT,M,helpText} from './msg';
+import {CliError,HELP_OPT,M,helpText,href,strip} from './msg';
 import {badKey,type Msg} from '../browser/msg';
 /** @public */
 export type CheckName='ranges'|'origin'|'expose'|'encoding'|'format'|'preflight'|'index';
@@ -33,7 +33,7 @@ const req=(u:URL,method:string,headers:Record<string,string>,cap:number,cn?:Io['
   t=setTimeout(()=>{done(()=>no(Object.assign(new Error('timeout'),{code:'ETIMEDOUT'})));r.destroy();},ms);
   r.setTimeout(20000,()=>r.destroy(Object.assign(new Error('timeout'),{code:'ETIMEDOUT'})));r.on('error',e=>done(()=>no(e)));r.end();
 });
-const strip=(u:string)=>{try{const x=new URL(u);x.username='';x.password='';return x.href;}catch{return u;}},href=(u:string,b?:string)=>{try{return new URL(u,b).href;}catch{return u;}},org=(u:string)=>{try{return new URL(u).origin;}catch{return '';}},ou=(u:string,o:O):O=>o.allow&&!o.allow.has(org(u))?{...o,headers:{}}:o;
+const org=(u:string)=>{try{return new URL(u).origin;}catch{return '';}},ou=(u:string,o:O):O=>o.allow&&!o.allow.has(org(u))?{...o,headers:{}}:o;
 const code=(e:unknown)=>(e as NodeJS.ErrnoException)?.code??'error',hv=(r:Res,k:string)=>{const v=r.headers[k];return Array.isArray(v)?v.join(', '):v;};
 const mk=(name:CheckName,status:CheckRow['status'],detail:string,m?:Msg):CheckRow=>({name,status,detail,...m?{fix:m.fix}:{}}),fail=(n:CheckName,m:Msg)=>mk(n,'fail',m.cause,m),warn=(n:CheckName,m:Msg)=>mk(n,'warn',m.cause,m);
 const bgzf=(b:Uint8Array)=>{

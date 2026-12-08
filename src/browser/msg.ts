@@ -3,9 +3,9 @@ import {BrowserTrackError,shq,type ErrorCode} from '../formats/errors';
 export interface Msg{what:string;cause:string;fix:string}
 export const line=(m:Msg):string=>`${m.what}: ${m.cause}`;
 export const err=(code:ErrorCode,m:Msg,trackId?:string):BrowserTrackError=>new BrowserTrackError(code,line(m),m.fix,trackId);
-/** A config value as a message shows it: text in quotes, a File by its name, an object as JSON cut at 60 characters. */
+/** A config value as a message shows it: text in quotes cut at 60 characters, a File by its name, an object as JSON cut at 60 characters. */
 const show=(v:unknown):string=>{
-  if(typeof v==='string')return JSON.stringify(v);if(typeof v!=='object'||v===null)return String(v);
+  if(typeof v==='string')return JSON.stringify(v.length>60?v.slice(0,60)+'...':v);if(typeof v!=='object'||v===null)return String(v);
   const n=(v as {name?:unknown}).name;if(typeof Blob!=='undefined'&&v instanceof Blob)return typeof n==='string'?`file ${n}`:'a Blob';
   let t:string;try{t=JSON.stringify(v)??String(v);}catch{t=String(v);}return t.length>60?t.slice(0,60)+'...':t;
 };

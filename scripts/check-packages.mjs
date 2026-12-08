@@ -161,14 +161,16 @@ console.log('${scope}: server imports pass');`;
       assert.equal(r.status,0,`import exited ${r.status}: ${r.stderr}`);const j=JSON.parse(r.stdout);
       assert.equal(j.assembly.sequence,'https://x.test/g.2bit');assert.equal(j.tracks[0].format,'gff3');assert.deepEqual(Object.keys(j),['assembly','tracks']);assert.ok(r.stderr.includes('skipped plugins: '),'import named no skipped part');
       console.log(`${scope}: genome-browser import converts a JBrowse 2 config from the packed archive`);}
-    // prep from the packed archive and from the built package folder write the same bytes.
+    // prep from the packed archive and from a fresh esbuild bundle of src/browser-cli/main.ts write the same bytes.
+    const srcCli=join(tmp,'src-cli.mjs');
+    await esbuild({stdin:{contents:`import {run} from ${JSON.stringify(resolve('src/browser-cli/main.ts'))};run(process.argv.slice(2),{out:s=>process.stdout.write(s),err:s=>process.stderr.write(s),cwd:process.cwd()}).then(c=>{process.exitCode=c;});`,resolveDir:resolve('.'),loader:'ts'},outfile:srcCli,bundle:true,format:'esm',platform:'node',target:'node22',logLevel:'error'});
     const {copyFileSync,readdirSync,readFileSync:read}=await import('node:fs'),ins=['unsorted.gff3','multi.gff3.gz','unsorted.vcf'];
     for(const f of ins)copyFileSync(resolve('tests/fixtures/browser/r2a',f),join(tmp,f));
-    for(const [o,bin] of [['a',join(dir,manifest.bin['genome-browser'])],['b',resolve('packages/genome-browser/bin/genome-browser.mjs')]])execFileSync('node',[bin,'prep','-o',o,...ins],{cwd:tmp,stdio:['ignore','pipe','pipe']});
+    for(const [o,bin] of [['a',join(dir,manifest.bin['genome-browser'])],['b',srcCli]])execFileSync('node',[bin,'prep','-o',o,...ins],{cwd:tmp,stdio:['ignore','pipe','pipe']});
     const files=readdirSync(join(tmp,'a')).sort();
     assert.deepEqual(files,readdirSync(join(tmp,'b')).sort(),'prep wrote different file lists');
     for(const f of ['unsorted.gff3.gz','unsorted.gff3.gz.tbi','multi.gff3.gz','multi.gff3.gz.tbi','unsorted.vcf.gz','unsorted.vcf.gz.tbi','names.tsv.bgz','names.tsv.bgz.idx','browser.json']){assert.ok(files.includes(f),`prep wrote no ${f}`);assert.ok(read(join(tmp,'a',f)).equals(read(join(tmp,'b',f))),`prep output differs for ${f}`);}
-    console.log(`${scope}: prep writes the same ${files.length} files from the packed archive and the package folder`);
+    console.log(`${scope}: prep writes the same ${files.length} files from the packed archive and a source build`);
   }
   console.log(`${scope} packed consumer checks passed. Inspection directory: ${tmp}`);
 }

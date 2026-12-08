@@ -4,7 +4,16 @@ import {line,type Msg} from '../browser/msg';
 export class CliError extends Error{constructor(readonly m:Msg){super(line(m));this.name='CliError';}}
 export const fmt=(m:Msg):string=>`genome-browser: ${line(m)}${m.fix?`\n${m.fix.split('\n').map(l=>`  ${l}`).join('\n')}`:''}`;
 const q=(f:string)=>/^[\w.\/+=@%:,-]+$/.test(f)?f:`'${f.replace(/'/g,`'\\''`)}'`,n0=(n:number)=>n.toLocaleString('en-US');
-const DROP:Record<string,(f:string)=>string>={'### lines':f=>`grep -c '^###$' ${f}`,'##FASTA section':f=>`grep -n '^##FASTA' ${f}`,'track lines':f=>`grep -c '^track' ${f}`,'browser lines':f=>`grep -c '^browser' ${f}`};
+const DROP:Record<string,string>={'### lines':`grep -c '^###$'`,'##FASTA section':`grep -n '^##FASTA'`,'track lines':`grep -c '^track'`,'browser lines':`grep -c '^browser'`};
+/** A command that reads `f`; a gzip input is unpacked first, because grep and sed see only the compressed bytes. */
+const on=(cmd:string,f:string,gz?:boolean)=>gz?`gzip -dc ${f} | ${cmd}`:`${cmd} ${f}`;
+/** A URL with its user name and password removed. */
+export const strip=(u:string)=>{try{const x=new URL(u);x.username='';x.password='';return x.href;}catch{return u;}};
+export const href=(u:string,b?:string)=>{try{return new URL(u,b).href;}catch{return u;}};
+/** A text cut at 40 characters, for a value quoted from a file. */
+export const cut=(s:string)=>s.length>40?`${s.slice(0,40)}...`:s;
+/** A name for a message and a shell command: control characters as \uXXXX in the text, $'...' quoting in the command. */
+const showCtl=(f:string)=>f.replace(/[\u0000-\u001f\u007f]/g,c=>`\\u${c.charCodeAt(0).toString(16).padStart(4,'0')}`),ansi=(f:string)=>`$'${f.replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/[\u0000-\u001f\u007f]/g,c=>`\\x${c.charCodeAt(0).toString(16).padStart(2,'0')}`)}'`;
 /** The -h flag every command takes; parseArgs sees it beside the command's own options. */
 export const HELP_OPT={help:{type:'boolean',short:'h'}} as const;
 /** Help text of one command: a usage line, the summary, one line per flag from the command's options and a description [value name, text, true to print a short flag with no long form] each, then the examples. Tasks 9 and 10 call it for check and import. */
@@ -23,11 +32,12 @@ export const M:Record<string,(...a:any[])=>Msg>={
     return {what:file??v,cause:file?`${v} is not a format prep reads`:'not a format prep reads',fix:`Name one of gff3, gtf, bed, bedgraph or vcf:\ngenome-browser prep --format gff3 -o ${q(o)} ${q(file??'<file>')}`};
   },
   needFormat:(f:string,o='out')=>({what:f,cause:'prep cannot tell the format from the name or the first line',fix:`Name the format:\ngenome-browser prep --format gff3 -o ${q(o)} ${q(f)}`}),
-  line:(f:string,n:number,cause:string)=>({what:`${f} line ${n0(n)}`,cause,fix:FIX.line(f,n)}),
+  line:(f:string,n:number,cause:string,gz?:boolean)=>({what:`${f} line ${n0(n)}`,cause,fix:gz?`Look at the line:\n${on(`sed -n '${n}p'`,shq(f),true)}`:FIX.line(f,n)}),
   tooLarge:(f:string,max:number,format:string)=>({what:f,cause:`more than ${sizeText(max)} of text; prep sorts in memory and stops at --max-bytes`,fix:FIX.tooLarge(f,format)}),
-  dropped:(f:string,kind:string,n:number)=>({what:f,cause:`dropped ${n0(n)} ${n===1?'line':'lines'} (${kind})`,fix:`The output keeps header lines and sorted records only. Count the lines in the input:\n${DROP[kind]?.(q(f))??`grep -c '' ${q(f)}`}`}),
+  dropped:(f:string,kind:string,n:number,gz?:boolean)=>({what:f,cause:`dropped ${n0(n)} ${n===1?'line':'lines'} (${kind})`,fix:`The output keeps header lines and sorted records only. Count the lines in the input:\n${on(DROP[kind]??`grep -c ''`,q(f),gz)}`}),
   noFile:(f:string)=>({what:f,cause:'no such file',fix:`Check the path, then run prep again:\nls -l ${q(f)}`}),
-  noRead:(f:string,code:string,o='out')=>({what:f,cause:code==='EISDIR'?'is a folder':'no permission to read it',fix:code==='EISDIR'?`Name the files inside the folder:\ngenome-browser prep -o ${q(o)} ${q(f.replace(/(.)\/+$/,'$1'))}/<file>`:`Give your user read permission, then run prep again:\nchmod u+r ${q(f)}`}),
+  noRead:(f:string,code:string,o='out')=>({what:f,cause:code==='EISDIR'?'is a folder':code==='EACCES'||code==='EPERM'?'no permission to read it':`cannot read it (${code})`,fix:code==='EISDIR'?`Name the files inside the folder:\ngenome-browser prep -o ${q(o)} ${q(f.replace(/(.)\/+$/,'$1'))}/<file>`:code==='EACCES'||code==='EPERM'?`Give your user read permission, then run prep again:\nchmod u+r ${q(f)}`:`Check the path, then run prep again:\nls -l ${q(f)}`}),
+  badName:(f:string)=>({what:showCtl(f),cause:'the file name holds a tab or a line break; names.tsv.bgz keeps the name in a tab-separated column',fix:`Rename the file, then run prep again:\nmv ${ansi(f)} ${q(f.replace(/[\u0000-\u001f\u007f]/g,'_'))}`}),
   badGzip:(f:string,why:string)=>({what:f,cause:`gzip data ends early or is damaged (${why})`,fix:`Test the file, then copy it again from its source:\ngzip -t ${q(f)}`}),
   option:(cmd:string,e:{code?:string;message:string})=>{
     const a=/^Option '([^']+?)(?: <value>)?' argument is ambiguous/.exec(e.message)?.[1],o=/^Unknown option '([^']+)'/.exec(e.message)?.[1],r=/^Option '([^']+?)(?: <value>)?' (argument missing|does not take an argument)/.exec(e.message);
@@ -74,6 +84,8 @@ export const M:Record<string,(...a:any[])=>Msg>={
   ckCfgBig:(f:string)=>({what:f,cause:'is above 16 MiB, the most check reads of a config',fix:`Check that it is a browser config and not a data file:\n${/^https?:\/\//i.test(f)?`curl -sI ${shq(f)}`:`ls -l ${q(f)}`}`}),
   imNone:()=>({what:'import',cause:'no config given',fix:'Name the config.json file or its URL:\ngenome-browser import config.json -o browser.json'}),
   imMany:(f:string)=>({what:f,cause:'import reads one config',fix:`Run import once for each config:\ngenome-browser import ${q(f)} -o ${q(f.replace(/(\.json)?$/,'.browser.json'))}`}),
+  imUserinfo:(u:string)=>({what:u,cause:'has a user name or password in the URL; Node and browsers refuse such URLs, so import sent no request',fix:`Remove them from the URL, then run import again:\ngenome-browser import ${shq(u)}`}),
+  imSlash:(b:string,last:string)=>({what:b,cause:`--base does not end in a slash, so relative paths drop its last part (${last})`,fix:`End the folder URL with a slash, then run import again:\ngenome-browser import --base ${shq(b+'/')} <config.json|url>`}),
   imBase:(v:string)=>({what:v,cause:'--base needs an http or https URL',fix:'Give the URL that relative paths of the config belong to:\ngenome-browser import --base https://data.example.org/jb/ config.json'}),
   imRedirect:(f:string,loc:string,s:number)=>({what:f,cause:`answers ${s} and redirects to ${loc}; import follows no redirect`,fix:`Pass the final URL of the config:\ncurl -s -o /dev/null -w '%{url_effective}\\n' -L ${shq(f)}`}),
   imTimeout:(f:string)=>({what:f,cause:'no answer within 30 seconds',fix:`Check that the host answers, then run import again:\ncurl -sI --max-time 20 ${shq(f)}`}),

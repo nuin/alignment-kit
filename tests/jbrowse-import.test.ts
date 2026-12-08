@@ -246,7 +246,7 @@ describe('import command',()=>{
   });
   it('control characters in a skipped name do not reach stderr',async()=>{
     writeFileSync(join(dir,'ctl.json'),JSON.stringify({tracks:[{trackId:'a\u001b[31mb',type:'HicTrack'},{trackId:'ok',uri:'https://h.org/a.bw'}]}));const t=io();expect(await run(['import','ctl.json'],t.io)).toBe(0);
-    expect(t.e.join('')).not.toContain('\u001b');expect(t.e.join('')).toContain('skipped track a?[31mb (HicTrack)');
+    expect(t.e.join('')).not.toContain('\u001b');expect(t.e.join('')).toContain('skipped track a\\u001b[31mb (HicTrack)');
   });
   it('a redirect from a config URL is refused',async()=>{
     const t=io();expect(await run(['import',`${base}/redir.json`],t.io)).toBe(1);expect(t.e.join('')).toContain('answers 302 and redirects to http://127.0.0.1:1/x.json');

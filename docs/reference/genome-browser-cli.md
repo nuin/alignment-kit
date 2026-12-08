@@ -55,7 +55,7 @@ genome-browser prep -o <folder> [options] <file>...
 - It writes BGZF blocks of at most 65,280 uncompressed bytes, each raw deflate at level 6 with the header and `BC` field of SAMv1 section 4.1, then the 28-byte EOF block. One Node version writes the same bytes on every run.
 - It writes a TBI index. It writes a CSI index when any record ends past 536,870,911, or with `--csi`. A record that ends at or before its start spans one base, the rule the browser's reader applies.
 - Memory is about the decompressed input plus 40 bytes per line. Measured peak RSS on a 67 MB, 1,050,000-line GFF3 under Node 22 is 329 MB with `--no-names` and 534 MB with 500,000 names. `--max-bytes` stops a larger file before it is read further, and the message prints the `sort`, `bgzip` and `tabix` pipeline for that format.
-- Each output goes to a temporary file and is renamed when all are complete, `browser.json` last. A failed run removes its temporary files.
+- Each output goes to a temporary file and is renamed when all are complete, `browser.json` last. A failed run, or an interrupt with Ctrl-C or SIGTERM (exit code 130), removes its temporary files. A name with `#`, `?` or `%` is written percent-encoded in `browser.json` and in column 7 of the names file. When the output suffix reads as another format than the one `prep` used (`--format bedgraph` on `coverage.bed`), `browser.json` lists `{"url": "coverage.bed.gz", "format": "bedgraph"}` for that track. A file name with a tab or a line break stops `prep` with an `mv` command.
 
 ### Outputs
 
@@ -110,7 +110,7 @@ Lines are sorted by the UTF-8 bytes of the key, then the contig, then the start.
 
 Which names are indexed:
 
-- GFF3: the features with no `Parent`, and those whose `Parent` has no `Parent`, with lines that share an `ID` on one contig joined into one. The types `exon`, `CDS`, `five_prime_UTR`, `three_prime_UTR`, `UTR`, `start_codon`, `stop_codon` and `intron` are never indexed. The attributes are `Name`, `ID`, `Alias` (split at commas), `gene`, `gene_name`, `gene_id`, `transcript_id`, `transcript_name` and `locus_tag`. An `ID` such as `gene:ENSG00000012048` also indexes the part after the prefix when the prefix equals the type. `--name-attrs Name,ID` replaces the list.
+- GFF3: the features with no `Parent`, and those whose `Parent` has no `Parent`, with lines that share an `ID` on one contig joined into one. The types `exon`, `CDS`, `five_prime_UTR`, `three_prime_UTR`, `UTR`, `start_codon`, `stop_codon` and `intron` are never indexed. The attributes are `Name`, `ID`, `Alias` (split at commas), `gene`, `gene_name`, `gene_id`, `transcript_id`, `transcript_name` and `locus_tag`. An `ID` such as `gene:ENSG00000012048` also indexes the part after the prefix when the prefix is the type, `gene` or `transcript` (an mRNA with `ID=transcript:ENST00000000001` indexes `ENST00000000001`). `--name-attrs Name,ID` replaces the list.
 - GTF: one `gene` entry per `gene_id` and one `transcript` entry per `transcript_id`, each spanning its lines.
 - BED: column 4 when it is present and not `.`.
 - VCF and bedGraph: none. When no input gives a name, no index is written and `prep` says so.
@@ -164,7 +164,7 @@ genome-browser import [options] <config.json|url>
 | Option | Value | Meaning |
 |---|---|---|
 | `--assembly <name>` | a name or alias | The assembly to import. Default: the first. Each other assembly is skipped |
-| `--base <url>` | an http or https URL | The URL that relative paths of the config resolve against. Default: the config URL |
+| `--base <url>` | an http or https URL | The folder URL that relative paths of the config resolve against. End it with `/`: `https://cdn.example.org/jb` drops `jb`, and `import` prints a note. Default: the config URL |
 | `--out <file>`, `-o` | a file | Write the JSON here. Default: print it on stdout |
 | `--help`, `-h` | none | Print the options and examples |
 

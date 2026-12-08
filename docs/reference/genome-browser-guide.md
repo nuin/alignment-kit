@@ -467,7 +467,7 @@ The JSON has 2-space indent and one key order, so a diff of 2 imports is readabl
 | Option | Meaning |
 |---|---|
 | `--assembly <name>` | A name or alias. Default: the first assembly. Each other assembly is skipped |
-| `--base <url>` | The URL that relative paths resolve against. Default: the config URL |
+| `--base <url>` | The folder URL that relative paths resolve against. End it with `/`: without it the last part is dropped and a note says so. Default: the config URL |
 | `--out <file>`, `-o` | Write the JSON to this file. Default: print it |
 
 What maps:

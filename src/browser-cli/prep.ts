@@ -1,11 +1,11 @@
+import {rmSync} from 'node:fs';
 import {mkdir,open,rename,rm,stat} from 'node:fs/promises';
 import {basename,join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
-import {formatOf} from '../browser/config';
 import type {Io} from './main';
 import {BgzfWriter,bgzf} from './bgzf-write';
 import {IndexBuilder,depthFor,type Preset} from './index-write';
-import {detect,outName,readSorted,type PrepFormat} from './input';
+import {detect,fmtOf,outName,readSorted,type PrepFormat} from './input';
 import {CliError,HELP_OPT,M,T,fmt,helpText} from './msg';
 import {extract,writeNames,type NameRec} from './names-write';
 /** Options of `genome-browser prep`; the docs tests read them. */
@@ -27,13 +27,14 @@ export async function prep(argv:string[],io:Io):Promise<number>{
   const o=v.values,od=o.out;if(!od)throw new CliError(M.needOut());if(!v.positionals.length)throw new CliError(M.needInput());
   const mb=o['max-bytes']===undefined?2147483648:/^\d+$/.test(o['max-bytes'])?+o['max-bytes']:0;if(!(mb>0))throw new CliError(M.maxBytes(o['max-bytes']!));
   const dir=resolve(io.cwd,od),shown=od.replace(/(.)\/+$/,'$1'),ext=o.bgz?'bgz':'gz',forced=o.format as PrepFormat|undefined,attrs=o['name-attrs']?.split(',').map(s=>s.trim()).filter(Boolean);
-  const ins=v.positionals.map(p=>resolve(io.cwd,p)),info:string[]=[],recs:NameRec[]=[],tracks:string[]=[],owner=new Map<string,string>();let named=false;
+  const ins=v.positionals.map(p=>resolve(io.cwd,p)),info:string[]=[],recs:NameRec[]=[],tracks:(string|{url:string;format:string})[]=[],owner=new Map<string,string>();let named=false;
   // A name is known before reading only when --format or the suffix gives the format.
   const claim=(n:string,from:string)=>{
+    if(/[\u0000-\u001f\u007f]/.test(n))throw new CliError(M.badName(from));
     const f=join(dir,n),p=owner.get(n);if(p!==undefined)throw new CliError(M.sameOut(`${shown}/${n}`,p,from));
     if(ins.includes(f))throw new CliError(M.sameIn(`${shown}/${n}`));owner.set(n,from);
   };
-  ins.forEach((p,i)=>{const b=basename(p),f=forced??formatOf(b);if(f)claim(outName(b,detect(v.positionals[i],'',forced,od),ext),v.positionals[i]);});
+  ins.forEach((p,i)=>{const b=basename(p),f=forced??fmtOf(b);if(f)claim(outName(b,detect(v.positionals[i],'',forced,od),ext),v.positionals[i]);});
   const seen=new Set(owner.keys()),tmps:string[]=[],stale:string[]=[],finals:string[]=[],fail=(f:string,e:unknown)=>new CliError(M.cantWrite(`${shown}/${f}`,(e as NodeJS.ErrnoException)?.code??String(e)));
   let made=false;
   const put=async(name:string,data:Uint8Array)=>{
@@ -44,6 +45,9 @@ export async function prep(argv:string[],io:Io):Promise<number>{
     tmps.push(t);try{await h.writeFile(data);}catch(e){throw fail(name,e);}finally{await h.close();}
     finals.push(f);
   };
+  // An interrupt skips the finally block, so the handler removes the temporary files itself.
+  const stop=()=>{for(const t of tmps)rmSync(t,{force:true});process.exit(130);};
+  process.on('SIGINT',stop);process.on('SIGTERM',stop);
   try{
     for(let i=0;i<ins.length;i++){
       const s=await readSorted(ins[i],{format:forced,maxBytes:mb,shown:v.positionals[i],out:od}),name=outName(ins[i],s.format,ext);
@@ -55,8 +59,9 @@ export async function prep(argv:string[],io:Io):Promise<number>{
       w.end();const data=cat(parts),csi=o.csi||b.maxEnd>TBI_MAX,x=bgzf(csi?b.csi(depthFor(b.maxEnd)):b.tbi()),xn=`${name}.${csi?'csi':'tbi'}`;parts=[];
       const od2=join(dir,`${name}.${csi?'tbi':'csi'}`),sh2=`${shown}/${name}.${csi?'tbi':'csi'}`;
       if(await stat(od2).then(()=>true,()=>false)){if(!o.force)throw new CliError(M.exists(sh2));stale.push(od2);}
-      await put(name,data);await put(xn,x);tracks.push(name);info.push(T.wrote(name,s.n,data.length,xn));
-      if(!o['no-names']&&NAMED.has(s.format)){named=true;for(const x of extract(s,name,attrs))recs.push(x);}
+      const url=name.replace(/[#?%]/g,c=>encodeURIComponent(c));
+      await put(name,data);await put(xn,x);tracks.push(fmtOf(name)===s.format?url:{url,format:s.format});info.push(T.wrote(name,s.n,data.length,xn));
+      if(!o['no-names']&&NAMED.has(s.format)){named=true;for(const x of extract(s,url,attrs))recs.push(x);}
     }
     if(named&&!recs.length)info.push(T.noNames());
     else if(named){const r=writeNames(recs);await put('names.tsv.bgz',r.data);await put('names.tsv.bgz.idx',new TextEncoder().encode(r.idx));info.push(T.wroteNames('names.tsv.bgz',r.names,r.data.length,'names.tsv.bgz.idx'));}
@@ -64,5 +69,5 @@ export async function prep(argv:string[],io:Io):Promise<number>{
     for(let i=0;i<finals.length;i++){try{await rename(tmps[i],finals[i]);}catch(e){throw fail(basename(finals[i]),e);}}
     for(const f of stale)await rm(f,{force:true});
     for(const l of info)io.err(l+'\n');io.err(T.next(shown)+'\n');io.out(json);return 0;
-  }finally{for(const t of tmps)await rm(t,{force:true});}
+  }finally{process.off('SIGINT',stop);process.off('SIGTERM',stop);for(const t of tmps)await rm(t,{force:true});}
 }
