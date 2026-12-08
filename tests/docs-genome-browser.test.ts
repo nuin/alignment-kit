@@ -8,24 +8,24 @@ import {letter} from '../src/browser/draw/alignment';
 const read=(p:string)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 describe('genome browser docs',()=>{
   const ref=read('docs/reference/genome-browser.md');
-  it('says four packages and does not ship the browser at 0.7.0',()=>{
+  it('says four packages and publishes the browser from release.yml',()=>{
     const readme=read('README.md'),rel=read('docs/RELEASE.md');
     expect(readme).toContain('The four packages are released');
     expect(readme).not.toMatch(/four packages[^\n]*0\.7\.0/);
-    expect(readme).toContain('`@nuin/genome-browser` is not on npm yet');
+    expect(readme).not.toContain('not on npm yet');
     expect(rel).toMatch(/all four packages[\s\S]*`packages\/genome-browser`/);
     expect(rel).toMatch(/^- Names: [^\n]*`@nuin\/genome-browser`/m);
     expect(rel).not.toMatch(/four packages carry the same version, `0\.7\.0`/);
-    expect(rel).toContain('publishes `@nuin/genome-browser` only once its first-publish pull request adds it');
+    expect(rel).toContain('`release.yml` publishes all four packages');expect(read('.github/workflows/release.yml')).toContain('packages/synteny-canvas packages/genome-browser .');
     expect(rel).not.toContain('both `packages/*/package.json`');
   });
-  it('lists the browser and the token changes under Unreleased with no version, and keeps three packages in 0.7.0',()=>{
-    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0')),v7=log.slice(log.indexOf('## 0.7.0'),log.indexOf('## 0.6.0'));
-    expect(un).toContain('### Added: `@nuin/genome-browser`');
-    expect(un).toContain('### Changed: `@nuin/msa-canvas`, `@nuin/genome-canvas` and `@nuin/synteny-canvas`');
-    for(const t of ['`#8a5200`','`#b96f00`'])expect(un).toContain(t);expect(un).not.toContain('`--ak-font` is now set');
-    expect(un).not.toContain('0.7.0');
-    expect(v7).toContain('Three packages now release together');expect(v7).not.toContain('genome-browser');
+  it('lists the browser and the token changes in 0.7.0 with four packages and no Unreleased section',()=>{
+    const log=read('CHANGELOG.md'),v7=log.slice(log.indexOf('## 0.7.0'),log.indexOf('## 0.6.0'));
+    expect(log).not.toContain('## Unreleased');
+    expect(v7).toContain('### Added: `@nuin/genome-browser`');
+    expect(v7).toContain('### Changed: `@nuin/msa-canvas`, `@nuin/genome-canvas` and `@nuin/synteny-canvas`');
+    for(const t of ['`#8a5200`','`#b96f00`'])expect(v7).toContain(t);expect(v7).not.toContain('`--ak-font` is now set');
+    expect(v7).toContain('Four packages now release together');
   });
   it('gives the --ak-font and --ak-warn defaults of src/tokens.json and says --ak-font works on an ancestor',()=>{
     const c=read('docs/reference/configuration.md'),all=JSON.parse(read('src/tokens.json')),tok={...all.light,...all.fallback},row=(k:string)=>c.split('\n').find(l=>l.startsWith('| `'+k+'`'))??'';
@@ -65,10 +65,10 @@ describe('genome browser docs',()=>{
     for(const p of pages.filter(p=>p.startsWith('examples/')))expect(md).toContain('/'+p);
     expect(md).toContain('Tailwind CLI build of `src/browser/style.css`, checked by `assertInRoot`');
   });
-  it('documents size, setSize and the large values, and lists them under Unreleased',()=>{
+  it('documents size, setSize and the large values, and lists them under 0.7.0',()=>{
     for(const t of ['| `size` | `\'compact\'` (default) or `\'large\'`','| `setSize(size)` |','`data-size` (`compact`, `large`)','| 11, 12, 13, 17 px | 12, 14, 15, 19 px |','| `--ak-control` | 28 px | 32 px |','| 152 px | 184 px |','| 24, 70, 196, 58, 40 px | 30, 88, 245, 72, 50 px |','| Footer legend | 1 line (2 under 560 px) | 2 lines |','The export figure uses the same sizes as the screen'])expect(ref,t).toContain(t);
     expect(read('src/browser/browser.ts')).toContain("setSize(size:'compact'|'large'):void");
-    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0'));
+    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## 0.7.0'),log.indexOf('## 0.6.0'));
     expect(un).toContain("- `size: 'large'` and `setSize(size)`");expect(un).toContain('The demo uses `size: \'large\'` and fills the window');
   });
   it('keeps the copy rules and keyboard rows of the UI spec',()=>{
@@ -150,10 +150,9 @@ describe('genome browser release 2a docs',()=>{
     expect(read('README.md')).toContain('(docs/reference/genome-browser-cli.md)');
     const pk=read('packages/genome-browser/README.md');expect(pk).toContain('genome-browser prep');expect(pk).toContain('/jbrowse');
   });
-  it('lists the 2a lines and the reads lines under Unreleased',()=>{
-    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0'));
+  it('lists the 2a lines and the reads lines under 0.7.0',()=>{
+    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## 0.7.0'),log.indexOf('## 0.6.0'));
     for(const t of ['`genome-browser prep`','`genome-browser check`','`genome-browser import`','`names`','`search(query, limit)`','`goTo(text)`','`./jbrowse`','`highlights`','`getHighlights()`','`setHighlights(list)`','`frames`','one extra file on first use','The reads track draws quiet','1.5 px cap','`Coverage.shared`','Coverage stacks base colors only at shared columns','29 bytes per base','Old links and states keep working','the junction keys follow the fetched window'])expect(un,t).toContain(t);
-    expect(un).not.toContain('0.7.0');
   });
   it('keeps the UI spec current with the toolbar, tokens, rows and keys',()=>{
     const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
@@ -204,7 +203,7 @@ describe('genome browser release 2a docs',()=>{
   });
   it('follows the writing rules in the 2a docs',()=>{
     for(const [n,t] of [['cli',cli],['reference',ref],['ui',read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md')]])expect(t.match(BAN),n).toBeNull();
-    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0'));expect(un.match(BAN)).toBeNull();
+    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## 0.7.0'),log.indexOf('## 0.6.0'));expect(un.match(BAN)).toBeNull();
   });
   it('pins the names gates: a 4-block prefix search, the Node version of prep and the load record',()=>{
     const r=JSON.parse(read('docs/genome-browser-benchmark-results.json')),src=read('scripts/genome-browser-benchmark.mjs');
