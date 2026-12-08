@@ -69,8 +69,9 @@ function ixBad(c:string,names:boolean,b:Uint8Array):string|undefined{
 interface Pr{rows:CheckRow[];head:Uint8Array;size?:number;stop:boolean}
 async function probe(url:string,o0:O):Promise<Pr>{
   const o=ou(url,o0);
-  const rows:CheckRow[]=[],names=Object.keys(o.headers);let r:Res;
-  try{r=await req(new URL(url),'GET',{Origin:o.origin,'Accept-Encoding':'gzip, deflate, br',Range:'bytes=0-65535',...o.headers},CAP,o.connect,o.ms);}
+  const rows:CheckRow[]=[],names=Object.keys(o.headers);let r:Res,u:URL;
+  try{u=new URL(url);}catch{return {rows:[fail('ranges',M.ckBadUrl(url))],head:new Uint8Array(),stop:true};}
+  try{r=await req(u,'GET',{Origin:o.origin,'Accept-Encoding':'gzip, deflate, br',Range:'bytes=0-65535',...o.headers},CAP,o.connect,o.ms);}
   catch(e){rows.push(fail('ranges',M.ckNet(url,code(e))));return {rows,head:new Uint8Array(),stop:true};}
   let size:number|undefined;const cl=Number(hv(r,'content-length')),st=r.status;
   if(st>=300&&st<400)rows.push(fail('ranges',M.ckRedirect(url,st,((l:string|undefined)=>l?strip(href(l,url)):undefined)(hv(r,'location')))));

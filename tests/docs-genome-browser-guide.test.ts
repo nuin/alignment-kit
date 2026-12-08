@@ -159,7 +159,7 @@ describe('genome browser guide',()=>{
   it('says that relative URLs resolve against the page and shows how to resolve them against the data folder',()=>{
     expect(guide).not.toContain('resolve against that folder');
     expect(guide).toContain('resolves against the URL of the page that calls `createBrowser`');
-    const js=FS.find(f=>f.info==='js'&&f.body.includes('browser.json'));expect(js?.body).toContain('new URL(u, base)');expect(js?.body).toContain('createBrowser(el,');
+    const js=FS.find(f=>f.info==='js'&&f.body.includes('browser.json'));expect(js?.body).toContain('new URL(u, base)');expect(js?.body).toContain('t.url &&');expect(js?.body).toContain('createBrowser(el,');
     const ref=read('docs/reference/genome-browser.md');expect(ref).toContain('A string is always a URL, resolved against the page URL, as are the relative URLs of a `browser.json`');
     expect(read('README.md')).toMatch(/\| `@nuin\/genome-browser` \|[^\n]*`\/jbrowse`[^\n]*`genome-browser` command/);
     expect(ref).toContain('`genome-browser.global.js` carries the host inline and loads no extra file');

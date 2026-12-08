@@ -221,7 +221,7 @@ genome-browser check [--origin <url>] [-H "<name>: <value>"]... [--config <file|
 - `--config` checks every URL in one of our config files: assembly sequence, `.fai`, `.gzi`, aliases, chromSizes, names and `.idx`, tracks and their indexes. Relative URLs resolve against `--base`, so `genome-browser check --config out/browser.json --base https://data.example.org/hg38/` checks a `prep` output after upload. A relative URL without `--base` fails, with the fix naming `--base`.
 - Requests use `node:http` and `node:https` (my call). They follow no redirect, send the `Origin` and `-H` headers as given, send `Accept-Encoding: gzip, deflate, br` as browsers do, and read the raw bytes without decoding. Node `fetch` decodes compressed bodies, which would hide the transfer-encoding failure.
 
-Checks per URL, each reported as `ok`, `warn` or `fail` with the release 1 fix text where one exists (`FIX` in `src/formats/errors.ts`). A setup that release 1 opens never fails; a setup it opens by reading the whole file warns.
+Checks per URL, each reported as `ok`, `warn` or `fail` with the release 1 fix text where one exists (`FIX` in `src/formats/errors.ts`). A setup that release 1 opens never fails, except a BAM with no index, which the browser cannot open; a setup it opens by reading the whole file warns.
 
 | Check | Request | ok | warn | fail |
 |---|---|---|---|---|
@@ -231,7 +231,7 @@ Checks per URL, each reported as `ok`, `warn` or `fail` with the release 1 fix t
 | Transfer encoding | same | no `Content-Encoding`, or `identity` | | any other encoding: offsets would point into decoded bytes |
 | Format | first bytes | BGZF for `.gz`, `.bgz`, `.bam`; bbi magic for BigWig and BigBed; 2bit magic; text for plain suffixes | plain gzip at most 64 MiB (read whole; fix: run `prep`); unknown format (format and index not checked) | plain gzip above 64 MiB; BAM that is not BGZF |
 | Preflight | `OPTIONS` with `Access-Control-Request-Headers: range` and any `-H` names | allowed | refused without `-H` (only browsers older than Chrome 99, Firefox 117 and Safari 16.0 preflight a single range) | refused with `-H` |
-| Index | the same checks on each `indexCandidates` URL in order; a `.tsv.bgz` URL checks `<url>.idx` | first candidate that passes; no candidates (plain text, BigWig, BigBed, 2bit) | none found for a file of at most 64 MiB (read whole) | none found above 64 MiB (`FIX.noIndex`); missing `.fai`, `.gzi` or `.idx` |
+| Index | the same checks on each `indexCandidates` URL in order; a `.tsv.bgz` URL checks `<url>.idx` | first candidate that passes; no candidates (plain text, BigWig, BigBed, 2bit) | none found for a file of at most 64 MiB (read whole; not a BAM) | none found above 64 MiB (`FIX.noIndex`), or a BAM with no `.bai` or `.csi`: the browser cannot open a BAM without its index; missing `.fai`, `.gzi` or `.idx` |
 
 - A local path gets the format and index checks only.
 - Text output is one block per URL with one line per check and the fix under a failed line. `--json` prints `[{ url, checks: [{ name, status, detail, fix? }] }]`. Exit code 1 when any check fails.

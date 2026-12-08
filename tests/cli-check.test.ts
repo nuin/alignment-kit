@@ -338,6 +338,15 @@ describe('check',()=>{
     LOG.length=0;const r=await checkUrl('http://[bad/a.bam',{origin:'https://example.com',headers:{}});
     expect(r.checks).toHaveLength(1);expect(r.checks[0].detail).toContain('not a URL');expect(r.checks[0].detail).not.toContain('no response');expect(LOG).toHaveLength(0);
   });
+  it('an absolute index, gzi or names URL that does not parse says so and sends no request',async()=>{
+    const f=join(dir,'badabs.json');writeFileSync(f,JSON.stringify({tracks:[{url:`${base}/good.bed.gz`,index:'http://[bad/a.tbi'},{url:`${base}/good.bed.gz`,gzi:'http://[bad/a.gzi'}]}));
+    LOG.length=0;const t=io();await check(['--config',f,'--json'],t.io);const r=JSON.parse(t.o.join('')) as CheckResult[];
+    const ix=r[0].checks.find(c=>c.name==='index')!;expect(ix.status).toBe('fail');expect(ix.detail).toContain('not a URL');expect(ix.detail).not.toContain('no response');
+    const gz=r.find(y=>y.url==='http://[bad/a.gzi')!;expect(gz.checks[0].status).toBe('fail');expect(gz.checks[0].detail).toContain('not a URL');expect(gz.checks[0].detail).not.toContain('no response');
+    const nm=await checkUrl(`${base}/names.tsv.bgz`,{origin:'https://example.com',headers:{},kind:'names',index:'http://[bad/n.idx'});
+    const nx=nm.checks.find(c=>c.name==='index')!;expect(nx.status).toBe('fail');expect(nx.detail).toContain('not a URL');expect(nx.detail).not.toContain('no response');
+    expect(LOG.some(l=>l.url.includes('[bad'))).toBe(false);
+  });
   it('a signed URL whose index answers 403 says the signature covers one file',async()=>{
     let c=row(await one('/sg/m.bed.gz?X-Amz-Signature=a'),'index');expect(c.status).toBe('warn');expect(c.detail).toContain('signature');expect(c.fix).toContain('"index"');expect(c.fix).not.toContain('tabix');
     c=row(await one('/sg/names.tsv.bgz?X-Amz-Signature=a'),'index');expect(c.detail).toContain('signature');expect(c.fix).toContain('"names"');

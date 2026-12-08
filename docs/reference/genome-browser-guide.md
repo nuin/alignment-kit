@@ -135,7 +135,7 @@ A relative URL in `browser.json` resolves against the URL of the page that calls
 ```js
 const base = 'https://data.example.org/hg38/';
 const abs = (u) => new URL(u, base).href;
-const place = (t) => (typeof t === 'string' ? abs(t) : { ...t, url: abs(t.url), ...(t.index && { index: abs(t.index) }) });
+const place = (t) => (typeof t === 'string' ? abs(t) : { ...t, ...(t.url && { url: abs(t.url) }), ...(t.index && { index: abs(t.index) }) });
 const cfg = await (await fetch(abs('browser.json'))).json();
 await createBrowser(el, { ...cfg, ...(cfg.names && { names: abs(cfg.names) }), tracks: cfg.tracks.map(place) });
 ```
