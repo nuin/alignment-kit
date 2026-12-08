@@ -116,6 +116,8 @@ Normalized matches: 84 distinct local spans across igv.js, jbrowse-components an
 
 One span was rewritten after the first run: `marks()` in `src/browser/data/alignment.ts:101`, 40 tokens, three typed-array conversions now go through one helper. The rerun at `96a5f98` has no match in `data/alignment.ts`, `data/pairs.ts`, `draw/alignment.ts`, `names.ts`, `jbrowse.ts` or `codons.ts`. A compact result file is in [source-similarity-results-browser-2a.json](source-similarity-results-browser-2a.json).
 
+The screening ran again at `98b978a`, after the fixes of the whole-branch review and the `readHeight` option (234 files, 192,413 tokens). The exact matches are the same 19 at 12 spans, all against jbrowse-components, and no file is byte-identical. No normalized span is new. The normalized counts fell to 5,783 (44) for igv.js, 12,956 (79) for jbrowse-components, 273 (34) for cram-js and 211 (37) for pileup.js. `data/alignment.ts`, `data/pairs.ts`, `draw/alignment.ts` and the new `draw/rowfit.ts` have no match. The results file keeps the run at `96a5f98`.
+
 The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only.
 
 ```sh
