@@ -1,0 +1,14 @@
+chr1	synth	gene	5000	6000	.	+	.	ID=g1;Name=GENE1;Alias=AL1,AL2
+chr1	synth	exon	5100	5300	.	+	.	ID=ex1;Parent=t1,t2
+chr1	synth	mRNA	5100	5900	.	+	.	ID=t1;Parent=g1
+chr1	synth	mRNA	5100	5800	.	+	.	ID=t2;Parent=g1
+chr1	synth	CDS	5120	5200	.	+	0	ID=cds1;Parent=t1
+chr1	synth	CDS	5300	5400	.	+	1	ID=cds1;Parent=t1
+chr1	synth	CDS	5500	5700	.	+	2	ID=cds1;Parent=t1
+chr1	synth	gene	10000	11000	.	-	.	ID=gene:ENSG00000000001;Name=GENE1
+chr1	synth	mRNA	10000	11000	.	-	.	ID=transcript:ENST00000000001;Parent=gene:ENSG00000000001
+chr1	synth	gene	20000	21000	.	-	.	ID=dup1;Name=DUPNAME
+chr1	synth	exon	20000	20300	.	-	.	ID=rs1;Parent=dup1
+chr1	synth	gene	30000	31000	.	+	.	ID=g3;Name=A%2CB
+chr1	synth	gene	32000	33000	.	+	.	ID=g4;Name=Nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+chr1	synth	gene	34000	35000	.	+	.	ID=g5;Name=𝔸BC

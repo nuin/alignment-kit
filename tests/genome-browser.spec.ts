@@ -10,7 +10,7 @@ const audit=async(page:Page)=>{
   expect(r.violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>n.target)}))).toEqual([]);
 };
 /** Every track has loaded its first view and the frame queue is empty. */
-const settle=async(page:Page,n=5)=>{
+const settle=async(page:Page,n=6)=>{
   await page.waitForFunction(k=>{const t=[...document.querySelectorAll('.ak-track [data-sub]')];return !!window.browserDemo?.browser&&t.length>=k&&!document.querySelector('[role=progressbar]')&&t.every(s=>!!s.textContent&&!/oading/.test(s.textContent));},n,{timeout:20000,polling:100});
   await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
 };
@@ -46,17 +46,17 @@ test.describe('the demo page',()=>{
     await page.evaluate(()=>document.body.style.setProperty('--ak-font','"Courier New",monospace'));
     expect(await font()).toBe('"Courier New", monospace');
   });
-  test('loads five tracks and no error',async({page})=>{
+  test('loads six tracks and no error',async({page})=>{
     await open(page);
     expect(await page.evaluate(()=>window.browserDemo.error)).toBeUndefined();
-    for(const n of ['Sequence','Genes','Variants','Sample A','Signal'])await expect(track(page,n)).toBeVisible();
+    for(const n of ['Sequence','Genes','Variants','Sample A','Sample B','Signal'])await expect(track(page,n)).toBeVisible();
     await expect(page.getByLabel('Locus or feature name')).toHaveValue('chr1:1-6,000');
     // the Genes canvas holds drawn pixels
     const drawn=await page.evaluate(()=>{const c=document.querySelector<HTMLCanvasElement>('.ak-track[aria-label="Genes track"] canvas')!;const d=c.getContext('2d')!.getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=4)if(d[i])return true;return false;});
     expect(drawn).toBe(true);
     await expect(page.getByText('Synthetic data.')).toBeVisible();
-    for(const f of ['ref.2bit','genes.gff3.bgz','variants.vcf.bgz','reads.bam','signal.bw'])await expect(page.locator('.files li').filter({has:page.locator('code',{hasText:f})})).toContainText('synthetic');
-    await expect(page.locator('.files li')).toHaveCount(5);
+    for(const f of ['ref.2bit','genes.gff3.bgz','variants.vcf.bgz','names.tsv.bgz','reads.bam','sample-b.bam','signal.bw'])await expect(page.locator('.files li').filter({has:page.locator('code',{hasText:f})})).toContainText('synthetic');
+    await expect(page.locator('.files li')).toHaveCount(7);
   });
 
   test('locus entry goes to a locus, a feature and rejects a bad name',async({page})=>{
@@ -98,7 +98,7 @@ test.describe('the demo page',()=>{
     await expect.poll(async()=>(await box(track(page,'Signal'))).height).toBeGreaterThan(h0+5);
     await page.keyboard.press('Escape');await expect(m).toBeHidden();await expect(opener).toBeFocused();
     await opener.click();await m.getByRole('button',{name:'Move up'}).click();
-    await expect.poll(()=>page.evaluate(()=>window.browserDemo.browser!.getState().tracks.map(t=>t.id).indexOf(document.querySelector('.ak-track[aria-label="Signal track"]')!.getAttribute('data-id')!))).toBe(3);
+    await expect.poll(()=>page.evaluate(()=>window.browserDemo.browser!.getState().tracks.map(t=>t.id).indexOf(document.querySelector('.ak-track[aria-label="Signal track"]')!.getAttribute('data-id')!))).toBe(4);
   });
 
   test('the selector hides a track and adds one by URL',async({page})=>{
@@ -110,7 +110,7 @@ test.describe('the demo page',()=>{
     await s.getByRole('checkbox',{name:'Show Variants'}).click();
     await expect(track(page,'Variants')).toBeVisible();
     await s.getByLabel('Track URL').fill('/browser/signal.bw');await s.getByRole('button',{name:'Add',exact:true}).click();
-    await expect(page.locator('.ak-track')).toHaveCount(6);
+    await expect(page.locator('.ak-track')).toHaveCount(7);
     await page.keyboard.press('Escape');await expect(s).toBeHidden();
   });
 
@@ -144,7 +144,7 @@ test.describe('the demo page',()=>{
     await expect.poll(()=>page.evaluate(()=>{try{const h=location.hash;return /^#gb=[\w-]+$/.test(h)&&JSON.stringify(JSON.parse(atob(h.slice(4).replace(/-/g,'+').replace(/_/g,'/'))))===JSON.stringify(window.browserDemo.browser!.getState());}catch{return false;}})).toBe(true);
     const url=await page.evaluate(()=>location.href),state=await page.evaluate(()=>window.browserDemo.browser!.getState());
     expect(url).not.toContain('browser/signal.bw');expect(url).not.toContain('reads.bam');
-    const p2=await context.newPage();await p2.bringToFront();await p2.goto(url);await settle(p2,4);
+    const p2=await context.newPage();await p2.bringToFront();await p2.goto(url);await settle(p2,5);
     expect(await locus(p2)).toEqual({contig:'chr1',start:30001,end:40000});
     // the demo fits Sample A to each window, so its height is the one value a new page may change
     const fitted=(s:typeof state)=>({...s,tracks:s.tracks.map(t=>t.id==='sample-a'?{...t,height:0}:t)});
@@ -170,6 +170,128 @@ test.describe('the demo page',()=>{
     const pd=await pg;expect(pd.suggestedFilename()).toMatch(/\.png$/);
     const bytes=readFileSync((await pd.path())!);expect([...bytes.subarray(0,8)]).toEqual([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
     expect(await page.evaluate(async()=>(await window.browserDemo.browser!.exportPng()).type)).toBe('image/png');
+  });
+});
+
+/** The state in the `gb` key of the address, once the 150 ms write has run. */
+const hashState=(page:Page)=>page.evaluate(()=>{try{return JSON.parse(atob(location.hash.replace(/^#gb=/,'').replace(/-/g,'+').replace(/_/g,'/')));}catch{return undefined;}}) as Promise<{highlights?:{locus:string}[];tracks:{id:string;group?:number}[]}|undefined>;
+const marks=(page:Page)=>page.evaluate(()=>window.browserDemo.browser!.getHighlights().map(h=>h.locus));
+const ruler=(page:Page)=>page.locator('.ak-ruler:has(.ak-tag)');
+const live=(page:Page)=>page.locator('.ak-sr');
+const sampleB=(page:Page)=>page.evaluate(()=>{
+  const tv=(window.browserDemo.browser as unknown as {tracks:{id:string;name:string;options:{group?:number};hits:{x:number;y:number;w:number;h:number;key:string}[];data?:{layout?:{groups?:unknown[]}}}[]}).tracks.find(t=>t.name==='Sample B')!;
+  return {group:tv.options.group,groups:tv.data?.layout?.groups?.length??0,cov:tv.hits.filter(h=>h.key==='c').map(h=>({x:h.x,y:h.y,w:h.w,h:h.h}))};
+});
+const goto=async(page:Page,l:string)=>{const f=page.getByLabel('Locus or feature name');await f.fill(l);await f.press('Enter');await expect(f).toHaveValue(l);await settle(page);};
+
+test.describe('release 2a in the demo',()=>{
+  test('a gene name finds its row and Enter goes to it',async({page})=>{
+    await open(page);
+    const f=page.getByLabel('Locus or feature name'),v0=await locus(page);
+    await f.click();await f.fill('GENE1');
+    const list=page.getByRole('listbox',{name:'Names'});await expect(list).toBeVisible();
+    await expect(list.getByRole('option').first()).toContainText('GENE1');
+    expect(await list.getByRole('option').count()).toBeGreaterThan(1);
+    await page.keyboard.press('ArrowDown');await expect(list.getByRole('option').first()).toHaveAttribute('aria-selected','true');
+    await page.keyboard.press('Enter');
+    await expect.poll(async()=>(await locus(page)).start).not.toBe(v0.start);
+    await expect(list).toBeHidden();
+    expect((await locus(page)).contig).toMatch(/^chr[12]$/);
+  });
+  test('clicking an option row of the typeahead goes to it and hides the list',async({page})=>{
+    await open(page);
+    const f=page.getByLabel('Locus or feature name'),v0=await locus(page);
+    await f.click();await f.fill('GENE1');
+    const list=page.getByRole('listbox',{name:'Names'});await expect(list).toBeVisible();
+    await list.getByRole('option').first().click();
+    await expect.poll(async()=>(await locus(page)).start).not.toBe(v0.start);
+    await expect(list).toBeHidden();
+  });
+
+  test('a Shift-drag on the ruler adds a band that stays through a pan and shows in the address',async({page})=>{
+    await open(page);
+    const n0=(await marks(page)).length;expect(n0).toBe(1);
+    const r=await box(ruler(page)),y=r.y+r.height/2;
+    await page.keyboard.down('Shift');await page.mouse.move(r.x+100,y);await page.mouse.down();await page.mouse.move(r.x+260,y,{steps:6});await page.mouse.up();await page.keyboard.up('Shift');
+    await expect.poll(()=>marks(page)).toHaveLength(n0+1);
+    const added=(await marks(page)).find(l=>!/^chr1:5,901-6,100$/.test(l))!;
+    const b=await box(track(page,'Genes').locator('.ak-body')),by=b.y+b.height/2;
+    await page.mouse.move(b.x+400,by);await page.mouse.down();await page.mouse.move(b.x+330,by,{steps:5});await page.mouse.up();
+    expect(await marks(page)).toContain(added);
+    await expect.poll(async()=>(await hashState(page))?.highlights?.map(h=>h.locus)).toContain(added);
+  });
+
+  test('the Highlights button at 1280 px and the More menu at 500 px open the panel, which removes a highlight',async({page})=>{
+    await open(page);
+    await page.getByRole('button',{name:'Highlights',exact:true}).click();
+    let p=dialog(page,'Highlights');await expect(p).toBeVisible();await expect(p).toContainText('chr1:5,901-6,100');
+    await p.getByRole('button',{name:'Remove chr1:5,901-6,100'}).click();
+    await expect.poll(()=>marks(page)).toEqual([]);await expect(p).toContainText('No highlights');
+    await page.keyboard.press('Escape');
+    await open(page,{win:500});
+    await page.getByRole('button',{name:/^More/}).click();await page.getByRole('menuitem',{name:'Highlights'}).click();
+    p=dialog(page,'Highlights');await expect(p).toBeVisible();
+    await p.getByRole('button',{name:'Remove chr1:5,901-6,100'}).click();
+    await expect.poll(()=>marks(page)).toEqual([]);
+  });
+
+  test('the sequence menu Translation with 6 frames shows 8 rows',async({page})=>{
+    await open(page);
+    await page.getByRole('button',{name:'Sequence track menu'}).click();
+    const m=dialog(page,'Sequence track menu');await expect(m).toBeVisible();
+    await m.getByRole('radio',{name:'6 frames'}).click();
+    // 6 frames and the 2 strand rows, each textSm + 4 = 18 px at the large size
+    await expect.poll(()=>page.evaluate(()=>window.browserDemo.browser!.getState().tracks.find(t=>t.id==='sequence'||t.frames===6)?.height)).toBe(144);
+    expect(await page.evaluate(()=>window.browserDemo.browser!.getState().tracks.find(t=>t.frames===6)?.frames)).toBe(6);
+    const drawn=await page.evaluate(()=>{const c=document.querySelector<HTMLCanvasElement>('.ak-track[aria-label="Sequence track"] canvas')!;const d=c.getContext('2d')!.getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=4)if(d[i])return true;return false;});
+    expect(drawn).toBe(true);
+  });
+
+  test('a click on the Sample B coverage bar groups the reads and a second click clears the group',async({page})=>{
+    await open(page);await goto(page,'chr1:2,951-3,050');
+    const place=async()=>{
+      const b=await box(track(page,'Sample B').locator('.ak-body')),s=await sampleB(page),c=s.cov[0];
+      return {x:b.x+(3000.5-2950)/100*b.width,y:b.y+c.y+c.h-2,s};
+    };
+    const a=await place();expect(a.s.cov.length).toBeGreaterThan(0);
+    await page.mouse.click(a.x,a.y);
+    await expect.poll(async()=>(await sampleB(page)).group).toBe(3001);
+    await expect.poll(async()=>(await sampleB(page)).groups).toBeGreaterThanOrEqual(2);
+    await expect(live(page)).toContainText('Grouped at chr1:3,001');
+    await expect.poll(async()=>(await hashState(page))?.tracks.find(t=>t.id==='sample-b')?.group).toBe(3001);
+    const c=await place();await page.mouse.click(c.x,c.y);
+    await expect.poll(async()=>(await sampleB(page)).group).toBeUndefined();
+    await expect.poll(async()=>(await hashState(page))?.tracks.find(t=>t.id==='sample-b')?.group).toBeUndefined();
+  });
+
+  test('g on the focused Sample B track groups at the insertion and clears it',async({page})=>{
+    await open(page);await goto(page,'chr1:5,901-6,100');
+    await track(page,'Sample B').focus();await page.keyboard.press('g');
+    await expect(live(page)).toContainText(/^Grouped at chr1:6,001: \+3 insertion/);
+    await expect.poll(async()=>(await sampleB(page)).group).toBe(6001);
+    await page.keyboard.press('g');
+    await expect(live(page)).toHaveText('Grouping cleared');
+    await expect.poll(async()=>(await sampleB(page)).group).toBeUndefined();
+  });
+
+  test('axe finds no violation with the name list, a highlight popover and the panel open',async({page})=>{
+    await open(page);
+    const f=page.getByLabel('Locus or feature name');await f.click();await f.fill('GENE1');
+    await expect(page.getByRole('listbox',{name:'Names'})).toBeVisible();await audit(page);await page.keyboard.press('Escape');
+    // the demo highlight chr1:5,901-6,100 starts at 98.3 percent of the 6,000 bp view
+    const r=await box(ruler(page));await page.mouse.click(r.x+r.width*0.99,r.y+r.height/2);
+    await expect(dialog(page,'Highlight')).toBeVisible();await audit(page);await page.keyboard.press('Escape');await expect(dialog(page,'Highlight')).toBeHidden();
+    await page.getByRole('button',{name:'Highlights',exact:true}).click();await expect(dialog(page,'Highlights')).toBeVisible();await audit(page);
+    await page.keyboard.press('Escape');
+  });
+
+  test('axe finds no violation with Sample B grouped and its junction band shown',async({page})=>{
+    await open(page);await goto(page,'chr1:2,501-18,500');
+    // the SNV at chr1:3,001 and the junctions at chr1:15,901 to 18,400 share one view
+    await page.evaluate(()=>{const b=window.browserDemo.browser!,s=b.getState();s.tracks.find(t=>t.id==='sample-b')!.group=3001;b.setState(s);});
+    await expect.poll(async()=>(await sampleB(page)).groups).toBeGreaterThanOrEqual(2);
+    await expect.poll(()=>page.evaluate(()=>(window.browserDemo.browser as unknown as {tracks:{name:string;hits:{key:string}[]}[]}).tracks.find(t=>t.name==='Sample B')!.hits.filter(h=>/^j\d+$/.test(h.key)).length)).toBeGreaterThan(0);
+    await audit(page);
   });
 });
 
@@ -206,7 +328,7 @@ test.describe('layout rules of UI spec section 6',()=>{
     test.use({hasTouch:true});
     test('a sheet stays on screen when the root is taller than the viewport',async({page})=>{
       await open(page,{win:400,h:640});await more(page,3);
-      await expect(page.locator('.ak-track')).toHaveCount(8);await settle(page,8);
+      await expect(page.locator('.ak-track')).toHaveCount(9);await settle(page,9);
       const last=page.locator('.ak-track').last().locator('.ak-label');
       await last.scrollIntoViewIfNeeded();await last.tap();
       const m=dialog(page,'Extra 3 track menu');await expect(m).toBeVisible();await frames(page);
@@ -223,7 +345,7 @@ test.describe('layout rules of UI spec section 6',()=>{
   test('a dialog sits 40 px under the top of the visible root',async({page})=>{
     await open(page,{win:1000,h:500});
     // the demo fills the window, so 3 more tracks make the root taller than it and the page scrolls
-    await more(page,3);await settle(page,8);
+    await more(page,3);await settle(page,9);
     await page.getByRole('button',{name:'Export',exact:true}).click();
     const d=dialog(page,'Export figure');await expect(d).toBeVisible();await frames(page);
     const top=async()=>{const r=await box(root(page));return [(await box(d)).y,Math.max(r.y,0)+40] as const;};
@@ -359,8 +481,8 @@ test.describe('the full-window demo',()=>{
     expect(await root(page).evaluate(e=>getComputedStyle(e).fontSize)).toBe('14px');
     for(const n of ['Zoom out','Zoom in','Tracks','Export','Share'])expect((await box(page.getByRole('button',{name:n,exact:true}))).height,n).toBe(32);
     expect(Math.round((await box(track(page,'Genes').locator('.ak-label'))).width)).toBe(184);
-    // the boxes of the last drawing of Sample A, read from the browser's private track list
-    const hits=await page.evaluate(()=>{const tv=(window.browserDemo.browser as unknown as {tracks:{name:string;hits:{h:number}[]}[]}).tracks.find(t=>t.name==='Sample A')!;return {n:tv.hits.length,h:[...new Set(tv.hits.map(x=>x.h))]};});
+    // the read boxes of the last drawing of Sample A, read from the browser's private track list; a read's key is its number, and the coverage area and the shared columns have other keys
+    const hits=await page.evaluate(()=>{const tv=(window.browserDemo.browser as unknown as {tracks:{name:string;hits:{h:number;key:string}[]}[]}).tracks.find(t=>t.name==='Sample A')!,rd=tv.hits.filter(x=>/^\d+$/.test(x.key));return {n:rd.length,h:[...new Set(rd.map(x=>x.h))]};});
     expect(hits.n).toBeGreaterThan(20);expect(hits.h).toEqual([10]);
   });
   test('Sample A takes the height a window resize leaves',async({page})=>{

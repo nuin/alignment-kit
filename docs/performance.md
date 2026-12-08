@@ -70,6 +70,51 @@ Method and limits:
 - Coverage is compared at every position of the loaded window for both BAM fixtures against `samtools depth -a -g SECONDARY -d 0` on the same file.
 - The page and the data come from one local origin, so the numbers exclude network latency, CORS and a remote host.
 
+### Release 2a gates
+
+Recorded 2026-12-07 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 26.14.0 for the benchmark and for the `prep` timing (the size rows use Node 22.14), Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms. Each timing gate waited for a 1-minute load average of at most 16. The load before each stage was 8.29 (prep), 8.08 (headed), 10.68 (names), 10.68 (headless); no stage waited. The script prints a warning when a stage runs above 16 after the 10-minute wait. Run `npm run benchmark:genome-browser`; results are in `docs/genome-browser-benchmark-results.json`.
+
+| Gate (headed Chromium) | Limit | Measured | Result |
+|---|---:|---:|---|
+| `prep` on a seeded 1,000,000-line GFF3 (13.7 MB gzip, 1,000,000 names, 1,004 name blocks) | 20 s | 7.6 s | met |
+| first search for `GENE500000`: requests, bytes | 2, 200 KB | 2, 88.7 KB | met |
+| first 2-character prefix search (`GE`, 100 hits, 4 blocks read): requests, bytes | 2, 256 KB | 2, 88.7 KB | met |
+| second exact search: requests | 1 | 1 (64 KiB) | met |
+| last keystroke to suggestion rows (index not yet loaded) | 300 ms | 164.3 ms | met |
+| 6-frame sequence track at 20 px per base, pan p95 | 16 ms | 9.7 ms | met |
+| 6-frame sequence track at 0.5 px per base, pan p95 | 16 ms | 9.4 ms | met |
+
+The release 1 gates in the table above were met again in the same run: 100x decode 66.7 ms, pan p95 9.3 ms, amplicon pan 9.9 ms, 20 tracks 9.8 ms, BigWig 25.0 ms.
+
+Method and limits:
+
+- The generator writes one `Name=GENE<n>` per line on 20 contigs in shuffled order, so the index holds 1,000,000 names. An `ID` attribute beside `Name` gives 3 names per gene and about 3,000,000 index lines; a first exact search then fetched 207 KB because its block crossed a 64 KiB page, which is over 200 KB. This case is recorded as measured and has no gate; the gate keeps 1,000,000 names with one `Name` per line. The worst case for the 1,000,000-name index is the 25 KB index plus 2 pages, 153 KB.
+- Requests and bytes come from the local server, which sends `cache-control: no-store`; every names scenario runs in a fresh browser context.
+- The prefix search `GE` reads 4 blocks of about 16 KB each in one range, which fits one 64 KiB page. The script counts the blocks from the `.idx` file by the rule in `names.ts` and fails unless the count is 4 and the fetched range covers them. The worst case for 4 blocks is the index plus 3 pages, 217 KB.
+- The sequence track view is the canvas width divided by the pixels per base, rounded down. At 0.5 px per base that is exactly 2 bases per pixel, the limit at which bases still draw.
+- At a 120 Hz display a pan p95 shows only whether a frame was missed.
+
+Size rows, gzip bytes under Node 22.14 (`browser-worker.js`, `index.js`):
+
+| Point | `browser-worker.js` | `index.js` |
+|---|---:|---:|
+| before Task 18 | 36,163 | 69,291 |
+| after Task 18 | 36,994 | 73,449 |
+| after Task 19 | 37,087 | 73,691 |
+| after Task 20 | 37,836 | 75,871 |
+| after Task 21 | 38,696 | 78,449 |
+| after Task 22 | 38,916 | 79,661 |
+| after the reads fix round (a5085a0) | 38,930 | 80,612 |
+| after the tile letter fix (ruling C29) | 38,930 | 80,955 |
+
+Final rows: `react.js` 81,671, `svelte.js` 81,488, `vue.js` 81,867, `element.js` 82,122, `formats.js` 25,879, `jbrowse.js` 5,337, `cli.js` 25,115 (row 25,600, added now), `genome-browser.global.js` 116,419, `style.css` 5,979. The user caps hold: `browser-worker.js` 38,953 of 41,984 and the five entries at most 82,122 of 94,208. No row needed a raise.
+
+The tile letter fix (ruling C29) adds 343 bytes to `index.js`: the contrast measure of a letter on a base tile. Sizes after it: `react.js` 82,013, `svelte.js` 81,830, `vue.js` 82,210, `element.js` 82,462, `genome-browser.global.js` 116,711; `browser-worker.js` is 38,953 and `cli.js` 25,115 after the review fixes (Node 22.14); the other rows keep their size. Three rows rose to the next KiB above their size (R23): `index.js` from 80,896 to 81,920, and `react.js` and `vue.js` from 81,920 to 82,944. The five entries stay at most 82,462 of 94,208.
+
+Rows raised after the tile letter fix, each to the next KiB above its Node 22.14 size (R23): `cli.js` from 25,600 to 26,624 (size 26,574), `svelte.js` from 81,920 to 82,944 (size 82,614), and `vue.js` and `element.js` from 82,944 to 83,968 (sizes 82,994 and 83,247). The `style.css` row is 14,336, the cap on compiled CSS, for a measured size of 5,979. `browser-worker.js` is 39,076 of its 41,984 user cap.
+
+Aislop (`npm run check:quality`, exit 0): 53 warnings, 0 errors. Accepted by ruling C20: `band()` in `src/browser/draw/util.ts` and `drawSequence` in `src/browser/draw/sequence.ts` take 7 parameters (`complexity/too-many-params`). Added by Tasks 18 to 22: `layoutReads` in `src/browser/data/alignment.ts:132` (too many parameters), `drawAlignment` in `src/browser/draw/alignment.ts:75` (too long and too many parameters), and `ai-slop/hardcoded-url` at the example URLs in `src/browser/config.ts` lines 74, 122 and 123. The other browser-area warnings come from earlier tasks: 3 `too-many-params` in `draw/feature.ts`, `draw/signal.ts` and `draw/variant.ts`, `file-too-large` for `browser.ts`, an unused `LIGHT` import in `browser.ts`, 3 `no-useless-spread` and 3 string-method suggestions.
+
 ## Synteny atlas
 
 Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made by `msa-canvas synteny prep` without `--keep-cigar`). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.

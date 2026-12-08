@@ -8,6 +8,8 @@ npm install @nuin/genome-browser
 
 Nothing leaves the browser except fetches of the URLs the page passes and the index URLs derived from them. There is no telemetry, no CDN fetch and no reference lookup.
 
+The package also ships a command, `genome-browser`, that sorts, compresses and indexes feature and variant files, writes a gene-name index, checks a host and converts a JBrowse 2 config. See [Genome browser command line](genome-browser-cli.md).
+
 ## Setup
 
 ```ts
@@ -33,14 +35,16 @@ The container needs a height. `createBrowser` resolves after the contig list loa
 | Key | Meaning |
 |---|---|
 | `assembly` | `{ name?, sequence?, chromSizes?, aliases? }`. Optional. See Assembly |
-| `tracks` | A URL string or a `TrackConfig`. A string is always a URL, resolved against the page URL. Inline text needs `{ text }` |
-| `locus` | Start view. Default: the whole first contig |
+| `tracks` | A URL string or a `TrackConfig`. A string is always a URL, resolved against the page URL, as are the relative URLs of a `browser.json`; the guide shows how to resolve them against a data folder. Inline text needs `{ text }` |
+| `locus` | Start view. Default: the whole first contig. With `names` set it may be a feature name; it resolves after the browser is ready, and without a match the default view stays |
+| `names` | A gene-name index for search across tracks that are not loaded. See Name search |
+| `highlights` | Regions to mark on the ruler and under the data. See Highlights |
 | `theme` | `'auto'` (follows `prefers-color-scheme`), `'light'` or `'dark'`. Not part of the state |
 | `size` | `'compact'` (default) or `'large'`. Any other value gives `'compact'`. See Appearance. Not part of the state, the session or the address |
 | `hash` | Default `false`. `true` writes the view to the page address. See Session and sharing |
 | `worker` | `true` (default), `false` to run on the main thread, or a worker source |
 | `fetchInit`, `allowOrigins` | `fetchInit` goes only to the page origin and to origins in `allowOrigins` |
-| `state` | A `BrowserState` to start from |
+| `state` | A `BrowserState` to start from. A state that holds the `highlights` key replaces `highlights` of the config; a state without it keeps them |
 
 Fetches use `redirect: 'manual'`. A redirect becomes the `redirect` error.
 
@@ -48,7 +52,7 @@ Fetches use `redirect: 'manual'`. A redirect becomes the `redirect` error.
 
 - `assembly.sequence` gives contig names and lengths (from `.fai` or the 2bit index). `chromSizes` is accepted when there is no sequence.
 - Without `assembly`, the contig list comes from the first track that carries lengths: BAM `@SQ`, VCF `##contig` with `length`, the BigWig or BigBed chromosome tree. A lone BAM URL is a valid config. A FASTA or 2bit file dropped while no sequence is set becomes the assembly sequence. The assembly cannot change after that; a new assembly needs a new browser.
-- Without a sequence, reads draw without mismatch or allele colors.
+- Without a sequence, or on a contig the sequence lacks, reads set no base marks: reads without a sequence still mark shared insertions and deletions and show `Load a sequence to mark shared base changes` in the legend. `g` still groups at a shared insertion.
 - `aliases` is a URL or an object. A file is tab separated: first column canonical, the other columns aliases. An object maps a canonical name to a list: `{ chr1: ['1', 'NC_000001.11'] }`.
 - Each track maps its file's contig names to the canonical names: exact match, then aliases, then the `chr` prefix rule. A track with no matching contig shows the `contig` error.
 
@@ -101,17 +105,66 @@ CRLF and LF text files give the same records. Plain or gzip.
 | `height` | all | px, 24 to 1,000 |
 | `hideSecondary`, `hideSupplementary` | alignment | Default `false` |
 | `minMapq` | alignment | Default 0 |
-| `colorBy` | alignment | `'strand'` (default), `'mapq'` |
-| `sortBy` | alignment | `'base'`, `'strand'`, `'mapq'`, at the center line |
+| `sortBy` | alignment | `'base'`, `'strand'`, `'mapq'`, at the center line. Not used beside `group` or `groupBy` |
 | `softClips` | alignment | Default `false` |
 
-Alignment rules:
+The options of release 2a, with the reads options `colorBy`, `group` and `pairs`, are in the next table.
+
+### Options of release 2a
+
+Each row gives the type, the default, an example and the message that `checkConfig` reports for a wrong value. A wrong value is reported once, as a `format` error with `trackId` `config`, the key path first. The rest of the config still loads, and the track drops the value. A message has 3 parts: what failed, why, and the fix with a config line to copy.
+
+| Option | Applies to | Type | Default | Example | Error when wrong |
+|---|---|---|---|---|---|
+| `names` | config | A URL, `{ url, index }` or `{ file, index }` | none, so no name search | `names: 'https://data.example.org/names.tsv.bgz'` | `names: 5 is not a URL or file` |
+| `highlights` | config | A list of loci or `{ locus, color }`, at most 100 | none | `highlights: ['chr1:1,000-2,000']` | `highlights: "chr1:1-2" is not a list of loci` |
+| `frames` | sequence | `0`, `3` or `6` | `0` | `frames: 3` | `tracks[0].frames: 4 is not 0, 3 or 6` |
+| `colorBy` | alignment | `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'` or `'tag'` | none: quiet reads | `colorBy: 'strand'` | `tracks[0].colorBy: "red" is not 'strand' or 'firstOfPair' or 'mapq' or 'pairs' or 'tag'` |
+| `colorTag` | alignment | A tag of 2 characters | none | `colorTag: 'HP'` | `tracks[0].colorTag: "H" is not a tag of 2 characters, a letter and a letter or digit` |
+| `group` | alignment | A whole number of 1 or more: the 1-based position on the contig in view | none: no allele grouping | `group: 3001` | `tracks[0].group: 0 is not a whole number of 1 or more` |
+| `groupKind` | alignment | `'ins'` or `'del'` | a base change | `groupKind: 'ins'` | `tracks[0].groupKind: "snv" is not 'ins' or 'del'` |
+| `groupBy` | alignment | `'tag'` | none | `groupBy: 'tag'` | `tracks[0].groupBy: "name" is not 'tag'` |
+| `groupTag` | alignment | A tag of 2 characters | none | `groupTag: 'HP'` | `tracks[0].groupTag: "1" is not a tag of 2 characters, a letter and a letter or digit` |
+| `pairs` | alignment | `true` or `false` | `false` | `pairs: true` | `tracks[0].pairs: "yes" is not true or false` |
+| `quality` | alignment | `true` or `false` | `true`: marks fade with base quality | `quality: false` | `tracks[0].quality: "no" is not true or false` |
+| `junctions` | alignment | `'on'` or `'off'` | shown when the fetched window holds a junction | `junctions: 'on'` | `tracks[0].junctions: "yes" is not 'on' or 'off'` |
+| `readHeight` | alignment | `'auto'`, `10`, `4` or `1` | `'auto'`: 10 px rows when they fit, else the tallest that fit, down to 1 px | `readHeight: 4` | `tracks[0].readHeight: "tall" is not 'auto', 10, 4 or 1` |
+| `filterTag` | alignment | `TAG:value` or `TAG:value1,value2`, at most 200 characters | none | `filterTag: 'RG:sample1'` | `tracks[0].filterTag: "RG" is not a tag and its values, as TAG:value or TAG:value1,value2, in at most 200 characters` |
+| `insertMin` | alignment | A whole number of 0 or more, in bp | measured from 1,000 proper pairs | `insertMin: 250` | `tracks[0].insertMin: -1 is not a whole number of 0 or more` |
+| `insertMax` | alignment | A whole number of 0 or more, in bp | measured from 1,000 proper pairs | `insertMax: 450` | `tracks[0].insertMax: 1.5 is not a whole number of 0 or more` |
+
+Combined rules, each reported with its own message:
+
+- `groupKind` without `group` gives `tracks[0].groupKind: "ins" is not used without a group position`.
+- `group` or `sortBy` beside `groupBy: 'tag'` gives `tracks[0].group: 3 is not used beside groupBy: 'tag', which takes the place of an allele grouping`, or the same for `sortBy` with `Sort at center`.
+- `sortBy` beside `group` gives `tracks[0].sortBy: "base" is not used beside group, which takes the place of Sort at center`.
+- `insertMin` above `insertMax` gives `tracks[0].insertMin: 500 is not at most the insertMax of 450`.
+- Precedence when several are set: tag grouping, then allele grouping, then Sort at center.
+
+### Alignment rules
 
 - The default filter drops unmapped (0x4), QC-fail (0x200) and duplicate (0x400) reads.
-- Coverage counts aligned bases (CIGAR M, = and X) of the reads that pass the filter, before downsampling. Deletions, insertions and soft clips are not counted. Both mates count where they overlap. It matches `samtools depth -a -g SECONDARY` under the default filter. A position where the non-reference fraction is 0.2 or more colors its bar by base. The threshold only sets a color.
-- Downsampling keeps at most 100 reads starting in each 100 bp bucket, chosen by a hash of the read name, so the choice stays the same while panning.
-- Read rows are 10 px, then 4 px, then 1 px high when they do not fit the track. Rows still beyond the height are cut and the track says `+N rows hidden`. At under 1 px per base a pixel with one mismatch base draws in that base color; with 2 or more different bases it draws in the mismatch color.
+- Coverage counts aligned bases (CIGAR M, = and X) of the reads that pass the filter, before downsampling. Soft clips are not counted, and insertions and deletions are counted per column in `ins` and `del`, beside `depth`. Both mates count where they overlap. `depth` matches `samtools depth -a -g SECONDARY` under the default filter. A change is shared when 3 or more reads and 10% or more of the reads that span the column carry it. A shared column draws a 3 px bar in the color of the change. The threshold only sets a color.
+- Downsampling keeps at most 100 reads starting in each 100 bp bucket, chosen by a hash of the read name. With `pairs: true` a pair can appear or drop on a pan, because a pair is bucketed by its leftmost mate start.
+- Read rows follow `readHeight`. Under `'auto'` they are 10 px on a 12 px pitch when every row fits. Otherwise the pitch is the track height left for reads divided by the rows, from 11 down to 2 px (rows of the pitch minus 1 px, 2 px at a pitch of 2), then 1 px rows on a 1 px pitch. 33 rows in the 196 px compact track draw 3 px rows on a 4 px pitch. `10`, `4` and `1` fix the pitch at 12, 5 and 1 px. Rows beyond the height are cut under every setting, and the track says `+N rows hidden`. At under 1 px per base a pixel with one mismatch base draws in that base color; with 2 or more different bases it draws in the base color of the lowest of them in the order A, C, G, T, N. A shared change draws at full color, at least 2 px wide. Any other mark draws 1 px wide at 30% opacity.
 - The maximum zoom is 20 px per base.
+- Coverage costs 29 bytes per base, and `READS_MAX` stays at 1 Mb.
+
+### Reads track
+
+- With no `colorBy` reads draw quiet, in 2 pale tints (`--ak-read-fwd`, `--ak-read-rev`) with a 1.5 px cap at the 3' end in rows of 4 px and taller. A read with MAPQ 0 draws hollow. `colorBy: 'strand'` draws the strand tints of release 1. `'firstOfPair'` draws them by the strand of the first mate. `'mapq'` colors by mapping quality. `'pairs'` colors by insert size and orientation. `'tag'` colors by the tag `colorTag`.
+- Shared changes: a base, an insertion or a deletion carried by 3 or more reads and 10% or more of the reads that span the column. The share divides by `depth` plus the deleting reads at the column. A shared change draws at full color over a band the height of the read area. From 7 px per base, a full tile draws its letter in the background color. A tile below full opacity always draws it, in ink or the background color, the one with the higher contrast against the tile over the read body. A color the browser cannot read as hex, `rgb()` or `rgba()` gives ink.
+- Allele grouping: a click on a shared change, on its coverage bar, band or mark, groups the reads there. A click on a read inside the hit of a shared column groups the reads too. A base change groups by the base. An insertion groups by inserted length, so `+3` and `+2` are separate groups. A deletion groups by length over the column. The groups with the most reads come first, then the reference group, then reads with another base or a deletion, then reads that do not cover the position. Labels sit at the column: `T: 9 reads`, `+3 insertion: 5 reads`, `14 bp deletion: 6 reads`, `reference C: 11 reads`, and `T: 9 of 36 reads` where downsampling dropped reads. The grouping stays while the view pans. A click on the same change, Esc or `Clear` in the menu ends it.
+- `g` on a focused alignment track groups at the shared change nearest the center line, and `g` again clears it. The live region says `Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0`, or `No shared change in view`. A grouping at a position with no reads says `No reads at chr1:51`. Esc says `Grouping cleared`.
+- Readout counts: the pointer over a coverage bar shows `depth`, the 4 base counts, `ins` and `del` of the column. `g` with its announcement is the keyboard route to the same counts. Coverage columns and junction arcs have no keyboard path in release 2a.
+- Tag grouping, `groupBy: 'tag'`: one group per value of `groupTag`, and `no HP` for reads without the tag. A tag stored as a `B` array has no value: it never passes `filterTag`, never takes a tag color and groups as `no <tag>`. The live region says `Grouped by HP: N groups`. A tag grouping keeps the 64 values with the most reads and merges the rest into one group, `other values: N reads`. Group and legend labels cut a tag value past 32 characters to 31 plus an ellipsis. `filterTag` holds at most 200 characters, and only reads whose tag equals one of its values pass, coverage included. Color by Tag gives the 8 values with the most reads a tint, the rest `other values` in gray and reads without the tag a dashed outline, or a half-strength body in rows under 4 px.
+- Precedence when the config sets several: tag grouping, then allele grouping, then Sort at center. In the menu, setting one clears the others.
+- View as pairs: a pair whose 2 mates are both in the fetched window and on one contig draws on one row, joined by a 1 px line. A read whose mate lies outside the window, or whose mate a filter removed, draws alone with a 6 px stub. A single-end read draws alone with no stub. Secondary and supplementary reads (0x900) are never pair units. With `pairs: true`, Sort at center gives a pair one top row, keyed by its leftmost mate over the column.
+- Color by insert size and orientation: pairs inside the expected range in LR orientation stay quiet. The range is the 0.5th to 99.5th percentile of the absolute template length of proper pairs, measured from the first fetch with 1,000 or more of them, or `insertMin` and `insertMax`. With fewer than 1,000 proper pairs and no keys, only orientation and other-contig mates take a color, and the menu note asks for 1,000 pairs.
+- Base quality: a mismatch mark fades with its base quality: full strength at quality 20 and above, 20% at quality 8 and below, and never below 10% for a single-read change or 60% for a shared one. A BAM with no base qualities draws every mark at full strength. `quality: false` turns the fade off.
+- Junctions: an `N` operation draws as an arc between the coverage and the reads, with the width and height by the log of its read count. The band shows with `junctions: 'on'`, and without the option when the fetched window holds a junction. The band counts the junctions that overlap the fetched window. A click on an arc opens the junction panel with `Reads`, `Strand` and `Intron`. A junction without an XS or TS tag reads `not known: no XS or TS tag, or the tags differ`.
+- Legend: `forward` and `reverse` for the quiet bodies, or the strand tints under Color by strand; `first-of-pair forward` and `first-of-pair reverse` under Color by first-of-pair strand; the 6 pair colors under Color by insert size and orientation; the tag values under Color by tag, where the quiet body keys leave the legend; `shared change`, `single-read change`, `insertion`, `deletion`, `soft clip`; and the 3 junction keys while the band shows, so the junction keys follow the fetched window.
+- Menu: Display, Color by (None, Strand, First-of-pair strand, MAPQ, Insert size and orientation, Tag), Group by (None, Allele at a position, Tag), Sort at center, View as pairs, Shade by base quality, Show junctions, Read height (Auto, 10 px, 4 px, 1 px), and the Filters with Tag.
 
 ### Limits
 
@@ -119,19 +172,65 @@ Each reader checks counts against the file size before it allocates. Caps: page 
 
 ## Locus box and API
 
-The locus box takes `chr1:100-200`, `chr1:1,000-2,000`, `chr1:1.5M-1.6M`, `chr1:12345` (a 100 bp window around it), `chr1` (the whole contig), and the name or ID of a feature that a shown track has loaded. Aliases apply. Loci are 1-based and inclusive. A locus past a contig edge is clamped to the contig.
+The locus box takes `chr1:100-200`, `chr1:1,000-2,000`, `chr1:1.5M-1.6M`, `chr1:12345` (a 100 bp window around it), `chr1` (the whole contig), the name or ID of a feature that a shown track has loaded and, with `names` set, a gene name from the name index. Aliases apply. Loci are 1-based and inclusive. A locus past a contig edge is clamped to the contig.
 
 | Method | Meaning |
 |---|---|
 | `setLocus(l)` | A locus string or `{ contig, start, end }`. A string also accepts the name or ID of a loaded feature. Throws for a name it cannot place |
 | `getLocus()` | The view as a 1-based inclusive locus |
+| `search(query: string, limit = 10): Promise<NameHit[]>` | Names of the name index that start with `query`, in any ASCII case, equal names first, at most `limit` (at most 100). Resolves `[]` without `names` and when the index cannot be read |
+| `goTo(text: string): Promise<Locus \| undefined>` | A locus, else a loaded feature, else the first exact name of the index on a contig of the assembly. Resolves with the new locus, or `undefined` when nothing matches |
+| `getHighlights(): Highlight[]` | Each highlight as `{ locus, color? }`, the locus as `chr1:1,001-2,000` |
+| `setHighlights(list: (string \| Highlight)[]): void` | Replaces every highlight. See Highlights |
 | `addTrack(t)`, `removeTrack(id)` | `addTrack` resolves with the track ID. `removeTrack` returns nothing |
-| `getState()`, `setState(s)` | `{ v: 1, locus, tracks: [{ id, visible, height, ...options }] }`. No URL or file name |
-| `exportSession()` | A `BrowserConfig` with the URLs. See Session and sharing |
+| `getState()`, `setState(s)` | `{ v: 1, locus, tracks: [{ id, visible, height, ...options }], highlights }`. No URL or file name. `getState` always writes `highlights`, an empty list included. `setState` replaces the whole view state, so a state without the `highlights` key clears the highlights |
+| `exportSession()` | A `BrowserConfig` with the URLs, `names` and the state. See Session and sharing |
 | `exportSvg()`, `exportPng({ ratio })` | The view as drawn. SVG uses the same draw code as the screen. The figure uses the text sizes of the current size |
-| `setSize(size)` | `'compact'` or `'large'`; any other value gives `'compact'`. Sets `data-size`, reads the palette and text sizes again and redraws every track. Track heights stay; a track added later takes the default height of the new size. Not part of the state |
+| `setSize(size)` | `'compact'` or `'large'`; any other value gives `'compact'`. Sets `data-size`, reads the palette and text sizes again and redraws every track. Track heights stay, except a sequence track with `frames` at the default height of the old size, which takes the default of the new size; a track added later takes the default height of the new size. Not part of the state |
 | `on(type, fn)` | Types `locus`, `select`, `error`, `state`. Returns an unsubscribe function |
 | `destroy()` | Removes the DOM, listeners and the worker |
+
+## Name search
+
+`names` points at the gene-name index that `genome-browser prep` writes: `names.tsv.bgz` and `names.tsv.bgz.idx`. With it, the locus field finds a gene on any contig, including genes of tracks that are hidden or not loaded.
+
+```ts
+createBrowser(el, { names: 'https://data.example.org/names.tsv.bgz', tracks: ['https://data.example.org/genes.gff3.bgz'] });
+```
+
+- `names` takes a URL, `{ url, index }` or `{ file, index }` with `File` objects. The index URL is the data URL with `.idx` added to its path, and a signed query stays on it: `names.tsv.bgz?sig=a` gives `names.tsv.bgz.idx?sig=a`. A dropped `.tsv.bgz` file with its `.idx` becomes the name index.
+- The `.idx` file loads on the first search and stays cached. Caps: 16 MiB, 1,000,000 lines, 1,000 bytes a line. A search reads at most 4 blocks of 65,280 bytes of the data file, through the same byte-range reader as the tracks. A host that answers 200 to a Range request for a names file under 64 MiB still gives results, from one whole-file read.
+- A hit is `{ name, type, contig, start, end, track?, missing? }`, 1-based inclusive. `track` is set when column 7 of the index line, resolved against the names URL and cut at its query, equals the URL of a configured track. A hit on a contig that the assembly lacks, by name, alias or the `chr` rule, keeps the file's contig name and gets `missing: true`. The same name on 2 contigs, such as PAR genes on chrX and chrY, gives 2 hits in contig byte order, and Enter takes the first.
+- The locus field is a combobox: `role=combobox`, `aria-autocomplete=list`, `aria-controls` pointing at a `role=listbox` of up to 10 rows. 150 ms after the last key, text of 2 or more characters that does not parse as a locus is searched. A row shows the name, the type, `contig:start-end` and the track name. A `missing` row reads `<contig> is not in this assembly` and has `aria-disabled=true`. Row text reaches the DOM through `textContent`.
+- Down and Up move the active row. Enter picks it, or runs `goTo` with none active. Esc and Tab close the list. A click picks a row. Picking a hit sets the view to the feature extent and shows its track when it is hidden. While `goTo` runs, the input keeps its text and has `aria-busy=true`.
+- A name index that cannot be read emits one `error` event with `trackId` `names`, and the locus field shows `Name search unavailable`. A names file whose host answers with an HTML page says the index is probably missing. A transient failure is retried on the next search.
+- `exportSession()` includes the `names` URL. A names file opened from disk is written as `{ local: name }` and waits for its file. The URL hash never holds either.
+
+## Highlights
+
+```ts
+createBrowser(el, { highlights: ['chr1:1,000-2,000', { locus: 'chr1:5,000-6,000', color: '#c33' }] });
+```
+
+- A `highlights` entry is a locus string or `{ locus, color }`. The locus follows the grammar of the locus box without names, so a single position such as `chr1:12345` highlights 100 bp around it. `color` is a CSS color of at most 64 characters of word characters, `#`, `(`, `)`, `,`, `.`, `%`, spaces and `-`, with no `url(`. At most 100 highlights are kept, and `checkConfig` reports a longer list.
+- Without a color, a highlight draws opaque in `--ak-highlight` under the data. A custom color draws at alpha 0.3 so the data stays readable. The overview row marks each highlight on the whole contig.
+- Add one with Shift+drag of 3 px or more on the ruler, or press `h`, which highlights the selected item or, with none, the visible window. Touch cannot add a highlight, because both ways need a keyboard. A host can call `setHighlights`.
+- A press and release on a band opens a popover with the locus, `Zoom to` and `Remove`. The `Highlights` toolbar button, or the `Highlights` entry of the More menu under 560 px, opens a panel that lists every highlight with `Zoom to`, `Remove` and `Clear all`.
+- `setHighlights(list)` replaces the whole list. A repeat of the same locus and color is dropped, overlapping highlights stay, and an entry on a contig that the assembly lacks is dropped. A `highlights` entry of the config on an unknown contig is reported with `highlights[1]: "chr9:1-100" names no contig of this assembly`.
+- Start-up: a state without the `highlights` key keeps `config.highlights`, so links from release 1 show them. A state that holds the key, an empty list included, replaces them. After start-up, `setState` replaces the whole view state, so a state without the key clears the highlights.
+- The state and the link hold the loci and colors, which contain no URL or file name. SVG and PNG export draw the highlights.
+
+## Translation
+
+```ts
+tracks: [{ url: 'https://data.example.org/hg38.2bit', frames: 3 }]
+```
+
+- `frames: 3` draws the 3 forward frames above the sequence rows. `frames: 6` adds the 3 reverse frames below them. The sequence track menu has a `Translation` radiogroup: Off, 3 frames, 6 frames. Choosing one sets the track height to its default: 80 or 128 px compact, 90 or 144 px large. `frames: 0` draws as release 1. `assembly: { sequence: { url, frames: 3 } }` sets it for the assembly sequence.
+- Rows are +1, +2, +3, the forward strand, the reverse strand, then -1, -2, -3, each `textSm` plus 4 px high, with its label at the left edge. The phase comes from the contig position: forward frame k holds codons whose first base p has (p minus k) mod 3 equal to 0. Reverse frame 1 starts at the contig's last base. Only codons fully inside the fetched sequence draw.
+- The code is the standard code, NCBI table 1. Soft-masked bases are upper-cased first. A codon with any base other than A, C, G or T translates to `X`. Only `ATG` is marked as a start. The sequence shows codons as it gives them and makes no gene call.
+- From 4 px per base, codon blocks alternate 2 neutral shades with the one-letter amino acid in ink. Start blocks use `--ak-codon-start` and stop blocks use `--ak-codon-stop`. From 0.5 to 4 px per base only the start and stop blocks draw. Below 0.5 px per base the track is hidden, as before.
+- The legend lists `start codon` and `stop codon` beside `bases` while the track has frames on.
 
 ## Keyboard
 
@@ -142,7 +241,11 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 | Left, Right | Pan by 10% of the width |
 | `+`, `-` | Zoom 2x in or out |
 | `/` | Focus the locus field and select its text |
-| Enter in the locus field | Go to the locus or feature |
+| Enter in the locus field | Go to the locus or feature. With a name row active, pick it. Enter while an input method editor composes text does nothing |
+| Down, Up in the locus field | Move the active row of the name list |
+| `h` | Highlight the extent of the selected item, or the visible window when nothing is selected |
+| Shift+drag on the ruler | Highlight the dragged region. A drag of 3 px or more counts. A plain drag zooms |
+| `g` on a focused alignment track | Group reads by allele at the shared change nearest the center line. `g` again clears the grouping |
 | Tab, Shift+Tab | Toolbar, then each track and its menu button, then the detail panel |
 | `]`, `[` on a focused track | Next or previous item in view (feature, variant or read) |
 | Enter on a focused track | Open the detail panel for the current item and move focus to it. With no current item, take the first item in view |
@@ -150,10 +253,10 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 | Tab in the track menu | Move through the controls of the menu |
 | Left, Right in a segmented control | A segmented control is one Tab stop. A segment is selected as it gets focus |
 | Alt+Up, Alt+Down on a focused track | Move the track |
-| Esc | Close the top menu, panel or dialog and return focus |
+| Esc | Close the name list, then the top menu, panel or dialog, and return focus. With no panel open, Esc clears the current item, and with no current item it clears an allele grouping |
 | `?` | Open the shortcuts sheet |
 
-The root holds one `aria-live=polite` region. Each `]` or `[` step writes `<name>, <type>, <locus>, item <i> of <n>` there, for example `SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4`. Export and Keyboard shortcuts are modal sheets: `aria-modal="true"`, focus trapped, scrim. The track menu, the selector, Share and the detail panel are not modal. Esc clears the current item when no panel is open, and closing the detail panel returns focus to the track.
+The root holds one `aria-live=polite` region. Each `]` or `[` step writes `<name>, <type>, <locus>, item <i> of <n>` there, for example `SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4`. Export and Keyboard shortcuts are modal sheets: `aria-modal="true"`, focus trapped, scrim. The track menu, the selector, Share and the detail panel are not modal. Esc clears the current item when no panel is open, and closing the detail panel returns focus to the track. The name list announces `<n> names found` (`1 name found` for one) in the same region, and `Name search unavailable` while the index cannot be read. `h` writes `Highlighted chr1:1,001-2,000`. `g` writes the grouping lines under Reads track.
 
 ## Errors
 
@@ -170,7 +273,7 @@ Each track shows its own error in place, with the fix. `on('error')` reports the
 | `format` | Cannot read `<file>` | `Line <n> has <k> columns. BED needs at least 3.` or the byte offset | Look at the line: | `sed -n '<n>p' '<file>'` |
 | `http` | Request failed | `<url> answered <status> <text>.` | Check that the URL is public and that its signature has not expired. This must print 206: | `curl -s -o /dev/null -w '%{http_code}\n' -r 0-99 '<url>'` |
 
-`http` covers a 404 or 500 on a data file. A rejected fetch is reported as `cors`, because a CORS failure and a network failure look the same to the page. When the page passed `aliases` as a file, the `contig` command is one tab-separated line for that file: `<name>`, a tab, then the placeholder. The `contig` command keeps the placeholder `<contig name in <file>>` as text: the browser never picks one of the file's contigs, because a wrong pick draws another chromosome's records. The `-r 0-99` in the redirect command keeps `curl -L` from downloading the whole file.
+A wrong config value is a `format` error with `trackId` `config`, and a name index that fails is an error with `trackId` `names`. Both carry a message in 3 parts: what failed, why, and a fix with the config line or command to copy. `http` covers a 404 or 500 on a data file. A rejected fetch is reported as `cors`, because a CORS failure and a network failure look the same to the page. When the page passed `aliases` as a file, the `contig` command is one tab-separated line for that file: `<name>`, a tab, then the placeholder. The `contig` command keeps the placeholder `<contig name in <file>>` as text: the browser never picks one of the file's contigs, because a wrong pick draws another chromosome's records. The `-r 0-99` in the redirect command keeps `curl -L` from downloading the whole file.
 
 `too-large` commands, with `<f>` the file name. Each keeps header lines first, splits on tabs and sorts in the C locale:
 
@@ -187,7 +290,7 @@ LC_ALL=C sort -k1,1 -k2,2n '<f>' | bgzip > '<f>.gz' && tabix -p bed '<f>.gz'
 
 - The ESM build loads `browser-worker.js` from the package URL. The page needs `worker-src 'self'`, or the origin the bundler serves it from.
 - `genome-browser.global.js` creates its worker from a blob. The page needs `worker-src blob:`.
-- `worker: false` runs on the main thread under any policy.
+- With the ESM build, `worker: false` loads the track host by dynamic import, one extra file on first use, and then runs on the main thread under any policy. `script-src` must allow the package's own origin for that file. The entries that run a worker do not carry the host. `genome-browser.global.js` carries the host inline and loads no extra file.
 - The package uses no `eval` and no `new Function`. File text reaches the DOM only through `textContent`.
 - Data fetches need `connect-src` for each host that serves a file.
 
@@ -197,12 +300,12 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 
 ## Session and sharing
 
-- `hash: true` writes the view to the page address under the `gb` key: the locus and, for each track, its ID, visibility, height and display options. It reads the same key on load. Without it the address is never read or written. The default is `false`.
+- `hash: true` writes the view to the page address under the `gb` key: the locus, the highlights and, for each track, its ID, visibility, height and display options. It reads the same key on load. Without it the address is never read or written. The default is `false`.
 - One browser on a page owns the `gb` key. Browsers on one page share it, so pass `hash: true` to one of them.
-- The hash never holds URLs or file names, because signed URLs and sample names would leak into every shared link. A page that wants shareable links maps track IDs to its own config.
+- The hash never holds URLs, file names or name-index text, because signed URLs and sample names would leak into every shared link. The values of `filterTag`, `colorTag` and `groupTag` come from file content, such as a read group or a sample, so they are in the link, and the Share panel lists them as `Read filters and tag values`. The decoded text of the link adds a `"highlights"` line after `"tracks"`. A page that wants shareable links maps track IDs to its own config.
 - Without `hash`, the Share panel hides the link field and says `This page does not put the view in its address.`
 - `exportSession()` returns JSON that includes URLs. A user saves it on purpose, so it must be treated as a file that holds the same access as the URLs it lists, including any signature in a query. `File` tracks appear as `{ local: name }` and must be opened again.
-- `getState()` holds no URLs and no file names.
+- `getState()` holds no URLs and no file names. It always writes `highlights`. A link from release 1 has no such key, and the config highlights stay.
 
 ## Appearance
 
@@ -223,9 +326,9 @@ The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`,
 | Default heights: sequence, feature, alignment, signal, variant | 24, 70, 196, 58, 40 px | 30, 88, 245, 72, 50 px |
 | Footer legend | 1 line (2 under 560 px) | 2 lines |
 
-Canvas text follows `--ak-text-xs` (ruler, feature and value labels) and `--ak-text-sm` (base letters), and the two sequence rows move with the letter size. A track with an explicit `height` keeps it, and heights stay within 24 to 1,000 px. Read rows stay 10 px at a 12 px pitch, then 4, then 1, in both sizes. The export figure uses the same sizes as the screen. The SV length label inside its 10 px box stays at 11 px at most. A host that sets `--ak-text-xs` or `--ak-text-sm` on `.ak-browser`, in a rule after the package stylesheet, gives the screen and the canvas that size in both sizes; the canvas reads px values only.
+Canvas text follows `--ak-text-xs` (ruler, feature and value labels) and `--ak-text-sm` (base letters), and the two sequence rows move with the letter size. A track with an explicit `height` keeps it, and heights stay within 24 to 1,000 px. Read rows follow `readHeight` the same way in both sizes. The export figure uses the same sizes as the screen. The SV length label inside its 10 px box stays at 11 px at most. A host that sets `--ak-text-xs` or `--ak-text-sm` on `.ak-browser`, in a rule after the package stylesheet, gives the screen and the canvas that size in both sizes; the canvas reads px values only.
 
-The footer legend lists fixed keys for each shown track, from its type and display mode: feature `CDS`, `UTR`; variant `SNV`, `MNV`, insertion, deletion, `SV`, `BND`; alignment forward, reverse, mismatch by base, mismatch, insertion, deletion, soft clip; sequence bases; signal `mean signal` (or `max`, `min` as its summary) and below zero. A feature or variant track with `mode: 'density'` lists one per-bin key, and an alignment track with `mode: 'density'` lists mismatch by base. A key shows once, under the first track that lists it. Panning, loading and errors leave the legend as it is. Adding, removing, hiding or showing a track, or changing its mode or summary, changes it. The pointer position keeps the width of the longest position of the contig in view, so the legend keeps its width when the pointer moves or leaves.
+The footer legend lists fixed keys for each shown track, from its type and display mode: feature `CDS`, `UTR`; variant `SNV`, `MNV`, insertion, deletion, `SV`, `BND`; alignment `forward` and `reverse` (the quiet bodies, or the strand tints under Color by strand), `first-of-pair forward` and `first-of-pair reverse` under Color by first-of-pair strand, the 6 pair colors under Color by insert size and orientation, `shared change`, `single-read change`, insertion, deletion and soft clip, and the 3 junction keys while the junction band shows; sequence bases, with `start codon` and `stop codon` when `frames` is on; signal `mean signal` (or `max`, `min` as its summary) and below zero. A feature or variant track with `mode: 'density'` lists one per-bin key, and an alignment track with `mode: 'density'` lists `shared change`. A key shows once, under the first track that lists it. Panning, loading and errors leave the legend as it is. Two parts follow the data in hand: the junction keys follow the fetched window, and the tag values of Color by Tag follow the reads. Adding, removing, hiding or showing a track, or changing its mode, summary, `frames` or `colorBy`, changes it. The pointer position keeps the width of the longest position of the contig in view, so the legend keeps its width when the pointer moves or leaves.
 
 ## Browser support
 
@@ -260,6 +363,7 @@ Shared code is bundled into each package, so installing two packages duplicates 
 | `/svelte/GenomeBrowser.svelte` | Svelte component source |
 | `/element` | `<msa-browser>`: set `.config` and `.locus`; events `browser-ready`, `browser-locus`, `browser-select`, `browser-error`, `browser-state` |
 | `/formats` | The readers |
+| `/jbrowse` | `fromJBrowseConfig`, `orderConfig` and `SKIP`: turn a JBrowse 2 `config.json` into a browser config and list each part it skips. Uses no DOM or Node API |
 | `/browser-worker.js` | The module worker. The ESM build loads it from the package URL; set `worker` to give another source |
 | `/genome-browser.global.js` | One script tag, global `MsaBrowser`, worker inlined |
 | `/style.css` | Styles and theme tokens |

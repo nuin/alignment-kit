@@ -1,8 +1,9 @@
-import {h,icon,kbd} from './dom';
-import {HEIGHT_MAX,HEIGHT_MIN,type TrackView} from './track-view';
+import {ALLOWED,okFilter,okTag} from './config';
+import {h,icon,kbd,num} from './dom';
+import {HEIGHT_MAX,HEIGHT_MIN,sm as small,type TrackView} from './track-view';
 import type {TrackConfig} from './types';
-/** What the menu does to its track. `set` writes options; a key whose value is undefined is deleted. */
-export interface MenuHooks{set(patch:Partial<TrackConfig>):void;height(n:number):void;move(d:-1|1):void;remove():void}
+/** What the menu does to its track. `set` writes options; a key whose value is undefined is deleted. `group` acts as the `g` key on the track and `ungroup` ends its allele grouping. */
+export interface MenuHooks{set(patch:Partial<TrackConfig>):void;height(n:number):void;move(d:-1|1):void;remove():void;group():void;ungroup():void}
 const sm={type:'button','data-variant':'outline','data-size':'sm'};
 /** A row of the menu: a muted label and its control. */
 const mrow=(label:string|HTMLElement,control:HTMLElement):HTMLElement=>h('div','gb:flex gb:items-center gb:justify-between gb:gap-2 gb:px-2 gb:py-1',undefined,typeof label==='string'?h('span','gb:text-muted gb:whitespace-nowrap',undefined,label):label,control);
@@ -17,6 +18,16 @@ export function seg(label:string,opts:[string,string][],on:string,pick:(v:string
   });
   return g;
 }
+/** A radio list for more options than a segmented row holds: a muted label over a vertical radiogroup of rows with the check mark. One is a Tab stop; Up and Down move focus and select, and wrap. */
+function radios(label:string,opts:[string,string][],on:string,pick:(v:string)=>void):HTMLElement{
+  const bs=opts.map(([v,t])=>h('button','ak-item',{type:'button',role:'radio','aria-checked':String(v===on),tabindex:v===on?0:-1,'data-value':v},h('span','ak-check',undefined,icon('check',12)),h('span','gb:flex-1',undefined,t)));
+  const set=(i:number)=>{bs.forEach((b,k)=>{b.setAttribute('aria-checked',String(k===i));b.tabIndex=k===i?0:-1;});pick(opts[i][0]);};
+  bs.forEach((b,i)=>{
+    b.addEventListener('click',()=>set(i));
+    b.addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;if(!d)return;e.preventDefault();const n=(i+d+bs.length)%bs.length;bs[n].focus();set(n);});
+  });
+  return h('div','',undefined,h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,label),h('div','',{role:'radiogroup','aria-label':label},...bs));
+}
 /** A checkbox row: a button with `role=checkbox` whose box carries no ARIA of its own. */
 function check(label:string,on:boolean,pick:(v:boolean)=>void):HTMLElement{
   const b=h('button','ak-item',{type:'button',role:'checkbox','aria-checked':String(on)},h('span','ak-check',undefined,icon('check',12)),h('span','gb:flex-1',undefined,label));
@@ -30,33 +41,64 @@ function field(label:string,value:string,width:string,commit:(n:number|undefined
   i.addEventListener('change',()=>{const t=i.value.trim(),n=t===''?NaN:Number(t);commit(Number.isFinite(n)?n:undefined);i.value=shown();});
   return [i,f];
 }
+/** A small text field and its box. `commit` gets the trimmed text, which it takes or refuses; the field then shows `shown()`, the stored value. */
+function text(label:string,value:string,width:string,commit:(s:string)=>void,shown:()=>string,placeholder?:string,max?:number):HTMLElement{
+  const i=h('input','gb:text-xs',{'aria-label':label,value,autocomplete:'off',spellcheck:'false',placeholder,maxlength:max}) as HTMLInputElement;
+  const f=h('label','ak-field',{'data-size':'sm'},i);f.style.width=width;
+  i.addEventListener('change',()=>{commit(i.value.trim());i.value=shown();});
+  return f;
+}
 const rule=()=>h('div','gb:bd-t gb:my-1');
 const item=(text:string,run:()=>void,keys:string[]=[],tone?:string)=>{const b=h('button','ak-item',{type:'button','data-tone':tone,'aria-keyshortcuts':keys.length?keys.join('+').replace('↑','ArrowUp').replace('↓','ArrowDown'):undefined},h('span','gb:flex-1',undefined,text),...keys.map(k=>{const e=kbd(k);e.setAttribute('aria-hidden','true');return e;}));b.addEventListener('click',run);return b;};
 const note=(t:string)=>h('p','gb:px-2 gb:pb-1 gb:text-xs gb:text-muted',undefined,t);
+/** The note under Color by insert size and orientation: the expected insert range and where it comes from. */
+function insertNote(tv:TrackView):string{
+  const {insertMin:a,insertMax:z}=tv.options,r=tv.insert;
+  return a!==undefined&&z!==undefined?`Expected insert ${num(a)} to ${num(z)} bp, from insertMin and insertMax`:a!==undefined?`Expected insert ${num(a)} bp or more, from insertMin`:z!==undefined?`Expected insert ${num(z)} bp or less, from insertMax`
+    :r?`Expected insert ${num(r.min)} to ${num(r.max)} bp, from ${num(r.n)} pairs`:'Insert size needs 1,000 proper pairs in view, or insertMin and insertMax';
+}
 /** The upper limit of a fixed signal scale to start from: the largest value in view, to 3 digits, else 1. */
 function top(tv:TrackView):number{
   const d=tv.data;if(d?.type!=='signal')return 1;let m=0;for(const v of d.values)if(v>m)m=v;return m>0?+m.toPrecision(3):1;
 }
+const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pairs:'Insert size and orientation',tag:'Tag'},SORT={base:'Base',strand:'Strand',mapq:'MAPQ'};
 /**
  * The menu of a track (UI spec section 4): a `dialog` that is not modal, with segmented controls, checkbox buttons, fields and plain buttons. `file` is the name of the track's file.
- * Every change goes to `hk`, and the controls show the state they set.
+ * Every change goes to `hk`, and the controls show the state they set. `contig` is the contig in view, which the line of an allele grouping names.
+ * `renote` of the result draws the insert note again, for a fetch that sets `tv.insert` while the menu is open.
  */
-export function trackMenu(tv:TrackView,file:string,hk:MenuHooks):HTMLElement{
-  const o=tv.options,type=tv.type,kids:HTMLElement[]=[];
+export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLElement&{renote?:()=>void}{
+  const o=tv.options,type=tv.type,kids:HTMLElement[]=[];let renote:(()=>void)|undefined;
   kids.push(h('div','gb:flex gb:items-baseline gb:gap-2 gb:px-2 gb:pt-1.5 gb:pb-1.5',undefined,h('div','gb:semibold gb:text-md',{role:'heading','aria-level':2},tv.name),h('span','gb:text-xs gb:text-muted gb:truncate',undefined,tv.info?.index?`${file}, ${tv.info.index}`:file)));
   // Height: minus, field, plus.
   const [hf,hbox]=field('Height in px',String(tv.height),'68px',n=>{if(n!==undefined)hk.height(n);},()=>String(tv.height),'px',`${HEIGHT_MIN} to ${HEIGHT_MAX} px`);
   const step=(label:string,ic:'minus'|'plus',d:number)=>{const b=h('button','ak-btn',{...sm,'data-icon':true,'aria-label':label},icon(ic,12));b.addEventListener('click',()=>{hk.height(tv.height+d);hf.value=String(tv.height);});return b;};
   kids.push(mrow('Height',h('div','gb:flex gb:items-center gb:gap-1',undefined,step('Lower','minus',-10),hbox,step('Taller','plus',10))));
-  const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string)=>mrow(label,seg(label,opts,on,v=>hk.set({[key]:v===none?undefined:v})));
+  const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string,then?:()=>void,conv?:(v:string)=>unknown)=>mrow(label,seg(label,opts,on,v=>{hk.set({[key]:v===none?undefined:conv?conv(v):v});then?.();}));
   if(type==='alignment'){
+    // The insert note shows under Color by while it colors by insert size, and the tag field while it colors by tag.
+    const ins=h('div',''),inote=()=>ins.replaceChildren(...(tv.options.colorBy==='pairs'?[note(insertNote(tv))]:tv.options.colorBy==='tag'?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Color tag'),text('Color tag',tv.options.colorTag??'','52px',s=>{if(!s)hk.set({colorTag:undefined});else if(okTag(s))hk.set({colorTag:s});},()=>tv.options.colorTag??'','HP',2))]:[]));inote();renote=()=>{if(tv.options.colorBy==='pairs')inote();};
     kids.push(S('Display',[['expanded','Coverage and reads'],['density','Coverage only']],o.mode==='density'?'density':'expanded','mode'),
-      S('Color by',[['strand','Strand'],['mapq','MAPQ']],o.colorBy??'strand','colorBy'),
-      S('Sort at center',[['none','None'],['base','Base'],['strand','Strand'],['mapq','MAPQ']],o.sortBy??'none','sortBy','none'),rule(),
+      radios('Color by',[['none','None'],...ALLOWED.colorBy.map(v=>[v,COLOR[v]] as [string,string])],o.colorBy??'none',v=>{hk.set({colorBy:v==='none'?undefined:v as 'strand'});inote();}),ins);
+    // Group by and Sort at center are one at a time, so a change of one draws the other again from the options. Focus stays on the radio that was used, checked or not: Allele at a position stays unchecked when the view holds no shared change.
+    const grp=h('div',''),srt=h('div',''),sort=()=>srt.replaceChildren(S('Sort at center',[['none','None'],...ALLOWED.sortBy.map(v=>[v,SORT[v]] as [string,string])],tv.options.sortBy??'none','sortBy','none',()=>group()));
+    const group=(focus?:string)=>{
+      const g=tv.options.group,did=(run:()=>void,v='none')=>{run();group(v);sort();};
+      const tg=tv.options.groupBy==='tag';
+      grp.replaceChildren(radios('Group by',[['none','None'],['allele','Allele at a position'],['tag','Tag']],g?'allele':tg?'tag':'none',v=>did(()=>{if(v==='none'){hk.ungroup();if(tg)hk.set({groupBy:undefined,groupTag:undefined});}else if(v==='tag')hk.set({groupBy:'tag'});else if(!g)hk.group();},v)),
+        ...(g?[mrow(h('span','gb:pl-6',undefined,`Grouped at ${contig}:${num(g)}`),small('Clear',()=>did(()=>hk.ungroup())))]:[]),
+        ...(tg?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Group tag'),text('Group tag',tv.options.groupTag??'','52px',s=>{if(!s)hk.set({groupTag:undefined});else if(okTag(s))hk.set({groupTag:s});},()=>tv.options.groupTag??'','HP',2))]:[]));
+      if(focus)grp.querySelector<HTMLElement>(`[data-value=${focus}]`)?.focus();
+    };
+    group();sort();
+    kids.push(grp,srt,check('View as pairs',!!o.pairs,v=>hk.set({pairs:v||undefined})),check('Shade by base quality',o.quality!==false,v=>hk.set({quality:v?undefined:false})),S('Show junctions',[['auto','Auto'],...ALLOWED.junctions.map(v=>[v,v==='on'?'On':'Off'] as [string,string])],o.junctions??'auto','junctions','auto'),S('Read height',[['auto','Auto'],['10','10 px'],['4','4 px'],['1','1 px']],String(o.readHeight??'auto'),'readHeight','auto',undefined,v=>Number(v)),rule(),
       h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Filters'),
       check('Hide secondary reads',!!o.hideSecondary,v=>hk.set({hideSecondary:v||undefined})),check('Hide supplementary reads',!!o.hideSupplementary,v=>hk.set({hideSupplementary:v||undefined})),check('Show soft clips',!!o.softClips,v=>hk.set({softClips:v||undefined})));
     const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));
-    kids.push(mrow(h('span','gb:text-ink gb:pl-6',undefined,'Minimum MAPQ'),mq),note('Unmapped, QC-fail and duplicate reads are never drawn.'));
+    const tf=text('Tag',o.filterTag??'','132px',s=>{if(!s)hk.set({filterTag:undefined});else if(okFilter(s))hk.set({filterTag:s});},()=>tv.options.filterTag??'','RG:sample1',200);
+    kids.push(mrow(h('span','gb:text-ink gb:pl-6',undefined,'Minimum MAPQ'),mq),mrow(h('span','gb:text-ink gb:pl-6',undefined,'Tag'),tf),note('Unmapped, QC-fail and duplicate reads are never drawn.'));
+  }else if(type==='sequence'){
+    kids.push(mrow('Translation',seg('Translation',[['0','Off'],['3','3 frames'],['6','6 frames']],String(o.frames??0),v=>hk.set({frames:v==='0'?undefined:+v as 3|6}))));
   }else if(type==='feature'){
     kids.push(S('Display',[['expanded','Expanded'],['collapsed','Collapsed'],['density','Density']],o.mode??'expanded','mode'),note('Density replaces the rows above 5,000 features in view.'));
   }else if(type==='signal'){
@@ -72,5 +114,5 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks):HTMLElement{
     })),slot);
   }
   kids.push(rule(),item('Move up',()=>hk.move(-1),['Alt','↑']),item('Move down',()=>hk.move(1),['Alt','↓']),item('Remove track',()=>hk.remove(),[],'danger'));
-  return h('div','ak-pop ak-sheet gb:p-1 gb:@narrow:w-[324px]',{role:'dialog','aria-label':`${tv.name} track menu`},h('span','ak-grab'),...kids);
+  return Object.assign(h('div','ak-pop ak-sheet gb:p-1 gb:@narrow:w-[324px]',{role:'dialog','aria-label':`${tv.name} track menu`},h('span','ak-grab'),...kids),{renote});
 }

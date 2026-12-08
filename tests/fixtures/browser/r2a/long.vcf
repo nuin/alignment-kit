@@ -1,0 +1,7 @@
+##fileformat=VCFv4.2
+##contig=<ID=chrL,length=700000000>
+##INFO=<ID=END,Number=1,Type=Integer,Description="End position">
+##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="SV length">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+chrL	600000000	l1	A	C	50	PASS	DP=5
+chrL	600100000	l2	G	T	50	PASS	DP=6

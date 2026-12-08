@@ -264,8 +264,8 @@ describe('tracks',()=>{
     files['sparse.bam']='big.bam';files['sparse.bam.csi']='big.bam.csi';
     const {track,sub,b}=await mk({tracks:[genes,vcf,{url:H+'sparse.bam',name:'Sample A'},{url:H+'bed3.bed',name:'Peaks'}],locus:'chr2:11001-11100'});
     await until(()=>track('Genes').querySelector('.ak-msg'));expect(track('Genes').querySelector('.ak-msg')!.textContent).toBe('No features in chr2:11,001-11,100');expect(sub('Genes')).toBe('GFF3, 0 in view');
-    // A message alone is plain muted text.
-    expect(track('Genes').querySelector('.ak-msg')!.children).toHaveLength(0);expect(track('Genes').querySelector('.ak-msg')!.className).toBe('ak-msg gb:text-muted');
+    // A message alone is muted text on a bg chip, which keeps it readable over a highlight.
+    expect([...track('Genes').querySelector('.ak-msg')!.children].map(x=>x.className)).toEqual(['gb:bg-bg']);expect(track('Genes').querySelector('.ak-msg')!.className).toBe('ak-msg gb:text-muted');
     await until(()=>track('Variants').querySelector('.ak-msg')&&track('Sample A').querySelector('.ak-msg'));
     expect(track('Variants').querySelector('.ak-msg')!.textContent).toBe('No variants in chr2:11,001-11,100');expect(track('Sample A').querySelector('.ak-msg')!.textContent).toBe('No reads in chr2:11,001-11,100');
     b.setLocus('chr1:1-40000');await until(()=>/^GFF3, [1-9]\d* in view$/.test(sub('Genes')!));expect(track('Genes').querySelector('.ak-msg')).toBeNull();
@@ -307,6 +307,11 @@ describe('tracks',()=>{
     const {track}=await mk({tracks:[{...bam,height:40}],locus:'chr1:5001-6000'});
     await until(()=>/^\+[\d,]+ rows hidden/.test(track('Sample A').querySelector('[data-hidden]')?.textContent??''));
     expect(track('Sample A').querySelector('[data-hidden]')!.textContent).toMatch(/^\+[\d,]+ rows hidden at 1 px per row\. Drag the track edge to show more\.$/);
+  });
+  it('a fixed read height names its own px in the hidden rows pill',async()=>{
+    const {track}=await mk({tracks:[{...bam,height:60,readHeight:4}],locus:'chr1:5001-6000'});
+    await until(()=>/^\+[\d,]+ rows hidden/.test(track('Sample A').querySelector('[data-hidden]')?.textContent??''));
+    expect(track('Sample A').querySelector('[data-hidden]')!.textContent).toMatch(/^\+[\d,]+ rows hidden at 4 px per row\. Drag the track edge to show more\.$/);
   });
   it('a pan inside the held window draws without a fetch and one outside fetches',async()=>{
     const fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),{b,track}=await mk({assembly:{chromSizes:H+'chrom.sizes'},tracks:[genes],locus:'chr1:10001-11000'});
@@ -443,18 +448,18 @@ describe('chrome',()=>{
     const d=await mk();expect(d.root.dataset.theme).toBe('auto');expect(d.root.dataset.pointer).toBe('coarse');expect(mm).toHaveBeenCalledWith('(prefers-color-scheme: dark)');
     const lis=mm.mock.results.find((_,i)=>mm.mock.calls[i][0]==='(prefers-color-scheme: dark)')!.value;expect(lis.addEventListener).toHaveBeenCalledWith('change',expect.any(Function));d.b.destroy();expect(lis.removeEventListener).toHaveBeenCalled();
   });
-  it('the toolbar holds 9 labelled controls',async()=>{
+  it('the toolbar holds 10 labelled controls',async()=>{
     const {$,$$,b,btn,root}=await mk({assembly:{chromSizes:H+'big.sizes'},locus:'big:1001-25000'}),tb=$('[role=toolbar]')!;
-    expect([...tb.querySelectorAll('input,button')].map(x=>x.getAttribute('aria-label'))).toEqual(['Locus or feature name','Zoom out','Zoom in','Tracks','Export','Share','Theme: auto','Keyboard shortcuts','More: export, share, theme, shortcuts']);
+    expect([...tb.querySelectorAll('input,button')].map(x=>x.getAttribute('aria-label'))).toEqual(['Locus or feature name','Zoom out','Zoom in','Tracks','Export','Share','Highlights','Theme: auto','Keyboard shortcuts','More: export, share, highlights, theme, shortcuts']);
     expect(tb.getAttribute('aria-label')).toBe('Genome browser');const chip=$('.ak-field .ak-chip')!;expect(chip.textContent).toBe('24 kb');
     b.setLocus('big:1001-1080');expect(chip.textContent).toBe('80 bp');b.setLocus('big');expect(chip.textContent).toBe('5 Mb');
-    for(const n of ['Tracks','Export','Share']){expect(btn(n).getAttribute('aria-haspopup')).toBe('dialog');expect(btn(n).getAttribute('aria-expanded')).toBe('false');if(n!=='Tracks'){btn(n).click();expect(btn(n).getAttribute('aria-expanded')).toBe('true');key(root,'Escape');expect(btn(n).getAttribute('aria-expanded')).toBe('false');}}
-    const more=btn('More: export, share, theme, shortcuts');more.click();
+    for(const n of ['Tracks','Export','Share','Highlights']){expect(btn(n).getAttribute('aria-haspopup')).toBe('dialog');expect(btn(n).getAttribute('aria-expanded')).toBe('false');if(n!=='Tracks'){btn(n).click();expect(btn(n).getAttribute('aria-expanded')).toBe('true');key(root,'Escape');expect(btn(n).getAttribute('aria-expanded')).toBe('false');}}
+    const more=btn('More: export, share, highlights, theme, shortcuts');more.click();
     const menu=$('[role=menu]')!;expect(menu.classList.contains('ak-pop')&&menu.classList.contains('ak-sheet')).toBe(true);expect(more.getAttribute('aria-expanded')).toBe('true');
-    const items=[...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];expect(items.map(x=>x.textContent)).toEqual(['Export','Share','Theme: auto','Keyboard shortcuts']);expect([...menu.children].filter(x=>x.tagName==='BUTTON')).toHaveLength(4);
-    expect(document.activeElement).toBe(items[0]);key(items[0],'ArrowDown');expect(document.activeElement).toBe(items[1]);key(items[1],'ArrowUp');key(items[0],'ArrowUp');expect(document.activeElement).toBe(items[3]);key(items[3],'ArrowDown');expect(document.activeElement).toBe(items[0]);
+    const items=[...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];expect(items.map(x=>x.textContent)).toEqual(['Export','Share','Highlights','Theme: auto','Keyboard shortcuts']);expect([...menu.children].filter(x=>x.tagName==='BUTTON')).toHaveLength(5);
+    expect(document.activeElement).toBe(items[0]);key(items[0],'ArrowDown');expect(document.activeElement).toBe(items[1]);key(items[1],'ArrowUp');key(items[0],'ArrowUp');expect(document.activeElement).toBe(items[4]);key(items[4],'ArrowDown');expect(document.activeElement).toBe(items[0]);
     expect(root.style.getPropertyValue('--ak-vh')).not.toBe('');
-    items[2].click();expect(root.dataset.theme).toBe('light');expect($('[role=menu]')).toBeNull();expect(more.getAttribute('aria-expanded')).toBe('false');expect(root.style.getPropertyValue('--ak-vh')).toBe('');
+    items[3].click();expect(root.dataset.theme).toBe('light');expect($('[role=menu]')).toBeNull();expect(more.getAttribute('aria-expanded')).toBe('false');expect(root.style.getPropertyValue('--ak-vh')).toBe('');
     more.click();[...$$('[role=menuitem]')].find(x=>x.textContent==='Keyboard shortcuts')!.click();expect($('[role=menu]')).toBeNull();expect($('[role=dialog][aria-label="Keyboard shortcuts"]')).toBeTruthy();
   });
   it('/ focuses the locus field',async()=>{
@@ -481,7 +486,7 @@ describe('chrome',()=>{
     keys.focus();keys.click();expect(document.activeElement).not.toBe(keys);key(document.activeElement!,'Escape');expect($('[role=dialog]')).toBeNull();expect(document.activeElement).toBe(keys);
     // Opened by key, focus goes back to where it was.
     track('Genes').focus();key(track('Genes'),'?');key(document.activeElement!,'Escape');expect(document.activeElement).toBe(track('Genes'));
-    const more=btn('More: export, share, theme, shortcuts');more.focus();more.click();key(document.activeElement!,'Escape');expect($('[role=menu]')).toBeNull();expect(document.activeElement).toBe(more);
+    const more=btn('More: export, share, highlights, theme, shortcuts');more.focus();more.click();key(document.activeElement!,'Escape');expect($('[role=menu]')).toBeNull();expect(document.activeElement).toBe(more);
     expect(key(root,'Escape').defaultPrevented).toBe(false);
     // A press outside a menu closes it.
     more.click();ptr(track('Genes'),'pointerdown');expect($('[role=menu]')).toBeNull();
@@ -515,10 +520,10 @@ describe('chrome',()=>{
     const {$,$$,b,track}=await mk({tracks:[genes,bam,bw,vcf],locus:'chr1:1001-25000'});
     await until(()=>$$('.ak-legend [data-key]').length>=5&&!track('Sample A').querySelector('[role=progressbar]')&&!track('Variants').querySelector('[role=progressbar]'));
     const keys=$$('.ak-legend [data-key]').map(x=>x.dataset.key!),at=(k:string)=>keys.indexOf(k);
-    expect(new Set(keys).size).toBe(keys.length);expect(at('cds')).toBeGreaterThanOrEqual(0);expect(at('cds')).toBeLessThan(at('fwd'));expect(at('fwd')).toBeLessThan(at('signal-pos'));expect(at('signal-pos')).toBeLessThan(at('snv'));
+    expect(new Set(keys).size).toBe(keys.length);expect(at('cds')).toBeGreaterThanOrEqual(0);expect(at('cds')).toBeLessThan(at('quiet-fwd'));expect(at('quiet-fwd')).toBeLessThan(at('signal-pos'));expect(at('signal-pos')).toBeLessThan(at('snv'));
     const leg=$('.ak-legend')!;expect(leg.getAttribute('role')).toBe('group');expect(leg.getAttribute('aria-label')).toBe('Legend');
     // A group name sits inside the first item of its track.
-    expect(leg.querySelector('[data-key=cds] b')!.textContent).toBe('Genes');expect(leg.querySelector('[data-key=cds]')!.textContent).toBe('GenesCDS');expect(leg.querySelector('[data-key=fwd] b')!.textContent).toBe('Sample A');expect(leg.querySelector('[data-key=rev] b')).toBeNull();
+    expect(leg.querySelector('[data-key=cds] b')!.textContent).toBe('Genes');expect(leg.querySelector('[data-key=cds]')!.textContent).toBe('GenesCDS');expect(leg.querySelector('[data-key=quiet-fwd] b')!.textContent).toBe('Sample A');expect(leg.querySelector('[data-key=quiet-rev] b')).toBeNull();
     expect(leg.querySelector('[data-key=signal-pos]')!.textContent).toBe('ATACmean signal');
     expect(leg.querySelector('[data-key=snv]')!.textContent).toBe('VariantsSNV');for(const s of $$('.ak-legend [data-key]'))expect(s.querySelector('canvas')!.getAttribute('aria-hidden')).toBe('true');
     expect(leg.nextElementSibling!.hasAttribute('data-pos')).toBe(true);expect($('[data-scale]')!.textContent).toBe('27.6 bp/px');expect($('[data-scale]')!.previousElementSibling!.hasAttribute('data-pos')).toBe(true);
@@ -527,7 +532,7 @@ describe('chrome',()=>{
     const mx=await mk({tracks:[{...bw,summary:'max'}],locus:'chr1:1001-25000'});await until(()=>mx.$('.ak-legend [data-key=signal-pos]'));expect(mx.$('.ak-legend [data-key=signal-pos]')!.textContent).toBe('ATACmax signal');
   });
   it('a sequence track lists its bases under its own key, so the mismatch key stays with the reads',async()=>{
-    const f=footer();f.legend([{name:'Sequence',keys:['seq']},{name:'Sample A',keys:['fwd','bases','mismatch']}],LIGHT);
+    const f=footer();f.legend([{name:'Sequence',keys:['seq']},{name:'Sample A',keys:['fwd','bases','insertion']}],LIGHT);
     const item=(k:string)=>f.el.querySelector(`[data-key=${k}]`)!;
     expect(item('seq').textContent).toBe('Sequencebases');expect(item('fwd').textContent).toBe('Sample Aforward');expect(item('bases').textContent).toBe('mismatch by base');expect(item('bases').querySelector('b')).toBeNull();
     const {$}=await mk({locus:'chr1:1001-1200'});await until(()=>$('.ak-legend [data-key=seq]'));expect($('.ak-legend [data-key=seq]')!.textContent).toBe('Sequencebases');expect($('.ak-legend [data-key=bases]')).toBeNull();

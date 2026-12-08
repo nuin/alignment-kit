@@ -259,11 +259,11 @@ describe('dialogs',()=>{
     btn('Share').click();const d=dialog(root,'Share this view');expect(d.getAttribute('aria-modal')).toBeNull();
     const link=d.querySelector<HTMLInputElement>('input[aria-label="Link to this view"]')!;expect(link.readOnly).toBe(true);
     expect(link.value).toBe(location.href.replace(/#.*$/,'')+writeHash(b.getState(),location.hash));expect(readHash(link.value.slice(link.value.indexOf('#')))).toEqual(b.getState());
-    const lists=[...d.querySelectorAll('ul')];expect([...lists[0].children].map(x=>x.textContent)).toHaveLength(3);expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample names']);
+    const lists=[...d.querySelectorAll('ul')];expect([...lists[0].children].map(x=>x.textContent)).toEqual(['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights','Read filters and tag values']);expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample columns of VCF files']);
     expect(d.textContent).toContain('In the link');expect(d.textContent).toContain('Never in the link');
     const pre=d.querySelector<HTMLElement>('pre[tabindex="0"]')!;expect(pre.getAttribute('aria-label')).toBe('Decoded link');expect(pre.getAttribute('role')).toBe('group');
-    const st=b.getState();expect(pre.textContent).toBe(stateText(st));expect(pre.textContent).toBe('{"v":1,"locus":'+JSON.stringify(st.locus)+',"tracks":[\n'+st.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']}');
-    expect(JSON.parse(pre.textContent!)).toEqual(st);expect(pre.textContent!.split('\n')).toHaveLength(st.tracks.length+1);expect(JSON.parse(pre.textContent!).tracks.some((t:{visible:boolean})=>!t.visible)).toBe(true);
+    const st=b.getState();expect(pre.textContent).toBe(stateText(st));expect(pre.textContent).toBe('{"v":1,"locus":'+JSON.stringify(st.locus)+',"tracks":[\n'+st.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+'],\n"highlights":[]}');
+    expect(JSON.parse(pre.textContent!)).toEqual(st);expect(pre.textContent!.split('\n')).toHaveLength(st.tracks.length+2);expect(JSON.parse(pre.textContent!).tracks.some((t:{visible:boolean})=>!t.visible)).toBe(true);
   });
   it('Copy link writes the link to the clipboard and reads Copied for 2 s',async()=>{
     const {root,btn}=await mk({hash:true,tracks:[genes]}),writeText=vi.fn(async()=>{});vi.stubGlobal('navigator',{...navigator,clipboard:{writeText}});
@@ -295,13 +295,14 @@ describe('dialogs',()=>{
     const {root,btn}=await mk({tracks:[genes]});btn('Share').click();key(dialog(root,'Share this view'),'Escape');
     expect(dialog(root,'Share this view')).toBeNull();expect(document.activeElement).toBe(btn('Share'));
   });
-  it('the shortcuts sheet lists 11 rows in 3 groups and closes on Esc',async()=>{
+  it('the shortcuts sheet lists 14 rows in 3 groups and closes on Esc',async()=>{
     const {root,btn}=await mk({tracks:[genes]});btn('Keyboard shortcuts').click();const d=dialog(root,'Keyboard shortcuts');
-    expect(d.getAttribute('aria-modal')).toBe('true');expect([...d.querySelectorAll('[role=heading][aria-level="3"]')].map(x=>x.textContent)).toEqual(['Move','Tracks','Panels']);expect(d.querySelectorAll('li')).toHaveLength(11);
+    expect(d.getAttribute('aria-modal')).toBe('true');expect([...d.querySelectorAll('[role=heading][aria-level="3"]')].map(x=>x.textContent)).toEqual(['Move','Tracks','Panels']);expect(d.querySelectorAll('li')).toHaveLength(14);expect([...d.querySelectorAll('li')].map(x=>x.textContent)).toEqual(expect.arrayContaining(['Highlight the selected item, or the viewh','Highlight a regionShiftdrag on the ruler','Group reads at the nearest shared changeg']));
+    expect([...d.querySelectorAll('[role=heading][aria-level="3"]')][1].parentElement!.textContent).toContain('Group reads at the nearest shared changeg');
     key(d,'Escape');expect(dialog(root,'Keyboard shortcuts')).toBeNull();
   });
   it('Export and Share open from the More menu under 560 px',async()=>{
-    W=400;const {root,btn,$$}=await mk({tracks:[genes]});btn('More: export, share, theme, shortcuts').click();
+    W=400;const {root,btn,$$}=await mk({tracks:[genes]});btn('More: export, share, highlights, theme, shortcuts').click();
     $$('[role=menuitem]').find(x=>x.textContent==='Export')!.click();expect(dialog(root,'Export figure')).not.toBeNull();expect(dialog(root,'Export figure').textContent).toContain('552 x');
   });
 });

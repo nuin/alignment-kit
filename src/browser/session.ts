@@ -1,16 +1,17 @@
 import {BrowserTrackError} from '../formats/errors';
-import {fnv8,formatOf,indexCandidates} from './config';
+import {ALLOWED,fnv8,formatOf,HL_MAX,indexCandidates,okColor,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import type {LocalFile} from './selector';
 import {HEIGHT_MAX,HEIGHT_MIN} from './track-view';
-import type {BrowserState,ResolvedTrack,TrackConfig,TrackState} from './types';
+import type {NamesConfig} from './names';
+import type {BrowserState,Highlight,ResolvedTrack,TrackConfig,TrackState} from './types';
 /** The options of a track that `getState` keeps. */
-export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','sortBy','softClips'] as const;
+export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','colorTag','groupBy','groupTag','filterTag','sortBy','group','groupKind','softClips','quality','pairs','junctions','readHeight','insertMin','insertMax','frames'] as const;
 /** The hash key of the state, and the longest hash `readHash` decodes. */
 const KEY='gb',MAX=65536;
-const ENUM:Record<string,string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','mapq'],sortBy:['base','strand','mapq']};
-const BOOL=['hideSecondary','hideSupplementary','softClips'],NUM=['min','max','minMapq','visibilityWindow'];
+const ENUM:Record<string,readonly string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],...ALLOWED};
+const FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips','quality','pairs'],NUM=['min','max','minMapq','visibilityWindow'];
 const obj=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
-/** A state from untrusted input (a link, a page's `state`): only the known keys with the right types stay, a height is clamped to 24 to 1,000 px, and anything else is dropped. Undefined when it is not a state of version 1. */
+/** A state from untrusted input (a link, a page's `state`): only the known keys with the right types stay, a height is clamped to 24 to 1,000 px, and anything else is dropped; an `insertMin` above `insertMax` drops both. Of `highlights`, when it is a list, the first 100 entries with a locus of 1 to 500 characters stay, each without a color that breaks the color rule; whether a locus lies on the assembly is for the browser to check. Undefined when it is not a state of version 1. */
 export function cleanState(x:unknown):BrowserState|undefined{
   if(!obj(x)||x.v!==1||typeof x.locus!=='string'||x.locus.length>500||!Array.isArray(x.tracks)||x.tracks.length>1000)return undefined;
   const tracks:TrackState[]=[];
@@ -20,16 +21,32 @@ export function cleanState(x:unknown):BrowserState|undefined{
     for(const k in ENUM)if(typeof t[k]==='string'&&ENUM[k].includes(t[k] as string))o[k]=t[k];
     for(const k of BOOL)if(typeof t[k]==='boolean')o[k]=t[k];
     for(const k of NUM)if(typeof t[k]==='number'&&Number.isFinite(t[k]))o[k]=t[k];
-    if(typeof t.color==='string'&&t.color.length<=64&&/^[\w#(),.%\s-]+$/.test(t.color)&&!/url\s*\(/i.test(t.color))o.color=t.color;
+    if(typeof t.readHeight==='number'&&READ_H.includes(t.readHeight))o.readHeight=t.readHeight;
+    if(typeof t.frames==='number'&&FRAMES.includes(t.frames))o.frames=t.frames;
+    // An insert range is whole numbers of 0 or more, the minimum at most the maximum.
+    for(const k of ['insertMin','insertMax'])if(okInsert(t[k]))o[k]=t[k];
+    if((o.insertMin as number)>(o.insertMax as number)){delete o.insertMin;delete o.insertMax;}
+    // `group` is a 1-based position; a kind without a position says nothing.
+    if(okGroup(t.group))o.group=t.group;else delete o.groupKind;
+    // The tag keys: a tag is 2 characters, a filter parses, and a tag grouping takes the place of the other groupings.
+    for(const k of ['colorTag','groupTag'])if(okTag(t[k]))o[k]=t[k];
+    if(okFilter(t.filterTag))o.filterTag=t.filterTag;
+    if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else delete o.groupTag;
+    if(okColor(t.color))o.color=t.color;
     tracks.push(o);
   }
-  return {v:1,locus:x.locus,tracks};
+  const hl:Highlight[]=[];
+  if(Array.isArray(x.highlights))for(const q of x.highlights){
+    if(hl.length>=HL_MAX)break;
+    if(obj(q)&&typeof q.locus==='string'&&q.locus&&q.locus.length<=500)hl.push({locus:q.locus,...(okColor(q.color)?{color:q.color}:{})});
+  }
+  return {v:1,locus:x.locus,tracks,...(Array.isArray(x.highlights)?{highlights:hl}:{})};
 }
 const b64=(s:string)=>{let b='';for(const c of new TextEncoder().encode(s))b+=String.fromCharCode(c);return btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');};
 const unb64=(s:string)=>{const b=atob(s.replace(/-/g,'+').replace(/_/g,'/'));return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(b,c=>c.charCodeAt(0)));};
-/** The decoded text of a state as the share panel shows it: one track per line. It parses to the same value as `s`. */
-export const stateText=(s:BrowserState):string=>'{"v":1,"locus":'+JSON.stringify(s.locus)+',"tracks":[\n'+s.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']}';
-/** `hash` with its `gb` key set to `s` as base64url JSON, as `#` and the keys. The other keys stay as they are. The state holds track IDs, never a URL or a file name. */
+/** The decoded text of a state as the share panel shows it: one track per line, then the highlights on one line when the state has the key, an empty list included. It parses to the same value as `s`. */
+export const stateText=(s:BrowserState):string=>'{"v":1,"locus":'+JSON.stringify(s.locus)+',"tracks":[\n'+s.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+']'+(s.highlights?',\n"highlights":'+JSON.stringify(s.highlights):'')+'}';
+/** `hash` with its `gb` key set to `s` as base64url JSON, as `#` and the keys. The other keys stay as they are. The state holds track IDs and the loci and colors of highlights, never a URL or a file name. */
 export function writeHash(s:BrowserState,hash:string):string{
   const rest=hash.replace(/^#/,'').split('&').filter(p=>p&&p.split('=')[0]!==KEY);
   return '#'+[...rest,`${KEY}=${b64(JSON.stringify(s))}`].join('&');
@@ -64,3 +81,10 @@ export function localOf(c:TrackConfig):LocalFile{
   const {local,...config}=c,name=local!,f=formatOf(name),idx=f?indexCandidates(name,f)[0]:undefined;
   return {id:c.id??fnv8('local:'+name),name:c.name??name,files:idx?`${name} with ${idx}`:`${name}, no index needed`,config};
 }
+/** `names` for a session file: a URL stays, with its index URL when one was given; a `File` becomes `local: <name>`. */
+export function portableNames(n:NamesConfig):NamesConfig{
+  if(typeof n==='string')return n;
+  return n.file?{local:n.file.name}:n.local!==undefined?{local:n.local}:{url:n.url,...(typeof n.index==='string'?{index:n.index}:{})};
+}
+/** The row of a session's local names file, which waits for `Choose file`. Its ID is `names`. */
+export const localNames=(name:string):LocalFile=>({id:'names',name,files:`${name} with ${name}.idx`,names:true});

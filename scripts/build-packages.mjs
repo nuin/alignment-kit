@@ -21,10 +21,10 @@ export const packages={
     component:null,css:'synteny',prep:true
   },
   'genome-browser':{
-    entries:{index:'src/genome-browser.ts',react:'src/genome-browser-react.tsx',svelte:'src/genome-browser-svelte.ts',vue:'src/genome-browser-vue.ts',element:'src/genome-browser-element.ts',formats:'src/formats.ts','browser-worker':'src/browser-worker.js'},
-    dts:{index:'genome-browser',react:'genome-browser-react',svelte:'genome-browser-svelte',vue:'genome-browser-vue',element:'genome-browser-element'},
+    entries:{index:'src/genome-browser.ts',react:'src/genome-browser-react.tsx',svelte:'src/genome-browser-svelte.ts',vue:'src/genome-browser-vue.ts',element:'src/genome-browser-element.ts',formats:'src/formats.ts'},
+    dts:{index:'genome-browser',react:'genome-browser-react',svelte:'genome-browser-svelte',vue:'genome-browser-vue',element:'genome-browser-element',jbrowse:'genome-browser-jbrowse'},
     worker:'src/browser-worker.js',define:'__MSA_BROWSER_WORKER__',global:{src:'src/genome-browser-global.ts',out:'genome-browser.global.js',name:'MsaBrowser'},
-    component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind'
+    solo:{jbrowse:'src/genome-browser-jbrowse.ts','browser-worker':'src/browser-worker.js'},component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind',cli:true
   }
 };
 const topCommas=head=>{const out=[];let d=0,at=0;for(let i=0;i<head.length;i++){const c=head[i];if(c==='('||c==='[')d++;else if(c===')'||c===']')d--;else if(c===','&&d===0){out.push(head.slice(at,i));at=i+1;}}out.push(head.slice(at));return out;};
@@ -63,11 +63,14 @@ export async function buildPackage(name) {
   await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});
   // No source maps: a map would name ../../src paths that are not in the tarball.
   await build({...base,entryPoints:p.entries,outdir:out,splitting:true,format:'esm',external});
+  // A solo entry builds alone with its own copy of the shared modules, so its chunks do not change the other entries.
+  for(const [entry,src] of Object.entries(p.solo??{}))await build({...base,entryPoints:{[entry]:src},outdir:out,splitting:false,format:'esm',external});
   const worker=await build({...base,entryPoints:[p.worker],format:'iife',minify:true,write:false});
   await build({...base,entryPoints:[p.global.src],outfile:`${out}/${p.global.out}`,format:'iife',globalName:p.global.name,minify:true,define:{[p.define]:JSON.stringify(worker.outputFiles[0].text)}});
   if(p.prep){
     await build({entryPoints:['src/synteny/prep.ts'],outfile:`${out}/synteny-prep.js`,bundle:true,format:'esm',platform:'node',target:'node22',logLevel:'info'});
   }
+  if(p.cli)await build({entryPoints:['src/browser-cli/main.ts'],outfile:`${out}/cli.js`,bundle:true,minify:true,format:'esm',platform:'node',target:'node22',logLevel:'info'});
   if(p.component){
     const {name:c,action}=p.component;await mkdir(`${out}/svelte`,{recursive:true});
     await writeFile(`${out}/svelte/${c}.svelte`,(await readFile(`src/svelte/${c}.svelte`,'utf8')).replace(`'../${action}.js'`,"'../svelte.js'"));

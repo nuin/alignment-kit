@@ -1,0 +1,562 @@
+# From files to a shared browser
+
+This guide takes you from a folder of GFF3, VCF and BAM files to a page that anyone can open. It follows one path: prepare the files, host them, check the host, write the config, then use search, highlights, translation and read options. Every command and config block below runs in the test suite against the fixture files, and every output block is real output.
+
+The same names are used throughout: `genes.gff3` and `variants.vcf` are the input files, `https://data.example.org/hg38/` is the host folder, and `sample-b.bam` is a BAM file on that host. The option tables are in [Genome browser](genome-browser.md) and the command options in [Genome browser command line](genome-browser-cli.md).
+
+## What you need
+
+- Node 22 or later, for the `genome-browser` command. The command has no dependencies. It is not needed on the page.
+- Your files: GFF3, GTF, BED, bedGraph or VCF text files, or BAM files with an index. BigWig, BigBed, 2bit and FASTA files with a `.fai` need no preparation.
+- A static host that sends byte ranges and 3 CORS headers. Any web server, object store or CDN does. The next sections give the settings.
+- A page with a container that has a height, and a bundler or a script tag that loads `@nuin/genome-browser`.
+
+Nothing leaves your machine except fetches of URLs that you give. `prep` makes no network request. `check` fetches only the URLs you name and the index URLs derived from them. There is no telemetry.
+
+## Install
+
+```sh
+npm install @nuin/genome-browser
+npx genome-browser --help
+```
+
+The package installs one command, `genome-browser`, with 3 subcommands: `prep`, `check` and `import`. The examples below call it as `genome-browser`. Run it with `npx genome-browser` when the package is not installed globally.
+
+Run the command with no argument or with `--help` to print the usage:
+
+```sh
+genome-browser --help
+```
+
+```text
+Usage: genome-browser <command> [options]
+
+Commands:
+  prep    sort, compress and index GFF3, GTF, BED, bedGraph and VCF files
+  check   test that a URL serves byte ranges, CORS headers and its index
+  import  convert a JBrowse 2 config to a browser config
+
+Examples:
+  genome-browser prep -o out genes.gff3 variants.vcf
+  genome-browser check https://data.example.org/genes.gff3.gz
+  genome-browser import config.json -o browser.json
+
+Run genome-browser <command> --help to list its options.
+
+Options:
+  -h, --help   print this text
+      --debug  print stack traces
+```
+
+An error prints 3 parts: what failed, why, and the fix with a command or config line to copy. A stack trace appears only with `--debug`. The exit code is 0 on success and 1 on any error.
+
+## Prepare files with prep
+
+A browser reads a file by byte range, so a text file must be sorted, compressed in BGZF blocks and indexed. `prep` does all 3 steps in one command and also writes a gene-name index and a `browser.json` config.
+
+```sh
+genome-browser prep -o out genes.gff3 variants.vcf
+```
+
+```text
+wrote genes.gff3.gz (94 records, 1,082 bytes) and genes.gff3.gz.tbi
+wrote variants.vcf.gz (90 records, 1,354 bytes) and variants.vcf.gz.tbi
+wrote names.tsv.bgz (34 names, 402 bytes) and names.tsv.bgz.idx
+Upload the files in out/ to one folder on your host.
+genome-browser check --config out/browser.json --base https://<your-host>/<folder>/
+{
+  "names": "names.tsv.bgz",
+  "tracks": [
+    "genes.gff3.gz",
+    "variants.vcf.gz"
+  ]
+}
+```
+
+The run wrote 7 files into `out/`: a `.gz` file and an index for each input, `names.tsv.bgz` with its `.idx`, and `browser.json`. The last 2 lines of the report are the next steps: upload the folder, then run `check` against the host.
+
+### Inputs
+
+- Local paths only. Plain text, gzip and BGZF all work. Gzip files made of several members, such as `cat a.gz b.gz`, give every line.
+- The format comes from `--format`, else from the file suffix, else from the first line: `##gff-version` is GFF3 and `##fileformat=VCF` is VCF. Any other file stops `prep` with a message that asks for a suffix or `--format`.
+- BAM, FASTA, 2bit, BigWig and BigBed files need no `prep`. If you pass one, a message gives the `samtools` command or the config line to use.
+- 2 inputs that would write the same output name stop the run before anything is written.
+
+### Options
+
+| Option | Meaning |
+|---|---|
+| `--out <folder>`, `-o` | Output folder. Required. It is created when it is missing |
+| `--force` | Replace output files that exist. Without it an existing output stops the run before anything is written |
+| `--csi` | Write CSI indexes in place of TBI. A record that ends past 536,870,911 gets CSI by itself |
+| `--bgz` | Name the outputs `.bgz` in place of `.gz`. Use it for a host that adds `Content-Encoding` to `.gz` files, such as the Vite dev server |
+| `--format <format>` | `gff3`, `gtf`, `bed`, `bedgraph` or `vcf`. Sets the format of every input |
+| `--no-names` | Skip the gene-name index |
+| `--name-attrs <list>` | The GFF3 attributes that name a feature, split at commas. Replaces the default list |
+| `--max-bytes <bytes>` | Stop above this many bytes of text per file. Default 2,147,483,648 |
+| `--help`, `-h` | Print the options and examples |
+
+An existing output stops a second run. The message names the file and gives the command to replace it:
+
+```sh
+# exits 1
+genome-browser prep -o out genes.gff3
+```
+
+```text
+genome-browser: out/genes.gff3.gz: the file exists
+  Remove it or allow prep to replace it:
+  genome-browser prep --force -o out <file>
+```
+
+### What `prep` does to each file
+
+- It sorts by contig, start and input order. A GFF3 parent stays before its children when starts are equal.
+- It keeps header lines first. It drops GFF3 `###` lines, a GFF3 `##FASTA` section and BED `track` lines, and warns with the line count.
+- It writes BGZF blocks of at most 65,280 bytes and a TBI index. A file gets CSI when a record ends past 536,870,911 or with `--csi`.
+- A record with a coordinate that is not a whole number stops the run with the file name and line number, for example `genes.gff3 line 1,204`.
+- It writes each output to a temporary file and renames all of them at the end, `browser.json` last. A failed run leaves no partial output.
+
+## Host the files
+
+Upload the whole `out/` folder to one folder of a static host. The host must do 4 things:
+
+1. Answer a request with a `Range` header with status 206 and a `Content-Range` header.
+2. Send `Access-Control-Allow-Origin` with `*` or the origin of your page.
+3. Send `Access-Control-Allow-Headers: Range` and `Access-Control-Expose-Headers: Content-Range, Content-Length`.
+4. Send no `Content-Encoding` header for `.gz`, `.bgz` and `.bam` files. A host that decodes them changes the byte offsets that the index points to.
+
+A host that ignores `Range` and answers 200 still works for files under 64 MiB, because the browser reads the whole file once. Larger files fail. The headers are the part that most often goes wrong, so each server below shows them.
+
+### Load `browser.json` in a page
+
+A relative URL in `browser.json` resolves against the URL of the page that calls `createBrowser`, as a string track does. The name index file resolves against the `names` URL. A page in the upload folder needs no change. A page in another folder or on another host would request the wrong URLs. Such a page fetches `browser.json` and resolves each URL against the data folder with `new URL(u, base)`:
+
+```js
+const base = 'https://data.example.org/hg38/';
+const abs = (u) => new URL(u, base).href;
+const place = (t) => (typeof t === 'string' ? abs(t) : { ...t, ...(t.url && { url: abs(t.url) }), ...(t.index && { index: abs(t.index) }) });
+const cfg = await (await fetch(abs('browser.json'))).json();
+await createBrowser(el, { ...cfg, ...(cfg.names && { names: abs(cfg.names) }), tracks: cfg.tracks.map(place) });
+```
+
+The fetch of `browser.json` needs the same CORS headers as the data files. `check --base` resolves against the folder, so it passes URLs that a page elsewhere still loads wrong until it resolves them as above.
+
+### nginx
+
+```nginx
+location /hg38/ {
+  add_header Access-Control-Allow-Origin "*" always;
+  add_header Access-Control-Allow-Headers "Range" always;
+  add_header Access-Control-Expose-Headers "Content-Range, Content-Length" always;
+  gzip off;
+  if ($request_method = OPTIONS) { return 204; }
+}
+```
+
+nginx sends byte ranges for static files. The `if` line answers the preflight request of old browsers, which `check` reports as `preflight` otherwise. See the [nginx headers module](https://nginx.org/en/docs/http/ngx_http_headers_module.html).
+
+### Caddy
+
+```caddy
+data.example.org {
+  root * /srv/data
+  header Access-Control-Allow-Origin "*"
+  header Access-Control-Allow-Headers "Range"
+  header Access-Control-Expose-Headers "Content-Range, Content-Length"
+  file_server
+}
+```
+
+Caddy sends byte ranges for `file_server` and compresses nothing unless you add `encode`. See the [Caddy header directive](https://caddyserver.com/docs/caddyfile/directives/header).
+
+### Apache
+
+```apache
+<Directory "/var/www/data/hg38">
+  Header always set Access-Control-Allow-Origin "*"
+  Header always set Access-Control-Allow-Headers "Range"
+  Header always set Access-Control-Expose-Headers "Content-Range, Content-Length"
+  SetEnv no-gzip 1
+</Directory>
+```
+
+The block needs `mod_headers` and `mod_env`. `SetEnv no-gzip 1` stops `mod_deflate` from encoding a response. See the [Apache mod_headers page](https://httpd.apache.org/docs/2.4/mod/mod_headers.html).
+
+### S3 bucket
+
+```json s3
+[
+  {
+    "AllowedOrigins": ["*"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": ["Range"],
+    "ExposeHeaders": ["Content-Range", "Content-Length"],
+    "MaxAgeSeconds": 3000
+  }
+]
+```
+
+Paste the rule into the CORS settings of the bucket. S3 sends byte ranges and no `Content-Encoding` unless you set one on the object. See the [S3 CORS guide](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ManageCorsUsing.html).
+
+A presigned URL signs the method, so a HEAD request answers 403. The browser and `check` use GET with a 100-byte or 64 KiB range.
+
+## Check the host with check
+
+`check` asks the host what a browser would ask, and tells you what to change. Run it on the config that `prep` wrote and on the folder you uploaded:
+
+```sh
+genome-browser check --config out/browser.json --base https://data.example.org/hg38/
+```
+
+```text
+origin https://example.com
+
+https://data.example.org/hg38/names.tsv.bgz
+  ok   ranges    206, bytes 0-401/402
+  ok   origin    *
+  ok   expose    Content-Range
+  ok   encoding  none
+  ok   format    BGZF
+  ok   preflight allowed
+  ok   index     names.tsv.bgz.idx
+
+https://data.example.org/hg38/genes.gff3.gz
+  ok   ranges    206, bytes 0-1081/1082
+  ok   origin    *
+  ok   expose    Content-Range
+  ok   encoding  none
+  ok   format    BGZF
+  ok   preflight allowed
+  ok   index     genes.gff3.gz.tbi
+
+https://data.example.org/hg38/variants.vcf.gz
+  ok   ranges    206, bytes 0-1353/1354
+  ok   origin    *
+  ok   expose    Content-Range
+  ok   encoding  none
+  ok   format    BGZF
+  ok   preflight allowed
+  ok   index     variants.vcf.gz.tbi
+```
+
+Each file gets up to 7 lines: `ranges`, `origin`, `expose`, `encoding`, `format`, `preflight` and `index`. A line is `ok`, `warn` or `fail`, and each `warn` or `fail` carries its fix. The exit code is 1 when any check fails.
+
+A staging folder that lacks the expose header shows a failure with its fix:
+
+```sh
+# exits 1
+genome-browser check https://data.example.org/staging/genes.gff3.gz
+```
+
+```text
+origin https://example.com
+
+https://data.example.org/staging/genes.gff3.gz
+  ok   ranges    206, bytes 0-1081/1082
+  ok   origin    *
+  fail expose    Access-Control-Expose-Headers does not list Content-Range
+        Send these headers from the file host:
+        Access-Control-Allow-Origin: *
+        Access-Control-Allow-Headers: Range
+        Access-Control-Expose-Headers: Content-Range, Content-Length
+  ok   encoding  none
+  ok   format    BGZF
+  ok   preflight allowed
+  warn index     no index found; the browser reads the whole file; tried genes.gff3.gz.tbi: Access-Control-Expose-Headers does not list Content-Range; genes.gff3.gz.csi: answers with status 404
+        Send these headers from the file host:
+        Access-Control-Allow-Origin: *
+        Access-Control-Allow-Headers: Range
+        Access-Control-Expose-Headers: Content-Range, Content-Length
+```
+
+The `expose` line fails, and the 3 header lines under it are the fix. The `index` line warns for the same reason: `check` asks for `genes.gff3.gz.tbi` with the same rules, and the host hides `Content-Range` from it too. Copy the headers into the host settings and run the command again. The tables in Troubleshooting give the fix for each line.
+
+A local path gets the `format` and `index` checks only. Run it on the output of `prep` before you upload:
+
+```sh
+genome-browser check out/genes.gff3.gz
+```
+
+```text
+origin https://example.com
+
+/home/ana/out/genes.gff3.gz
+  ok   format    BGZF
+  ok   index     genes.gff3.gz.tbi
+```
+
+Options of `check`:
+
+| Option | Meaning |
+|---|---|
+| `--origin <url>` | The origin of the page that loads the files. Default `https://example.com`. A host that allows only listed origins fails with the wrong one |
+| `--header <header>`, `-H` | A request header such as `Authorization: Bearer ...`, repeatable. It goes only to the origins (scheme, host and port) of the URLs named on the command line, `--base` and `--config`. Values are never printed |
+| `--config <file or url>` | Check every URL of a browser config: sequence, names, tracks and their indexes |
+| `--base <url>` | The folder that relative URLs of `--config` resolve against |
+| `--json` | Print the results as JSON: `url` and a `checks` list of `name`, `status`, `detail` and `fix` |
+
+## Write the config
+
+The config is one object. `createBrowser(element, config)` takes it and resolves when the contig list has loaded. The smallest config is one track URL.
+
+```json config
+{
+  tracks: ['https://data.example.org/hg38/sample-b.bam']
+}
+```
+
+A BAM file carries its contig names and lengths, so no assembly is needed. For feature or variant files, add an assembly:
+
+```json config
+{
+  assembly: { name: 'hg38', sequence: 'https://data.example.org/hg38/ref.2bit' },
+  tracks: ['https://data.example.org/hg38/genes.gff3.gz']
+}
+```
+
+The browser infers each track type from the file suffix and looks for the index next to the file. These options change a track:
+
+```json config
+{
+  assembly: {
+    name: 'hg38',
+    sequence: 'https://data.example.org/hg38/ref.2bit',
+    aliases: 'https://data.example.org/hg38/aliases.txt'
+  },
+  tracks: [
+    { url: 'https://data.example.org/hg38/genes.gff3.gz', id: 'genes', name: 'Genes', mode: 'collapsed', height: 120 },
+    { url: 'https://data.example.org/hg38/signal.bw', type: 'signal', name: 'Signal', color: '#2a7', style: 'line' },
+    { url: 'https://data.example.org/hg38/sample-b.bam', id: 'b', name: 'Sample B', visible: false }
+  ],
+  locus: 'chr1:1-5000'
+}
+```
+
+- `id`: a stable name for links. Without it the ID is a hash of the URL.
+- `name`, `color`, `height` (24 to 1,000 px) and `visible`.
+- `mode`: `'expanded'`, `'collapsed'` or `'density'` for feature and variant tracks.
+- `aliases`: a tab-separated file or an object that maps a canonical contig name to others. It fixes a `contig` error when a file calls chr1 `1`.
+- `locus`: the start view. It takes `chr1:1,000-2,000`, `chr1:12345`, `chr1` or, with `names`, a gene name.
+
+The page also sets `theme` (`'auto'`, `'light'` or `'dark'`), `size` (`'compact'` or `'large'`) and `hash`. The full tables are in [Genome browser](genome-browser.md).
+
+A config value with the wrong type is reported once through `on('error')`, with the key path and the accepted values. The rest of the config still loads. For example `frames: 4` gives `tracks[0].frames: 4 is not 0, 3 or 6` and a fix with the config line to copy.
+
+## Gene-name search
+
+`names` points at the name index that `prep` wrote. With it, the locus box finds a gene on any contig, including tracks that are hidden.
+
+```json config
+{
+  assembly: { name: 'hg38', sequence: 'https://data.example.org/hg38/ref.2bit' },
+  names: 'https://data.example.org/hg38/names.tsv.bgz',
+  tracks: ['https://data.example.org/hg38/genes.gff3.gz']
+}
+```
+
+The index URL is the data URL with `.idx` added to its path, so `names.tsv.bgz?sig=a` reads `names.tsv.bgz.idx?sig=a`. To use another place, write `names: { url, index }`.
+
+Type 2 or more characters in the locus box. After 150 ms the list shows up to 10 matches, each with the name, the type, the locus and the track. Down and Up move the active row, Enter picks it and Esc closes the list. A name on 2 contigs gives 2 rows.
+
+In code, `browser.search('GENE1', 10)` resolves with a list of hits. `browser.goTo('GENE1_3')` moves the view and resolves with the new locus, or with `undefined` when no name matches.
+
+`prep` indexes these names from GFF3: `Name`, `ID`, `Alias`, `gene`, `gene_name`, `gene_id`, `transcript_id`, `transcript_name` and `locus_tag`. Use `--name-attrs Name,ID` to index fewer. GTF files give one entry per gene and per transcript. BED files give column 4. VCF and bedGraph files give none.
+
+## Highlights
+
+A highlight marks a region on the ruler and under the data.
+
+```json config
+{
+  assembly: { name: 'hg38', sequence: 'https://data.example.org/hg38/ref.2bit' },
+  tracks: ['https://data.example.org/hg38/genes.gff3.gz'],
+  highlights: ['chr1:500-3,414', { locus: 'chr1:5,375-7,540', color: '#c33' }]
+}
+```
+
+- A `highlights` entry is a locus string or `{ locus, color }`. At most 100 are kept.
+- A highlight with no color draws in the theme color. A custom color draws at 30% opacity so the data stays readable.
+- Add one in the page with Shift+drag of 3 px or more on the ruler. Press `h` to highlight the selected item, or the visible window when nothing is selected.
+- Click a band for a popover with `Zoom to` and `Remove`. The `Highlights` button lists every highlight with `Clear all`.
+- `browser.setHighlights(list)` replaces the whole list and `browser.getHighlights()` returns it. The state and the shared link hold the loci and colors.
+
+A locus that names no contig of the assembly is reported at start-up, for example `highlights[1]: "chr9:1-100" names no contig of this assembly`.
+
+## Translation
+
+A sequence track shows the amino acids of 3 or 6 reading frames when `frames` is set.
+
+```json config
+{
+  assembly: { name: 'hg38', sequence: { url: 'https://data.example.org/hg38/ref.2bit', frames: 3 } },
+  tracks: [{ url: 'https://data.example.org/hg38/genes.gff3.gz' }],
+  locus: 'chr1:500-700'
+}
+```
+
+- `frames: 3` draws the 3 forward frames. `frames: 6` adds the 3 reverse frames. `frames: 0` draws bases only.
+- The menu of the sequence track has a `Translation` group with Off, 3 frames and 6 frames.
+- The code is the standard code, NCBI table 1. A codon with a base other than A, C, G or T shows `X`. Only `ATG` is marked as a start.
+- From 4 px per base, each codon shows its amino acid. From 0.5 to 4 px per base only start and stop codons draw.
+- The track shows codons as the sequence gives them. It makes no gene call.
+
+## Read display options
+
+An alignment track draws coverage on top and reads below. Each option has a menu row in the track menu and a config key.
+
+```json config
+{
+  tracks: [
+    {
+      url: 'https://data.example.org/hg38/sample-b.bam',
+      name: 'Sample B',
+      colorBy: 'tag',
+      colorTag: 'HP',
+      pairs: true,
+      quality: false,
+      junctions: 'on',
+      filterTag: 'RG:sample1'
+    }
+  ]
+}
+```
+
+The menu of an alignment track holds these rows, in this order:
+
+- Lower, Height in px and Taller: the track height.
+- Display, Color by, Color tag and Group by.
+- Color tag: a field that shows while Color by is Tag.
+- Group by has 3 options: None, Allele at a position and Tag. Group tag is a field that shows while Group by is Tag.
+- Sort at center, View as pairs, Shade by base quality and Show junctions.
+- Filters: Hide secondary reads, Hide supplementary reads, Show soft clips and Minimum MAPQ.
+- Tag: the tag filter.
+
+- `colorBy`: `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'` or `'tag'`. `colorTag` names the tag, such as `HP`. Without `colorBy` reads draw quiet.
+- `pairs: true`: View as pairs draws the 2 mates of a pair on one row, joined by a line. A read with no mate in the window draws alone with a 6 px stub.
+- `quality: false`: Shade by base quality turns off. Mismatch marks fade with base quality by default.
+- `junctions: 'on'`: Show junctions draws an arc for each `N` operation. Without the key the band shows when the window holds a junction.
+- `filterTag: 'RG:sample1'`: only reads whose tag `RG` equals `sample1` pass, coverage included. A list is `TAG:value1,value2`.
+
+Allele grouping works by click and by key. Click a shared change, on its coverage bar, band or mark, and the reads at that position split into groups: one per base, one per inserted length and one per deleted length, with the reference group and the reads that do not cover the position after them. Press `g` on a focused alignment track to group at the shared change nearest the center line. Press `g` again, click the same change, choose `Clear`, or press Esc until the live region reads `Grouping cleared`, to end it. The live region reads out the counts, for example `Grouped at chr1:3,001: T 12 reads, reference 19 reads`.
+
+A change is shared when 3 or more reads and 10% or more of the reads at the column carry it. The threshold only picks a color. To group by a tag, choose Group by Tag in the menu, or set `groupBy: 'tag'` and `groupTag: 'HP'`. A tag grouping keeps the 64 values with the most reads and merges the rest into `other values`.
+
+Config values that conflict are reported with a fix. `group` beside `groupBy: 'tag'` gives one message, and `insertMin` above `insertMax` gives another.
+
+## Share a view
+
+There are 3 ways to share, and they differ in what they contain.
+
+- `hash: true` writes the view to the page address under the `gb` key: the locus, the highlights and, for each track, its ID, visibility, height and display options. Without `hash` the address is never read or written.
+- `browser.getState()` returns the same data as an object, and `browser.setState(state)` restores it. Pass it as `state` in the config to start from it.
+- `browser.exportSession()` returns a config with the URLs, `names` and the state. Treat the file like the URLs it lists, because a signed URL carries its signature.
+
+What a link never contains: URLs, file names and name-index text. A link from a page with signed URLs leaks nothing. The values of `filterTag`, `colorTag` and `groupTag` come from file content, such as a read group, so they are in the link. The Share panel lists them as `Read filters and tag values`.
+
+```json config
+{
+  assembly: { name: 'hg38', sequence: 'https://data.example.org/hg38/ref.2bit' },
+  tracks: [{ url: 'https://data.example.org/hg38/genes.gff3.gz', id: 'genes' }],
+  hash: true
+}
+```
+
+A reader of the link needs a page that maps the track IDs to the same files. Give explicit `id` values so that a rename does not break old links. A state without the `highlights` key keeps the highlights of the config at start-up, so links from release 1 still work. After start-up, `setState` replaces the whole view state.
+
+## Move from JBrowse 2 with import
+
+`import` reads a JBrowse 2 `config.json` and writes a browser config. It reads the file you give it and fetches nothing else.
+
+```sh
+genome-browser import config.json -o browser.json
+```
+
+```text
+wrote browser.json (13 tracks, 0 skipped parts)
+```
+
+The JSON has 2-space indent and one key order, so a diff of 2 imports is readable. Options of `import`:
+
+| Option | Meaning |
+|---|---|
+| `--assembly <name>` | A name or alias. Default: the first assembly. Each other assembly is skipped |
+| `--base <url>` | The folder URL that relative paths resolve against. End it with `/`: without it the last part is dropped and a note says so. Default: the config URL |
+| `--out <file>`, `-o` | Write the JSON to this file. Default: print it |
+
+What maps:
+
+- Assembly sequence adapters (`IndexedFastaAdapter`, `BgzipFastaAdapter`, `TwoBitAdapter`) become `assembly.sequence`, with `index` and `gzi`. `refNameAliases` becomes `assembly.aliases`.
+- `BamAdapter` becomes an alignment track, `VcfTabixAdapter` and `VcfAdapter` a variant track.
+- `Gff3`, `Gtf`, `Bed` and `BigBed` adapters become feature tracks. `BigWig` and `BedGraph` adapters become signal tracks.
+- A `defaultSession` with a `LinearGenomeView` gives `locus` and hides the tracks that the view does not list.
+
+Each skipped part prints one line, `skipped <what>: <reason>`, with the next step. A config with many unsupported parts shows the lines:
+
+```sh
+genome-browser import skips.json -o skipped.json
+```
+
+```text
+skipped plugins: the browser has no plugins; load the plugin in JBrowse 2 when you need it
+skipped connections: track hubs are not read; add the files of the hub as tracks by URL
+skipped internetAccounts: logins are not supported; use public URLs or set fetchInit in the browser config
+skipped configuration: JBrowse theme and settings do not map; set theme and size in the browser config
+skipped aggregateTextSearchAdapters: names are searched through an index file; run genome-browser prep -o out genes.gff3
+skipped cytobands: the ideogram comes in release 2b; keep the cytoband view in JBrowse 2 until then
+skipped geneticCodes: translation uses the standard code, NCBI table 1; open the contig in JBrowse 2 and pick the genetic code in its track menu
+skipped track cram (CramAdapter): CRAM needs the reference sequence to decode and comes in release 3; convert it to BAM with samtools view -b -T ref.fa -o reads.bam reads.cram
+skipped track local (LocalPathLocation): a local path, a drive letter or a non-http scheme cannot load in a page; upload the file and use its URL
+skipped track blob (BlobLocation): a browser blob lasts one session; upload the file and use its URL
+skipped track acct (internetAccountId): the file needs a JBrowse internet account and the browser sends no login; use a public URL or set fetchInit in the browser config
+skipped track hic (HicTrack): Hi-C tracks have no counterpart in the browser; keep this track in JBrowse 2
+skipped track gwas (GWASTrack): GWAS tracks have no counterpart in the browser; keep this track in JBrowse 2
+skipped track ld (LDTrack): linkage disequilibrium tracks have no counterpart in the browser; keep this track in JBrowse 2
+skipped track maf (MafTrack): MAF alignment tracks have no counterpart in the browser; keep this track in JBrowse 2
+skipped track multi (MultiQuantitativeTrack): multi-signal tracks have no counterpart in the browser; keep this track in JBrowse 2
+skipped track syn (SyntenyTrack): synteny tracks have no counterpart in the browser; open the PAF file in @nuin/synteny-canvas
+skipped track gc (GCContentTrack): GC content tracks have no counterpart in the browser; keep this track in JBrowse 2
+skipped track unk (MadeUpAdapter): the browser has no reader for this adapter; convert the data to BAM, VCF, GFF3, GTF, BED, bedGraph, BigWig or BigBed
+skipped category of track cat: the browser has no track folders; name the tracks in browser.json so that related ones sort together
+skipped displays of track cat: display settings do not map; set color, height and mode on each track of the browser config
+skipped displayDefaults of track cat: display settings do not map; set color, height and mode on each track of the browser config
+skipped textSearching of track cat: names are searched through an index file; run genome-browser prep -o out genes.gff3
+wrote skipped.json (2 tracks, 23 skipped parts)
+```
+
+Skipped parts include CRAM tracks, local paths, blob and login locations, other track types such as Hi-C and GWAS, unknown adapters, plugins and connections. The reasons come from the same table that `@nuin/genome-browser/jbrowse` exports as `SKIP`.
+
+Imported relative URLs resolve against their `baseUri`, else `--base`, else they stay relative and a note says so. Run `check` on the result before you load it.
+
+## Troubleshooting
+
+Each row gives what you see, the cause and the fix. Commands are for a POSIX shell.
+
+### Page errors
+
+An error reaches `on('error')` and shows in the track with its fix. `code` is one of these.
+
+| Code | What you see | Cause | Fix |
+|---|---|---|---|
+| `cors` | Request blocked | The host sent no CORS headers, or the network failed. A page cannot tell them apart | Send `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers: Range` and `Access-Control-Expose-Headers: Content-Range, Content-Length`. Run `genome-browser check <url>` to see which one is missing |
+| `no-range` | Byte ranges are off | The host answered 200 to a Range request for a file | Turn on byte ranges. `curl -s -o /dev/null -w '%{http_code}\n' -r 0-99 '<url>'` must print 206 |
+| `redirect` | Redirect not followed | The URL answered with a redirect, and fetches use `redirect: 'manual'` | Use the final URL. `curl -s -o /dev/null -L -r 0-99 -w '%{url_effective}\n' '<url>'` prints it |
+| `no-index` | No index found | No index sits next to the file under any name the browser tries | Create one: `samtools index '<file>'`, or `tabix -p vcf`, `tabix -p gff` or `tabix -p bed` for text files. `prep` writes one |
+| `too-large` | File too large to load whole | A plain or gzip text file with no index is over 64 MiB | Run `genome-browser prep -o out '<file>'` to sort, compress and index it |
+| `contig` | No contig named `<name>` | The file names its contigs differently from the assembly | Add the file's name to `assembly.aliases`, for example `aliases: { chr1: ['1'] }` |
+| `format` | Cannot read `<file>` or a config key path | A line has the wrong number of columns, the file is cut short, or a config value has the wrong type | Run the `sed -n '<n>p' '<file>'` command from the message to see the line. For a config value, copy the config line from the message |
+| `http` | Request failed | The host answered 404 or 500 for a data file | Check that the URL is public and that its signature has not expired. `curl -s -o /dev/null -w '%{http_code}\n' -r 0-99 '<url>'` must print 206 |
+
+### Results of check
+
+`check` prints one line for each of these, with `ok`, `warn` or `fail`.
+
+| Check | What you see | Cause | Fix |
+|---|---|---|---|
+| `ranges` | 200 in place of 206, a redirect, a 4xx or 5xx, or a network error | The host ignores `Range`, redirects, or does not serve the URL | Turn on byte ranges and use the final URL. A 200 with a file of 64 MiB or less is only a warning |
+| `origin` | `Access-Control-Allow-Origin` missing or another origin | The host sends no CORS header, or lists other origins | Send `Access-Control-Allow-Origin: *`, or the origin that `--origin` names |
+| `expose` | `Access-Control-Expose-Headers` missing | The page cannot read `Content-Range` | Send `Access-Control-Expose-Headers: Content-Range, Content-Length` |
+| `encoding` | A `Content-Encoding` header | The host compresses a file that is already compressed, so offsets point into decoded bytes | Turn off compression for `.gz`, `.bgz` and `.bam`: `gzip off;` in nginx, `SetEnv no-gzip 1` in Apache |
+| `format` | The first bytes do not match the suffix | A `.gz` file is plain gzip and not BGZF, or the file is cut short | Run `genome-browser prep` on the file again, or `bgzip` it |
+| `preflight` | OPTIONS answered with an error | The host refuses a request that asks to send `Range` | Answer OPTIONS with `Access-Control-Allow-Headers: Range`. It matters for old browsers, and for `-H` headers |
+| `index` | No index found at any candidate URL | The index was not uploaded, or has another name | Upload `<file>.tbi`, `<file>.csi`, `<file>.bai` or `<file>.fai` next to the file |

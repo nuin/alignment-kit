@@ -6,7 +6,8 @@ import type {SignalBins} from '../src/formats/bbi';
 import type {Feature} from '../src/formats/gff';
 import {budget} from '../src/formats/limits';
 import type {VcfRecord} from '../src/formats/vcf';
-import {coverage,downsample,keepReads,layoutReads,rowFit} from '../src/browser/data/alignment';
+import {coverage,downsample,keepReads,layoutReads} from '../src/browser/data/alignment';
+import {rowFit} from '../src/browser/draw/rowfit';
 import {chooseMode,density,layoutFeatures} from '../src/browser/data/features';
 import {summarize} from '../src/browser/data/signal';
 import type {ReadFilter,SequenceData,TrackData} from '../src/browser/data/types';
@@ -26,7 +27,7 @@ const mk=(rs:R[]):ReadBatch=>{
     sq.push(...te.encode(r.seq??'A'.repeat(q)));nm.push(...te.encode(r.name??'r'+i));
     b.cigarOff[i+1]=cg.length;b.seqOff[i+1]=sq.length;b.nameOff[i+1]=nm.length;
   });
-  return {...b,cigar:Uint32Array.from(cg),seq:Uint8Array.from(sq),names:Uint8Array.from(nm)};
+  return {...b,cigar:Uint32Array.from(cg),seq:Uint8Array.from(sq),qual:new Uint8Array(sq.length).fill(255),names:Uint8Array.from(nm)};
 };
 const all=(b:ReadBatch)=>keepReads(b,ALL);
 const name=(b:ReadBatch,i:number)=>td.decode(b.names.subarray(b.nameOff[i],b.nameOff[i+1]));
@@ -77,22 +78,19 @@ describe('coverage',()=>{
     expect(at(10)).toEqual([1,0,0,0]);expect(at(11)).toEqual([0,1,0,0]);expect(at(12)).toEqual([0,0,2,0]);
     expect(at(13)).toEqual([1,0,1,0]);expect(at(14)).toEqual([1,0,0,0]);expect(at(15)).toEqual([1,0,0,0]);
     expect(at(17)).toEqual([0,1,0,0]);expect(at(18)).toEqual([0,1,0,0]);expect(at(19)).toEqual([0,0,1,0]);expect(at(23)).toEqual([1,0,0,0]);expect(at(24)).toEqual([0,1,0,0]);expect(at(16)).toEqual([0,0,0,0]);
-    expect([...c.allele]).toEqual(new Array(18).fill(0));
+    expect([...c.shared]).toEqual(new Array(18).fill(0));
     const e=coverage(b,all(b),0,3);expect([...e.depth]).toEqual([1,1,1]);expect([...e.counts]).toEqual(new Array(12).fill(0));
     expect(coverage(b,all(b),5,5).depth.length).toBe(0);
   });
-  it('allele colors at fraction 0.2 and not at 0.19',()=>{
+  it('marks a base shared at 3 of 20 reads and not at 2 of 20 or 3 of 40',()=>{
     const pile=(alt:number,n:number,base='G')=>mk(Array.from({length:n},(_,i)=>({start:0,cigar:'3M',seq:i<alt?'A'+base+'A':'AAA'})));
-    const a=pile(20,100),b=pile(19,100),c=pile(1,5);
-    expect([...coverage(a,all(a),0,3,'AAA').allele]).toEqual([0,3,0]);
-    expect([...coverage(b,all(b),0,3,'AAA').allele]).toEqual([0,0,0]);
-    expect([...coverage(c,all(c),0,3,'aaa').allele]).toEqual([0,3,0]);
-    expect([...coverage(a,all(a),0,3).allele]).toEqual([0,0,0]);
-    expect([...coverage(a,all(a),0,3,'ANA').allele]).toEqual([0,0,0]);
-    expect([...coverage(a,all(a),0,3,'A').allele]).toEqual([0,0,0]);
-    // The stored base is the most frequent non-reference one; '=' counts as the reference base.
-    const m=mk([...Array.from({length:6},()=>({start:0,cigar:'1M',seq:'='})),{start:0,cigar:'1M',seq:'C'},{start:0,cigar:'1M',seq:'T'},{start:0,cigar:'1M',seq:'T'},{start:0,cigar:'1M',seq:'N'}]),k=coverage(m,all(m),0,1,'G');
-    expect([...k.counts]).toEqual([0,1,6,2]);expect(k.depth[0]).toBe(10);expect(k.allele[0]).toBe(4);
+    const sh=(alt:number,n:number,ref?:string)=>{const b=pile(alt,n);return [...coverage(b,all(b),0,3,ref).shared];};
+    expect(sh(3,20,'AAA')).toEqual([0,4,0]);expect(sh(2,20,'AAA')).toEqual([0,0,0]);expect(sh(3,40,'AAA')).toEqual([0,0,0]);
+    expect(sh(3,20,'aaa')).toEqual([0,4,0]);
+    expect(sh(3,20)).toEqual([0,0,0]);expect(sh(3,20,'ANA')).toEqual([0,0,0]);expect(sh(3,20,'A')).toEqual([0,0,0]);
+    // Each shared base other than the reference sets its bit; '=' counts as the reference base.
+    const m=mk([...Array.from({length:6},()=>({start:0,cigar:'1M',seq:'='})),...['C','C','C','T','T','T','A','N'].map(seq=>({start:0,cigar:'1M',seq}))]),k=coverage(m,all(m),0,1,'G');
+    expect([...k.counts]).toEqual([1,3,6,3]);expect(k.depth[0]).toBe(14);expect(k.shared[0]).toBe(2|8);
   });
 });
 
@@ -157,10 +155,14 @@ describe('read layout',()=>{
     expect([...layoutReads(b,all(b),undefined,0,{by:'mapq',at:5}).row]).toEqual([3,1,0,2,0]);
     expect([...layoutReads(b,all(b),undefined,0,{by:'mapq',at:500}).row]).toEqual([0,1,2,3,0]);
   });
-  it('rowFit shrinks rows from 10 to 4 to 1 px, then hides',()=>{
-    expect(rowFit(10,200)).toEqual({px:10,hidden:0});expect(rowFit(40,200)).toEqual({px:4,hidden:0});
-    expect(rowFit(150,200)).toEqual({px:1,hidden:0});expect(rowFit(300,200)).toEqual({px:1,hidden:100});
-    expect(rowFit(20,200)).toEqual({px:10,hidden:0});expect(rowFit(21,200)).toEqual({px:4,hidden:0});expect(rowFit(51,200)).toEqual({px:1,hidden:0});expect(rowFit(0,0)).toEqual({px:10,hidden:0});
+  it('rowFit under Auto: 10 px on a 12 px pitch, then the pitch that fills, then 1 px rows',()=>{
+    const f=(r:number,a:number,m?:'auto'|10|4|1)=>{const {px,pitch,hidden}=rowFit(r,a,m);return [px,pitch,hidden];};
+    expect(f(11,142)).toEqual([10,12,0]);expect(f(12,142)).toEqual([10,11,0]);expect(f(33,142)).toEqual([3,4,0]);expect(f(15,142)).toEqual([8,9,0]);
+    expect(f(47,142)).toEqual([2,3,0]);expect(f(71,142)).toEqual([2,2,0]);expect(f(72,142)).toEqual([1,1,0]);expect(f(200,142)).toEqual([1,1,58]);expect(f(0,0)).toEqual([10,12,0]);expect(f(5,0)).toEqual([1,1,5]);
+  });
+  it('rowFit with a fixed height keeps the pitch 12, 5 or 1 and hides the rows past the track',()=>{
+    const f=(r:number,a:number,m:10|4|1)=>{const {px,pitch,hidden}=rowFit(r,a,m);return [px,pitch,hidden];};
+    expect(f(33,142,10)).toEqual([10,12,22]);expect(f(33,142,4)).toEqual([4,5,5]);expect(f(33,142,1)).toEqual([1,1,0]);expect(f(10,200,10)).toEqual([10,12,0]);expect(f(40,200,4)).toEqual([4,5,0]);expect(f(300,200,1)).toEqual([1,1,100]);
   });
   it('mismatches, insertions, deletions and soft clips land at reference positions',()=>{
     //            clip  M 100..109  ins  M 110..119  del 120..122  M 123..132

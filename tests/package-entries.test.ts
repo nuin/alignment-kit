@@ -52,7 +52,7 @@ it('builds and exports the synteny worker and global bundle',()=>{
 const split={
   'genome-canvas':{exports:['.','./react','./svelte','./svelte/GenomeViewer.svelte','./vue','./element','./genome-worker.js','./genome-canvas.global.js','./style.css'],worker:'genome-worker.js',global:'genome-canvas.global.js',globalName:'MsaGenome',view:'ak-genome'},
   'synteny-canvas':{exports:['.','./react','./svelte','./vue','./element','./msa','./synteny-worker.js','./synteny-canvas.global.js','./style.css'],worker:'synteny-worker.js',global:'synteny-canvas.global.js',globalName:'MsaSynteny',view:'ak-synteny'},
-  'genome-browser':{exports:['.','./react','./svelte','./svelte/GenomeBrowser.svelte','./vue','./element','./formats','./browser-worker.js','./genome-browser.global.js','./style.css'],worker:'browser-worker.js',global:'genome-browser.global.js',globalName:'MsaBrowser',view:'ak-browser'}
+  'genome-browser':{exports:['.','./react','./svelte','./svelte/GenomeBrowser.svelte','./vue','./element','./formats','./jbrowse','./browser-worker.js','./genome-browser.global.js','./style.css'],worker:'browser-worker.js',global:'genome-browser.global.js',globalName:'MsaBrowser',view:'ak-browser'}
 };
 const exported=(manifest:any)=>Object.entries(manifest.exports as Record<string,any>).flatMap(([name,target])=>(typeof target==='string'?[target]:Object.values(target as Record<string,string>)).map(file=>[name,file]));
 beforeAll(()=>{if(Object.keys(split).some(name=>!existsSync(`packages/${name}/dist/style.css`)))execFileSync('node',['scripts/build-packages.mjs'],{stdio:'ignore'});},120000);
@@ -104,6 +104,12 @@ describe.each(Object.entries(split))('packages/%s',(name,spec)=>{
     expect(css).toBe(readFileSync('src/fonts.css','utf8')+'\n'+viewCss(readFileSync('src/style.css','utf8'),spec.view.slice(3))+'\n');
   });
 });
+it('gives genome-browser a bin that runs dist/cli.js, packed with bin and dist',()=>{
+  const m=JSON.parse(readFileSync('packages/genome-browser/package.json','utf8')),sh=readFileSync('packages/genome-browser/bin/genome-browser.mjs','utf8');
+  expect(m.bin).toEqual({'genome-browser':'bin/genome-browser.mjs'});expect(m.files).toEqual(['dist','bin','README.md','LICENSE']);expect(m.dependencies).toBeUndefined();
+  expect(sh.startsWith('#!/usr/bin/env node\n')).toBe(true);expect(sh).toContain('../dist/cli.js');expect(existsSync('packages/genome-browser/dist/cli.js')).toBe(true);
+  const deno=JSON.parse(readFileSync('deno.json','utf8'));expect(deno.publish.exclude).toContain('src/browser-cli');expect(JSON.parse(readFileSync('knip.json','utf8')).entry).toContain('src/browser-cli/main.ts');
+});
 it('gives synteny-canvas a prep bin and an optional msa-canvas peer, and genome-canvas neither',()=>{
   const syn=JSON.parse(readFileSync('packages/synteny-canvas/package.json','utf8')),gen=JSON.parse(readFileSync('packages/genome-canvas/package.json','utf8'));
   expect(syn.bin).toEqual({'synteny-canvas':'bin/synteny-canvas.mjs'});expect(existsSync('packages/synteny-canvas/bin/synteny-canvas.mjs')).toBe(true);expect(existsSync('packages/synteny-canvas/dist/synteny-prep.js')).toBe(true);
@@ -143,8 +149,8 @@ it('the browser package has no dependencies and no tailwind import',()=>{
   expect(pkg.devDependencies.tailwindcss).toBe('4.3.5');expect(pkg.devDependencies['@tailwindcss/cli']).toBe('4.3.5');
   for(const f of readdirSync('packages/genome-browser/dist',{recursive:true}).map(String).filter(f=>/\.(?:js|css|ts|svelte)$/.test(f)))expect(readFileSync(`packages/genome-browser/dist/${f}`,'utf8'),f).not.toContain('tailwindcss');
 });
-it('budgets the browser stylesheet at 14,848 bytes gzip and its global bundle at 200 KB',()=>{
-  const b=JSON.parse(readFileSync('packages/genome-browser/size-budget.json','utf8'));expect(b['style.css']).toBe(14848);expect(b['genome-browser.global.js']).toBe(204800);
+it('budgets the browser stylesheet at 14,336 bytes gzip and its global bundle at 200 KB',()=>{
+  const b=JSON.parse(readFileSync('packages/genome-browser/size-budget.json','utf8'));expect(b['style.css']).toBe(14336);expect(b['genome-browser.global.js']).toBe(204800);
 });
 it('keeps the browser wrapper sources out of the JSR build and in Knip',()=>{
   for(const f of ['src/genome-browser-integration.ts','src/genome-browser-react.tsx','src/genome-browser-svelte.ts','src/genome-browser-vue.ts','src/genome-browser-element.ts','src/genome-browser-global.ts'])expect(deno.publish.exclude,f).toContain(f);

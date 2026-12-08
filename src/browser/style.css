@@ -62,11 +62,14 @@
   --ak-control-line:#8091a3;--ak-on-accent:#fff;--ak-warn-bg:#fff6e5;--ak-scrim:#17273752;
   /* Added by the browser: data. */
   --ak-base-a:#098474;--ak-base-c:#1e35c5;--ak-base-g:#b05a00;--ak-base-t:#9d001a;--ak-base-n:#445060;
-  --ak-strand-fwd:#d0ddf5;--ak-strand-rev:#e3d1ba;--ak-strand-fwd-edge:#6583b4;--ak-strand-rev-edge:#b0764f;
+  --ak-strand-fwd:#d0ddf5;--ak-strand-rev:#e3d1ba;--ak-strand-fwd-edge:#6583b4;--ak-strand-rev-edge:#b0764f;--ak-read-fwd:#e6ebf2;--ak-read-rev:#efe9e3;
+  --ak-pair-short:#2051d6;--ak-pair-long:#b86e8d;--ak-pair-rl:#2c6600;--ak-pair-ll:#225970;--ak-pair-rr:#a77af5;--ak-pair-other:#cc820a;
+  --ak-tag-1:#bfe6ff;--ak-tag-2:#ffd3bb;--ak-tag-3:#c1efc9;--ak-tag-4:#fdd1f8;--ak-tag-5:#f0e2ad;--ak-tag-6:#aaf0f4;--ak-tag-7:#ffcfce;--ak-tag-8:#dcdcff;
   --ak-coverage:#7f8ea0;--ak-allele:#6d1ebb;--ak-mismatch:#101a24;--ak-insertion:#6d1ebb;--ak-deletion:#243447;--ak-softclip:#8794a5;
   --ak-signal-pos:#167f8c;--ak-signal-neg:#b05e18;
   --ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;
   --ak-gene:#a63d59;--ak-cds:#a63d59;--ak-utr:#c27489;--ak-selection:#2463a6;--ak-highlight:#ffe9a8;
+  --ak-codon-start:#b9e0f2;--ak-codon-stop:#f5cf8f;
   /* Type, shape and size. */
   --ak-control:28px;--ak-gutter:152px;--ak-detail:296px;
 
@@ -83,11 +86,14 @@
     /* tokens:end */
     --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
     --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
-    --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;
+    --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
+    --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
+    --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
     --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
     --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
     --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
     --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
+    --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -99,11 +105,14 @@
       /* tokens:end */
       --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
       --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
-      --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;
+      --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
+      --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
+      --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
       --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
       --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
       --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
       --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
+      --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
       color-scheme: dark;
     }
   }
@@ -199,7 +208,7 @@
   .ak-sheet { position: absolute; z-index: 30; display: flex; flex-direction: column; min-height: 0; max-height: calc(var(--ak-vh, 100%) - 16px); overflow: auto; }
   .ak-sheet > .ak-grab { display: none; }
   .ak-modal { top: calc(var(--ak-vt, 0px) + 40px); left: 0; right: 0; margin-inline: auto; max-height: calc(var(--ak-vh, 100%) - 56px); }
-  .ak-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ak-sr, [data-sr] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @container (max-width: 559.98px) {
     .ak-sheet { inset: auto 0 var(--ak-vb, 0px) 0; margin: 0; width: auto; max-width: none; max-height: calc(var(--ak-vh, 100%) - 40px); border-width: 1px 0 0; border-radius: var(--ak-radius-lg) var(--ak-radius-lg) calc(var(--ak-radius-lg) - 1px) calc(var(--ak-radius-lg) - 1px); box-shadow: var(--ak-shadow); }
     .ak-sheet > .ak-grab { display: block; flex: none; width: 32px; height: 4px; margin: 6px auto 0; border-radius: 2px; background: var(--ak-line-strong); }
@@ -209,6 +218,9 @@
     min-height: var(--ak-control);
     &:hover, &[data-hover] { background: var(--ak-hover); }
     &[data-tone=danger] { color: var(--ak-danger); }
+    &[role=option] { cursor: pointer; }
+    &[aria-selected=true] { background: var(--ak-hover); }
+    &[aria-disabled=true] { background: none; color: var(--ak-muted); cursor: default; }
   }
   .ak-cmd {
     @apply gb:flex gb:items-center gb:gap-2 gb:rounded-sm gb:min-w-0 gb:text-xs;

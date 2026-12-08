@@ -1,0 +1,8 @@
+track name=r2a useScore=1
+browser position chr1:1-2000
+chr2	3000	3400	b2	100	-
+chr1	9000	9500	b1	500	+
+chr1	100	400	.	0	+
+chrX	10	60	bx	900	-
+chr1	9000	9200	b1b	800	+
+chr1	39000	39800	b9	50	-

@@ -1,0 +1,116 @@
+{
+  "assemblies": [
+    {
+      "name": "hg19",
+      "sequence": {
+        "type": "ReferenceSequenceTrack",
+        "trackId": "hg19-ref",
+        "adapter": {
+          "type": "BgzipFastaAdapter",
+          "fastaLocation": {
+            "uri": "https://example.org/data/ref.fa.gz",
+            "locationType": "UriLocation"
+          },
+          "faiLocation": {
+            "uri": "https://example.org/data/ref.fa.gz.fai",
+            "locationType": "UriLocation"
+          },
+          "gziLocation": {
+            "uri": "https://example.org/data/ref.fa.gz.gzi",
+            "locationType": "UriLocation"
+          }
+        }
+      },
+      "aliases": [
+        "GRCh37",
+        "b37"
+      ]
+    },
+    {
+      "name": "hg38",
+      "sequence": {
+        "type": "ReferenceSequenceTrack",
+        "trackId": "hg38-ref",
+        "adapter": {
+          "type": "BgzipFastaAdapter",
+          "fastaLocation": {
+            "uri": "https://example.org/data/ref.fa.gz",
+            "locationType": "UriLocation"
+          },
+          "faiLocation": {
+            "uri": "https://example.org/data/ref.fa.gz.fai",
+            "locationType": "UriLocation"
+          },
+          "gziLocation": {
+            "uri": "https://example.org/data/ref.fa.gz.gzi",
+            "locationType": "UriLocation"
+          }
+        }
+      },
+      "aliases": [
+        "GRCh38"
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "type": "FeatureTrack",
+      "trackId": "old",
+      "name": "Genes hg19",
+      "assemblyNames": [
+        "hg19"
+      ],
+      "adapter": {
+        "type": "Gff3TabixAdapter",
+        "gffGzLocation": {
+          "uri": "https://example.org/data/hg19.genes.gff3.gz",
+          "locationType": "UriLocation"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/hg19.genes.gff3.gz.tbi",
+            "locationType": "UriLocation"
+          },
+          "indexType": "TBI"
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "new",
+      "name": "Genes hg38",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "Gff3TabixAdapter",
+        "gffGzLocation": {
+          "uri": "https://example.org/data/hg38.genes.gff3.gz",
+          "locationType": "UriLocation"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/hg38.genes.gff3.gz.tbi",
+            "locationType": "UriLocation"
+          },
+          "indexType": "TBI"
+        }
+      }
+    },
+    {
+      "type": "QuantitativeTrack",
+      "trackId": "both",
+      "name": "Signal",
+      "assemblyNames": [
+        "GRCh38"
+      ],
+      "adapter": {
+        "type": "BigWigAdapter",
+        "bigWigLocation": {
+          "uri": "https://example.org/data/signal.bw",
+          "locationType": "UriLocation"
+        }
+      }
+    }
+  ]
+}

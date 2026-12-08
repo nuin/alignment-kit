@@ -1,14 +1,51 @@
 #!/usr/bin/env bash
-# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench] <outdir>
+# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a|reads] <outdir>
 # Needs node, samtools, bcftools, bgzip, tabix and the UCSC tools faToTwoBit, twoBitToFa, bedGraphToBigWig, bigWigToBedGraph, bedToBigBed, bigBedToBed.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" LC_ALL=C
-for t in node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed; do command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 1; }; done
-mode=${1:?usage: browser-fixtures.sh [test|demo|bench] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench] <outdir>}
+mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads] <outdir>}
+need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"; [ "$mode" = reads ] && need="node samtools"
+for t in $need; do command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 1; }; done
 root=$(cd "$(dirname "$0")/.." && pwd); flag=; [ "$mode" = test ] || flag=--$mode
 mkdir -p "$out"; out=$(cd "$out" && pwd)
+if [ "$mode" = reads ]; then
+  # reads fixture: the generator reads the test reference; BAM without @PG, sorted, BAI; depth tables for the 3 planted sites
+  node "$root/scripts/browser-fixtures.mjs" "$out" --reads "$root/tests/fixtures/browser/ref.fa"
+  cd "$out"
+  samtools view --no-PG -b -o reads.unsorted.bam reads.sam; samtools sort --no-PG -o reads.bam reads.unsorted.bam; rm reads.unsorted.bam
+  samtools index reads.bam
+  shasum -a 256 reads.sam > expected/sam.sha256
+  samtools depth -a -g SECONDARY -r chr1:2951-3050 reads.bam > expected/depth-snv.txt
+  samtools depth -a -g SECONDARY -r chr1:5951-6050 reads.bam > expected/depth-ins.txt
+  samtools depth -a -g SECONDARY -r chr1:8951-9064 reads.bam > expected/depth-del.txt
+  rm reads.sam
+  exit 0
+fi
 node "$root/scripts/browser-fixtures.mjs" "$out" $flag
 cd "$out"
+if [ "$mode" = r2a ]; then
+  # release 2a: sorted text in prep order and htslib query output. Contig rank: VCF ##contig order, else first appearance.
+  mkdir -p expected; w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+  for f in unsorted.gff3 unsorted.gtf unsorted.bed unsorted.bedgraph unsorted.vcf long.vcf long.bed noheader.txt; do
+    case $f in *.gff3|*.gtf|noheader.txt) k=5;; *) k=3;; esac
+    : > "$w/h"; : > "$w/d"
+    tr -d '\r' < "$f" | sed '1s/^\xEF\xBB\xBF//' | awk -F'\t' -v OFS='\t' -v h="$w/h" -v d="$w/d" '
+      /^##FASTA/{exit} /^###/||/^track /||/^browser /{next}
+      /^##contig=<ID=/{id=$0; sub(/^##contig=<ID=/,"",id); sub(/[,>].*/,"",id); if(!(id in r))r[id]=n++}
+      /^#/{print > h; next}
+      {if(!($1 in r))r[$1]=n++; print r[$1],$0 > d}'
+    { cat "$w/h"; sort -s -t"$(printf '\t')" -k1,1n -k"$k","$k"n "$w/d" | cut -f2-; } > "expected/sorted-$f.txt"
+    case $f in *.gff3|*.gtf|noheader.txt) p=gff;; *.vcf) p=vcf;; *) p=bed;; esac
+    case $f in noheader.txt) continue;; esac
+    cp "expected/sorted-$f.txt" "$w/$f"; bgzip -f "$w/$f"
+    case $f in long.*) tabix -f -C -p $p "$w/$f.gz"; regs="chrL:599999990-600100010";; *) tabix -f -p $p "$w/$f.gz"; regs="chr1:1-40000 chr1:5001-6000 chr2:1-12000 chrX:1-5000";; esac
+    for r in $regs; do
+      tabix -l "$w/$f.gz" | grep -qx "${r%%:*}" || continue
+      tabix "$w/$f.gz" "$r" > "expected/tabix-$f-${r/:/_}.txt"
+    done
+  done
+  exit 0
+fi
 # BAM: no @PG lines, so the headers carry no local paths
 for b in reads amp; do
   samtools view --no-PG -b -o "$b.unsorted.bam" "$b.sam"
@@ -54,10 +91,16 @@ if [ "$mode" = test ]; then
   samtools view --no-PG -b -o big.bam big.sam; samtools index -c big.bam; rm big.sam
   for r in 1-600000000 536870900-536870912 536870913-536870920 589999990-590000100 268435456-268435456; do samtools view big.bam "big:$r" > "expected/big.big_$r.txt"; done
 fi
-# demo: keep what the demo page opens. Vite serves .gz with Content-Encoding, which breaks BGZF, so the bgzip files are renamed .bgz
+# demo: keep what the demo page opens. Vite serves .gz with Content-Encoding, which breaks BGZF, so the bgzip files are renamed .bgz.
+# prep --bgz writes genes and variants with their indexes and the gene-name index; Sample B is the reads generator run on the demo reference
 if [ "$mode" = demo ]; then
-  for f in genes.gff3 variants.vcf; do mv "$f.gz" "$f.bgz"; mv "$f.gz.tbi" "$f.bgz.tbi"; done
-  for f in *; do case "$f" in ref.2bit|genes.gff3.bgz|genes.gff3.bgz.tbi|variants.vcf.bgz|variants.vcf.bgz.tbi|reads.bam|reads.bam.bai|signal.bw) ;; *) rm -f "$f";; esac; done
+  (cd "$root" && npm run build:packages > /dev/null)
+  d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
+  node "$root/packages/genome-browser/bin/genome-browser.mjs" prep --bgz --force -o "$d/prep" genes.gff3 variants.vcf > /dev/null
+  node "$root/scripts/browser-fixtures.mjs" "$d/reads" --reads "$out/ref.fa"
+  samtools view --no-PG -b -o "$d/b.unsorted.bam" "$d/reads/reads.sam"; samtools sort --no-PG -o "$d/sample-b.bam" "$d/b.unsorted.bam"; samtools index "$d/sample-b.bam"
+  mv "$d"/prep/{genes.gff3.bgz,genes.gff3.bgz.tbi,variants.vcf.bgz,variants.vcf.bgz.tbi,names.tsv.bgz,names.tsv.bgz.idx} .; mv "$d/sample-b.bam" "$d/sample-b.bam.bai" .
+  for f in *; do case "$f" in ref.2bit|genes.gff3.bgz|genes.gff3.bgz.tbi|variants.vcf.bgz|variants.vcf.bgz.tbi|names.tsv.bgz|names.tsv.bgz.idx|reads.bam|reads.bam.bai|sample-b.bam|sample-b.bam.bai|signal.bw) ;; *) rm -f "$f";; esac; done
 fi
 # the SAM inputs are large and fully described by their hashes
 rm -f reads.sam amp.sam

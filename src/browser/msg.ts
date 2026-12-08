@@ -1,0 +1,20 @@
+import {BrowserTrackError,shq,type ErrorCode} from '../formats/errors';
+/** A message: what happened, why, and the fix with the instruction on line 1 and the command, config line or header line after it. */
+export interface Msg{what:string;cause:string;fix:string}
+export const line=(m:Msg):string=>`${m.what}: ${m.cause}`;
+export const err=(code:ErrorCode,m:Msg,trackId?:string):BrowserTrackError=>new BrowserTrackError(code,line(m),m.fix,trackId);
+/** A config value as a message shows it: text in quotes cut at 60 characters, a File by its name, an object as JSON cut at 60 characters. */
+const show=(v:unknown):string=>{
+  if(typeof v==='string')return JSON.stringify(v.length>60?v.slice(0,60)+'...':v);if(typeof v!=='object'||v===null)return String(v);
+  const n=(v as {name?:unknown}).name;if(typeof Blob!=='undefined'&&v instanceof Blob)return typeof n==='string'?`file ${n}`:'a Blob';
+  let t:string;try{t=JSON.stringify(v)??String(v);}catch{t=String(v);}return t.length>60?t.slice(0,60)+'...':t;
+};
+// Each message is its own export, so a bundle keeps only the ones it imports; `MSG` in msgs.ts lists them for the audit.
+export const badIdx=(n:number,cause:string,file?:string):Msg=>({what:`${file??'name index'} line ${n}`,cause,fix:'Create the index again with prep, then upload both names files:\ngenome-browser prep -o out <file>'});
+export const idxHtml=(file:string,url:string):Msg=>({what:`Name index ${file}`,cause:`the host answered with an HTML page, so ${file} is probably missing`,fix:`Upload ${file} next to ${file.replace(/\.idx$/i,'')}, then check what the host sends:\ncurl -s -r 0-99 ${shq(url)}`});
+export const namesUnavailable=(file:string,cause:string):Msg=>({what:`Name search unavailable for ${file}`,cause,fix:'Create both names files again with prep, then upload them together:\ngenome-browser prep -o out <file>'});
+export const namesAlone=(file:string):Msg=>({what:file,cause:'a name index is not a track',fix:`Set it as names in the config, or drop it together with its other file (names.tsv.bgz and names.tsv.bgz.idx):\nnames: '${file.replace(/\.idx$/i,'')}'`});
+export const badKey=(path:string,value:unknown,accepted:string,example:string):Msg=>({what:path,cause:`${show(value)} is not ${accepted}`,fix:`Set ${path.replace(/[.[].*$/,'')} like this:\n${example}`});
+export const badLocus=(path:string,value:unknown):Msg=>({what:path,cause:`${show(value)} is not a locus`,fix:"Write each locus as contig:start-end, like this:\nhighlights: ['chr1:1,000-2,000']"});
+export const unknownLocus=(path:string,value:unknown):Msg=>({what:path,cause:`${show(value)} names no contig of this assembly`,fix:"Start the locus with a contig of the assembly, like this:\nhighlights: ['chr1:1,000-2,000']"});
+export const manyHighlights=(n:number):Msg=>({what:'highlights',cause:`the list has ${n} entries and at most 100 are kept`,fix:"Remove entries until the list holds at most 100:\nhighlights: ['chr1:1,000-2,000', ...]"});

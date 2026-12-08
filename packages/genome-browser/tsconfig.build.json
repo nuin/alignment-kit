@@ -16,6 +16,7 @@
   "../../src/genome-browser-svelte.ts",
   "../../src/genome-browser-vue.ts",
   "../../src/genome-browser-element.ts",
-  "../../src/formats.ts"
+  "../../src/formats.ts",
+  "../../src/genome-browser-jbrowse.ts"
  ]
 }

@@ -71,5 +71,14 @@
       "src"
     ],
     "url": "https://github.com/GMOD/bgzf-filehandle"
+  },
+  {
+    "name": "pileup.js",
+    "root": "../audit-corpora/pileup.js",
+    "sourceDirs": [
+      "src/main",
+      "style"
+    ],
+    "url": "https://github.com/hammerlab/pileup.js"
   }
 ]

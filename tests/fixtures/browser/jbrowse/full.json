@@ -1,0 +1,274 @@
+{
+  "assemblies": [
+    {
+      "name": "hg38",
+      "sequence": {
+        "type": "ReferenceSequenceTrack",
+        "trackId": "hg38-ref",
+        "adapter": {
+          "type": "BgzipFastaAdapter",
+          "fastaLocation": {
+            "uri": "https://example.org/data/ref.fa.gz",
+            "locationType": "UriLocation"
+          },
+          "faiLocation": {
+            "uri": "https://example.org/data/ref.fa.gz.fai",
+            "locationType": "UriLocation"
+          },
+          "gziLocation": {
+            "uri": "https://example.org/data/ref.fa.gz.gzi",
+            "locationType": "UriLocation"
+          }
+        }
+      },
+      "refNameAliases": {
+        "adapter": {
+          "type": "RefNameAliasAdapter",
+          "location": {
+            "uri": "https://example.org/data/aliases.txt",
+            "locationType": "UriLocation"
+          }
+        }
+      }
+    }
+  ],
+  "tracks": [
+    {
+      "type": "AlignmentsTrack",
+      "trackId": "bam",
+      "name": "Reads",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BamAdapter",
+        "bamLocation": {
+          "uri": "https://example.org/data/reads.bam",
+          "locationType": "UriLocation"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/reads.bam.csi",
+            "locationType": "UriLocation"
+          },
+          "indexType": "CSI"
+        }
+      }
+    },
+    {
+      "type": "VariantTrack",
+      "trackId": "vcfgz",
+      "name": "Variants tabix",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "VcfTabixAdapter",
+        "vcfGzLocation": {
+          "uri": "https://example.org/data/variants.vcf.gz",
+          "locationType": "UriLocation"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/variants.vcf.gz.tbi",
+            "locationType": "UriLocation"
+          },
+          "indexType": "TBI"
+        }
+      }
+    },
+    {
+      "type": "VariantTrack",
+      "trackId": "vcf",
+      "name": "Variants plain",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "VcfAdapter",
+        "vcfLocation": {
+          "uri": "https://example.org/data/variants.vcf",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "gff3gz",
+      "name": "Genes tabix",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "Gff3TabixAdapter",
+        "gffGzLocation": {
+          "uri": "https://example.org/data/genes.gff3.gz",
+          "locationType": "UriLocation"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/genes.gff3.gz.tbi",
+            "locationType": "UriLocation"
+          },
+          "indexType": "TBI"
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "gff3",
+      "name": "Genes plain",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "Gff3Adapter",
+        "gffLocation": {
+          "uri": "https://example.org/data/genes.gff3",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "gtfgz",
+      "name": "GTF tabix",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "GtfTabixAdapter",
+        "gtfGzLocation": {
+          "uri": "https://example.org/data/genes.gtf.gz",
+          "locationType": "UriLocation"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/genes.gtf.gz.csi",
+            "locationType": "UriLocation"
+          },
+          "indexType": "CSI"
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "gtf",
+      "name": "GTF plain",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "GtfAdapter",
+        "gtfLocation": {
+          "uri": "https://example.org/data/genes.gtf",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "bedgz",
+      "name": "BED tabix",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BedTabixAdapter",
+        "bedGzLocation": {
+          "uri": "https://example.org/data/blocks.bed.gz",
+          "locationType": "UriLocation"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/blocks.bed.gz.tbi",
+            "locationType": "UriLocation"
+          },
+          "indexType": "TBI"
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "bed",
+      "name": "BED plain",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BedAdapter",
+        "bedLocation": {
+          "uri": "https://example.org/data/blocks.bed",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "FeatureTrack",
+      "trackId": "bigbed",
+      "name": "BigBed",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BigBedAdapter",
+        "bigBedLocation": {
+          "uri": "https://example.org/data/extra.bb",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "QuantitativeTrack",
+      "trackId": "bigwig",
+      "name": "BigWig",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BigWigAdapter",
+        "bigWigLocation": {
+          "uri": "https://example.org/data/signal.bw",
+          "locationType": "UriLocation"
+        }
+      }
+    },
+    {
+      "type": "QuantitativeTrack",
+      "trackId": "bgzgz",
+      "name": "bedGraph tabix",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BedGraphTabixAdapter",
+        "bedGraphGzLocation": {
+          "uri": "https://example.org/data/signal.bedgraph.gz",
+          "locationType": "UriLocation"
+        },
+        "index": {
+          "location": {
+            "uri": "https://example.org/data/signal.bedgraph.gz.tbi",
+            "locationType": "UriLocation"
+          },
+          "indexType": "TBI"
+        }
+      }
+    },
+    {
+      "type": "QuantitativeTrack",
+      "trackId": "bgz",
+      "name": "bedGraph plain",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "BedGraphAdapter",
+        "bedGraphLocation": {
+          "uri": "https://example.org/data/signal.bedgraph",
+          "locationType": "UriLocation"
+        }
+      }
+    }
+  ]
+}

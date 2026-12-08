@@ -27,8 +27,21 @@ browser.on('locus', l => console.log(l.contig, l.start, l.end));
 | `@nuin/genome-browser/vue` | Vue component `GenomeBrowser` |
 | `@nuin/genome-browser/element` | `<msa-browser>` custom element |
 | `@nuin/genome-browser/formats` | The zero-dependency readers: `BamFile`, `BigWig`, `BigBed`, `TwoBit`, `IndexedFasta`, `TabixFile`, `VcfReader`, `GffReader` |
+| `@nuin/genome-browser/jbrowse` | `fromJBrowseConfig`, `orderConfig` and `SKIP`: a JBrowse 2 `config.json` as a browser config, with each skipped part and its reason |
 | `@nuin/genome-browser/genome-browser.global.js` | One script tag, global `MsaBrowser` |
 | `@nuin/genome-browser/style.css` | Styles and theme tokens, every rule under `.ak-browser` |
+
+## Command line
+
+The package installs the command `genome-browser`, which uses Node 22 and no dependencies:
+
+```sh
+npx genome-browser prep -o out genes.gff3 variants.vcf   # sort, bgzip, index, write names and browser.json
+npx genome-browser check --config out/browser.json --base https://data.example.org/hg38/
+npx genome-browser import config.json -o browser.json    # from JBrowse 2
+```
+
+`prep` writes a gene-name index that the `names` option turns into name search across every contig. Every option is in [the command line page](https://github.com/nuin/alignment-kit/blob/master/docs/reference/genome-browser-cli.md).
 
 React, Svelte and Vue are optional peer dependencies. The worker `browser-worker.js` is resolved next to the package's own `dist/` files by `new URL(..., import.meta.url)`; Vite bundles it with no configuration.
 

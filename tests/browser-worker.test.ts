@@ -2,7 +2,8 @@ import {it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {deflateRawSync,gzipSync} from 'node:zlib';
 import {PLAIN_CAP,REFS} from '../src/formats/limits';
-import {TrackHost,padWindow,needsFetch,transferList,featureKey,variantKey,readKey,READS_MAX,type FetchJob} from '../src/browser/host';
+import {TrackHost} from '../src/browser/host';
+import {padWindow,needsFetch,transferList,featureKey,variantKey,readKey,READS_MAX,type FetchJob} from '../src/browser/host-util';
 import {IndexedFasta} from '../src/formats/fasta';
 import {BrowserWorker,spawnBrowserWorker} from '../src/browser/worker-client';
 import {resolveTrack} from '../src/browser/config';
@@ -20,7 +21,7 @@ const sig=()=>new AbortController().signal;
 const defer=<T>()=>{let ok!:(v:T)=>void,no!:(e:unknown)=>void;const p=new Promise<T>((a,b)=>{ok=a;no=b;});return {p,ok,no};};
 const tick=()=>new Promise(r=>setTimeout(r,0));
 /** A batch of reads [start, length] with one M operation each, named r0, r1, ... and without SEQ. */
-const reads=(rs:[number,number][]):ReadBatch=>{const n=rs.length,u=(k:number)=>Uint32Array.from({length:n+1},(_,i)=>i*k),nm=rs.map((_,i)=>'r'+i);return {n,start:Int32Array.from(rs,r=>r[0]),end:Int32Array.from(rs,r=>r[0]+r[1]),flag:new Uint16Array(n),mapq:new Uint8Array(n).fill(60),cigarOff:u(1),cigar:Uint32Array.from(rs,r=>r[1]<<4),seqOff:new Uint32Array(n+1),seq:new Uint8Array(0),nameOff:Uint32Array.from({length:n+1},(_,i)=>nm.slice(0,i).join('').length),names:new TextEncoder().encode(nm.join('')),mateRef:new Int32Array(n).fill(-1),matePos:new Int32Array(n).fill(-1),tlen:new Int32Array(n),tagOff:new Uint32Array(n+1),tags:new Uint8Array(0),truncated:false};};
+const reads=(rs:[number,number][]):ReadBatch=>{const n=rs.length,u=(k:number)=>Uint32Array.from({length:n+1},(_,i)=>i*k),nm=rs.map((_,i)=>'r'+i);return {n,start:Int32Array.from(rs,r=>r[0]),end:Int32Array.from(rs,r=>r[0]+r[1]),flag:new Uint16Array(n),mapq:new Uint8Array(n).fill(60),cigarOff:u(1),cigar:Uint32Array.from(rs,r=>r[1]<<4),seqOff:new Uint32Array(n+1),seq:new Uint8Array(0),qual:new Uint8Array(0),nameOff:Uint32Array.from({length:n+1},(_,i)=>nm.slice(0,i).join('').length),names:new TextEncoder().encode(nm.join('')),mateRef:new Int32Array(n).fill(-1),matePos:new Int32Array(n).fill(-1),tlen:new Int32Array(n),tagOff:new Uint32Array(n+1),tags:new Uint8Array(0),truncated:false};};
 /** A BAM of reads [reference index, start, CIGAR as length<<4|op], without SEQ, named q0, q1, ... in the order given, and a BAI whose one chunk covers every record. */
 const mkBam=(refs:[string,number][],rs:[number,number,number[]][])=>{
   const te=new TextEncoder(),cat=(...p:Uint8Array[])=>{const o=new Uint8Array(p.reduce((n,x)=>n+x.length,0));let i=0;for(const x of p){o.set(x,i);i+=x.length;}return o;};
@@ -50,7 +51,7 @@ afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 it('a new fetch for a track aborts the previous one',async()=>{
   const signals:AbortSignal[]=[],d=[defer<TrackData>(),defer<TrackData>()];
   vi.spyOn(TrackHost.prototype,'fetch').mockImplementation((_j,s)=>{signals.push(s);return d[signals.length-1].p;});
-  const w=new BrowserWorker(undefined,false),a=w.fetch(job('t','chr1',0,10)),b=w.fetch(job('t','chr1',5,15));
+  const w=new BrowserWorker(undefined,false);await (w as any).mkHost();const a=w.fetch(job('t','chr1',0,10));await tick();const b=w.fetch(job('t','chr1',5,15));
   await expect(a).rejects.toSatisfy(isAbort);
   expect(signals.map(s=>s.aborted)).toEqual([true,false]);
   d[1].ok(seqData('B'));expect(await b).toEqual(seqData('B'));w.destroy();
@@ -58,8 +59,8 @@ it('a new fetch for a track aborts the previous one',async()=>{
 it('an older result never resolves after a newer one',async()=>{
   const d=[defer<TrackData>(),defer<TrackData>()];let n=0;
   vi.spyOn(TrackHost.prototype,'fetch').mockImplementation(()=>d[n++].p);
-  const w=new BrowserWorker(undefined,false),got:string[]=[];
-  const a=w.fetch(job('t','chr1',0,10)).then(r=>got.push((r as SequenceData).seq),()=>got.push('aborted'));
+  const w=new BrowserWorker(undefined,false),got:string[]=[];await (w as any).mkHost();
+  const a=w.fetch(job('t','chr1',0,10)).then(r=>got.push((r as SequenceData).seq),()=>got.push('aborted'));await tick();
   const b=w.fetch(job('t','chr1',5,15)).then(r=>got.push((r as SequenceData).seq));
   d[1].ok(seqData('new'));await b;d[0].ok(seqData('old'));await a;await tick();
   expect(got).toEqual(['aborted','new']);w.destroy();
@@ -79,7 +80,7 @@ it('an older job whose reads finish last delivers nothing through the real host'
 it('jobs for different tracks run concurrently',async()=>{
   const signals:AbortSignal[]=[],d=[defer<TrackData>(),defer<TrackData>()];
   vi.spyOn(TrackHost.prototype,'fetch').mockImplementation((_j,s)=>{signals.push(s);return d[signals.length-1].p;});
-  const w=new BrowserWorker(undefined,false),a=w.fetch(job('t1','chr1',0,10)),b=w.fetch(job('t2','chr1',0,10));
+  const w=new BrowserWorker(undefined,false);await (w as any).mkHost();const a=w.fetch(job('t1','chr1',0,10)),b=w.fetch(job('t2','chr1',0,10));await tick();
   expect(signals.map(s=>s.aborted)).toEqual([false,false]);
   d[1].ok(seqData('2'));d[0].ok(seqData('1'));
   expect([(await a as SequenceData).seq,(await b as SequenceData).seq]).toEqual(['1','2']);w.destroy();
@@ -117,7 +118,7 @@ it('results list their typed array buffers for transfer',async()=>{
   const h=new TrackHost(),t=local('reads.bam','reads.bam.bai');await h.open(t,{});
   const d=await h.fetch(job(t.id,'chr1',5000,6000),sig()) as AlignmentData,list=transferList(d);
   expect(d.batch.n).toBe(133);
-  for(const a of [d.batch.start,d.batch.seq,d.batch.cigar,d.batch.tags,d.cov.depth,d.cov.counts,d.cov.allele,d.layout.idx,d.layout.row,d.layout.mm.read,d.layout.ins.pos,d.layout.del.len,d.layout.clip.read])expect(list).toContain(a.buffer);
+  for(const a of [d.batch.start,d.batch.seq,d.batch.cigar,d.batch.tags,d.cov.depth,d.cov.counts,d.cov.ins,d.cov.del,d.cov.shared,d.cov.insAt,d.cov.insLen,d.layout.idx,d.layout.row,d.layout.mm.read,d.layout.ins.pos,d.layout.del.len,d.layout.clip.read])expect(list).toContain(a.buffer);
   expect(new Set(list).size).toBe(list.length);
   const c=structuredClone(d,{transfer:list});
   expect(c.batch.n).toBe(133);expect(c.cov.depth.length).toBe(1000);expect(d.batch.start.byteLength).toBe(0);
@@ -179,7 +180,7 @@ it('keeps a feature on its row while panning and clears rows on a new contig',as
 });
 it('lays out reads against the assembly reference track, through its alias rows',async()=>{
   const h=new TrackHost(),bam=local('reads.bam','reads.bam.bai'),mm=async(c='chr1',s=5000,e=6000)=>((await h.fetch(job(bam.id,c,s,e),sig())) as AlignmentData).layout.mm.read.length;await h.open(bam,{});
-  const no=await h.fetch(job(bam.id,'chr1',5000,6000),sig()) as AlignmentData;expect(no.layout.mm.read).toHaveLength(0);expect(no.cov.allele.some(x=>x>0)).toBe(false);
+  const no=await h.fetch(job(bam.id,'chr1',5000,6000),sig()) as AlignmentData;expect(no.layout.mm.read).toHaveLength(0);expect(no.cov.shared.some(x=>x&15)).toBe(false);expect(no.noRef).toBe(true);
   // An open FASTA gives no reference until the assembly names it.
   const fa=local('ref.fa','ref.fa.fai');await h.open(fa,{});expect(await mm()).toBe(0);
   h.assembly({ref:fa.id});
@@ -651,4 +652,22 @@ it('the worker script posts once per 1 MiB while the total is unknown',async()=>
   vi.spyOn(TH.prototype,'fetch').mockImplementation(async(_j,_s,p)=>{for(let i=1;i<=3072;i++)p!(i*1024,0);return seqData('x');});
   await import('../src/browser-worker.js');await me.onmessage({data:{id:1,kind:'fetch',job:job('t','chr1',0,10),progress:true}});
   expect(out.filter(m=>m.kind==='progress').map(m=>m.read)).toEqual([1024,1049600,2098176]);
+});
+it('the main-thread host loads by dynamic import, so the entries that run a worker do not carry it',()=>{
+  const src=(f:string)=>readFileSync(`src/browser/${f}`,'utf8'),value=/^import\s+(?!type\b)[^;]*from\s*'\.\/host'/m;
+  for(const f of ['worker-client.ts','browser.ts','items.ts','track-view.ts','names.ts','nav.ts'])expect(value.test(src(f)),f).toBe(false);
+  expect(src('worker-client.ts')).toContain("import('./host')");
+});
+it('the main-thread host applies the assembly set before it loads, and a destroy during the load leaves none',async()=>{
+  const w=new BrowserWorker(undefined,false);w.assembly({ref:'r',aliases:[['chr1','1']]});
+  const t=local('bed3.bed');await w.open(t);const h=(w as any).host;expect(h.refId).toBe('r');expect(h.alias.get('1')).toEqual(['chr1','1']);w.destroy();
+  const v=new BrowserWorker(undefined,false),p=v.open(t);v.destroy();await expect(p).rejects.toSatisfy(isAbort);await new Promise(r=>setTimeout(r,20));expect((v as any).host).toBeUndefined();
+});
+
+it('retries the main-thread host after one failed chunk load',async()=>{
+  vi.resetModules();let n=0;vi.doMock('../src/browser/host',()=>{if(!n++)throw new Error('chunk failed');return vi.importActual('../src/browser/host');});
+  try{
+    const {BrowserWorker:BW}=await import('../src/browser/worker-client'),w=new BW(undefined,false),t=local('variants.vcf.gz','variants.vcf.gz.tbi');
+    await expect(w.open(t)).rejects.toThrow(/mocking a module|chunk failed/);expect((await w.open(t)).contigs).toEqual(['1','2']);w.destroy();
+  }finally{vi.doUnmock('../src/browser/host');vi.resetModules();}
 });

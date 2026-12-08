@@ -86,6 +86,9 @@ describe('track menu',()=>{
       const c=by(t);expect(c.getAttribute('role')).toBe('checkbox');expect(c.getAttribute('aria-checked')).toBe('false');expect(c.querySelector('.ak-check')!.hasAttribute('aria-checked')).toBe(false);
       c.click();expect(c.getAttribute('aria-checked')).toBe('true');expect(st()[k]).toBe(true);c.click();expect(k in st()).toBe(false);c.click();
     }
+    const vp=by('View as pairs');expect(vp.getAttribute('aria-checked')).toBe('false');vp.click();expect(st().pairs).toBe(true);vp.click();expect('pairs' in st()).toBe(false);
+    by('Insert size and orientation').click();expect(st().colorBy).toBe('pairs');by('Strand').click();
+    const sq=by('Shade by base quality');expect(sq.getAttribute('aria-checked')).toBe('true');sq.click();expect(st().quality).toBe(false);sq.click();expect('quality' in st()).toBe(false);
     const mq=m.querySelector<HTMLInputElement>('input[aria-label="Minimum MAPQ"]')!;mq.value='20';mq.dispatchEvent(new Event('change',{bubbles:true}));expect(st().minMapq).toBe(20);
     mq.value='-4';mq.dispatchEvent(new Event('change',{bubbles:true}));expect('minMapq' in st()).toBe(false);
     expect(m.textContent).toContain('Unmapped, QC-fail and duplicate reads are never drawn.');
@@ -98,10 +101,11 @@ describe('track menu',()=>{
   it('the alignment menu holds the rows of the UI spec in order',async()=>{
     const {open,sub}=await mk({tracks:[bam],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(sub('Sample A')));const m=await open('Sample A');
     const rows=[...m.querySelectorAll('[role=radiogroup],[role=checkbox],input,button:not([role])')].map(x=>x.getAttribute('aria-label')??txt(x));
-    expect(rows).toEqual(['Lower','Height in px','Taller','Display','Color by','Sort at center','Hide secondary reads','Hide supplementary reads','Show soft clips','Minimum MAPQ','Move up','Move down','Remove track']);
+    expect(rows).toEqual(['Lower','Height in px','Taller','Display','Color by','Group by','Sort at center','View as pairs','Shade by base quality','Show junctions','Read height','Hide secondary reads','Hide supplementary reads','Show soft clips','Minimum MAPQ','Tag','Move up','Move down','Remove track']);
     const labels=(g:string)=>[...m.querySelectorAll(`[role=radiogroup][aria-label="${g}"] [role=radio]`)].map(x=>x.textContent);
-    expect(labels('Display')).toEqual(['Coverage and reads','Coverage only']);expect(labels('Color by')).toEqual(['Strand','MAPQ']);expect(labels('Sort at center')).toEqual(['None','Base','Strand','MAPQ']);
+    expect(labels('Display')).toEqual(['Coverage and reads','Coverage only']);expect(labels('Color by')).toEqual(['None','Strand','First-of-pair strand','MAPQ','Insert size and orientation','Tag']);expect(labels('Group by')).toEqual(['None','Allele at a position','Tag']);expect(labels('Sort at center')).toEqual(['None','Base','Strand','MAPQ']);
     expect(m.querySelector('[role=radiogroup][aria-label=Display] [aria-checked=true]')!.textContent).toBe('Coverage and reads');expect(m.querySelector('[role=radiogroup][aria-label="Sort at center"] [aria-checked=true]')!.textContent).toBe('None');
+    for(const g of ['Color by','Group by'])expect(m.querySelector(`[role=radiogroup][aria-label="${g}"] [aria-checked=true]`)!.textContent).toBe('None');
   });
   it('the feature, signal, variant and sequence menus hold their rows',async()=>{
     const {open,sub,b}=await mk({tracks:[genes,bw,vcf]});for(const n of ['Genes','ATAC','Variants'])await until(()=>!/^Loading/.test(sub(n)));
@@ -122,7 +126,7 @@ describe('track menu',()=>{
     m=await open('Variants');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(0);expect([...m.querySelectorAll('button')].map(x=>x.getAttribute('aria-label')??txt(x))).toEqual(['Lower','Taller','Move up','Move down','Remove track']);
     // axe label-content-name-mismatch: a button with a visible key hint has no aria-label that leaves the hint out; the hint is hidden from the name
     for(const x of m.querySelectorAll<HTMLElement>('button[aria-keyshortcuts]')){expect(x.hasAttribute('aria-label')).toBe(false);expect([...x.querySelectorAll('kbd')].every(k=>k.getAttribute('aria-hidden')==='true')).toBe(true);};
-    m=await open('Sequence');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(0);expect(m.textContent).toContain('ref.2bit');
+    m=await open('Sequence');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(1);expect(m.textContent).toContain('ref.2bit');
   });
   it('segmented controls are radiogroups',async()=>{
     const {open,sub}=await mk({tracks:[bam],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(sub('Sample A')));const m=await open('Sample A');
@@ -149,7 +153,7 @@ describe('track menu',()=>{
     expect(document.activeElement).toBe(m.querySelector('button'));expect(document.activeElement!.getAttribute('aria-label')).toBe('Lower');
     const ctrls=[...m.querySelectorAll<HTMLElement>('button,input')].filter(x=>x.tabIndex>=0);expect(ctrls[0].getAttribute('aria-label')).toBe('Lower');
     // Tab is the browser's: every control that is not a roving radio is a stop, and each group is one stop.
-    expect(ctrls.filter(x=>x.getAttribute('role')==='radio')).toHaveLength(3);
+    expect(ctrls.filter(x=>x.getAttribute('role')==='radio')).toHaveLength(6);
     const groups=[...m.querySelectorAll<HTMLElement>('[role=radiogroup]')];expect(groups.length).toBeGreaterThan(0);
     for(const g of groups)expect([...g.querySelectorAll<HTMLElement>('[role=radio]')].map(r=>r.tabIndex).sort()).toEqual([...Array(g.querySelectorAll('[role=radio]').length-1).fill(-1),0]);
     // Tab order is DOM order: each stop follows the one before it in the document.

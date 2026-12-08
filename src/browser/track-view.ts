@@ -3,23 +3,31 @@ import type {BrowserTrackError,ErrorCode} from '../formats/errors';
 import type {Colors} from './colors';
 import type {TrackData} from './data/types';
 import {copier,h,icon,num,type Copier} from './dom';
-import type {TrackInfo} from './host';
+import type {TrackInfo} from './host-util';
 import {bytesText} from './nav';
+import {bands,type Band} from './draw/util';
 import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
+import {bandOn,JKEYS} from './draw/alignment';
+import {ALLOWED,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
 /** Default data heights by type: compact, then large (1.25 times, in whole px). */
 const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40},HEIGHT_LG:Record<TrackType,number>={sequence:30,feature:88,alignment:245,signal:72,variant:50};
-/** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. Coverage alone colors its mismatch columns by base. */
-const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['fwd','rev','bases','mismatch','insertion','deletion','softclip'],['bases']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
+/** The default height of a sequence track: 24 px, or 30 px large; with `frames` 3 or 6 the rows of the frames, the forward and the reverse strand at 16 px each, or 18 px large. */
+export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
+/** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its read bodies in front, by `colorBy`, and the 3 junction keys at the end while its junction band shows; under Auto that follows the data in hand. */
+const PAIR:LegendKey[]=['pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other'];
+const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['shared','single','insertion','deletion','softclip'],['shared']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
 const SWATCH:Record<TrackType,string>={sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
 const FORMAT:Record<Format,string>={bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
 /** What a track holds, for its messages: `Loading reads`, `No features in <locus>`. */
 export const ITEMS:Record<TrackType,string>={sequence:'bases',feature:'features',alignment:'reads',signal:'signal',variant:'variants'};
 const TITLE:Record<ErrorCode,string>={cors:'Request blocked','no-range':'Byte ranges are off',redirect:'Redirect not followed','no-index':'No index found','too-large':'File too large to load whole',contig:'No contig named ',format:'Cannot read ',http:'Request failed'};
 /** A window of data a track holds or has asked for. */
-export interface Held{contig:string;start:number;end:number;bpPerPx:number;density?:boolean}
+export interface Held{contig:string;start:number;end:number;bpPerPx:number;density?:boolean;
+  /** The job carried the allele grouping of the track, because its position was in view. */
+  grouped?:boolean}
 export interface TrackHooks{
   /** Open or fetch the track again after an error. */
   retry(tv:TrackView):void;
@@ -31,7 +39,7 @@ export interface TrackHooks{
   changed(tv:TrackView):void;
 }
 const clamp=(n:number)=>Math.max(HEIGHT_MIN,Math.min(HEIGHT_MAX,Math.round(n)));
-const sm=(text:string,run:()=>void):HTMLElement=>{const b=h('button','ak-btn',{type:'button','data-variant':'outline','data-size':'sm'},text);b.addEventListener('click',run);return b;};
+export const sm=(text:string,run:()=>void,label?:string):HTMLElement=>{const b=h('button','ak-btn',{type:'button','data-variant':'outline','data-size':'sm','aria-label':label},text);b.addEventListener('click',run);return b;};
 /**
  * One track: its label, its canvas and the DOM states over the canvas (loading, message, truncation note, hidden rows, error row).
  *
@@ -43,8 +51,14 @@ export class TrackView{
   readonly grip:HTMLElement;
   /** The clickable boxes of the last drawing, in track coordinates. */
   hits:Hit[]=[];
-  /** The key of the item drawn with the selection outline. */
-  selected?:string;
+  /** The key of the item drawn with the selection outline, and of a read's mate in view. */
+  selected?:string;mate?:string;
+  /** The expected insert size of an alignment track's library, from its first fetch with 1,000 or more proper pairs. It stays for the life of the track. */
+  insert?:{min:number;max:number;n:number};
+  /** The insert range that `colorBy: 'pairs'` colors sizes by: `insertMin` and `insertMax`, each alone bounding one side, else `insert`. */
+  get range():{min:number;max:number}|undefined{const o=this.options;return o.insertMin!==undefined||o.insertMax!==undefined?{min:o.insertMin??0,max:o.insertMax??Infinity}:this.insert;}
+  /** The highlighted regions on the contig in view, drawn under the data and on a canvas without data. */
+  bands?:Band[];
   info?:TrackInfo;err?:BrowserTrackError;data?:TrackData;held?:Held;pending?:Held;
   /** The number of the newest open or fetch; a result of an older one is dropped. */
   job=0;opening=false;loading=false;
@@ -60,15 +74,23 @@ export class TrackView{
   forced=false;
   /** The view an alignment result came back for with `zoom` set. */
   capped?:string;
-  /** The legend keys of the footer, from the type and the display mode alone: the drawing in view, the loading and an error leave them as they are. */
-  get legend():LegendKey[]{return this.type?KEYS[this.type][this.options.mode==='density'?1:0]:[];}
+  /** The legend keys of the footer, from the type, the display mode and the `frames` of a sequence track alone: the drawing in view, the loading and an error leave them as they are. The one exception is the junction band of an alignment track, whose 3 keys show with the band (`bandOn`) of the last drawing: a track that drew a message or nothing, as after a contig change or zoomed out, lists none. Color by Tag with a color tag lists no quiet body, since its bodies take the tag tints. */
+  get legend():LegendKey[]{
+    const o=this.options,d=this.err?undefined:this.last,k=this.type?KEYS[this.type][o.mode==='density'?1:0]:[],j=d?.type==='alignment'&&!d.zoom&&bandOn(o,d)?JKEYS:[];
+    return this.type==='sequence'&&o.frames?['seq','start','stop']:this.type==='alignment'&&o.mode!=='density'&&o.colorBy!=='mapq'?[...(o.colorBy==='strand'||o.colorBy==='firstOfPair'?['fwd','rev'] as const:o.colorBy==='tag'&&o.colorTag?[]:['quiet-fwd','quiet-rev'] as const),...(o.colorBy==='pairs'?PAIR:[]),...k,...j]:[...k,...j];
+  }
   /** The data of the last drawing, for the export figure; absent when the track drew a message or nothing. */
   last?:TrackData;
   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
   private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';private cp?:Copier;
   /** `large` picks the default height of `size: 'large'` for a track with no `height`. */
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
-    this.options={...options};this.type=t?.type;this.height=clamp(options.height??(t?(large?HEIGHT_LG:HEIGHT)[t.type]:80));
+    const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
+    // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort, and a tag grouping of an allele grouping.
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
+    if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
+    if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
+    this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
     // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.
@@ -127,10 +149,10 @@ export class TrackView{
     if(!bare&&this.skel){this.skel.forEach(x=>x.remove());this.skel=undefined;}
     this.setSub();
   }
-  /** A message over the data area: muted text alone, or a line in ink with a line of detail and a button. Nothing removes it. */
+  /** A message over the data area: muted text alone, or a line in ink with a line of detail and a button. Muted text sits on a `bg` chip, so it reads over a highlight. Nothing removes it. */
   setMessage(text?:string,detail='',button?:[string,()=>void]):void{
     const k=text===undefined?'':[text,detail,button?.[0]].join('\0');if(k===this.msgKey)return;this.msgKey=k;this.msg?.remove();this.msg=undefined;if(text===undefined)return;
-    this.msg=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,detail),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,text);
+    this.msg=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,h('span','gb:bg-bg',undefined,detail)),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,h('span','gb:bg-bg',undefined,text));
     this.body.append(this.msg);
   }
   /** The truncation note for `n` records drawn; `zoomIn` runs from its button. */
@@ -140,11 +162,11 @@ export class TrackView{
       h('span','ak-chip',{'data-tone':'warn'},'truncated'),h('span','gb:truncate gb:@max-narrow:hidden',undefined,`${num(n)} records drawn. One query stops at 1,000,000 records or 256 MiB.`),sm('Zoom in',zoomIn!));
     this.body.append(this.note);
   }
-  private setHidden(n:number):void{
+  private setHidden(n:number,px:number=1):void{
     if(!n){this.pill?.remove();this.pill=undefined;return;}
     if(!this.pill)this.body.append(this.pill=h('span','gb:absolute gb:left-1 gb:bottom-1 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-muted gb:max-w-[calc(100%-8px)] gb:truncate',{'data-hidden':true}));
-    // Read rows are hidden only once they are 1 px high.
-    this.pill.replaceChildren(`+${num(n)} rows hidden`,...(this.type==='alignment'?[h('span','gb:@max-narrow:hidden',undefined,' at 1 px per row. Drag the track edge to show more.')]:[]));
+    // Under Auto read rows are hidden only once they are 1 px high; a fixed height hides them at its own.
+    this.pill.replaceChildren(`+${num(n)} rows hidden`,...(this.type==='alignment'?[h('span','gb:@max-narrow:hidden',undefined,` at ${px} px per row. Drag the track edge to show more.`)]:[]));
   }
   /** Puts the track in its error state: the row of UI spec section 4 in place of the data. `contig` is the contig in view, for the title of a contig error; `file` the file name, for the title of a format error. */
   setError(e:BrowserTrackError,contig:string,file:string):void{
@@ -180,8 +202,8 @@ export class TrackView{
   }
   /** Draws `d` for the window `v`, or clears the canvas without data, and keeps the hits and the hidden row count of the drawing. */
   draw(d:TrackData|undefined,v:ViewWindow,c:Colors):void{
-    const ctx=prepareCanvas(this.canvas,v.width,this.height);this.last=d;
-    if(!d){this.hits=[];this.setHidden(0);return;}
-    const r=drawTrack(new CanvasPainter(ctx),d,v,this.height,{...this.options,selected:this.selected},c);this.hits=r.hits;this.setHidden(r.hidden);
+    const p=new CanvasPainter(prepareCanvas(this.canvas,v.width,this.height));this.last=d;
+    if(!d){this.hits=[];this.setHidden(0);bands(p,v,0,this.height,this.bands,c);return;}
+    const r=drawTrack(p,d,v,this.height,{...this.options,selected:this.selected,mate:this.mate,highlights:this.bands,insert:this.range},c);this.hits=r.hits;this.setHidden(r.hidden,typeof this.options.readHeight==='number'?this.options.readHeight:1);
   }
 }

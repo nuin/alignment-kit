@@ -18,7 +18,7 @@ The four packages are released together at one version and one `v*` tag, have no
 | Browse or annotate a multiple sequence alignment | `@nuin/msa-canvas` | `createViewer`, `/react`, `/svelte`, `/vue`, `/element` |
 | Compare coverage and genotypes of a cohort over exons | `@nuin/genome-canvas` | `createGenomeViewer`, `/react`, `/svelte`, `/vue`, `/element` |
 | See where two assemblies align, and open a block as an alignment | `@nuin/synteny-canvas` | `createSyntenyViewer`, `/react`, `/svelte`, `/vue`, `/element`, `/msa`, `synteny-canvas prep` |
-| Browse reads, signal, features and variants along one coordinate axis from indexed files | `@nuin/genome-browser` | `createBrowser`, `/react`, `/svelte`, `/vue`, `/element`, `/formats` |
+| Browse reads, signal, features and variants along one coordinate axis from indexed files | `@nuin/genome-browser` | `createBrowser`, `/react`, `/svelte`, `/vue`, `/element`, `/formats`, `/jbrowse`, `genome-browser` command |
 
 Deprecation: `@nuin/msa-canvas/genome*` and `@nuin/msa-canvas/synteny*` still work in 0.7.0, are marked `@deprecated`, and are removed in 0.8.0. Switch the import specifier to the new package (`@nuin/msa-canvas/genome/react` becomes `@nuin/genome-canvas/react`). `msa-canvas synteny prep` still works and prints a deprecation line; use `npx synteny-canvas prep`.
 
@@ -156,7 +156,9 @@ Entries of `@nuin/synteny-canvas`: `.`, `./react`, `./svelte`, `./vue`, `./eleme
 | [Export and shareable links](docs/reference/export.md) | FASTA, CLUSTAL, Stockholm, PHYLIP, NEXUS, SVG, PNG, copy and paste, view links |
 | [Genome view](docs/reference/genome.md) | `@nuin/genome-canvas`: samples by exons matrix of mosdepth depth and VCF genotypes, inputs, options, events, wrappers, limits |
 | [Synteny atlas](docs/reference/synteny.md) | `@nuin/synteny-canvas`: PAF or `.syn` ribbons between two assemblies, `synteny-canvas prep`, opening a block, options, events, wrappers, limits |
-| [Genome browser](docs/reference/genome-browser.md) | `@nuin/genome-browser`: setup, file type inference, display options, error table with fixes, CSP, keyboard, session and hash rules |
+| [Genome browser](docs/reference/genome-browser.md) | `@nuin/genome-browser`: setup, file type inference, display options, name search, highlights, translation, reads track, error table with fixes, CSP, keyboard, session and hash rules |
+| [Genome browser command line](docs/reference/genome-browser-cli.md) | `genome-browser prep`, `check` and `import`: every option, outputs, the gene-name index, the checks and the JBrowse 2 mapping |
+| [Genome browser guide](docs/reference/genome-browser-guide.md) | From files to a shared browser: `prep`, hosting with nginx, Caddy, Apache and S3, `check`, the config, name search, highlights, translation, read options, sharing, the JBrowse 2 import and a troubleshooting table |
 | [Architecture](docs/reference/architecture.md) | Source layers, the `viewer.ts` and `src/viewer/` split, renderer, worker protocol, framework wrappers, build entries |
 | [Contributing](CONTRIBUTING.md) | Setup, branch and pull request rules, test layers, documentation checks, dataset checks |
 | [Changelog](CHANGELOG.md) | Changes per release from 0.1.0, and upgrade notes |

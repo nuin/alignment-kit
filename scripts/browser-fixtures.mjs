@@ -1,9 +1,10 @@
 // Writes the text inputs of the genome browser fixtures. Deterministic: seeded PRNG, no timestamps.
-// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench]
+// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--reads <ref.fa>]
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-const args=process.argv.slice(2),out=args.find(a=>!a.startsWith('--')),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
-if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench]');process.exit(2)}
+import {gzipSync} from 'node:zlib';
+const args=process.argv.slice(2),rv=args.includes('--reads')?args.indexOf('--reads')+1:-1,out=args.find((a,i)=>!a.startsWith('--')&&i!==rv),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
+if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--reads <ref.fa>]');process.exit(2)}
 const P={test:{len:[40000,12000],cov:20,amp:1000,genes:[8,3],snv:40,bins:100},demo:{len:[200000,60000],cov:8,amp:300,genes:[40,12],snv:400,bins:200},bench:{len:[30000,12000],cov:100,amp:10000,genes:[8,3],snv:200,bins:100}}[mode];
 const names=['chr1','chr2'],L=Object.fromEntries(names.map((n,i)=>[n,P.len[i]]));
 let st=20261205>>>0;
@@ -11,7 +12,137 @@ const rnd=()=>{st=(st+0x6D2B79F5)>>>0;let t=st;t=Math.imul(t^t>>>15,t|1);t^=t+Ma
 const ri=(a,b)=>a+Math.floor(rnd()*(b-a+1)),pick=s=>s[Math.floor(rnd()*s.length)];
 mkdirSync(out,{recursive:true});
 const w=(f,s)=>writeFileSync(join(out,f),s),sortBy=(a,k)=>a.map((x,i)=>[x,i]).sort((p,q)=>k(p[0])-k(q[0])||p[1]-q[1]).map(p=>p[0]);
-const ci=n=>names.indexOf(n),B='ACGT';
+const B='ACGT';
+if(args.includes('--r2a')){
+  // release 2a: unsorted inputs for prep. Seed 20261206, contigs chr1 40000, chr2 12000, chrX and chrY 5000, chrL for the CSI cases.
+  st=20261206>>>0;
+  const nl=(a,e='\n')=>a.join(e)+e,t=(...f)=>f.join('\t'),g=(c,ty,s,e,sd,at,ph='.')=>t(c,'synth',ty,s,e,'.',sd,ph,at);
+  const dna=n=>Array.from({length:n},()=>B[ri(0,3)]).join(''),long201='N'.repeat(1)+'x'.repeat(200);
+  const gl=[
+    g('chr2','gene',3000,4000,'+','ID=g2;Name=GENE2'),
+    g('chr1','exon',5100,5300,'+','ID=ex1;Parent=t1,t2'),
+    g('chr1','gene',5000,6000,'+','ID=g1;Name=GENE1;Alias=AL1,AL2'),
+    g('chr1','mRNA',5100,5900,'+','ID=t1;Parent=g1'),
+    g('chr1','mRNA',5100,5800,'+','ID=t2;Parent=g1'),
+    '###',
+    g('chr1','CDS',5500,5700,'+','ID=cds1;Parent=t1','2'),
+    g('chr1','CDS',5120,5200,'+','ID=cds1;Parent=t1','0'),
+    g('chr1','CDS',5300,5400,'+','ID=cds1;Parent=t1','1'),
+    g('chrX','gene',1000,2000,'+','ID=shoxX;Name=SHOX'),
+    g('chrY','gene',1000,2000,'+','ID=shoxY;Name=SHOX'),
+    g('chr1','gene',10000,11000,'-','ID=gene:ENSG00000000001;Name=GENE1'),
+    g('chr1','mRNA',10000,11000,'-','ID=transcript:ENST00000000001;Parent=gene:ENSG00000000001'),
+    '###',
+    g('chr2','gene',3000,4000,'-','ID=dup1;Name=DUPNAME'),
+    g('chr1','gene',20000,21000,'-','ID=dup1;Name=DUPNAME'),
+    g('chr1','exon',20000,20300,'-','ID=rs1;Parent=dup1'),
+    g('chr1','gene',30000,31000,'+','ID=g3;Name=A%2CB'),
+    g('chr1','gene',32000,33000,'+',`ID=g4;Name=${long201}`),
+    g('chr1','gene',34000,35000,'+','ID=g5;Name=\u{1D538}BC'),
+    g('chrY','gene',3000,3500,'-','ID=g6;Name=YONLY'),
+    '##FASTA','>chr1',dna(30)
+  ],gh=['##gff-version 3','##sequence-region chr1 1 40000'];
+  w('unsorted.gff3','﻿'+nl([...gh,...gl],'\r\n'));
+  const plain=nl([...gh,...gl],'\r\n'),cut=plain.indexOf('###\r\n')+5;
+  w('multi.gff3.gz',Buffer.concat([gzipSync(plain.slice(0,cut),{level:9}),gzipSync(plain.slice(cut),{level:9})]));
+  const ga=(g1,t1,gn,tn)=>`gene_id "${g1}"; transcript_id "${t1}";`+(gn?` gene_name "${gn}"; transcript_name "${tn}";`:'');
+  const gt=(c,ty,s,e,sd,at)=>g(c,ty,s,e,sd,at,ty==='CDS'?'0':'.');
+  w('unsorted.gtf',nl([
+    gt('chr1','exon',2000,2200,'+',ga('GA','TA1','ALPHA','ALPHA-201')),
+    gt('chr2','exon',500,700,'-',ga('GB','TB1')),
+    gt('chr1','exon',2400,2600,'+',ga('GA','TA1','ALPHA','ALPHA-201')),
+    gt('chr2','exon',900,1100,'-',ga('GB','TB1')),
+    gt('chr1','CDS',2050,2200,'+',ga('GA','TA1','ALPHA','ALPHA-201')),
+    gt('chr1','exon',2000,2300,'+',ga('GA','TA2','ALPHA','ALPHA-202')),
+    gt('chr2','CDS',950,1100,'-',ga('GB','TB1')),
+    gt('chr2','exon',1500,1700,'-',ga('GB','TB2'))
+  ]));
+  w('unsorted.bed',nl(['track name=r2a useScore=1','browser position chr1:1-2000',
+    t('chr2',3000,3400,'b2',100,'-'),t('chr1',9000,9500,'b1',500,'+'),t('chr1',100,400,'.',0,'+'),t('chrX',10,60,'bx',900,'-'),t('chr1',9000,9200,'b1b',800,'+'),t('chr1',39000,39800,'b9',50,'-')]));
+  w('unsorted.bedgraph',nl([t('chr2',500,600,'1.5'),t('chr1',2000,2100,'-0.5'),t('chr1',0,100,'2.25'),t('chrX',100,200,'0.75'),t('chr1',5000,5500,'3'),t('chr2',0,500,'0.1')]));
+  const vh=['##fileformat=VCFv4.2','##contig=<ID=chr2,length=12000>','##contig=<ID=chr1,length=40000>','##INFO=<ID=END,Number=1,Type=Integer,Description="End position">','##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="SV length">','#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO'];
+  const vr=(c,p,id,r,a,i)=>t(c,p,id,r,a,'50','PASS',i);
+  w('unsorted.vcf',nl([...vh,vr('chr1',5200,'s2','A','C','DP=10'),vr('chr2',300,'s3','G','T','DP=12'),vr('chr1',100,'s1','C','G','DP=8'),vr('chr1',6000,'del','T','<DEL>','SVTYPE=DEL;END=6500'),vr('chr2',100,'s4','T','A','DP=9'),vr('chr1',8000,'dup','A','<DUP>','SVTYPE=DUP;SVLEN=600'),vr('chr1',5200,'s2b','A','G','DP=11')]));
+  w('long.vcf',nl([...vh.slice(0,1),'##contig=<ID=chrL,length=700000000>',...vh.slice(3),vr('chrL',600000000,'l1','A','C','DP=5'),vr('chrL',600100000,'l2','G','T','DP=6')]));
+  w('long.bed',nl([t('chrL',599999999,600000050,'l1',0,'+'),t('chrL',600099999,600100050,'l2',0,'-')]));
+  w('noheader.txt',nl([g('chr1','gene',100,900,'+','ID=n1;Name=NOHEAD1'),g('chr1','gene',50,80,'-','ID=n0;Name=NOHEAD0'),g('chr2','gene',20,40,'+','ID=n2;Name=NOHEAD2')]));
+  process.exit(0);
+}
+if(args.includes('--reads')){
+  // reads track fixture: seed 20261207, reads.sam and expected/planted.json from the reference it is given
+  st=20261207>>>0;
+  const fa=args[rv];if(!fa||fa.startsWith('--')){console.error('usage: browser-fixtures.mjs <outdir> --reads <ref.fa>');process.exit(2)}
+  const R={};let cur='';for(const l of readFileSync(fa,'utf8').split('\n')){if(l[0]==='>'){cur=l.slice(1).split(/\s/)[0];R[cur]=''}else if(cur)R[cur]+=l.trim().toUpperCase()}
+  mkdirSync(join(out,'expected'),{recursive:true});
+  const shuf=a=>{const b=[...a];for(let i=b.length-1;i>0;i--){const j=ri(0,i);[b[i],b[j]]=[b[j],b[i]]}return b},oth=b=>pick([...B].filter(x=>x!==b)),rdna=n=>Array.from({length:n},()=>B[ri(0,3)]).join('');
+  const SNV=3001,INS=6001,DEL=[9001,9014],bare=new Set([SNV,INS-1,INS,...Array.from({length:DEL[1]-DEL[0]+3},(_,i)=>DEL[0]-1+i)]),cnt={},dep={},del={},wrong={};
+  const all=[],mk=(n,f,c,p,mq,ops,o={})=>{const r={n,f,c,p,mq,ops,rc:'*',pn:0,tl:0,tags:[],err:false,sub:{},ins:'',q:'F'.charCodeAt(0)-33,noq:false,...o};all.push(r);return r};
+  const cg=r=>r.ops.map(([l,o])=>l+o).join('');
+  const body=r=>{ // SEQ and QUAL walk the CIGAR over the reference; base errors only where r.err and the column is not planted
+    let q=r.p-1,seq='',ql=[];const u=R[r.c];
+    for(const[l,o]of r.ops){
+      if(o==='M')for(let i=0;i<l;i++,q++){
+        const col=q+1;let b=r.sub[col]||u[q],qq=r.q;
+        if(r.err&&!bare.has(col)&&rnd()<0.006){const w=oth(b),k=r.c+col+w;if((wrong[k]||0)<2){wrong[k]=(wrong[k]||0)+1;b=w;qq=ri(2,10)}}
+        seq+=b;ql.push(qq);
+        if(r.c==='chr1'){const d=cnt[col]??={};if(b!==u[q])d[b]=(d[b]||0)+1;dep[col]=(dep[col]||0)+1}
+      }else if(o==='I'){seq+=r.ins.slice(0,l);for(let i=0;i<l;i++)ql.push(r.q)}
+      else{if(o==='D'&&r.c==='chr1')for(let i=0;i<l;i++)del[q+1+i]=(del[q+1+i]||0)+1;q+=l}
+    }
+    return{seq,qual:r.noq?'*':ql.map(x=>String.fromCharCode(x+33)).join('')};
+  };
+  const mate=(a,b,tl,fa2,fb)=>{a.f=fa2;b.f=fb;a.rc=b.rc='=';a.pn=b.p;b.pn=a.p;a.tl=tl;b.tl=-tl};
+  // 1,200 pairs on chr1:1-12000
+  const pairs=[],cover=(r,p0,p1)=>r.p<=p0&&r.p+149>=p1;
+  for(let i=0;i<1200;i++){
+    const f=ri(280,420),p1=ri(1,12001-f),mq=i%50===17?0:60,rg=i%10<7?'sample1':'sample2',n=`p${String(i).padStart(4,'0')}`;
+    const a=mk(n,0,'chr1',p1,mq,[[150,'M']],{err:true}),b=mk(n,0,'chr1',p1+f-150,mq,[[150,'M']],{err:true});
+    if(i%2)mate(a,b,f,163,83);else mate(a,b,f,99,147);
+    a.tags.push('RG:Z:'+rg);b.tags.push('RG:Z:'+rg);a.rg=b.rg=rg;pairs.push(a,b);
+  }
+  const mates=r=>pairs.filter(x=>x===r)[0]&&(pairs.indexOf(r)%2?2:1),lab=r=>`${r.n}/${mates(r)}`;
+  const snvRef=R.chr1[SNV-1],snvAlt=snvRef==='T'?'C':'T',sOver=pairs.filter(r=>cover(r,SNV,SNV)),sCar=new Set(shuf(sOver).slice(0,Math.round(sOver.length*0.4)));
+  for(const r of sOver){if(sCar.has(r)){r.sub[SNV]=snvAlt;r.tags.push('HP:i:1')}else r.tags.push('HP:i:2')}
+  const iOver=pairs.filter(r=>cover(r,INS-1,INS)),iSh=shuf(iOver),n3=Math.round(iOver.length*0.3),n2=Math.round(iOver.length*0.1),i3=iSh.slice(0,n3),i2=iSh.slice(n3,n3+n2);
+  for(const[set,len]of[[i3,3],[i2,2]])for(const r of set){const a=INS-r.p;r.ops=[[a,'M'],[len,'I'],[150-a,'M']];r.ins=rdna(len)}
+  const dOver=pairs.filter(r=>cover(r,DEL[0]-1,DEL[1]+1)&&!r.ins),dCar=shuf(dOver).slice(0,Math.round(dOver.length*0.46)),dl=DEL[1]-DEL[0]+1;
+  for(const r of dCar){const a=DEL[0]-r.p;r.ops=[[a,'M'],[dl,'D'],[150-a,'M']]}
+  // 10 pairs of each class on chr1:12001-14000, every mate 150M
+  const cls=[['lr350',350,99,147],['lrShort200',200,97,145],['lrLong1000',1000,97,145],['rl350',350,81,161],['ll350',350,65,129],['rr350',350,113,177]],cp={};
+  for(const[k,ins,f1,f2]of cls){cp[k]=[];for(let i=0;i<10;i++){const p=ri(12001,14001-ins),n=`${k}_${i}`,a=mk(n,0,'chr1',p,60,[[150,'M']]),b=mk(n,0,'chr1',p+ins-150,60,[[150,'M']]);mate(a,b,ins,f1,f2);cp[k].push(n)}}
+  cp.otherContig=[];
+  for(let i=0;i<10;i++){const n=`oc_${i}`,a=mk(n,65,'chr1',ri(12001,13850),60,[[150,'M']],{rc:'chr2'}),b=mk(n,129,'chr2',ri(1000,10000),60,[[150,'M']],{rc:'chr1'});a.pn=b.p;b.pn=a.p;cp.otherContig.push(n)}
+  // spliced single-end reads, 100 bp
+  const spl=[[15901,17400,41,['XS:A:+']],[16001,16500,12,[]],[18001,18200,5,[]]],jn=[];
+  spl.forEach(([s,e,c,tg],k)=>{for(let i=0;i<c;i++){
+    const a=ri(10,90),t=k===1?[i<9?'XS:A:-':'TS:A:-']:tg;
+    mk(`j${k}_${i}`,i%2?16:0,'chr1',s-a,60,[[a,'M'],[e-s+1,'N'],[100-a,'M']],{tags:t});
+  }jn.push({start:s,end:e,strand:k===0?'+':k===1?'-':'?',count:c})});
+  // 20 reads with ZF and ZB, 5 reads with QUAL *
+  const zr=[],qr=[];
+  for(let i=0;i<20;i++){const r=mk(`z${i}`,i%2?16:0,'chr1',1001+i*40,60,[[150,'M']],{tags:['ZF:f:0.5','ZB:B:c,1,2']});zr.push(r.n)}
+  for(let i=0;i<5;i++){const r=mk(`q${i}`,i%2?16:0,'chr1',10501+i*100,60,[[150,'M']],{noq:true});qr.push(r.n)}
+  const lines=all.map(r=>{const{seq,qual}=body(r);return[r.n,r.f,r.c,r.p,r.mq,cg(r),r.rc,r.pn,r.tl,seq,qual,...r.tags].join('\t')});
+  // the shared rule (3 reads and 10 percent of the reads that span the column) must hold at the planted columns and nowhere else
+  const shared=col=>{const d=(dep[col]||0)+(del[col]||0),m=Math.max(0,...Object.values(cnt[col]||{}),del[col]||0);return m>=3&&m/d>=0.1};
+  for(let c=1;c<=R.chr1.length;c++)if(shared(c)!==(c===SNV||(c>=DEL[0]&&c<=DEL[1])))throw new Error(`reads fixture: shared rule at chr1:${c}`);
+  const ph=[`@HD\tVN:1.6\tSO:unsorted`,...Object.keys(R).map(n=>`@SQ\tSN:${n}\tLN:${R[n].length}`),'@RG\tID:sample1\tSM:sample1\tPL:ILLUMINA','@RG\tID:sample2\tSM:sample2\tPL:ILLUMINA'];
+  w('reads.sam',ph.join('\n')+'\n'+lines.join('\n')+'\n');
+  const hp=n=>pairs.filter(r=>sOver.includes(r)&&r.tags.includes('HP:i:'+n)).length,ns=pairs.filter(r=>r.c==='chr1'&&r.p<=4200&&r.p+149>=4001).length;
+  const ins=a=>a.map(r=>[lab(r),r.ins]).sort((x,y)=>x[0]<y[0]?-1:x[0]>y[0]?1:0).map(x=>x[1]);
+  w('expected/planted.json',JSON.stringify({seed:20261207,reads:all.length,
+    pairs:{count:1200,region:'chr1:1-12000',mapq0:pairs.filter(r=>r.mq===0).length/2,sample1:pairs.filter(r=>r.rg==='sample1').length/2,sample2:pairs.filter(r=>r.rg==='sample2').length/2},
+    snv:{pos:SNV,ref:snvRef,alt:snvAlt,readsOver:sOver.length,carriers:sCar.size,hp1:hp(1),hp2:hp(2),carrierReads:[...sCar].map(lab).sort()},
+    insertions:{before:INS,readsOver:iOver.length,len3:{count:i3.length,reads:i3.map(lab).sort(),seqs:ins(i3)},len2:{count:i2.length,reads:i2.map(lab).sort(),seqs:ins(i2)}},
+    deletion:{start:DEL[0],end:DEL[1],length:dl,ref:R.chr1.slice(DEL[0]-1,DEL[1]),readsOver:dOver.length,carriers:dCar.length,carrierReads:dCar.map(lab).sort()},
+    junctions:jn,
+    pairClasses:Object.fromEntries(Object.entries(cp).map(([k,v])=>[k,{pairs:v.length,names:v}])),
+    qualStar:{region:'chr1:10501-10950',reads:qr},
+    zfzb:{region:'chr1:1001-1910',tags:['ZF:f:0.5','ZB:B:c,1,2'],reads:zr},
+    noShared:{locus:'chr1:4001-4200',reads:ns}},null,2)+'\n');
+  process.exit(0);
+}
+const ci=n=>names.indexOf(n);
 // reference: uppercase bases, lowercase runs, N runs after half the contig (the variant sites sit before it)
 const ref={};
 for(const n of names){

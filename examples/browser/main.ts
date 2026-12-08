@@ -3,7 +3,7 @@ import type { GenomeBrowser } from '@nuin/genome-browser';
 import '../../src/fonts.css';import './style.gen.css';import '../style.css';import './page.css';
 declare global {interface Window {browserDemo:{browser?:GenomeBrowser;error?:string}}}
 const root=document.getElementById('root')!;
-root.innerHTML='<main><div class="head"><a href="/">Alignment Kit</a><h1>Genome browser</h1><strong class="synth">Synthetic data.</strong><p>Two contigs, 52 genes, about 400 variants, one BAM at 8x and one signal track. Nothing comes from a person or a sequencing run.</p><details class="files-box"><summary>Files</summary><ul class="files"><li><code>ref.2bit</code>, synthetic reference sequence</li><li><code>genes.gff3.bgz</code>, synthetic gene models</li><li><code>variants.vcf.bgz</code>, synthetic variants</li><li><code>reads.bam</code>, synthetic reads</li><li><code>signal.bw</code>, synthetic signal</li></ul></details><output id="status" aria-live="polite"></output></div><div id="browser"></div></main>';
+root.innerHTML='<main><div class="head"><a href="/">Alignment Kit</a><h1>Genome browser</h1><strong class="synth">Synthetic data.</strong><p>Two contigs, 52 genes, about 400 variants, two BAMs (Sample A at 8x, Sample B with planted shared changes) and one signal track. Nothing comes from a person or a sequencing run.</p><details class="files-box"><summary>Files</summary><ul class="files"><li><code>ref.2bit</code>, synthetic reference sequence</li><li><code>genes.gff3.bgz</code>, synthetic gene models</li><li><code>variants.vcf.bgz</code>, synthetic variants</li><li><code>names.tsv.bgz</code>, synthetic gene-name index</li><li><code>reads.bam</code>, synthetic reads</li><li><code>sample-b.bam</code>, synthetic reads with shared changes</li><li><code>signal.bw</code>, synthetic signal</li></ul></details><output id="status" aria-live="polite"></output></div><div id="browser"></div></main>';
 const demo:Window["browserDemo"]=window.browserDemo={};
 /* demo/public/browser/ is made by scripts/browser-fixtures.sh demo demo/public/browser. The bgzip files are named .bgz because Vite serves .gz with Content-Encoding gzip, which the browser then decodes, so BGZF would not reach the reader. */
 const b=(import.meta as any).env?.BASE_URL??'/',u=(f:string)=>`${b}browser/${f}`;
@@ -19,6 +19,7 @@ let queued=0;
 addEventListener('resize',()=>{if(!queued)queued=requestAnimationFrame(()=>{queued=0;if(demo.browser)fit(demo.browser);});});
 createBrowser(document.getElementById('browser')!,{
   assembly:{name:'synthetic',sequence:{url:u('ref.2bit'),name:'Sequence'}},
-  tracks:[{url:u('genes.gff3.bgz'),name:'Genes'},{url:u('variants.vcf.bgz'),name:'Variants'},{url:u('reads.bam'),name:'Sample A',id:SAMPLE},{url:u('signal.bw'),name:'Signal'}],
+  tracks:[{url:u('genes.gff3.bgz'),name:'Genes'},{url:u('variants.vcf.bgz'),name:'Variants'},{url:u('reads.bam'),name:'Sample A',id:SAMPLE},{url:u('sample-b.bam'),name:'Sample B',id:'sample-b',junctions:'on',height:230},{url:u('signal.bw'),name:'Signal'}],
+  names:u('names.tsv.bgz'),highlights:['chr1:5,901-6,100'],
   locus:'chr1:1-6,000',hash:true,theme:'auto',size:'large'
 }).then(x=>{demo.browser=x;fit(x);x.on('error',e=>{document.getElementById('status')!.textContent=e.message;});},e=>{demo.error=String(e);document.getElementById('status')!.textContent=String(e);});

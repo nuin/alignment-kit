@@ -29,11 +29,12 @@ const seq=(s:string,start=0):SequenceData=>({type:'sequence',start,end:start+s.l
 const bb=(fs:{s:number;e:number;f?:number;q?:number}[])=>({n:fs.length,start:Int32Array.from(fs,x=>x.s),end:Int32Array.from(fs,x=>x.e),flag:Uint16Array.from(fs,x=>x.f??0),mapq:Uint8Array.from(fs,x=>x.q??60)});
 interface Marks{read:number[];pos:number[];len:number[]}
 const mk=(m?:Marks)=>({read:Uint32Array.from(m?.read??[]),pos:Int32Array.from(m?.pos??[]),len:Int32Array.from(m?.len??[])});
-function aln(reads:{s:number;e:number;f?:number;q?:number;row?:number}[],o:{mm?:[number,number,number][];ins?:Marks;del?:Marks;clip?:Marks;rows?:number;cov?:Partial<AlignmentData['cov']>;start?:number;end?:number}={}):AlignmentData{
+function aln(reads:{s:number;e:number;f?:number;q?:number;row?:number}[],o:{mm?:[number,number,number,number?][];ins?:Marks;del?:Marks;clip?:Marks;rows?:number;cov?:Partial<AlignmentData['cov']>;start?:number;end?:number;junctions?:[number,number,number,number][]}={}):AlignmentData{
   const start=o.start??0,end=o.end??100,n=end-start;
-  return {type:'alignment',start,end,truncated:false,batch:bb(reads) as any,
-    cov:{start,depth:new Uint32Array(n).fill(10),counts:new Uint32Array(4*n),allele:new Uint8Array(n),...o.cov},
-    layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(x,i)=>x.row??i),rows:o.rows??reads.length,mm:{read:Uint32Array.from(o.mm?.map(m=>m[0])??[]),pos:Int32Array.from(o.mm?.map(m=>m[1])??[]),base:Uint8Array.from(o.mm?.map(m=>m[2])??[])},ins:mk(o.ins),del:mk(o.del),clip:mk(o.clip),skip:mk()}};
+  const jn=o.junctions??[];
+  return {type:'alignment',start,end,truncated:false,tid:0,batch:bb(reads) as any,junctions:{start:Int32Array.from(jn,x=>x[0]),end:Int32Array.from(jn,x=>x[1]),count:Uint32Array.from(jn,x=>x[2]),strand:Uint8Array.from(jn,x=>x[3])},
+    cov:{start,depth:new Uint32Array(n).fill(10),counts:new Uint32Array(4*n),ins:new Uint32Array(n),del:new Uint32Array(n),shared:new Uint8Array(n),insAt:new Int32Array(0),insLen:new Uint16Array(0),...o.cov},
+    layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(x,i)=>x.row??i),rows:o.rows??reads.length,mm:{read:Uint32Array.from(o.mm?.map(m=>m[0])??[]),pos:Int32Array.from(o.mm?.map(m=>m[1])??[]),base:Uint8Array.from(o.mm?.map(m=>m[2])??[]),q:Uint8Array.from(o.mm?.map(m=>m[3]??255)??[])},ins:mk(o.ins),del:mk(o.del),clip:mk(o.clip),skip:mk()}};
 }
 describe('truncation',()=>{
   it('draws a dashed c.warn line at the data end when truncated',()=>{
@@ -190,21 +191,24 @@ describe('signal',()=>{
 describe('alignment',()=>{
   const v7=win(0,100,700),v=win(0,1000,1000);
   const one=(o:Parameters<typeof aln>[1],opts:any={},vw=v7)=>draw(aln([{s:0,e:100}],o),vw,100,opts);
-  const body=(p:Rec)=>p.rects.filter(r=>r.fill===c.strand.fwd||r.fill===c.strand.rev);
-  it('draws a mismatch as a tile in c.base[b] with a 9px letter in c.bg at 7 px per base and above',()=>{
-    const {p,r}=one({mm:[[0,10,3]]});
-    const t=p.rects.find(q=>q.fill===c.base.G)!;expect(t).toMatchObject({x:70.5,w:6,h:10});
-    const l=p.texts.find(q=>q.s==='G')!;expect(l.o).toMatchObject({fill:c.bg,align:'center'});expect(l.o.font).toMatch(/^600 9px/);expect(r.legend).toContain('bases');
+  const body=(p:Rec)=>p.rects.filter(r=>r.fill===c.strand.fwd||r.fill===c.strand.rev||r.fill===c.read.fwd||r.fill===c.read.rev);
+  const shG=()=>{const a=new Uint8Array(100);a[10]=4;return {shared:a};};
+  it('draws a shared mismatch as a tile in c.base[b] with a 9px letter in c.bg at 7 px per base and above',()=>{
+    const {p,r}=one({mm:[[0,10,3]],cov:shG()});
+    const t=p.rects.find(q=>q.fill===c.base.G&&q.y===48)!;expect(t).toMatchObject({x:70.5,w:6,h:10,a:1});
+    const l=p.texts.find(q=>q.s==='G')!;expect(l.o).toMatchObject({fill:c.bg,align:'center'});expect(l.o.font).toMatch(/^600 9px/);expect(r.legend).toContain('shared');
+    // A 30% G tile over the quiet body has its letter in c.ink: 7.22:1, and bg is far under (ruling C29).
+    const q=one({mm:[[0,10,3]]});expect(q.p.rects.find(x=>x.fill===c.base.G)).toMatchObject({x:70.5,w:6,h:10,a:0.3});expect(q.p.texts.find(x=>x.s==='G')!.o.fill).toBe(c.ink);expect(q.r.legend).toContain('single');
   });
-  it('draws a mismatch as a tick in c.base[b] from 1 to 7 px per base',()=>{
-    const {p}=one({mm:[[0,10,3]]},{},win(0,100,300));
-    expect(p.rects.filter(q=>q.fill===c.base.G)).toEqual([expect.objectContaining({x:30,w:3,h:10})]);expect(p.texts.filter(q=>q.s==='G')).toHaveLength(0);
-    expect(one({mm:[[0,10,3]]},{},win(0,100,100)).p.rects.filter(q=>q.fill===c.base.G)[0].w).toBe(1.5);
+  it('draws a mismatch as a tick in c.base[b] from 1 to 7 px per base: shared at least 2 px wide, any other 1 px at 0.3',()=>{
+    const tick=(vw:ViewWindow,cov?:{shared:Uint8Array})=>one({mm:[[0,10,3]],cov},{},vw).p.rects.filter(q=>q.fill===c.base.G&&q.y===48);
+    expect(tick(win(0,100,300),shG())).toEqual([expect.objectContaining({x:30,w:3,h:10})]);expect(tick(win(0,100,100),shG())[0].w).toBe(2);
+    expect(tick(win(0,100,300))).toEqual([expect.objectContaining({x:30,w:1,h:10,a:0.3})]);expect(one({mm:[[0,10,3]]},{},win(0,100,300)).p.texts.filter(q=>q.s==='G')).toHaveLength(0);
   });
-  it('under 1 px per base uses c.base[b] for a pixel with one mismatch base and c.mismatch for 2 or more',()=>{
+  it('under 1 px per base uses c.base[b] for a pixel with one mismatch base and the base color of the lowest base for 2 or more, never c.mismatch',()=>{
     const {p,r}=one({mm:[[0,100,3],[0,101,3],[0,200,3],[0,201,1]]},{},win(0,1000,100));
-    expect(p.rects.filter(q=>q.fill===c.base.G&&q.w===1)).toHaveLength(1);expect(p.rects.filter(q=>q.fill===c.mismatch)).toHaveLength(1);expect(p.rects.some(q=>q.fill===c.base.A)).toBe(false);
-    expect(r.legend).toEqual(expect.arrayContaining(['bases','mismatch']));
+    expect(p.rects.filter(q=>q.fill===c.base.G&&q.w===1&&q.a===0.3)).toHaveLength(1);expect(p.rects.filter(q=>q.fill===c.base.A&&q.a===0.3)).toHaveLength(1);expect(p.rects.some(q=>q.fill===c.mismatch)).toBe(false);
+    expect(r.legend).toContain('single');expect(r.legend).not.toContain('mismatch');
   });
   it('draws a deletion as a 2 px line in c.deletion with the length when the gap is 12 px or wider',()=>{
     const {p}=one({del:{read:[0],pos:[10],len:[2]}});
@@ -221,29 +225,38 @@ describe('alignment',()=>{
     const s=new SvgPainter(700,100);expect(drawTrack(s,d,vw,100,{},c).hidden).toBe(154);expect(s.toString()).not.toContain('rows hidden');
     const q=new Rec();drawTrack(q,d,vw,100,{},c);expect(q.texts.some(t=>/rows hidden/.test(t.s))).toBe(false);
   });
-  it('picks 10, 4 then 1 px rows',()=>{
-    const rows=(n:number)=>{const {p}=draw(aln(Array.from({length:n},(_,i)=>({s:0,e:100,row:i}))),v7,148);return body(p)[0].h;};
-    expect([rows(5),rows(15),rows(200)]).toEqual([10,4,1]);
+  it('readHeight: Auto fills the track, 10, 4 and 1 keep their pitch and hide the rest',()=>{
+    const reads=(n:number,o:any={},h=148)=>{const {p,r}=draw(aln(Array.from({length:n},(_,i)=>({s:0,e:100,row:i}))),v7,h,o),b=body(p);return {h:b[0].h,pitch:b.length>1?b[1].y-b[0].y:0,hidden:r.hidden,n:b.length};};
+    // 12 rows fit at 10 px, 34 rows (Sample B at 196 px) take a 4 px pitch and 3 px rows, 200 rows take 1 px rows.
+    expect(reads(12,{},200)).toMatchObject({h:10,pitch:12,hidden:0});expect(reads(34,{},196)).toMatchObject({h:3,pitch:4,hidden:0,n:34});expect(reads(200,{},196)).toMatchObject({h:1,pitch:1});
+    expect(reads(15)).toMatchObject({h:5,pitch:6});expect(reads(46,{},148)).toMatchObject({h:2,pitch:2,hidden:0});
+    // Fixed values keep today's pitches and hide the rows past the track.
+    expect(reads(33,{readHeight:10},196)).toMatchObject({h:10,pitch:12,hidden:33-11});expect(reads(33,{readHeight:4},196)).toMatchObject({h:4,pitch:5,hidden:33-28});expect(reads(33,{readHeight:1},196)).toMatchObject({h:1,pitch:1,hidden:0});
+    expect(reads(5,{readHeight:'auto'})).toMatchObject({h:10});
+  });
+  it('the hits follow the Auto pitch',()=>{
+    const d=aln(Array.from({length:33},(_,i)=>({s:0,e:100,row:i}))),{r}=draw(d,v7,196),hs=r.hits.filter(x=>/^\d+$/.test(x.key));
+    expect(hs.map(x=>x.h)).toEqual(Array(33).fill(3));expect(hs[1].y-hs[0].y).toBe(4);
   });
   it('reads in 1 px rows get hits, so the keyboard reaches them',()=>{
-    const {r}=draw(aln(Array.from({length:200},(_,i)=>({s:0,e:100,row:i}))),v7,148);expect(r.hits.length).toBeGreaterThan(50);expect(r.hits.every(x=>x.h===1)).toBe(true);
+    const r=draw(aln(Array.from({length:200},(_,i)=>({s:0,e:100,row:i}))),v7,148).r.hits.filter(x=>x.key!=='c');expect(r.length).toBeGreaterThan(50);expect(r.every(x=>x.h===1)).toBe(true);
   });
   it('coverage draws a fill in c.coverage at alpha 0.3 and a 1.25 px top line',()=>{
     const {p}=draw(aln([]),v7);
     expect(p.paths.some(q=>q.fill===c.coverage&&q.a===0.3)).toBe(true);expect(p.paths.some(q=>q.stroke===c.coverage&&q.w===1.25&&q.fill===null)).toBe(true);
   });
-  it('stacks bars in base colors where cov.allele is set (the 0.2 threshold is in the data layer)',()=>{
-    const cov=(allele:number)=>{const counts=new Uint32Array(400),a=new Uint8Array(100);counts.set([8,0,2,0],4*10);if(allele)a[10]=3;return {counts,allele:a};};
-    const hit=(f:number)=>draw(aln([],{cov:cov(f)}),v7).p.rects.filter(q=>q.fill===c.base.A||q.fill===c.base.G);
-    expect(hit(3).map(q=>q.fill)).toEqual([c.base.A,c.base.G]);expect(hit(0)).toHaveLength(0);
+  it('draws a bar with the share in the base color where cov.shared is set (the rule is in the data layer)',()=>{
+    const cov=(bits:number)=>{const counts=new Uint32Array(400),a=new Uint8Array(100);counts.set([8,0,2,0],4*10);a[10]=bits;return {counts,shared:a};};
+    const hit=(f:number)=>draw(aln([],{cov:cov(f)}),v7).p.rects.filter(q=>q.y<40&&(q.fill===c.base.A||q.fill===c.base.G||q.fill===c.coverage));
+    expect(hit(4).map(q=>[q.fill,q.x,q.w,+q.h.toFixed(1)])).toEqual([[c.coverage,72,3,27.2],[c.base.G,72,3,6.8]]);expect(hit(0)).toHaveLength(0);
   });
-  it('reads color by strand by default with the 3\' end at 12 px or longer',()=>{
+  it('reads draw quiet by default and in the strand tints on request, with a 1.5 px cap at the 3\' end, also on a 5 px read',()=>{
     const d=aln([{s:0,e:50},{s:0,e:50,f:16},{s:60,e:61}]),a=draw(d,v7,200).p;
-    expect(body(a).map(q=>q.fill)).toEqual([c.strand.fwd,c.strand.rev,c.strand.fwd]);
-    expect(a.paths.filter(q=>q.fill===c.strand.fwdEdge||q.fill===c.strand.revEdge)).toEqual([expect.objectContaining({fill:c.strand.fwdEdge,pts:[350,48,355,53,350,58]}),expect.objectContaining({fill:c.strand.revEdge,pts:[0,60,-5,65,0,70]})]);
-    expect(a.rects.filter(q=>q.h===1.5&&(q.fill===c.strand.fwdEdge||q.fill===c.strand.revEdge))).toHaveLength(2);
-    const sm=draw(aln([{s:0,e:1}]),v7,200).p;expect(sm.paths.filter(q=>q.fill&&q.fill!==c.coverage)).toHaveLength(0);expect(sm.rects.filter(q=>q.fill===c.strand.fwdEdge)).toHaveLength(0);
-    const four=draw(aln(Array.from({length:8},(_,i)=>({s:0,e:50,row:i}))),v7,100).p;expect(four.rects.filter(q=>q.fill===c.strand.fwdEdge&&q.w===2&&q.h===4)).toHaveLength(8);
+    expect(body(a).map(q=>q.fill)).toEqual([c.read.fwd,c.read.rev,c.read.fwd]);expect(body(draw(d,v7,200,{colorBy:'strand'}).p).map(q=>q.fill)).toEqual([c.strand.fwd,c.strand.rev,c.strand.fwd]);
+    expect(a.paths.filter(q=>q.fill===c.strand.fwdEdge||q.fill===c.strand.revEdge)).toHaveLength(0);
+    expect(a.rects.filter(q=>q.w===1.5&&(q.fill===c.strand.fwdEdge||q.fill===c.strand.revEdge)).map(q=>q.x)).toEqual([348.5,0,425.5]);
+    const sm=draw(aln([{s:0,e:1}]),win(0,100,500),200).p;expect(sm.paths.filter(q=>q.fill&&q.fill!==c.coverage)).toHaveLength(0);expect(sm.rects.filter(q=>q.fill===c.strand.fwdEdge).map(q=>[q.x,q.w,q.h])).toEqual([[3.5,1.5,10]]);
+    const four=draw(aln(Array.from({length:8},(_,i)=>({s:0,e:50,row:i}))),v7,100).p;expect(four.rects.filter(q=>q.fill===c.strand.fwdEdge&&q.w===1.5&&q.h===4)).toHaveLength(8);
   });
   it('reads color by MAPQ on request',()=>{
     const d=aln([{s:0,e:50,q:30,f:16},{s:0,e:50,q:5},{s:0,e:50,q:0}]),p=draw(d,v7,200,{colorBy:'mapq'}).p;
@@ -257,7 +270,7 @@ describe('alignment',()=>{
   });
   it('density mode draws coverage only',()=>{
     const {p,r}=draw(aln([{s:0,e:100}],{mm:[[0,10,3]]}),v7,100,{mode:'density'});
-    expect(body(p)).toHaveLength(0);expect(p.rects.some(q=>q.fill===c.base.G)).toBe(false);expect(r.hits).toHaveLength(0);expect(p.paths.some(q=>q.fill===c.coverage)).toBe(true);
+    expect(body(p)).toHaveLength(0);expect(p.rects.some(q=>q.fill===c.base.G)).toBe(false);expect(r.hits.map(x=>x.key)).toEqual(['c']);expect(p.paths.some(q=>q.fill===c.coverage)).toBe(true);
   });
   it('skipped bases draw a bg gap and a 1 px controlLine line',()=>{
     const d=aln([{s:0,e:100}]);d.layout.skip={read:Uint32Array.of(0),pos:Int32Array.of(20),len:Int32Array.of(10)};
@@ -266,10 +279,10 @@ describe('alignment',()=>{
   it('draws nothing for a zoomed-out window',()=>{expect(draw({...aln([]),zoom:true},v7).p.calls).toHaveLength(0);});
   it('returns the legend keys it drew',()=>{
     const d=aln([{s:0,e:100},{s:0,e:100,f:16}],{mm:[[0,10,3]],ins:{read:[0],pos:[20],len:[1]},del:{read:[1],pos:[30],len:[2]}});
-    expect(draw(d,v7,100).r.legend).toEqual(['fwd','rev','bases','insertion','deletion']);
+    expect(draw(d,v7,100).r.legend).toEqual(['quiet-fwd','quiet-rev','single','insertion','deletion']);
   });
   it('hits cover reads in rows of 4 px or more',()=>{
-    const r=draw(aln([{s:0,e:50}]),v7,100).r;expect(r.hits).toEqual([{x:0,y:48,w:350,h:10,key:'0'}]);
+    const r=draw(aln([{s:0,e:50}]),v7,100).r;expect(r.hits).toEqual([{x:0,y:0,w:700,h:44,key:'c'},{x:0,y:48,w:350,h:10,key:'0'}]);
   });
 });
 describe('ruler',()=>{
@@ -305,7 +318,7 @@ describe('ruler',()=>{
 });
 describe('legend glyphs and colors',()=>{
   it('drawGlyph draws every key',()=>{
-    for(const k of ['cds','utr','density','fwd','rev','seq','bases','mismatch','insertion','deletion','softclip','signal-pos','signal-neg','snv','mnv','ins','del','sv','bnd'] as const){const p=new Rec();drawGlyph(p,k,0,8,c);expect(p.calls.length).toBeGreaterThan(0);}
+    for(const k of ['cds','utr','density','fwd','rev','seq','bases','insertion','deletion','softclip','signal-pos','signal-neg','snv','mnv','ins','del','sv','bnd'] as const){const p=new Rec();drawGlyph(p,k,0,8,c);expect(p.calls.length).toBeGreaterThan(0);}
   });
   it('readColors falls back to the light values',()=>{const e=document.createElement('div');document.body.append(e);expect(readColors(e)).toEqual(c);expect(readColors(e).base.A).toBe('#098474');});
   it('readColors reads a host override',()=>{

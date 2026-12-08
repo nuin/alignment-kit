@@ -1,20 +1,30 @@
 import type {WorkerSource} from '../types';
 import type {Input} from '../formats/source';
+import type {NamesConfig} from './names';
 export type TrackType='sequence'|'feature'|'variant'|'signal'|'alignment';
 export type Format='bam'|'vcf'|'gff3'|'gtf'|'bed'|'bedgraph'|'bigbed'|'bigwig'|'fasta'|'twobit';
-/** `local` is the file name of a track of a session file whose file the page must open again. */
-export interface TrackConfig{url?:string;file?:File;text?:string;index?:string|File;gzi?:string|File;type?:TrackType;format?:Format;name?:string;id?:string;color?:string;height?:number;visible?:boolean;mode?:'expanded'|'collapsed'|'density';visibilityWindow?:number;summary?:'mean'|'max'|'min';style?:'bars'|'line'|'points';min?:number;max?:number;hideSecondary?:boolean;hideSupplementary?:boolean;minMapq?:number;colorBy?:'strand'|'mapq';sortBy?:'base'|'strand'|'mapq';softClips?:boolean;local?:string}
+/** `local` is the file name of a track of a session file whose file the page must open again. Of an alignment track: without `colorBy` the reads draw quiet; `group` is the 1-based position of an allele grouping, and `groupKind` says it groups by an insertion before that base or a deletion over it (a base change without it). `group` and `sortBy` are one at a time. `pairs` draws the 2 mates of a pair on one row. `colorBy: 'pairs'` colors by insert size and orientation; `insertMin` and `insertMax` (bp, whole numbers of 0 or more) are the expected insert range, in place of the one measured from 1,000 proper pairs. `colorBy: 'tag'` colors by the value of the SAM tag `colorTag` (2 characters, such as `HP`): the 8 values with the most reads take a tint, the rest gray. `groupBy: 'tag'` groups the rows by the value of `groupTag`, and takes the place of `group` and `sortBy`. `filterTag` is a filter such as `RG:sample1` or `HP:1,2`: only reads whose tag equals one of the values pass, coverage included. A tag stored as a `B` array has no value. `colorBy: 'firstOfPair'` draws the strand tints by the strand of the first mate: the read's strand, flipped for a second mate. `junctions` shows (`on`) or hides (`off`) the band of splice junction arcs between the coverage and the reads; without it the band shows when the loaded window holds a junction. `readHeight` is the height of a read row: `'auto'` (the default) draws 10 px rows when they fit the track, else the tallest rows that fit, down to 2 px, then 1 px rows; `10`, `4` and `1` fix the height, and the rows past the track are hidden. */
+export interface TrackConfig{url?:string;file?:File;text?:string;index?:string|File;gzi?:string|File;type?:TrackType;format?:Format;name?:string;id?:string;color?:string;height?:number;visible?:boolean;mode?:'expanded'|'collapsed'|'density';visibilityWindow?:number;summary?:'mean'|'max'|'min';style?:'bars'|'line'|'points';min?:number;max?:number;hideSecondary?:boolean;hideSupplementary?:boolean;minMapq?:number;colorBy?:'strand'|'firstOfPair'|'mapq'|'pairs'|'tag';colorTag?:string;groupBy?:'tag';groupTag?:string;filterTag?:string;sortBy?:'base'|'strand'|'mapq';group?:number;groupKind?:'ins'|'del';softClips?:boolean;quality?:boolean;pairs?:boolean;junctions?:'on'|'off';readHeight?:'auto'|10|4|1;insertMin?:number;insertMax?:number;frames?:0|3|6;local?:string}
 export type TrackInput=string|TrackConfig;
 export interface AssemblyConfig{name?:string;sequence?:string|File|TrackConfig;chromSizes?:string;aliases?:string|Record<string,string[]>}
 export interface TrackState{id:string;visible:boolean;height:number;mode?:string;[option:string]:unknown}
-export interface BrowserState{v:1;locus:string;tracks:TrackState[]}
+/** A highlighted region: a locus as `chr1:1,001-2,000` on a contig of the assembly, and a CSS color (the `--ak-highlight` token without one). */
+export interface Highlight{locus:string;color?:string}
+/** `highlights` is always in the state of `getState`, an empty list included; a state without the key leaves the highlights of the config in place. */
+export interface BrowserState{v:1;locus:string;tracks:TrackState[];highlights?:Highlight[]}
 /**
  * `theme` is the first value of the root's `data-theme`; `auto` follows `prefers-color-scheme`. It is not part of `BrowserState`.
  *
  * `size` is the first value of the root's `data-size`, default `compact`; any other value than `large` gives `compact`. `large` sets 12 to 19 px text, 32 px controls, a 184 px label column and default track heights 1.25 times the compact ones. It is not part of `BrowserState` or the session.
  *
+ * `names` is the gene-name index that `genome-browser prep` writes: `search` and `goTo` read it, and `locus` may then be a name from it.
+ *
+ * `highlights` are regions drawn under the data of every track: at most 100, each a locus in coordinates (`chr1:1,001-2,000`, `chr1:5000`, `chr1`) or `{locus, color}`. A `state`, or a link, that holds a `highlights` list replaces them.
+ *
  * `hash: true` writes the state to the page address under the `gb` key and opens a link from it; without it the address is never read or written. Browsers on one page share that key, so give it to one of them.
  */
-export interface BrowserConfig{assembly?:AssemblyConfig;tracks?:TrackInput[];locus?:string;theme?:'auto'|'light'|'dark';size?:'compact'|'large';hash?:boolean;worker?:boolean|WorkerSource;fetchInit?:RequestInit;allowOrigins?:string[];state?:BrowserState}
+export interface BrowserConfig{assembly?:AssemblyConfig;tracks?:TrackInput[];locus?:string;theme?:'auto'|'light'|'dark';size?:'compact'|'large';hash?:boolean;worker?:boolean|WorkerSource;fetchInit?:RequestInit;allowOrigins?:string[];state?:BrowserState;names?:NamesConfig;highlights?:(string|Highlight)[]}
 export interface ResolvedTrack{id:string;type:TrackType;format:Format;name:string;data:Input;index?:Input;gzi?:Input;indexTried:string[];options:TrackConfig}
 export type Locus={contig:string;start:number;end:number};
+/** A name from the name index. `contig` is the assembly's contig and `start` and `end` are 1-based inclusive. `track` is the ID of the track whose file holds the feature. `missing` marks a contig the assembly lacks; `contig` is then the file's name for it. */
+export interface NameHit{name:string;type:string;contig:string;start:number;end:number;track?:string;missing?:true}
