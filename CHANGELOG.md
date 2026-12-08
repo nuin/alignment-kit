@@ -25,7 +25,16 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 `removeRows()` gives the alignment a new ID, so a state saved before the removal no longer applies.
 
-## Unreleased
+## 0.7.0 (2026-12-08)
+
+### Changes that can affect existing code
+
+- Four packages now release together at one version: `@nuin/msa-canvas`, `@nuin/genome-canvas`, `@nuin/synteny-canvas` and `@nuin/genome-browser`. The last three are npm only, have no runtime dependencies and do not depend on `@nuin/msa-canvas`.
+- `@nuin/msa-canvas/genome`, `/genome/react`, `/genome/svelte`, `/genome/vue`, `/genome/element`, `/svelte/GenomeViewer.svelte`, `/genome-worker.js` and `msa-genome.global.js` are deprecated. Replacements: `@nuin/genome-canvas`, `/react`, `/svelte`, `/vue`, `/element`, `/svelte/GenomeViewer.svelte`, `/genome-worker.js` and `genome-canvas.global.js`.
+- `@nuin/msa-canvas/synteny`, `/synteny/react`, `/synteny/svelte`, `/synteny/vue`, `/synteny/element`, `/synteny/msa`, `/svelte/SyntenyViewer.svelte`, `/synteny-worker.js` and `msa-synteny.global.js` are deprecated. Replacements: `@nuin/synteny-canvas`, `/react`, `/svelte`, `/vue`, `/element`, `/msa`, `/synteny-worker.js` and `synteny-canvas.global.js`. The Svelte component has no counterpart; use the `syntenyViewer` action.
+- The deprecated paths work unchanged in 0.7.0 and are removed in 0.8.0. Their exports carry `@deprecated` JSDoc that names the new package. The global names (`MsaGenome`, `MsaSynteny`) and the element names (`<msa-genome>`, `<msa-synteny>`) do not change.
+- `msa-canvas synteny prep` prints a deprecation line on stderr and otherwise works as before. `npx synteny-canvas prep` writes the same `.syn` bytes.
+- `openBlock` takes any object with a `setAlignment(alignment)` method as its third argument (the `BlockTarget` type) in place of an `AlignmentViewer`. An `AlignmentViewer` still fits.
 
 ### Added: `@nuin/genome-browser`
 
@@ -48,7 +57,7 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - With `worker: false` the track host loads by dynamic import, one extra file on first use. The entries that run a worker no longer carry it.
 - The reads track draws quiet by default, with shared changes marked and the reads groupable by allele. New options: `colorBy` values `firstOfPair`, `pairs` and `tag`, `colorTag`, `group`, `groupKind`, `groupBy`, `groupTag`, `pairs`, `quality`, `junctions`, `readHeight`, `filterTag`, `insertMin` and `insertMax`. Read rows fill the track under `readHeight: 'auto'` (the default), and 10, 4 and 1 fix the height. The `g` key groups at the nearest shared change. Pairs, SAM tag colors and groups, base quality shading and RNA-seq junction arcs join the menu, and the legend names shared change, single-read change, the pair colors, tag values and junction strands, and the junction keys follow the fetched window.
 - Release 1 reads behavior that changed, because the package has not been published: (1) The reads track draws quiet when no `colorBy` is set; `colorBy: 'strand'` keeps the strand tints. (2) The pointed 3' end is a 1.5 px cap. (3) `Coverage.shared` replaces `Coverage.allele`: a bit mask for a change in 3 or more reads and 10% or more of the reads that span the column. (4) Coverage stacks base colors only at shared columns. (5) Coverage costs 29 bytes per base, up from 21, and `READS_MAX` stays at 1 Mb. (6) Old links and states keep working: new keys are optional, and an unknown value is dropped with the existing `badKey` report.
-- First publish of `@nuin/genome-browser` is manual; see `docs/RELEASE.md`. `release.yml` does not publish it until the first-publish pull request adds it to the publish loop.
+- The first publish of `@nuin/genome-browser`, `@nuin/genome-canvas` and `@nuin/synteny-canvas` is manual; see `docs/RELEASE.md`. `release.yml` publishes all four packages after that.
 
 ### Changed: `@nuin/msa-canvas`, `@nuin/genome-canvas` and `@nuin/synteny-canvas`
 
@@ -60,17 +69,6 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - A symbolic VCF record without END ends at POS + |SVLEN| for DEL, DUP, INV and CNV, taken from SVTYPE or else the ALT tag. A `<DUP>` at POS 8000 with SVLEN 600 now covers 8000 to 8600, one base more than before. Insertions and other symbolic records keep the REF length.
 - A BGZF block whose ISIZE is above 65536 is rejected as corrupt.
 - CSI indexes of depth 6, which `samtools index -c` writes for references above 512 Mb, now give the correct bins past 512 Mb. A CSI with min_shift outside 0 to 31 or depth outside 0 to 10 is rejected.
-
-## 0.7.0 (2026-12-02)
-
-### Changes that can affect existing code
-
-- Three packages now release together at one version: `@nuin/msa-canvas`, `@nuin/genome-canvas` and `@nuin/synteny-canvas`. The last two are npm only, have no runtime dependencies and do not depend on `@nuin/msa-canvas`.
-- `@nuin/msa-canvas/genome`, `/genome/react`, `/genome/svelte`, `/genome/vue`, `/genome/element`, `/svelte/GenomeViewer.svelte`, `/genome-worker.js` and `msa-genome.global.js` are deprecated. Replacements: `@nuin/genome-canvas`, `/react`, `/svelte`, `/vue`, `/element`, `/svelte/GenomeViewer.svelte`, `/genome-worker.js` and `genome-canvas.global.js`.
-- `@nuin/msa-canvas/synteny`, `/synteny/react`, `/synteny/svelte`, `/synteny/vue`, `/synteny/element`, `/synteny/msa`, `/svelte/SyntenyViewer.svelte`, `/synteny-worker.js` and `msa-synteny.global.js` are deprecated. Replacements: `@nuin/synteny-canvas`, `/react`, `/svelte`, `/vue`, `/element`, `/msa`, `/synteny-worker.js` and `synteny-canvas.global.js`. The Svelte component has no counterpart; use the `syntenyViewer` action.
-- The deprecated paths work unchanged in 0.7.0 and are removed in 0.8.0. Their exports carry `@deprecated` JSDoc that names the new package. The global names (`MsaGenome`, `MsaSynteny`) and the element names (`<msa-genome>`, `<msa-synteny>`) do not change.
-- `msa-canvas synteny prep` prints a deprecation line on stderr and otherwise works as before. `npx synteny-canvas prep` writes the same `.syn` bytes.
-- `openBlock` takes any object with a `setAlignment(alignment)` method as its third argument (the `BlockTarget` type) in place of an `AlignmentViewer`. An `AlignmentViewer` still fits.
 
 ### Added
 
