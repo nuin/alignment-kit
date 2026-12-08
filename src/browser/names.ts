@@ -77,7 +77,7 @@ export class NameIndex{
     p.catch(e=>{if(!(e instanceof BrowserTrackError&&e.code==='format')&&this.idx===p)this.idx=undefined;});
     return p;
   }
-  /** Lines whose key starts with `q`, trimmed and folded: equal keys first, then the rest in file order, at most `limit` (1 to 100). Reads the block before the first key at or above `q` and each next block whose first key starts with `q`, at most 4, adjacent blocks as one range. */
+  /** Lines whose key starts with `q`, trimmed and folded: equal keys first, then the rest in file order, at most `limit` (1 to 100). Reads the block before the first key at or above `q` alone, and the next blocks whose first key starts with `q` (at most 3 more, adjacent ones as one range) only while fewer than `limit` lines matched. */
   async search(q:string,limit:number,signal?:AbortSignal):Promise<NameLine[]>{
     const k=fold(q.trim()),n=Math.min(NAMES.LIMIT,Math.max(1,Math.floor(limit)||1)),out:NameLine[]=[];if(!k)return out;
     try{
@@ -87,7 +87,7 @@ export class NameIndex{
       while(z<blocks.length&&z-a<NAMES.BLOCKS&&blocks[z].key.startsWith(k))z++;
       for(let i=a;i<z;i++)if(blocks[i].size>ISIZE)throw err('format',badIdx(i+2,`block size ${blocks[i].size} is above ${ISIZE}`,this.ifile),'names');
       for(let i=a,j:number;i<z;i=j){
-        for(j=i+1;j<z&&blocks[j].off===blocks[j-1].off+blocks[j-1].size;j++);
+        for(j=i+1;j<z&&i>a&&blocks[j].off===blocks[j-1].off+blocks[j-1].size;j++);
         const o=blocks[i].off,b=await this.d.read(o,blocks[j-1].off+blocks[j-1].size,signal);
         for(let m=i;m<j;m++){
           const at=`block ${m+1} at byte ${blocks[m].off}`,s=b.subarray(blocks[m].off-o,blocks[m].off-o+blocks[m].size);let t:Uint8Array;

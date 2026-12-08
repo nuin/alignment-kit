@@ -249,8 +249,13 @@ export class GenomeBrowser{
     clearTimeout(this.moved);this.moved=setTimeout(()=>{this.moved=undefined;this.emit('state',this.getState());},150);
   }
   private setTheme(t:Theme):Theme{this.theme=t;this.root.dataset.theme=t;this.tb.theme(t);this.recolor();return t;}
-  /** Sets the root's `data-size`, reads the palette and the text sizes again and redraws every track. Any other value than `large` gives `compact`. Track heights stay; a track added later takes the default height of this size. Not part of the state or the session. */
-  setSize(size:'compact'|'large'):void{if(this.dead)return;this.large=size==='large';this.root.dataset.size=this.large?'large':'compact';this.recolor();}
+  /** Sets the root's `data-size`, reads the palette and the text sizes again and redraws every track. Any other value than `large` gives `compact`. Track heights stay, except a sequence track with `frames` at the default height of the old size, which takes the default of the new one; a track added later takes the default height of this size. Not part of the state or the session. */
+  setSize(size:'compact'|'large'):void{
+    if(this.dead)return;const was=this.large;this.large=size==='large';this.root.dataset.size=this.large?'large':'compact';
+    // A sequence track with frames sits at the default height of the old size: its rows take the pitch of the new size, so it follows.
+    if(was!==this.large){let n=0;for(const t of this.tracks){const f=t.options.frames;if(t.type==='sequence'&&f&&t.height===seqHeight(f,was)){t.setHeight(seqHeight(f,this.large));n++;}}if(n)this.state();}
+    this.recolor();
+  }
   private recolor():void{this.colors=readColors(this.root);this.refresh();}
   /** The text around the canvases, which follows the view at once: locus field, span chip, contig cell, center line and tag, scale. */
   private chrome():void{
@@ -369,14 +374,16 @@ export class GenomeBrowser{
   async addTrack(t:TrackInput):Promise<string>{
     let r:ResolvedTrack|BrowserTrackError;try{r=resolveTrack(t,this.taken);}catch(e){r=e as BrowserTrackError;}
     const tv=this.place(r,t);this.state();if(tv.t&&tv.shown)await this.open(tv);
-    if(tv.type==='sequence'&&tv.info&&!tv.err&&this.ref===undefined&&!this.dead&&this.tracks.includes(tv)){this.ref=tv.id;this.worker.assembly({ref:tv.id,aliases:this.asm.aliases});}
+    if(tv.type==='sequence'&&tv.info&&!tv.err&&this.ref===undefined&&!this.dead&&this.tracks.includes(tv)){this.ref=tv.id;this.worker.assembly({ref:tv.id,aliases:this.asm.aliases});this.stale();}
     this.chrome();return tv.id;
   }
+  /** Drops the data every alignment track holds, after the reference sequence changed: its shared base marks and the `Load a sequence` note follow the sequence of the worker, so the tracks in view fetch again. */
+  private stale():void{for(const t of this.tracks)if(t.type==='alignment'){if(t.held)t.held={...t.held,start:Infinity,end:-Infinity};t.pending=undefined;}this.refresh();}
   removeTrack(id:string):void{
     const i=this.tracks.findIndex(t=>t.id===id);if(i<0)return;const [tv]=this.tracks.splice(i,1);
     this.drop(tv);if(this.menuFor===tv)this.panels.close('menu');
     tv.job++;tv.dispose();tv.el.remove();this.worker.close(id);this.taken.delete(id);
-    if(id===this.ref){this.ref=undefined;this.worker.assembly({aliases:this.asm.aliases});}
+    if(id===this.ref){this.ref=undefined;this.worker.assembly({aliases:this.asm.aliases});this.stale();}
     this.chrome();this.refresh();this.state();
   }
   /** Lets go of a track's selection and its detail panel. */

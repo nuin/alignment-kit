@@ -119,15 +119,16 @@ describe('name search',()=>{
     const {b}=await mk();expect(await b.search('gx',5)).toHaveLength(5);expect(await b.search('gxz',100)).not.toHaveLength(0);
     expect(got('names.tsv.bgz')).toHaveLength(1);expect(got('names.tsv.bgz.idx')).toHaveLength(1);
   });
-  it('reads at most 4 blocks and makes 2 requests for the first search, 1 after',async()=>{
+  it('reads the first block alone and the next ones, at most 4 in all, only while fewer than limit lines matched', async()=>{
     const r=serve([...noisy('gx',20000,2),...noisy('zz',20000,3)]),idx=parseIdx(r.idx),nb=idx.blocks.length;expect(nb).toBeGreaterThan(12);
-    const span=(a:number)=>{const z=idx.blocks[Math.min(nb,a+NAMES.BLOCKS)-1];return [Math.floor(idx.blocks[a].off/PAGE)*PAGE,Math.ceil((z.off+z.size)/PAGE)*PAGE-1];};
+    const span=(a:number,n:number)=>{const z=idx.blocks[Math.min(nb,a+n)-1];return [Math.floor(idx.blocks[a].off/PAGE)*PAGE,Math.ceil((z.off+z.size)/PAGE)*PAGE-1];};
     const zz=idx.blocks.findIndex(x=>x.key.startsWith('zz'))-1;expect(idx.blocks[zz].off-idx.blocks[0].off).toBeGreaterThan(8*PAGE);
     const {b}=await mk(),range=()=>/bytes=(\d+)-(\d+)/.exec(got('names.tsv.bgz').at(-1)!.range)!.slice(1).map(Number);
+    // The first block of gx holds 100 lines: one block is read, the other 3 stay unread.
     expect(await b.search('gx',100)).toHaveLength(100);expect(got('names.tsv.bgz.idx')).toHaveLength(1);expect(got('names.tsv.bgz')).toHaveLength(1);expect(log.filter(x=>x.url.includes('names'))).toHaveLength(2);
-    expect(range()).toEqual(span(0));
-    expect(await b.search('zz',100)).toHaveLength(100);expect(got('names.tsv.bgz.idx')).toHaveLength(1);expect(got('names.tsv.bgz')).toHaveLength(2);
-    expect(range()).toEqual(span(zz));
+    expect(range()).toEqual(span(0,1));
+    // The block before the first zz line holds none: it is read alone, then the next block, which holds the 100 lines, and the other 2 stay unread (the cache fetches whole 64 KiB pages).
+    expect(await b.search('zz',100)).toHaveLength(100);expect(got('names.tsv.bgz')).toHaveLength(2);expect(range()).toEqual(span(zz,2));
     expect(await b.search('gx',3)).toHaveLength(3);expect(got('names.tsv.bgz')).toHaveLength(2);
   });
   it('reports a broken idx once',async()=>{

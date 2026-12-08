@@ -128,7 +128,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
   // Enter inside the 150 ms wait finds no list yet: the name list of the same text is asked once before the error shows.
   const retry=(n:number,t:string)=>{
     if(n!==gen)return;const p=t.length>=2?hk.suggest?.(t):undefined;if(!p){settle(n,t,false);return;}
-    void p.then(hs=>{if(n!==gen)return;if(hs.length){input.removeAttribute('aria-busy');shut();show(t,hs);}else settle(n,t,false);},()=>settle(n,t,UNAVAIL));
+    void p.then(hs=>{if(n!==gen)return;if(hs.length){input.removeAttribute('aria-busy');shut();if(document.activeElement===input)show(t,hs);}else settle(n,t,false);},()=>settle(n,t,UNAVAIL));
   };
   const choose=(i:number)=>{
     const r=rows[i];if(!r||r.missing||!hk.pick)return;
@@ -155,6 +155,8 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
   input.addEventListener('keydown',e=>{
     // A key that belongs to an input method editor: Enter there commits the composed text.
     if(e.isComposing||e.keyCode===229)return;
+    // Escape drops a search that is still running, with or without an open list, so its answer cannot open the list again. A lookup of Enter keeps its own state.
+    if(e.key==='Escape'&&!input.hasAttribute('aria-busy')){gen++;clearTimeout(timer);}
     if(open()){
       const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0,ok=rows.flatMap((r,i)=>r.missing?[]:[i]);
       if(d){e.preventDefault();if(ok.length)mark(ok[act<0?d>0?0:ok.length-1:(ok.indexOf(act)+d+ok.length)%ok.length]);return;}

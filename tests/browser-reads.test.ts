@@ -115,6 +115,21 @@ describe('reads: groups',()=>{
     const L=layoutReads(b,all(b),REF,0,undefined,{at:20,kind:'del'},all(b));
     expect(L.groups!.map(g=>label(g,'del'))).toEqual(['14 bp deletion: 6 reads','4 bp deletion: 1 read','reference C: 2 reads']);
   });
+  it('a read whose N skip spans the column does not count there: it packs below and the totals stay depth plus deletions', ()=>{
+    // 3 reads with T, 2 with C, 1 with a deletion over column 10, and 6 spliced reads (5M20N5M from column 3) that span it with an N.
+    const rs:R[]=[...Array.from({length:3},()=>({start:5,cigar:'10M',seq:'CCCCCTCCCC'})),...Array.from({length:2},()=>({start:5,cigar:'10M'})),{start:5,cigar:'5M1D4M'},...Array.from({length:6},()=>({start:3,cigar:'5M20N5M'}))];
+    const b=mkb(rs),kp=all(b),c=coverage(b,kp,0,40,REF);
+    for(const kind of ['base','ins','del'] as const){
+      const L=layoutReads(b,kp,REF,0,undefined,{at:10,kind},kp),G=L.groups!,pinned=G.reduce((a,g)=>a+g.rows,0);
+      expect(G.find(g=>g.kind==='other')?.total??0,kind).toBe(kind==='del'?0:1);expect(G.reduce((a,g)=>a+g.total,0),kind).toBe(6);expect(pinned,kind).toBe(6);
+      // The spliced reads sit below the last group.
+      for(let k=0;k<L.idx.length;k++)if(b.start[L.idx[k]]===3)expect(L.row[k]).toBeGreaterThanOrEqual(pinned);
+    }
+    // Depth plus deletions at column 10 is 6, the same as the group totals.
+    expect(c.depth[10]+c.del[10]).toBe(6);
+    // A column that only spliced reads cross has no group at all: `No reads at`.
+    expect(layoutReads(b,kp,REF,0,undefined,{at:20,kind:'base'},kp).groups).toEqual([]);
+  });
   it('a read with an insertion and a base change joins the group of the kind clicked',()=>{
     const b=mkb([{start:0,cigar:'2M3I2M',seq:'CCAAATC'},{start:0,cigar:'4M'}]),g=(kind:'base'|'ins')=>layoutReads(b,all(b),REF,0,undefined,{at:2,kind},all(b)).groups!.map(x=>label(x,kind));
     expect(g('base')).toEqual(['T: 1 read','reference C: 1 read']);expect(g('ins')).toEqual(['+3 insertion: 1 read','reference C: 1 read']);
@@ -167,6 +182,11 @@ describe('reads: marks',()=>{
     expect(row(p,c.base.T).map(q=>[q.x,q.w,q.h,al(q)])).toEqual([[20,2,10,1],[40,1,10,0.3]]);
     // A base that is not the shared one of its column is a single-read mark.
     expect(row(draw(aln(one,{mm:[[0,10,3]],sh:{10:8}}),v2).p,c.base.G).map(q=>[q.w,al(q)])).toEqual([[1,0.3]]);
+  });
+  it('a view with a shared change in each of 200,000 columns draws, with one hit for each, where a spread push of the hits would throw',()=>{
+    const N=200000,sh:Record<number,number>={},counts:Record<number,number[]>={};for(let j=0;j<N;j++){sh[j]=j%2?1:4;counts[j]=j%2?[5,0,0,0]:[0,0,5,0];}
+    const {r}=draw(aln([{s:0,e:N}],{n:N,sh,counts}),win(0,N,1200),300);
+    expect(r.hits.filter(q=>q.key.startsWith('@')).length).toBeGreaterThan(150000);
   });
   it('under 1 px per base a pixel that holds a shared mark draws it, and others draw 1 px at 0.3',()=>{
     const {p}=draw(aln([{s:0,e:1000}],{n:1000,mm:[[0,100,4],[0,101,3],[0,200,3],[0,201,1],[0,300,3]],sh:{100:8}}),vs);
@@ -477,8 +497,8 @@ describe('reads: readout and panels',()=>{
 describe('reads: legend and menu',()=>{
   const keys=(m:{$$:(s:string)=>HTMLElement[]})=>m.$$('.ak-legend [data-key]').map(x=>x.dataset.key).filter(k=>k!=='seq');
   it('the legend lists the quiet bodies and the shared and single-read marks; strand puts its bodies first; coverage only gives shared',async()=>{
-    expect(keys(await mk({tracks:[rdt],locus:SNV}))).toEqual(['quiet-fwd','quiet-rev','shared','single','insertion','deletion','softclip']);
-    expect(keys(await mk({tracks:[{...rdt,colorBy:'strand'}],locus:SNV}))).toEqual(['fwd','rev','shared','single','insertion','deletion','softclip']);
+    expect(keys(await mk({tracks:[rdt],locus:SNV}))).toEqual(['quiet-fwd','quiet-rev','shared','single','mismatch','insertion','deletion','softclip']);
+    expect(keys(await mk({tracks:[{...rdt,colorBy:'strand'}],locus:SNV}))).toEqual(['fwd','rev','shared','single','mismatch','insertion','deletion','softclip']);
     const d=await mk({tracks:[{...rdt,mode:'density'}],locus:SNV});expect(keys(d)).toEqual(['shared']);
     expect(d.$('.ak-legend')!.textContent).toContain('shared change');expect(d.$('.ak-legend')!.textContent).not.toContain('Load a sequence');
   });
@@ -567,6 +587,15 @@ describe('reads: without reference bases (Review Focus 10)',()=>{
     // With a sequence the note is absent.
     expect((await mk({tracks:[rdt],locus:INS})).$('.ak-legend')!.textContent).not.toContain('Load a sequence');
   });
+  it('adding or removing the sequence track refetches the reads in view, so the shared marks and the note follow',async()=>{
+    const fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),m=await mk({assembly:{chromSizes:H+'chrom.sizes'},tracks:[{...rdt,id:'reads'}],locus:INS}),note=()=>m.$('.ak-legend')!.textContent!.includes('Load a sequence');
+    const last=async()=>await fetch.mock.results.filter((_,k)=>fetch.mock.calls[k][0].track==='reads').at(-1)!.value as AlignmentData,n=()=>fetch.mock.calls.filter(c=>c[0].track==='reads').length;
+    const n0=n();expect(note()).toBe(true);expect((await last()).noRef).toBe(true);
+    const id=await m.b.addTrack({url:H+'ref.fa',name:'Seq'});await m.settle();
+    expect(n()).toBe(n0+1);expect((await last()).noRef).toBeFalsy();expect(note()).toBe(false);
+    m.b.removeTrack(id);await m.settle();
+    expect(n()).toBe(n0+2);expect((await last()).noRef).toBe(true);expect(note()).toBe(true);
+  });
 });
 
 describe('reads: base quality',()=>{
@@ -617,40 +646,40 @@ describe('reads: base quality',()=>{
     expect(row(draw(d,v2).p,c.base.T).map(q=>[q.x,q.w,q.a])).toEqual([[20,2,0.6],[40,1,0.1]]);
     expect(row(draw(d,v2,100,{quality:false}).p,c.base.T).map(q=>[q.x,q.w,q.a])).toEqual([[20,2,1],[40,1,0.3]]);
   });
-  it('at 7 px per base the tile alpha follows markAlpha; the 0.6 T on the quiet body has no letter, 0.1 and 0.3 are ink and 0.8 is bg (ruling C29)',()=>{
+  it('at 7 px per base the tile alpha follows markAlpha; the 0.6 T on the quiet body is bg, 0.1 and 0.3 are ink and 0.8 is bg (no tile loses its letter)',()=>{
     const {p}=draw(aln(one,{mm:[[0,10,4,2],[0,20,4,2],[0,30,4,17],[0,40,4]],sh:{10:8,30:8}}),v7),a=row(p,c.base.T).map(q=>q.a!);
     expect(a.map(x=>+x.toFixed(6))).toEqual([0.6,0.1,0.8,0.3]);
-    expect(p.texts.filter(q=>q.s==='T').map(q=>[q.x,q.o.fill])).toEqual([[143.5,c.ink],[213.5,c.bg],[283.5,c.ink]]);
+    expect(p.texts.filter(q=>q.s==='T').map(q=>[q.x,q.o.fill])).toEqual([[73.5,c.bg],[143.5,c.ink],[213.5,c.bg],[283.5,c.ink]]);
     const full=draw(aln(one,{mm:[[0,10,4,255]],sh:{10:8}}),v7).p;expect(full.texts.find(q=>q.s==='T')!.o.fill).toBe(c.bg);
   });
-  // Ruling C29: the letter of a tile below alpha 1 is the better of ink and bg against the tile over the read body, and only at 4.5:1 or more.
+  // User decision of 21:00: the letter of a tile below alpha 1 is the better of ink and bg against the tile over the read body, with no lowest ratio.
   const hex=(n:string)=>[...readFileSync('src/browser/style.css','utf8').matchAll(new RegExp('--ak-'+n+':(#[0-9a-f]{3,6})\\b','g'))][1][1];
   const dark=():Colors=>({...c,ink:hex('ink'),bg:hex('bg'),base:{A:hex('base-a'),C:hex('base-c'),G:hex('base-g'),T:hex('base-t'),N:hex('base-n')},read:{fwd:hex('read-fwd'),rev:hex('read-rev')},strand:{...c.strand,fwd:hex('strand-fwd'),rev:hex('strand-rev')}});
   const lets=(d:AlignmentData,o:TrackConfig={},k:Colors=c)=>{const p=new Rec();drawTrack(p,d,v7,100,o,k);return p.texts.filter(q=>/^600 9px/.test(q.o.font??'')).map(q=>[q.s,q.x,q.o.fill]);};
-  it('C29 light: a 60% shared C tile over read-fwd draws no letter, a 30% tile an ink letter and an alpha 1 tile a bg letter',()=>{
+  it('letters, light: a 60% shared C tile over read-fwd has a bg letter, a 30% tile an ink letter and an alpha 1 tile a bg letter',()=>{
     const d=aln(one,{mm:[[0,10,2,2],[0,20,2],[0,30,2,255]],sh:{10:2,30:2}});
     expect(row(draw(d,v7).p,c.base.C).map(q=>q.a)).toEqual([0.6,0.3,1]);
-    expect(lets(d)).toEqual([['C',143.5,c.ink],['C',213.5,c.bg]]);
-    // No base but A and G has a letter at the 60% floor on the quiet forward body.
-    expect(lets(aln(one,{mm:[[0,10,1,2],[0,20,2,2],[0,30,3,2],[0,40,4,2]],sh:{10:1,20:2,30:4,40:8}}))).toEqual([['A',73.5,c.ink],['G',213.5,c.ink]]);
+    expect(lets(d)).toEqual([['C',73.5,c.bg],['C',143.5,c.ink],['C',213.5,c.bg]]);
+    // Every base has a letter at the 60% floor on the quiet forward body: ink for A and G, bg for C and T.
+    expect(lets(aln(one,{mm:[[0,10,1,2],[0,20,2,2],[0,30,3,2],[0,40,4,2]],sh:{10:1,20:2,30:4,40:8}}))).toEqual([['A',73.5,c.ink],['C',143.5,c.bg],['G',213.5,c.ink],['T',283.5,c.bg]]);
   });
-  it('C29: the body under the tile decides, read by read, and bg is taken when it is the better color',()=>{
-    // Color by strand: a 60% A is 4.58:1 in ink on strand-fwd and 4.31:1 at best on strand-rev; a 60% T is 4.66:1 in bg on strand-fwd.
+  it('letters: the body under the tile decides, read by read, and bg is taken when it is the better color',()=>{
+    // Color by strand: a 60% A is 4.58:1 in ink on strand-fwd and 4.31:1 at best on strand-rev, and both keep their letter; a 60% T is 4.66:1 in bg on strand-fwd.
     const d=aln([{s:0,e:50,row:0},{s:0,e:50,f:16,row:1}],{mm:[[0,10,1,2],[1,10,1,2],[0,20,4,2],[1,30,4,2]],sh:{10:1,20:8,30:8}});
-    expect(lets(d,{colorBy:'strand'})).toEqual([['A',73.5,c.ink],['T',143.5,c.bg],['T',213.5,c.bg]]);
-    // The same marks on the quiet bodies: A is ink on both, and T has no letter.
-    expect(lets(d)).toEqual([['A',73.5,c.ink],['A',73.5,c.ink]]);
-    // A hollow MAPQ 0 read has the background under its tiles: a 60% T is 3.81:1 at best there and a 60% A 5.33:1 in ink.
-    expect(lets(aln([{s:0,e:50,q:0}],{mm:[[0,10,4,2],[0,20,1,2]],sh:{10:8,20:1}}))).toEqual([['A',143.5,c.ink]]);
+    expect(lets(d,{colorBy:'strand'})).toEqual([['A',73.5,c.ink],['A',73.5,c.ink],['T',143.5,c.bg],['T',213.5,c.bg]]);
+    // The same marks on the quiet bodies: A is ink on both, and T is bg.
+    expect(lets(d)).toEqual([['A',73.5,c.ink],['A',73.5,c.ink],['T',143.5,c.bg],['T',213.5,c.bg]]);
+    // A hollow MAPQ 0 read has the background under its tiles: a 60% T is 3.81:1 at best there, in bg, and a 60% A 5.33:1 in ink.
+    expect(lets(aln([{s:0,e:50,q:0}],{mm:[[0,10,4,2],[0,20,1,2]],sh:{10:8,20:1}}))).toEqual([['T',73.5,c.bg],['A',143.5,c.ink]]);
     expect(lets(aln([{s:0,e:50,q:0}],{mm:[[0,10,5]]}))).toEqual([['N',73.5,c.ink]]);
-    // Color by MAPQ: a read of MAPQ 20 or more has strand-fwd under its tiles, so the 60% T is bg; a read under 20 is hollow and its T has no letter.
-    expect(lets(aln([{s:0,e:50},{s:0,e:50,q:5}],{mm:[[0,10,4,2],[1,10,4,2]],sh:{10:8}}),{colorBy:'mapq'})).toEqual([['T',73.5,c.bg]]);
+    // Color by MAPQ: a read of MAPQ 20 or more has strand-fwd under its tiles, so the 60% T is bg; a read under 20 is hollow and its T is bg too.
+    expect(lets(aln([{s:0,e:50},{s:0,e:50,q:5}],{mm:[[0,10,4,2],[1,10,4,2]],sh:{10:8}}),{colorBy:'mapq'})).toEqual([['T',73.5,c.bg],['T',73.5,c.bg]]);
   });
-  it('C29 dark: a 60% shared G tile over read-fwd draws no letter, a 60% A a bg letter, a 30% G an ink letter and an alpha 1 G a bg letter',()=>{
+  it('letters, dark: a 60% shared G tile over read-fwd has a bg letter, a 60% A a bg letter, a 30% G an ink letter and an alpha 1 G a bg letter',()=>{
     const k=dark();expect([k.bg,k.ink,k.base.G,k.read.fwd]).toEqual(['#172333','#e3ecf5','#fbaf29','#26303f']);
-    expect(lets(aln(one,{mm:[[0,10,3,2],[0,20,1,2],[0,30,3],[0,40,3,255]],sh:{10:4,20:1,40:4}}),{},k)).toEqual([['A',143.5,k.bg],['G',213.5,k.ink],['G',283.5,k.bg]]);
+    expect(lets(aln(one,{mm:[[0,10,3,2],[0,20,1,2],[0,30,3],[0,40,3,255]],sh:{10:4,20:1,40:4}}),{},k)).toEqual([['G',73.5,k.bg],['A',143.5,k.bg],['G',213.5,k.ink],['G',283.5,k.bg]]);
   });
-  it('letter: measured from the given colors, bg at alpha 1, and no letter for a color that is not hex',()=>{
+  it('letter: measured from the given colors, bg at alpha 1, never no letter, ink for a color it cannot read',()=>{
     const k={ink:'#000',bg:'#fff'};
     expect(letter('#777',1,'#fff',k)).toBe('#fff');expect(letter('rgb(1 2 3)',1,'#fff',k)).toBe('#fff');
     // #000 at 50% over #fff is #808080: 5.32:1 for black, 3.95:1 for white.
@@ -659,9 +688,13 @@ describe('reads: base quality',()=>{
     expect(letter('#000',0.8,'#ffffff',k)).toBe('#fff');
     // #000 at 55% over #fff is #737373: 4.43:1 for black and 4.74:1 for white.
     expect(letter('#000',0.55,'#fff',k)).toBe('#fff');
-    // A themed host: #808080 is 3.20:1 against #333 and 2.88:1 against #ddd, so the same tile has no letter there.
-    expect(letter('#000',0.5,'#fff',{ink:'#333',bg:'#ddd'})).toBeUndefined();expect(letter('#000',0.5,'#fff',{ink:'#333',bg:'#ddd'})).toBeUndefined();
-    for(const [t,b,i,g] of [['rgb(0 0 0)','#fff','#000','#fff'],['#000','color-mix(in srgb,#000 25%,#fff)','#000','#fff'],['#000','#fff','black','#fff'],['#000','#fff','#000','white']])expect(letter(t,0.3,b,{ink:i,bg:g}),t+b+i+g).toBeUndefined();
+    // A themed host: #808080 is 3.20:1 against #333 and 2.88:1 against #ddd, so the tile keeps its letter, in the better #333.
+    expect(letter('#000',0.5,'#fff',{ink:'#333',bg:'#ddd'})).toBe('#333');
+    // rgb() and rgba() are measured like hex, in either syntax; the alpha channel is ignored.
+    expect(letter('rgb(0 0 0)',0.5,'rgb(255, 255, 255)',{ink:'rgb(0,0,0)',bg:'rgba(255,255,255,0.9)'})).toBe('rgb(0,0,0)');
+    expect(letter('rgba(0, 0, 0, 1)',0.8,'rgb(255 255 255)',{ink:'rgb(0 0 0)',bg:'rgb(255 255 255 / 50%)'})).toBe('rgb(255 255 255 / 50%)');
+    // A color it cannot read gives c.ink, where the bg would win at 80%.
+    for(const [t,b,i,g] of [['color-mix(in srgb,red 50%,blue)','#fff','#000','#fff'],['#000','color-mix(in srgb,#000 25%,#fff)','#000','#fff'],['#000','#fff','black','#fff'],['#000','#fff','#000','white'],['#000','#fff','#000','hsl(0 0% 100%)']])expect(letter(t,0.8,b,{ink:i,bg:g}),t+b+i+g).toBe(i);
     // Past 512 answers the cache starts again and gives the same answers.
     for(let j=0;j<600;j++)letter('#000',0.3+j/1e4,'#fff',k);expect(letter('#000',0.5,'#fff',k)).toBe('#000');
   });

@@ -40,15 +40,17 @@ export function tagKey(d:AlignmentData,tag:string,c:Colors):{label:string;color:
 export const qf=(q:number):number=>q===255?1:Math.min(1,Math.max(0.2,(q-5)/15));
 /** The opacity of a mismatch mark: 1 for a shared one and 0.3 for another; with `on` that times `qf(q)`, to at least 0.6 shared and 0.1 other. */
 export const markAlpha=(sh:boolean,q:number,on:boolean):number=>{const a=sh?1:0.3;return on?Math.max(sh?0.6:0.1,a*qf(q)):a;};
-const lum=(v:number[])=>{const [r,g,b]=v.map(x=>{x/=255;return x<=.03928?x/12.92:((x+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;},LET=new Map<string,string|undefined>();
+const lum=(v:number[])=>{const [r,g,b]=v.map(x=>{x/=255;return x<=.03928?x/12.92:((x+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;},LET=new Map<string,string>();
+/** A color as 3 channels: hex of 3 or 6 digits, or `rgb(r g b)`, `rgb(r, g, b)` and their `rgba` forms, whose alpha is ignored; anything else is `undefined`. */
+const chans=(v:string):number[]|undefined=>rgb(v)??(/^rgba?\(\s*(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)\s*(?:[,/]\s*[\d.]+%?\s*)?\)$/i.exec(v.trim())?.slice(1,4).map(x=>Math.min(255,+x)));
 /**
- * The color of the 9 px letter of a base tile in `tile` at opacity `al` over a read body in `body`, or `undefined` for no letter. A tile at 1 has its letter in `c.bg`. Below 1 the tile is mixed over the body per sRGB channel, rounded to 8 bits, and the letter takes the one of `c.ink` and `c.bg` with the higher WCAG contrast against the mix when that reaches 4.5:1. The answer is measured from the given colors, so a themed host gets its own. A color that is not 3 or 6 digit hex cannot be measured and gives no letter.
+ * The color of the 9 px letter of a base tile in `tile` at opacity `al` over a read body in `body`. A tile at 1 has its letter in `c.bg`. Below 1 the tile is mixed over the body per sRGB channel, rounded to 8 bits, and the letter takes the one of `c.ink` and `c.bg` with the higher WCAG contrast against the mix, with no lowest ratio: a faded tile keeps its letter. The answer is measured from the given colors, so a themed host gets its own. A color that is not hex or `rgb()` cannot be measured and gives `c.ink`.
  */
-export function letter(tile:string,al:number,body:string,c:{ink:string;bg:string}):string|undefined{
+export function letter(tile:string,al:number,body:string,c:{ink:string;bg:string}):string{
   if(al===1)return c.bg;
-  const key=[tile,al,body,c.ink,c.bg].join('|');if(LET.has(key))return LET.get(key);
-  const t=rgb(tile),b=rgb(body),i=rgb(c.ink),g=rgb(c.bg);let out:string|undefined;
-  if(t&&b&&i&&g){const l=lum(t.map((x,k)=>Math.round(al*x+(1-al)*b[k]))),r=(v:number[])=>{const y=lum(v);return (Math.max(l,y)+.05)/(Math.min(l,y)+.05);},ri=r(i),rb=r(g);if(Math.max(ri,rb)>=4.5)out=ri>=rb?c.ink:c.bg;}
+  const key=[tile,al,body,c.ink,c.bg].join('|'),h=LET.get(key);if(h!==undefined)return h;
+  const t=chans(tile),b=chans(body),i=chans(c.ink),g=chans(c.bg);let out=c.ink;
+  if(t&&b&&i&&g){const l=lum(t.map((x,k)=>Math.round(al*x+(1-al)*b[k]))),r=(v:number[])=>{const y=lum(v);return (Math.max(l,y)+.05)/(Math.min(l,y)+.05);};if(r(g)>r(i))out=c.bg;}
   if(LET.size>=512)LET.clear();LET.set(key,out);return out;
 }
 /** The counts of column `j` of a coverage, for the pointer readout. */
@@ -62,7 +64,7 @@ export function changeAt(cov:Coverage,j:number):{kind:GroupKind;base:number;n:nu
 /**
  * Coverage over reads. Rows are 10 px (12 px pitch), then 4 (5), then 1.
  *
- * Reads draw quiet, in the `read` tints, unless `colorBy` says otherwise, with a cap at the 3' end, 1.5 px or the read's width if narrower, in rows of 4 and 10 px; a read with MAPQ 0 is hollow. A change that `cov.shared` marks draws at full color, at least 2 px wide, over a band the height of the read area, with a 3 px bar in the coverage; any other mark draws 1 px wide at 0.3. From 7 px per base tiles keep their size. A tile at 1 has its letter in `bg`; a weaker one has the letter `letter` gives against the body of its read (the fill, or `bg` for a hollow or dashed read), and none where neither `ink` nor `bg` reaches 4.5:1.
+ * Reads draw quiet, in the `read` tints, unless `colorBy` says otherwise, with a cap at the 3' end, 1.5 px or the read's width if narrower, in rows of 4 and 10 px; a read with MAPQ 0 is hollow. A change that `cov.shared` marks draws at full color, at least 2 px wide, over a band the height of the read area, with a 3 px bar in the coverage; any other mark draws 1 px wide at 0.3. From 7 px per base tiles keep their size. A tile at 1 has its letter in `bg`; a weaker one has the letter `letter` gives against the body of its read (the fill, or `bg` for a hollow or dashed read): the better of `ink` and `bg`, always drawn.
  *
  * With `colorBy: 'pairs'` a read of a pair class other than quiet has its body in the `pairBody` tint and its cap in the `pair` color. A layout with pairs joins 2 mates by a 1 px line at the middle of the row, and a read with a stub gets 6 px of line from its edge; both are in `lineStrong`, or the `pair` color of the class. The mate of the selected read gets an outline in `accent`.
  *
@@ -168,7 +170,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     for(let j=0;j<L.mm.read.length;j++){
       const k=L.mm.read[j];if(!show(k))continue;const xa=x(L.mm.pos[j]);if(xa+s<0||xa>W)continue;
       const yy=y(L.row[k]),base=L.mm.base[j],col=c.base[BASES[base] as 'A'],sh=base<5&&(shAt(L.mm.pos[j])>>base-1&1)===1,al=markAlpha(sh,L.mm.q[j],qs);used.add(sh?'shared':'single');
-      if(s>=7){p.rect(xa+0.5,yy,s-1,px,col,al);const lc=px>=10?letter(col,al,bod[k]??c.bg,c):undefined;if(lc)p.text(BASES[base],xa+s/2,yy+px-1.8,{fill:lc,font:`600 9px ${c.mono}`,align:'center'});}
+      if(s>=7){p.rect(xa+0.5,yy,s-1,px,col,al);if(px>=10)p.text(BASES[base],xa+s/2,yy+px-1.8,{fill:letter(col,al,bod[k]??c.bg,c),font:`600 9px ${c.mono}`,align:'center'});}
       else if(s>=1){if(sh)p.rect(xa,yy,Math.max(s,2),px,col,al);else p.rect(xa,yy,1,px,col,al);}
       else{const key=L.row[k]*65536+Math.min(65535,Math.max(0,Math.floor(xa))),k2=key*2+(sh?1:0),q0=cq.get(k2);cells.set(key,(cells.get(key)??0)|1<<base+(sh?8:0));if(q0===undefined||qf(L.mm.q[j])<qf(q0))cq.set(k2,L.mm.q[j]);}
     }
@@ -213,7 +215,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
       if(!g.rows||g.row>=fit)continue;const yy=y(g.row)-gap,t=tagLabel(g,L.groupTag),tw=p.measure(t,font)+6,by=Math.max(y(g.row)+px-1,yy+c.textXs);
       p.line(0,yy+Math.min(g.rows,fit-g.row)*pitch+0.5,W,yy+Math.min(g.rows,fit-g.row)*pitch+0.5,c.line);p.rect(1,by-c.textXs+1,tw,c.textXs+2,c.bg);p.text(t,4,by,{fill:c.ink,font});
     }
-    r.hits.push(...late);
+    for(const x of late)r.hits.push(x);
   }
   if(jb){
     // The widest arc first, and the labels over every arc.

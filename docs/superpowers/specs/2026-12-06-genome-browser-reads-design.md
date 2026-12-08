@@ -72,7 +72,7 @@ A survey of 68 read display options in IGV desktop, igv.js, JBrowse 2, UCSC and 
 - Bodies use 2 new tokens, `--ak-read-fwd` and `--ak-read-rev`: a pale neutral with a faint blue or brown tint. The 3' end is a 1.5 px cap in today's edge colors at rows of 4 px and taller.
 - Row heights keep today's fit rule: 10 px, then 4 px, then 1 px.
 - Under 7 px per base, a shared mark draws in full color, at least 2 px wide. Any other mark draws 1 px wide at 30% opacity. This covers mismatches, insertions and deletions.
-- At 7 px per base and more, tiles and letters keep today's size and colors, and the same rule picks their strength (controller call): a shared tile fills at full color, any other tile fills at 30%, and every letter keeps full ink. Quality shading multiplies the tile fill, with the same floors.
+- At 7 px per base and more, tiles and letters keep today's size and colors, and the same rule picks their strength (controller call): a shared tile fills at full color, any other tile fills at 30%, and every letter shows, in the better of `ink` and `bg` against the tile over its read body (user decision of 21:00). Quality shading multiplies the tile fill, with the same floors.
 - Each shared column gets a band behind the reads, 3 px wide or 1 base wide if wider, in the change's color at 12% opacity, the height of the read area.
 - Coverage: each shared column draws a 3 px bar, with the share in the change's color and the rest in `--ak-coverage`. Other columns draw the gray depth area. The height stays 34 px.
 - Indel size labels: under 7 px per base, one label per shared insertion or deletion column, above the reads, such as `+3` or `14 bp`, from `insLen` or the deletion run. Single reads get no label.

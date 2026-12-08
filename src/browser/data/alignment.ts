@@ -50,7 +50,7 @@ export function junctions(b:ReadBatch,keep:Uint32Array,start=-Infinity,end=Infin
     for(let k=b.cigarOff[i];k<b.cigarOff[i+1];k++){
       const op=b.cigar[k]&15,l=b.cigar[k]>>>4;
       if(op===3&&p<end&&p+l>start){
-        if(s<0){const t=tagText(b.tags,b.tagOff[i],b.tagOff[i+1],'XS')??tagText(b.tags,b.tagOff[i],b.tagOff[i+1],'TS');s=t==='+'?1:t==='-'?2:0;}
+        if(s<0){const t=['XS','TS'].map(x=>tagText(b.tags,b.tagOff[i],b.tagOff[i+1],x)).find(x=>x==='+'||x==='-');s=t==='+'?1:t==='-'?2:0;}
         const key=p+','+l,e=m.get(key);if(e){e[2]++;e[3]|=s;}else m.set(key,[p,p+l,1,s]);
       }
       if(REF[op])p+=l;
@@ -117,13 +117,19 @@ function seen(b:ReadBatch,i:number,at:number,kind:number,ref:string|undefined,re
   }
   return kind?-1:6;
 }
+/** Whether an `N` operation of read `i` covers `at`: the read spans the column without a base or a deletion there. */
+function skipped(b:ReadBatch,i:number,at:number):boolean{
+  let p=b.start[i];
+  for(let k=b.cigarOff[i];k<b.cigarOff[i+1];k++){const op=b.cigar[k]&15,l=b.cigar[k]>>>4;if(REF[op]){if(at<p+l)return op===3;p+=l;}}
+  return false;
+}
 const KIND:GroupKind[]=['base','ins','del'],TAGS=64;
 /**
  * Packs the reads `idx` into rows, first fit in start order with one free base between reads of a row. `ref` is the reference from `refStart` on; without it only X operations give mismatches.
  *
  * With `sort`, the reads over `sort.at` take the top rows, one each, in key order (base A, C, G, T, other base, then deletion or skip; forward strand first; MAPQ descending), and the rest pack around them.
  *
- * With `group`, the reads over `group.at` take the top rows, one each, by group: each alternate allele with the most reads first (equal totals by key), then the reference, then other. The rest pack below the last group. `total` counts the reads `keep` (the reads that pass the filter, before downsampling), and the laid-out reads without it.
+ * With `group`, the reads over `group.at` (a read whose `N` skip spans it does not count) take the top rows, one each, by group: each alternate allele with the most reads first (equal totals by key), then the reference, then other. The rest pack below the last group. `total` counts the reads `keep` (the reads that pass the filter, before downsampling), and the laid-out reads without it.
  *
  * With `group` a `{tag}`, every read goes to the group of its tag value, which is a block of rows of its own: the groups of `keep` by read count (ties by text), then the reads without the tag, a `B` array tag included. Past 64 values the rest share one `other` group before the reads without the tag. `n` counts the laid-out reads of a group by their own value and `total` those of `keep`; rows follow the unit.
  *
@@ -132,6 +138,8 @@ const KIND:GroupKind[]=['base','ins','del'],TAGS=64;
 export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,refStart:number,sort?:{by:'base'|'strand'|'mapq';at:number},group?:{at:number;kind:GroupKind}|{tag:string},keep?:Uint32Array,pairs?:{tid:number}):ReadLayout{
   const n=idx.length,row=new Int32Array(n).fill(-1),mate=new Int32Array(n).fill(-1),stub=new Int8Array(n),last:number[]=[],ps:number[]=[],pe:number[]=[],ag=group&&'at' in group?group:undefined,tg=group&&'tag' in group?group.tag:undefined,at=(ag??sort)?.at??0,gk=ag?KIND.indexOf(ag.kind):0,rc=CODE[ref?.charCodeAt(at-refStart)??0];
   const over=(i:number)=>b.start[i]<=at&&at<b.end[i];
+  // A read that covers the grouped column: one whose `N` skip spans it has no base there, so it packs below with the reads that miss it and the totals stay depth plus deletions.
+  const cov=ag?(i:number)=>over(i)&&!skipped(b,i,at):over;
   // The group of a read over the column: an alternate's key, 0 for the reference, -1 for other.
   const cls=(i:number)=>{const v=seen(b,i,at,gk,ref,refStart);return gk?v:v>4?-1:v===rc?0:v;};
   // A read that can have a mate in the batch, and whether reads `m` and `i` are mates: each at the mate position of the other.
@@ -152,18 +160,18 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
     if(ag){
       // The group of each read over the column, of `keep` so the totals follow the pair rule too.
       const open=new Map<string,number>();
-      for(const i of keep??idx)if(over(i)){
+      for(const i of keep??idx)if(cov(i)){
         let g=cls(i);
         if(can(i)){const nm=name(b,i),m=open.get(nm);if(m!==undefined&&is(m,i)){const h=gc.get(m)!;g=h>0?h:g>0?g:Math.max(h,g);gc.set(m,g);open.delete(nm);}else open.set(nm,i);}
         gc.set(i,g);
       }
       for(const g of gc.values())tot.set(g,(tot.get(g)??0)+1);
     }
-    for(let k=0;k<n;k++){const i=idx[k];if(over(i))key[k]=ag?gc.get(i)!:sort!.by==='strand'?b.flag[i]&16:sort!.by==='mapq'?-b.mapq[i]:seen(b,i,at,0,ref,refStart);}
+    for(let k=0;k<n;k++){const i=idx[k];if(cov(i))key[k]=ag?gc.get(i)!:sort!.by==='strand'?b.flag[i]&16:sort!.by==='mapq'?-b.mapq[i]:seen(b,i,at,0,ref,refStart);}
     // One entry per unit with a read over the column: its first read in start order, which takes the key of its mate when only the mate is over it.
     for(let k=0;k<n;k++){
       const m=mate[k],i=idx[k];if(m>=0&&(b.start[idx[m]]<b.start[i]||b.start[idx[m]]===b.start[i]&&m<k))continue;
-      if(!over(i)){if(m<0||!over(idx[m]))continue;key[k]=key[m];}
+      if(!cov(i)){if(m<0||!cov(idx[m]))continue;key[k]=key[m];}
       pin.push(k);
     }
     const cmp=ag?(x:number,y:number)=>rank(key[x])-rank(key[y])||tot.get(key[y])!-tot.get(key[x])!||key[x]-key[y]||x-y:(x:number,y:number)=>key[x]-key[y]||x-y;
@@ -171,7 +179,7 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
     if(ag){
       low=pin.length;groups=[];
       for(const [g,total] of [...tot].sort((x,y)=>rank(x[0])-rank(y[0])||y[1]-x[1]||x[0]-y[0]))groups.push({kind:g<0?'other':g?'alt':'ref',key:g<0?0:g||rc,row:0,rows:0,n:0,total});
-      let r=0;for(const g of groups){const want=g.kind==='other'?-1:g.kind==='ref'?0:g.key;g.row=r;for(const k of pin)if(key[k]===want){g.rows++;g.n+=+over(idx[k])+(mate[k]<0?0:+over(idx[mate[k]]));}r+=g.rows;}
+      let r=0;for(const g of groups){const want=g.kind==='other'?-1:g.kind==='ref'?0:g.key;g.row=r;for(const k of pin)if(key[k]===want){g.rows++;g.n+=+cov(idx[k])+(mate[k]<0?0:+cov(idx[mate[k]]));}r+=g.rows;}
     }
   }
   // A tag grouping: one group per value of `keep`, the most reads first and ties by text, then the reads without the tag. A unit follows its first mate, else the mate's value.

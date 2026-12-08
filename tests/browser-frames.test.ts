@@ -189,6 +189,12 @@ describe('frames: option, menu, state',()=>{
     const m=await mk({locus:'chr1:1-100',size:'large'}),d=await menu(m);
     radios(d,'Translation')[1].click();expect(H1(m)).toBe('90px');radios(d,'Translation')[2].click();expect(H1(m)).toBe('144px');
   });
+  it('setSize moves a sequence track with frames at its default height to the default of the new size, and leaves a resized one',async()=>{
+    const m=await mk({locus:'chr1:1-100',assembly:{sequence:{url:H+'ref.2bit',frames:6}}}),n=m.states.length;
+    m.b.setSize('large');expect(H1(m)).toBe('144px');expect(m.states.length).toBe(n+1);expect(m.states[n].tracks[0]).toMatchObject({frames:6,height:144});
+    m.b.setSize('compact');expect(H1(m)).toBe('128px');
+    const r=await mk({locus:'chr1:1-100',assembly:{sequence:{url:H+'ref.2bit',frames:3,height:50}}});r.b.setSize('large');expect(r.track('Sequence').style.getPropertyValue('--h')).toBe('50px');
+  });
   it('a config frames without a height starts at that default; an explicit height wins',async()=>{
     const a=await mk({locus:'chr1:1-100',assembly:{sequence:{url:H+'ref.2bit',frames:6}}});expect(H1(a)).toBe('128px');
     const b=await mk({locus:'chr1:1-100',assembly:{sequence:{url:H+'ref.2bit',frames:3,height:50}}});expect(b.track('Sequence').style.getPropertyValue('--h')).toBe('50px');

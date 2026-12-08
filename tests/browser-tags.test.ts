@@ -386,9 +386,9 @@ describe('tags: menu, state, config, share',()=>{
   });
   it('under Color by Tag the legend lists the tag values and no quiet body; the other keys stay',async()=>{
     const k=(m:{$$:(s:string)=>HTMLElement[]})=>m.$$('.ak-legend [data-key]').map(x=>x.dataset.key).filter(x=>x!=='seq'&&!x!.startsWith('junction'));
-    const m=await mk({tracks:[{...rdt,colorBy:'tag',colorTag:'RG'}],locus:PAIRS});expect(k(m)).toEqual(['shared','single','insertion','deletion','softclip']);expect(m.$$('.ak-legend [data-tag]').map(x=>x.textContent)).toEqual(['sample1','sample2','no RG']);
+    const m=await mk({tracks:[{...rdt,colorBy:'tag',colorTag:'RG'}],locus:PAIRS});expect(k(m)).toEqual(['shared','single','mismatch','insertion','deletion','softclip']);expect(m.$$('.ak-legend [data-tag]').map(x=>x.textContent)).toEqual(['sample1','sample2','no RG']);
     // Without a color tag every body is quiet, as the drawing has it.
-    const n=await mk({tracks:[{...rdt,colorBy:'tag'}],locus:PAIRS});expect(k(n)).toEqual(['quiet-fwd','quiet-rev','shared','single','insertion','deletion','softclip']);
+    const n=await mk({tracks:[{...rdt,colorBy:'tag'}],locus:PAIRS});expect(k(n)).toEqual(['quiet-fwd','quiet-rev','shared','single','mismatch','insertion','deletion','softclip']);
   });
   it('the filter hides every read the tag lacks, and the state keeps the keys',async()=>{
     const m=await mk({tracks:[{...rdt,filterTag:'RG:nope'}],locus:PAIRS});expect((await m.data(0)).keep!.length).toBe(0);expect((await m.data(0)).layout.idx.length).toBe(0);

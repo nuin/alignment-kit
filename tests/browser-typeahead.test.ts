@@ -117,6 +117,21 @@ describe('locus field typeahead',()=>{
     const e=key(input,'Escape');expect(shown()).toBe(false);expect(opts()).toHaveLength(0);expect(e.defaultPrevented).toBe(true);expect(seen).not.toHaveBeenCalled();expect(input.value).toBe('ge');
     key(input,'Escape');expect(seen).toHaveBeenCalledTimes(1);
   });
+  it('Escape drops a search that is still running, with the list open or shut',async()=>{
+    const {input,suggest,find,shown,opts}=bar(),p=later<NameRow[]>();await find('ge');expect(shown()).toBe(true);
+    suggest.mockReturnValueOnce(p.p);type(input,'gen');await tick();key(input,'Escape');expect(shown()).toBe(false);
+    p.done(rows);await tick(0);expect(shown()).toBe(false);expect(opts()).toHaveLength(0);expect(input.getAttribute('aria-expanded')).toBe('false');
+    // No list yet: Escape still reaches the panel order, and the answer that comes later stays unseen.
+    const q=later<NameRow[]>();suggest.mockReturnValueOnce(q.p);type(input,'genes');await tick();const e=key(input,'Escape');expect(e.defaultPrevented).toBe(false);
+    q.done(rows);await tick(0);expect(shown()).toBe(false);
+    // A search typed after Escape still opens the list.
+    type(input,'gene2');await tick();expect(shown()).toBe(true);
+  });
+  it('a name list asked for by Enter stays shut once focus has left the field',async()=>{
+    const g=later<boolean|string>(),{input,shown,suggest}=bar({go:()=>g.p});input.focus();type(input,'gen');await tick(50);
+    const s=later<NameRow[]>();suggest.mockReturnValueOnce(s.p);key(input,'Enter');key(input,'Tab');input.blur();
+    g.done(false);await tick(0);s.done(rows);await tick(0);expect(shown()).toBe(false);expect(input.getAttribute('aria-expanded')).toBe('false');expect(input.hasAttribute('aria-busy')).toBe(false);
+  });
   it('Tab closes the list',async()=>{
     const {input,find,shown,pick,go}=bar();await find('ge');key(input,'ArrowDown');const e=key(input,'Tab');
     expect(shown()).toBe(false);expect(e.defaultPrevented).toBe(false);expect(pick).not.toHaveBeenCalled();expect(go).not.toHaveBeenCalled();

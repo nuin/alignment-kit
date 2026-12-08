@@ -45,6 +45,8 @@ describe('junctions: counts',()=>{
     const m=mkb([...hand(),{start:0,cigar:'10M100N10M',tags:['XS:A:-']}]);expect(arr(junctions(m,all(m)))).toEqual({start:[10,10],end:[60,110],count:[2,5],strand:[2,0]});
     // No tag at all is `?`; an XS that is a number (an alignment score) says nothing; 2 N operations of one read are 2 entries.
     const t=mkb([{start:5,cigar:'5M10N5M20N5M'},{start:5,cigar:'5M10N5M',tags:['XS:C:43']},{start:0,cigar:'30M'}]);expect(arr(junctions(t,all(t)))).toEqual({start:[10,25],end:[20,45],count:[2,1],strand:[0,0]});
+    // A number in XS (the second-best score of BWA-style aligners) does not hide a TS strand.
+    const u=mkb([{start:5,cigar:'5M10N5M',tags:['XS:C:5','TS:A:+']}]);expect(arr(junctions(u,all(u))).strand).toEqual([1]);
     expect(arr(junctions(mkb([{start:0,cigar:'30M'}]),Uint32Array.of(0)))).toEqual({start:[],end:[],count:[],strand:[]});
     const j=junctions(b,all(b));expect(j.start).toBeInstanceOf(Int32Array);expect(j.end).toBeInstanceOf(Int32Array);expect(j.count).toBeInstanceOf(Uint32Array);expect(j.strand).toBeInstanceOf(Uint8Array);
   });

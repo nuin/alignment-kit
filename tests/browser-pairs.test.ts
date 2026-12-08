@@ -454,7 +454,7 @@ describe('pairs: legend, menu and clicks',()=>{
   it('colorBy pairs lists the 6 pair colors after the quiet bodies, and other modes none of them',async()=>{
     const m=await mk({tracks:[{...rdt,colorBy:'pairs'}],locus:PAIRS});
     // The fetch of chr1:12,001-14,000 reaches chr1:16,000 and its first junction, so the junction band and its 3 keys show.
-    expect(keys(m)).toEqual(['quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','shared','single','insertion','deletion','softclip','junction-fwd','junction-rev','junction-none']);
+    expect(keys(m)).toEqual(['quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','shared','single','mismatch','insertion','deletion','softclip','junction-fwd','junction-rev','junction-none']);
     expect(m.$$('.ak-legend [data-key^=pair-]').map(x=>x.textContent)).toEqual(['shorter insert','longer insert','RL orientation','LL orientation','RR orientation','mate on another contig']);
     for(const o of [{},{colorBy:'strand'},{colorBy:'mapq'},{pairs:true},{colorBy:'pairs',mode:'density'}] as TrackConfig[])expect(keys(await mk({tracks:[{...rdt,...o}],locus:PAIRS})).some(k=>k!.startsWith('pair-')),JSON.stringify(o)).toBe(false);
   });
