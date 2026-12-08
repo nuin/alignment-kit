@@ -13,6 +13,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 
 - Stage 2 is split: 2a was `prep`, `check`, name search, JBrowse 2 import, highlights and translation; 2b is the ideogram and the multi-region view (2a design, "Decisions (user)").
 - For 2b the user handed the design choices over ("do whatever is best to the user", 2026-12-08). Every decision below is therefore marked "(my call)" and is open to correction at review.
+- The user approved this spec and the 2b size caps on 2026-12-08: `index.js` and the 4 wrappers at most 94,208 bytes gzip, `browser-worker.js` at most 41,984.
 - Release 1 and 2a decisions stand: zero runtime dependencies, clean-room code, nothing leaves the browser except fetches of caller URLs, one unified design across the four packages with each installable alone, and the 2a usability rules (3-part messages, clear configs, a detailed guide with no filler).
 
 ## Goals
@@ -43,7 +44,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 
 ## Constraints
 
-- Size. `check:size` today: `index.js` 79.5 KiB gzip against an 80 KiB row, the 4 wrappers 80.4 to 81.0 KiB against 81 to 82 KiB rows, `browser-worker.js` 38.0 KiB against 39 KiB, `jbrowse.js` 5.4 against 6.0, `style.css` 5.8 against 14.0. Release 2a's caps were 92 KiB (94,208 bytes) for `index.js` and the 4 wrappers and 41 KiB (41,984 bytes) for the worker. Release 2b needs about 6 to 9 KiB more in `index.js` (estimate). **Proposed 2b caps, for the user to approve: the same 94,208 and 41,984 bytes.** Rows are raised to the next KiB above the Node 22 size (ruling R23), and the PR names each raised row.
+- Size. `check:size` today: `index.js` 79.5 KiB gzip against an 80 KiB row, the 4 wrappers 80.4 to 81.0 KiB against 81 to 82 KiB rows, `browser-worker.js` 38.0 KiB against 39 KiB, `jbrowse.js` 5.4 against 6.0, `style.css` 5.8 against 14.0. Release 2a's caps were 92 KiB (94,208 bytes) for `index.js` and the 4 wrappers and 41 KiB (41,984 bytes) for the worker. Release 2b needs about 6 to 9 KiB more in `index.js` (estimate). 2b caps (user, 2026-12-08): the same 94,208 and 41,984 bytes. Rows are raised to the next KiB above the Node 22 size (ruling R23), and the PR names each raised row.
 - The worker grows by one fetch field at most. Cytoband files are read on the main thread with the chromSizes reader (`src/browser/assembly.ts:16-21`), and each region's fetch is the fetch a single window makes today, plus a `share` field (the column count) that divides the alignment query budget, since `budget()` runs in the worker.
 - No edits to `src/genome/bgzf.ts`, `tabix.ts`, `contigs.ts` or `source.ts` (ruling R15). They are bundled into the msa-canvas `genome-worker.js`, which sits at its 12,288-byte budget.
 - `BrowserState` stays `v: 1` (see State below). `cleanState` must accept every 0.7.0 state unchanged.
