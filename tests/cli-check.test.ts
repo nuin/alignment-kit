@@ -58,6 +58,9 @@ beforeAll(async()=>{
   add('/gz.fa.gz',BG,{},['.fai']);
   add('/h/g2.fa',TXT);add('/h/g2.custom.fai',FAI);add('/h/g2.gzi',TXT);add('/h/n2.tsv.bgz',BG);add('/h/n2.custom.idx',IDX);add('/h/t2.bed.gz',BG);add('/h/t2.custom.tbi',BG);add('/h/x.dat',TXT,{},['.bai']);add('/h/miss.bed.gz',BG);
   R.set('/h/forms.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:{url:'g2.fa',index:'g2.custom.fai',gzi:'g2.gzi'}},names:{url:'n2.tsv.bgz',index:'n2.custom.idx'},tracks:[{url:'t2.bed.gz',index:'t2.custom.tbi'},{url:'x.dat',format:'bam'},{url:'miss.bed.gz',index:'miss.custom.tbi'}]})),{}));
+  add('/sg/m.bed.gz',BG);for(const x of ['.tbi','.csi','.idx'])R.set('/sg/m.bed.gz'+x,file(BG,{status:403}));add('/sg/names.tsv.bgz',BG);R.set('/sg/names.tsv.bgz.idx',file(BG,{status:403}));
+  add('/big.bed',TXT,{total:MB70});add('/nb.bam',BG);add('/ok.bam',BG,{},['.bai']);add('/nc.bed.gz',BG,{cors:{}},['.tbi']);
+  R.set('/pre2.bed.gz',(q,s)=>{if(q.method==='OPTIONS'){s.writeHead(204,{'Access-Control-Allow-Headers':'Range, Authorization'});s.end();return;}file(BG,{})(q,s);});
   add('/h/abs.json',new TextEncoder().encode(JSON.stringify({tracks:[`${base}/good.bed.gz`]})));
 });
 afterAll(async()=>{srv.closeAllConnections();await new Promise(r=>srv.close(r));rmSync(dir,{recursive:true,force:true});});
@@ -298,5 +301,46 @@ describe('check',()=>{
     let t=io();expect(await check([u,'--json'],t.io)).toBe(1);let o=t.o.join('');expect(o).toContain('browsers refuse such URLs');expect(o).toContain(U('/good.bed.gz'));expect(o).not.toContain('s3cret');expect(o).not.toContain('alice');expect(LOG).toHaveLength(0);
     t=io();expect(await check([u],t.io)).toBe(1);o=t.o.join('');expect(o).not.toContain('s3cret');expect(o).not.toContain('alice');
     t=io();expect(await run(['check','--config',`http://alice:s3cret@127.0.0.1:${port}/h/browser.json`],t.io)).toBe(1);expect(t.e.join('')+t.o.join('')).not.toContain('s3cret');
+  });
+  it('a same-origin URL needs no CORS headers: origin, expose and preflight are ok and the index is found',async()=>{
+    const r=await one('/nc.bed.gz',{},base);expect(r.checks.map(c=>c.status)).toEqual(Array(7).fill('ok'));
+    expect(row(r,'origin').detail).toContain('same origin');expect(row(r,'index').detail).toContain('.tbi');
+    expect(row(await one('/nc.bed.gz',{Authorization:'x'},base),'preflight').status).toBe('ok');
+    expect(row(await one('/nc.bed.gz'),'origin').status).toBe('fail');
+  });
+  it('a BAM with no index fails, one with an index passes',async()=>{
+    const c=row(await one('/nb.bam'),'index');expect(c.status).toBe('fail');expect(c.detail).toContain('needs the index');expect(c.fix).toContain('samtools index');
+    expect(row(await one('/ok.bam'),'index').status).toBe('ok');
+  });
+  it('plain text above 64 MiB fails on the format row with the compress command, plain text below passes',async()=>{
+    const c=row(await one('/big.bed'),'format');expect(c.status).toBe('fail');expect(c.detail).toContain('64 MiB');expect(c.fix).toContain('bgzip');
+    const t=io();expect(await check([U('/big.bed')],t.io)).toBe(1);
+    expect(row(await one('/p.bed'),'format').status).toBe('ok');
+  });
+  it('a local plain text file above 64 MiB fails and a small one passes',async()=>{
+    const f=join(dir,'big.bed');writeFileSync(f,'chr1\t1\t2\n');(await import('node:fs')).truncateSync(f,70*1048576);
+    const r=await checkUrl(f,{origin:'https://example.com',headers:{}});expect(row(r,'format').status).toBe('fail');
+    const s=join(dir,'ok.bed');writeFileSync(s,'chr1\t1\t2\n');expect(row(await checkUrl(s,{origin:'https://example.com',headers:{}}),'format').status).toBe('ok');
+  });
+  it('an OPTIONS answer with no Access-Control-Allow-Origin fails the preflight with -H',async()=>{
+    const c=row(await one('/pre2.bed.gz',{Authorization:'x'}),'preflight');expect(c.status).toBe('fail');expect(c.detail).toContain('Access-Control-Allow-Origin');expect(c.fix).toContain('Access-Control-Allow-Origin: *');
+    expect(row(await one('/pre2.bed.gz'),'preflight').status).toBe('warn');
+    expect(row(await one('/good.bed.gz',{Authorization:'x'}),'preflight').status).toBe('ok');
+  });
+  it('a config URL that cannot be resolved against --base is a row with a message and the other URLs still run',async()=>{
+    const f=join(dir,'bad.json');writeFileSync(f,JSON.stringify({tracks:['//[bad/a.bam','good.bed.gz']}));
+    const t=io();expect(await check(['--config',f,'--base',`${base}/`,'--json'],t.io)).toBe(1);
+    const r=JSON.parse(t.o.join('')) as CheckResult[];expect(t.e.join('')).toBe('');
+    expect(r.some(x=>x.url===`${base}/good.bed.gz`)).toBe(true);
+    const b=r.find(x=>x.url==='//[bad/a.bam')!;expect(b.checks[0].detail).toContain('not a URL');expect(b.checks[0].detail).not.toContain('no response');expect(b.checks[0].fix).toContain('"url"');
+  });
+  it('an absolute URL that does not parse says so and sends no request',async()=>{
+    LOG.length=0;const r=await checkUrl('http://[bad/a.bam',{origin:'https://example.com',headers:{}});
+    expect(r.checks).toHaveLength(1);expect(r.checks[0].detail).toContain('not a URL');expect(r.checks[0].detail).not.toContain('no response');expect(LOG).toHaveLength(0);
+  });
+  it('a signed URL whose index answers 403 says the signature covers one file',async()=>{
+    let c=row(await one('/sg/m.bed.gz?X-Amz-Signature=a'),'index');expect(c.status).toBe('warn');expect(c.detail).toContain('signature');expect(c.fix).toContain('"index"');expect(c.fix).not.toContain('tabix');
+    c=row(await one('/sg/names.tsv.bgz?X-Amz-Signature=a'),'index');expect(c.detail).toContain('signature');expect(c.fix).toContain('"names"');
+    c=row(await one('/f403.bed.gz'),'index');expect(c.fix).toContain('tabix -p bed');
   });
 });
