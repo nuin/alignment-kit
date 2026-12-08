@@ -87,6 +87,12 @@ describe('genome browser docs',()=>{
     expect(a).not.toContain('stays unmet');
     expect(a).not.toContain('does not meet the target');
   });
+  it('records the release 2a screening as run, with its result file',()=>{
+    const a=read('docs/source-similarity-audit.md'),r=JSON.parse(read('docs/source-similarity-results-browser-2a.json'));
+    expect(a).not.toContain('The screening was not run for these files');expect(a).toContain('source-similarity-results-browser-2a.json');
+    expect(r.corpora.map((c:{name:string})=>c.name)).toHaveLength(9);expect(r.corpora.every((c:{byteIdenticalFiles:number})=>c.byteIdenticalFiles===0)).toBe(true);
+    expect(r.corpora.find((c:{name:string})=>c.name==='igv.js').exact.matches).toBe(0);
+  });
 });
 
 const BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;

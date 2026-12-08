@@ -91,7 +91,31 @@ Two spans in new files were rewritten after the first run: the sort comparator i
 
 ### Release 2a files (2026-12-07)
 
-The screening was not run for these files: `src/browser-cli/`, `src/browser/names.ts`, `jbrowse.ts`, `codons.ts`, `data/alignment.ts`, `data/pairs.ts`, `draw/alignment.ts` and `src/formats/tags.ts`. The corpora clones (`../audit-corpora`) were deleted after the first audit. The fix round did not re-clone them: putting igv.js and JBrowse 2 source on this disk needs the maintainer's approval, which no ruling records, so the step waits for it. The files were written from SAMv1, SAMtags, tabix, CSIv1, the jbrowse.org/jb2/docs pages and NCBI genetic code table 1. Nobody opened igv.js, JBrowse 2, `@gmod` or htslib source. The reads files are the ones whose features igv.js and JBrowse 2 also have, so the run stays open. Command, after cloning the nine repositories at the commits above:
+The screening ran on 2026-12-07 at commit `96a5f98` of `feat/genome-browser-r2a`, after the maintainer approved cloning the nine repositories again. The clones were shallow, at the pinned commits of the table above, in `../audit-corpora`. Only `scripts/similarity-audit.mjs` read them. The review read the local side of each match, and nobody opened the upstream files. The clones were deleted after the run.
+
+The local side was all of `src/` (233 files, 191,229 tokens). The release 2a files are `src/browser-cli/`, `src/browser/names.ts`, `jbrowse.ts`, `codons.ts`, `data/alignment.ts`, `data/pairs.ts`, `draw/alignment.ts` and `src/formats/tags.ts`, plus the 2a changes to 34 other files under `src/`.
+
+| Source | Exact matches (distinct local spans) | Normalized matches (distinct local spans) |
+|---|---|---|
+| igv.js | 0 | 5,800 (44) |
+| jbrowse-components | 19 (12) | 13,318 (79) |
+| cram-js | 0 | 292 (35) |
+| bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle | 0 | 0 |
+
+No file is byte-identical to an upstream file. The longest exact match is still the 88-token codon table in `src/variants.ts:21`, from release 1.
+
+Exact matches in 2a files, both against jbrowse-components:
+
+- `src/browser-cli/check.ts:23`, 21 tokens: the URL scheme pattern `[a-z][a-z0-9+.-]*:\/\/`, the scheme grammar of RFC 3986 section 3.1.
+- `src/browser-cli/prep.ts:29`, 20 tokens: `split(',').map(s=>s.trim()).filter(Boolean)`, which splits a comma list.
+
+Both are common idioms and stay.
+
+Normalized matches: 84 distinct local spans across the three corpora, against 86 at release 1. 10 of them sit in files that release 2a changed. All 10 are literal lists that normalization collapses: the `LegendKey` union in `painter.ts:26`, the legend labels in `footer.ts:5`, the format maps in `config.ts:10` and `track-view.ts:23`, `STATE_KEYS` in `session.ts:8`, the icon coordinates in `dom.ts:19`, the empty read batch in `host.ts:55`, the option help table in `check.ts:20`, and the SAMv1 4.2.4 byte widths of the `B` array types in `tags.ts:2`. The match counts grew with the length of these lists (igv.js 3,104 to 5,800, jbrowse-components 10,266 to 13,318), while the distinct spans held (igv.js 44 and 44, jbrowse-components 80 and 79, cram-js 37 and 35).
+
+One span was rewritten after the first run: `marks()` in `src/browser/data/alignment.ts:101`, 40 tokens, three typed-array conversions now go through one helper. The rerun at `96a5f98` has no match in `data/alignment.ts`, `data/pairs.ts`, `draw/alignment.ts`, `names.ts`, `jbrowse.ts` or `codons.ts`. A compact result file is in [source-similarity-results-browser-2a.json](source-similarity-results-browser-2a.json).
+
+The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only.
 
 ```sh
 node scripts/similarity-audit.mjs scripts/similarity-corpora-browser.json out.json 20 40
