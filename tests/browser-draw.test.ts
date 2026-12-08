@@ -205,10 +205,10 @@ describe('alignment',()=>{
     expect(tick(win(0,100,300),shG())).toEqual([expect.objectContaining({x:30,w:3,h:10})]);expect(tick(win(0,100,100),shG())[0].w).toBe(2);
     expect(tick(win(0,100,300))).toEqual([expect.objectContaining({x:30,w:1,h:10,a:0.3})]);expect(one({mm:[[0,10,3]]},{},win(0,100,300)).p.texts.filter(q=>q.s==='G')).toHaveLength(0);
   });
-  it('under 1 px per base uses c.base[b] for a pixel with one mismatch base and c.mismatch for 2 or more',()=>{
+  it('under 1 px per base uses c.base[b] for a pixel with one mismatch base and the base color of the lowest base for 2 or more, never c.mismatch',()=>{
     const {p,r}=one({mm:[[0,100,3],[0,101,3],[0,200,3],[0,201,1]]},{},win(0,1000,100));
-    expect(p.rects.filter(q=>q.fill===c.base.G&&q.w===1&&q.a===0.3)).toHaveLength(1);expect(p.rects.filter(q=>q.fill===c.mismatch&&q.a===0.3)).toHaveLength(1);expect(p.rects.some(q=>q.fill===c.base.A)).toBe(false);
-    expect(r.legend).toContain('single');
+    expect(p.rects.filter(q=>q.fill===c.base.G&&q.w===1&&q.a===0.3)).toHaveLength(1);expect(p.rects.filter(q=>q.fill===c.base.A&&q.a===0.3)).toHaveLength(1);expect(p.rects.some(q=>q.fill===c.mismatch)).toBe(false);
+    expect(r.legend).toContain('single');expect(r.legend).not.toContain('mismatch');
   });
   it('draws a deletion as a 2 px line in c.deletion with the length when the gap is 12 px or wider',()=>{
     const {p}=one({del:{read:[0],pos:[10],len:[2]}});
@@ -227,8 +227,8 @@ describe('alignment',()=>{
   });
   it('readHeight: Auto fills the track, 10, 4 and 1 keep their pitch and hide the rest',()=>{
     const reads=(n:number,o:any={},h=148)=>{const {p,r}=draw(aln(Array.from({length:n},(_,i)=>({s:0,e:100,row:i}))),v7,h,o),b=body(p);return {h:b[0].h,pitch:b.length>1?b[1].y-b[0].y:0,hidden:r.hidden,n:b.length};};
-    // 12 rows fit at 10 px, 33 rows (Sample B at 196 px) take a 4 px pitch and 3 px rows, 200 rows take 1 px rows.
-    expect(reads(12,{},200)).toMatchObject({h:10,pitch:12,hidden:0});expect(reads(33,{},196)).toMatchObject({h:3,pitch:4,hidden:0,n:33});expect(reads(200,{},196)).toMatchObject({h:1,pitch:1});
+    // 12 rows fit at 10 px, 34 rows (Sample B at 196 px) take a 4 px pitch and 3 px rows, 200 rows take 1 px rows.
+    expect(reads(12,{},200)).toMatchObject({h:10,pitch:12,hidden:0});expect(reads(34,{},196)).toMatchObject({h:3,pitch:4,hidden:0,n:34});expect(reads(200,{},196)).toMatchObject({h:1,pitch:1});
     expect(reads(15)).toMatchObject({h:5,pitch:6});expect(reads(46,{},148)).toMatchObject({h:2,pitch:2,hidden:0});
     // Fixed values keep today's pitches and hide the rows past the track.
     expect(reads(33,{readHeight:10},196)).toMatchObject({h:10,pitch:12,hidden:33-11});expect(reads(33,{readHeight:4},196)).toMatchObject({h:4,pitch:5,hidden:33-28});expect(reads(33,{readHeight:1},196)).toMatchObject({h:1,pitch:1,hidden:0});

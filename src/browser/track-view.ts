@@ -18,7 +18,7 @@ const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,sign
 export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
 /** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its read bodies in front, by `colorBy`, and the 3 junction keys at the end while its junction band shows; under Auto that follows the data in hand. */
 const PAIR:LegendKey[]=['pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other'];
-const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['shared','single','mismatch','insertion','deletion','softclip'],['shared']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
+const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['shared','single','insertion','deletion','softclip'],['shared']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
 const SWATCH:Record<TrackType,string>={sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
 const FORMAT:Record<Format,string>={bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
 /** What a track holds, for its messages: `Loading reads`, `No features in <locus>`. */

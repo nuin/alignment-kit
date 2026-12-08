@@ -77,6 +77,13 @@ describe('genome browser docs',()=>{
   it('has no blank line after the genome-canvas Changed heading',()=>{
     expect(read('CHANGELOG.md')).not.toMatch(/### Changed: `@nuin\/genome-canvas`[^\n]*\n\n\n/);
   });
+  it('keeps the compiled CSS row at its 14,336 byte cap, the demo Sample B track at 280 px and its spec at 34 rows',()=>{
+    expect(JSON.parse(read('packages/genome-browser/size-budget.json'))['style.css']).toBe(14336);
+    expect(read('examples/browser/main.ts')).toContain("id:'sample-b',junctions:'on',height:280}");
+    expect(read('docs/superpowers/specs/2026-12-06-genome-browser-reads-design.md')).toContain('Sample B at 196 px (34 rows)');
+    expect(read('src/browser/draw/alignment.ts')).toContain('Rows follow `readHeight`');
+    expect(read('docs/performance.md')).toContain('`cli.js` from 25,600 to 26,624 (size 26,574), `svelte.js` from 81,920 to 82,944');
+  });
   it('gives the genome browser entries headroom under Node 22 zlib',()=>{
     const b=JSON.parse(read('packages/genome-browser/size-budget.json'));
     for(const [k,v] of Object.entries({'index.js':65536,'react.js':66560,'svelte.js':65536,'vue.js':66560,'element.js':66560,'formats.js':25600,'browser-worker.js':36864}))expect(b[k],k).toBeGreaterThanOrEqual(v);

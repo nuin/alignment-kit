@@ -19,7 +19,7 @@ let queued=0;
 addEventListener('resize',()=>{if(!queued)queued=requestAnimationFrame(()=>{queued=0;if(demo.browser)fit(demo.browser);});});
 createBrowser(document.getElementById('browser')!,{
   assembly:{name:'synthetic',sequence:{url:u('ref.2bit'),name:'Sequence'}},
-  tracks:[{url:u('genes.gff3.bgz'),name:'Genes'},{url:u('variants.vcf.bgz'),name:'Variants'},{url:u('reads.bam'),name:'Sample A',id:SAMPLE},{url:u('sample-b.bam'),name:'Sample B',id:'sample-b',junctions:'on',height:200},{url:u('signal.bw'),name:'Signal'}],
+  tracks:[{url:u('genes.gff3.bgz'),name:'Genes'},{url:u('variants.vcf.bgz'),name:'Variants'},{url:u('reads.bam'),name:'Sample A',id:SAMPLE},{url:u('sample-b.bam'),name:'Sample B',id:'sample-b',junctions:'on',height:280},{url:u('signal.bw'),name:'Signal'}],
   names:u('names.tsv.bgz'),highlights:['chr1:5,901-6,100'],
   locus:'chr1:1-6,000',hash:true,theme:'auto',size:'large'
 }).then(x=>{demo.browser=x;fit(x);x.on('error',e=>{document.getElementById('status')!.textContent=e.message;});},e=>{demo.error=String(e);document.getElementById('status')!.textContent=String(e);});

@@ -63,7 +63,7 @@ export function changeAt(cov:Coverage,j:number):{kind:GroupKind;base:number;n:nu
   const k=j?j-1:0;return m&16?{kind:'ins',base:0,n:cov.ins[j],of:cov.depth[k]+cov.del[k]}:{kind:'del',base:0,n:cov.del[j],of:cov.depth[j]+cov.del[j]};
 }
 /**
- * Coverage over reads. Rows are 10 px (12 px pitch), then 4 (5), then 1.
+ * Coverage over reads. Rows follow `readHeight`: Auto fills the track, and the fixed 10, 4 and 1 keep pitches of 12, 5 and 1 px.
  *
  * Reads draw quiet, in the `read` tints, unless `colorBy` says otherwise, with a cap at the 3' end, 1.5 px or the read's width if narrower, in rows of 4 and 10 px; a read with MAPQ 0 is hollow. A change that `cov.shared` marks draws at full color, at least 2 px wide, over a band the height of the read area, with a 3 px bar in the coverage; any other mark draws 1 px wide at 0.3. From 7 px per base tiles keep their size. A tile at 1 has its letter in `bg`; a weaker one has the letter `letter` gives against the body of its read (the fill, or `bg` for a hollow or dashed read): the better of `ink` and `bg`, always drawn.
  *
@@ -177,7 +177,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     }
     for(const [key,m] of cells){
       const row=Math.floor(key/65536),X=key-row*65536,hi=m>>8,k=hi||m;
-      p.rect(X,y(row),hi?2:1,px,(k&(k-1))===0?c.base[BASES[31-Math.clz32(k)] as 'A']:c.mismatch,markAlpha(hi>0,cq.get(key*2+(hi?1:0))!,qs));
+      p.rect(X,y(row),hi?2:1,px,c.base[BASES[31-Math.clz32(k&-k)] as 'A'],markAlpha(hi>0,cq.get(key*2+(hi?1:0))!,qs));
     }
     const dm=L.del,va=Math.floor(v.start),vz=Math.ceil(v.end);
     for(let j=0;j<dm.read.length;j++){

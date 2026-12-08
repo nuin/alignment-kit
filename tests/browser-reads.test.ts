@@ -190,8 +190,7 @@ describe('reads: marks',()=>{
   });
   it('under 1 px per base a pixel that holds a shared mark draws it, and others draw 1 px at 0.3',()=>{
     const {p}=draw(aln([{s:0,e:1000}],{n:1000,mm:[[0,100,4],[0,101,3],[0,200,3],[0,201,1],[0,300,3]],sh:{100:8}}),vs);
-    expect(row(p,c.base.T).map(q=>[q.x,q.w,al(q)])).toEqual([[10,2,1]]);expect(row(p,c.mismatch).map(q=>[q.x,q.w,al(q)])).toEqual([[20,1,0.3]]);expect(row(p,c.base.G).map(q=>[q.x,q.w,al(q)])).toEqual([[30,1,0.3]]);
-    expect(row(p,c.base.A)).toHaveLength(0);
+    expect(row(p,c.base.T).map(q=>[q.x,q.w,al(q)])).toEqual([[10,2,1]]);expect(row(p,c.base.A).map(q=>[q.x,q.w,al(q)])).toEqual([[20,1,0.3]]);expect(row(p,c.mismatch)).toHaveLength(0);expect(row(p,c.base.G).map(q=>[q.x,q.w,al(q)])).toEqual([[30,1,0.3]]);
   });
   it('a shared insertion is 2 px wide and a shared deletion 2 px high at full color; others are 1 px at 0.3',()=>{
     const {p}=draw(aln(one,{ins:{read:[0,0],pos:[10,20],len:[3,1]},del:{read:[0,0],pos:[30,40],len:[2,2]},sh:{10:16,30:32,31:32}}),v2);
@@ -497,8 +496,8 @@ describe('reads: readout and panels',()=>{
 describe('reads: legend and menu',()=>{
   const keys=(m:{$$:(s:string)=>HTMLElement[]})=>m.$$('.ak-legend [data-key]').map(x=>x.dataset.key).filter(k=>k!=='seq');
   it('the legend lists the quiet bodies and the shared and single-read marks; strand puts its bodies first; coverage only gives shared',async()=>{
-    expect(keys(await mk({tracks:[rdt],locus:SNV}))).toEqual(['quiet-fwd','quiet-rev','shared','single','mismatch','insertion','deletion','softclip']);
-    expect(keys(await mk({tracks:[{...rdt,colorBy:'strand'}],locus:SNV}))).toEqual(['fwd','rev','shared','single','mismatch','insertion','deletion','softclip']);
+    expect(keys(await mk({tracks:[rdt],locus:SNV}))).toEqual(['quiet-fwd','quiet-rev','shared','single','insertion','deletion','softclip']);
+    expect(keys(await mk({tracks:[{...rdt,colorBy:'strand'}],locus:SNV}))).toEqual(['fwd','rev','shared','single','insertion','deletion','softclip']);
     const d=await mk({tracks:[{...rdt,mode:'density'}],locus:SNV});expect(keys(d)).toEqual(['shared']);
     expect(d.$('.ak-legend')!.textContent).toContain('shared change');expect(d.$('.ak-legend')!.textContent).not.toContain('Load a sequence');
   });
@@ -638,8 +637,8 @@ describe('reads: base quality',()=>{
     // Two marks in one cell: the lower quality sets the alpha, in either order; with shading off it is 0.3.
     for(const m of [[[0,10,4,40],[0,11,4,5]],[[0,10,4,5],[0,11,4,40]]] as [number,number,number,number][][])expect(row(draw(aln(one,{n:200,mm:m}),v).p,c.base.T).map(q=>+q.a!.toFixed(6))).toEqual([0.1]);
     expect(row(draw(aln(one,{n:200,mm:[[0,10,4,5],[0,11,4,40]]}),v,100,{quality:false}).p,c.base.T).map(q=>q.a)).toEqual([0.3]);
-    // Two bases in one cell draw the mismatch color with the same alpha rule.
-    expect(row(draw(aln(one,{n:200,mm:[[0,10,4,5],[0,11,3,40]]}),v).p,c.mismatch).map(q=>+q.a!.toFixed(6))).toEqual([0.1]);
+    // Two bases in one cell draw the base color of the lowest base (G before T) with the same alpha rule, and no pixel uses c.mismatch.
+    const two2=draw(aln(one,{n:200,mm:[[0,10,4,5],[0,11,3,40]]}),v).p;expect(row(two2,c.base.G).map(q=>+q.a!.toFixed(6))).toEqual([0.1]);expect(row(two2,c.mismatch)).toEqual([]);expect(row(two2,c.base.T)).toEqual([]);
   });
   it('at 2 px per base a shared mismatch of q 2 draws at 0.6 and a single-read one at 0.1; shading off gives 1 and 0.3',()=>{
     const d=aln(one,{mm:[[0,10,4,2],[0,20,4,2]],sh:{10:8}});
