@@ -318,7 +318,7 @@ describe('ruler',()=>{
 });
 describe('legend glyphs and colors',()=>{
   it('drawGlyph draws every key',()=>{
-    for(const k of ['cds','utr','density','fwd','rev','seq','bases','mismatch','insertion','deletion','softclip','signal-pos','signal-neg','snv','mnv','ins','del','sv','bnd'] as const){const p=new Rec();drawGlyph(p,k,0,8,c);expect(p.calls.length).toBeGreaterThan(0);}
+    for(const k of ['cds','utr','density','fwd','rev','seq','bases','insertion','deletion','softclip','signal-pos','signal-neg','snv','mnv','ins','del','sv','bnd'] as const){const p=new Rec();drawGlyph(p,k,0,8,c);expect(p.calls.length).toBeGreaterThan(0);}
   });
   it('readColors falls back to the light values',()=>{const e=document.createElement('div');document.body.append(e);expect(readColors(e)).toEqual(c);expect(readColors(e).base.A).toBe('#098474');});
   it('readColors reads a host override',()=>{

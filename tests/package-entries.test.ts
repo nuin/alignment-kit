@@ -149,7 +149,7 @@ it('the browser package has no dependencies and no tailwind import',()=>{
   expect(pkg.devDependencies.tailwindcss).toBe('4.3.5');expect(pkg.devDependencies['@tailwindcss/cli']).toBe('4.3.5');
   for(const f of readdirSync('packages/genome-browser/dist',{recursive:true}).map(String).filter(f=>/\.(?:js|css|ts|svelte)$/.test(f)))expect(readFileSync(`packages/genome-browser/dist/${f}`,'utf8'),f).not.toContain('tailwindcss');
 });
-it('budgets the browser stylesheet at 14,848 bytes gzip and its global bundle at 200 KB',()=>{
+it('budgets the browser stylesheet at 14,336 bytes gzip and its global bundle at 200 KB',()=>{
   const b=JSON.parse(readFileSync('packages/genome-browser/size-budget.json','utf8'));expect(b['style.css']).toBe(14336);expect(b['genome-browser.global.js']).toBe(204800);
 });
 it('keeps the browser wrapper sources out of the JSR build and in Knip',()=>{

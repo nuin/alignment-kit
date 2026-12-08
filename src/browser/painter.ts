@@ -23,7 +23,7 @@ export interface Painter{
 export interface ViewWindow{contig:string;start:number;end:number;width:number;len?:number}
 /** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. An alignment track also gives `c` for its coverage area and `@<0-based position>:<b|i|d>` for a shared base change, insertion or deletion, and `j<index>` for the arc of entry `index` of its junctions. */
 export interface Hit{x:number;y:number;w:number;h:number;key:string}
-export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'quiet-fwd'|'quiet-rev'|'pair-short'|'pair-long'|'pair-rl'|'pair-ll'|'pair-rr'|'pair-other'|'junction-fwd'|'junction-rev'|'junction-none'|'shared'|'single'|'seq'|'bases'|'mismatch'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'start'|'stop'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
+export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'quiet-fwd'|'quiet-rev'|'pair-short'|'pair-long'|'pair-rl'|'pair-ll'|'pair-rr'|'pair-other'|'junction-fwd'|'junction-rev'|'junction-none'|'shared'|'single'|'seq'|'bases'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'start'|'stop'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
 /** The last hit (the one drawn on top) that holds the point, without copying the list. */
 export const lastHit=(l:Hit[],px:number,py:number):Hit|undefined=>{for(let i=l.length-1;i>=0;i--){const b=l[i];if(px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)return b;}return undefined;};
 export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[]}
@@ -99,7 +99,6 @@ export function drawGlyph(p:Painter,key:LegendKey,x:number,y:number,c:Colors):vo
   else if(key==='single')p.rect(x+4,y-4,1,8,c.base.T,0.3);
   else if(key==='seq'||key==='bases')(['A','C','G','T'] as const).forEach((b,i)=>p.rect(x+i*5,y-4,4,8,c.base[b]));
   else if(key==='start')sw(c.codon.start);else if(key==='stop')sw(c.codon.stop);
-  else if(key==='mismatch')p.rect(x+3,y-4,3,8,c.mismatch);
   else if(key==='insertion'){p.rect(x+4,y-5,2,10,c.insertion);p.rect(x+1,y-5,8,2,c.insertion);p.rect(x+1,y+3,8,2,c.insertion);}
   else if(key==='deletion')p.rect(x,y-1,12,2,c.deletion);
   else if(key==='softclip')p.rect(x,y-4,12,8,c.softclip);

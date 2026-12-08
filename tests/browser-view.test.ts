@@ -532,7 +532,7 @@ describe('chrome',()=>{
     const mx=await mk({tracks:[{...bw,summary:'max'}],locus:'chr1:1001-25000'});await until(()=>mx.$('.ak-legend [data-key=signal-pos]'));expect(mx.$('.ak-legend [data-key=signal-pos]')!.textContent).toBe('ATACmax signal');
   });
   it('a sequence track lists its bases under its own key, so the mismatch key stays with the reads',async()=>{
-    const f=footer();f.legend([{name:'Sequence',keys:['seq']},{name:'Sample A',keys:['fwd','bases','mismatch']}],LIGHT);
+    const f=footer();f.legend([{name:'Sequence',keys:['seq']},{name:'Sample A',keys:['fwd','bases','insertion']}],LIGHT);
     const item=(k:string)=>f.el.querySelector(`[data-key=${k}]`)!;
     expect(item('seq').textContent).toBe('Sequencebases');expect(item('fwd').textContent).toBe('Sample Aforward');expect(item('bases').textContent).toBe('mismatch by base');expect(item('bases').querySelector('b')).toBeNull();
     const {$}=await mk({locus:'chr1:1001-1200'});await until(()=>$('.ak-legend [data-key=seq]'));expect($('.ak-legend [data-key=seq]')!.textContent).toBe('Sequencebases');expect($('.ak-legend [data-key=bases]')).toBeNull();
