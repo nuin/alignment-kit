@@ -13,7 +13,7 @@ import {countsText,groupLabel,letter,markAlpha,qf} from '../src/browser/draw/ali
 import {TrackHost} from '../src/browser/host';
 import type {FetchJob} from '../src/browser/host-util';
 import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
-import {cleanState,readHash,writeHash} from '../src/browser/session';
+import {cleanState,readHash,STATE_KEYS,writeHash} from '../src/browser/session';
 import type {TrackConfig} from '../src/browser/types';
 import {BrowserWorker} from '../src/browser/worker-client';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
@@ -220,14 +220,14 @@ describe('reads: bodies, bands and groups',()=>{
     expect(fills(p,c.strand.fwdEdge,c.strand.revEdge).map(q=>[q.fill,q.x,q.w,q.h])).toEqual([[c.strand.fwdEdge,348.5,1.5,10],[c.strand.revEdge,0,1.5,10],[c.strand.fwdEdge,425.5,1.5,10]]);
     expect(p.paths.filter(q=>q.fill===c.strand.fwdEdge||q.fill===c.strand.revEdge)).toHaveLength(0);expect(fills(p,c.strand.fwd,c.strand.rev)).toHaveLength(0);
     expect(r.legend).toEqual(['quiet-fwd','quiet-rev']);
-    const four=draw(aln(Array.from({length:15},(_,i)=>({s:0,e:50,row:i}))),v7,148).p;expect(fills(four,c.strand.fwdEdge).map(q=>[q.w,q.h])).toEqual(Array.from({length:15},()=>[1.5,4]));
+    const four=draw(aln(Array.from({length:15},(_,i)=>({s:0,e:50,row:i}))),v7,148,{readHeight:4}).p;expect(fills(four,c.strand.fwdEdge).map(q=>[q.w,q.h])).toEqual(Array.from({length:15},()=>[1.5,4]));
     const px1=draw(aln(Array.from({length:200},(_,i)=>({s:0,e:50,row:i}))),v7,148).p;expect(fills(px1,c.read.fwd)[0].h).toBe(1);expect(fills(px1,c.strand.fwdEdge)).toHaveLength(0);
   });
   it('a read narrower than 6 px keeps its cap, and one under 1.5 px wide is all cap',()=>{
     const edge=(p:Rec)=>fills(p,c.strand.fwdEdge,c.strand.revEdge).map(q=>[q.fill,q.x,q.w,q.h]);
     // 2 px per base: reads of 2 bases are 4 px wide, as a 150 bp read is at 30 kb.
     expect(edge(draw(aln([{s:10,e:12},{s:10,e:12,f:16}]),v2,200).p)).toEqual([[c.strand.fwdEdge,22.5,1.5,10],[c.strand.revEdge,20,1.5,10]]);
-    const four=draw(aln(Array.from({length:15},(_,i)=>({s:10,e:12,row:i,f:i%2?16:0}))),v2,148).p;
+    const four=draw(aln(Array.from({length:15},(_,i)=>({s:10,e:12,row:i,f:i%2?16:0}))),v2,148,{readHeight:4}).p;
     expect(edge(four)).toEqual(Array.from({length:15},(_,i)=>[i%2?c.strand.revEdge:c.strand.fwdEdge,i%2?20:22.5,1.5,4]));
     // 0.1 px per base: a 5-base read draws 1 px wide, and its cap covers it.
     expect(edge(draw(aln([{s:100,e:105},{s:100,e:105,f:16}],{n:1000}),vs,200).p)).toEqual([[c.strand.fwdEdge,10,1,10],[c.strand.revEdge,10,1,10]]);
@@ -721,6 +721,29 @@ describe('reads: base quality',()=>{
     const bare={...s,tracks:s.tracks.map(({quality:_q,...x})=>x)};m.b.setState(bare as BrowserState);expect('quality' in m.st()).toBe(false);m.b.setState(s);expect(m.b.getState()).toEqual(s);
     const e=checkConfig({tracks:[{url:'a.bam',quality:'no' as never}]});expect(e.map(x=>x.message)).toEqual(['tracks[0].quality: "no" is not true or false']);expect(e[0].fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', quality: false }]");
     expect('quality' in (await mk({tracks:[{...rdt,quality:'no' as never}],locus:SNV})).st()).toBe(false);
+  });
+});
+
+describe('reads: readHeight',()=>{
+  const chk=(t:object)=>checkConfig({tracks:[{url:'a.bam',...t}]}).map(x=>[x.message,x.fix]);
+  it('checkConfig takes auto, 10, 4 and 1 and reports anything else with an example',()=>{
+    for(const v of ['auto',10,4,1])expect(chk({readHeight:v})).toEqual([]);
+    expect(chk({readHeight:'tall'})).toEqual([['tracks[0].readHeight: "tall" is not \'auto\', 10, 4 or 1',"Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', readHeight: 4 }]"]]);
+    expect(chk({readHeight:5})[0][0]).toBe('tracks[0].readHeight: 5 is not \'auto\', 10, 4 or 1');
+  });
+  it('the track does not apply a bad value, auto is no key, and the state keeps 10, 4 and 1 only',async()=>{
+    const t=async(v:unknown)=>(await mk({tracks:[{...rdt,readHeight:v as never}],locus:SNV})).st();
+    expect('readHeight' in await t('tall')).toBe(false);expect('readHeight' in await t('auto')).toBe(false);expect((await t(4)).readHeight).toBe(4);
+    const s=(v:unknown)=>cleanState({v:1,locus:'chr1:1-5',tracks:[{id:'a',visible:true,height:80,readHeight:v}]})!.tracks[0].readHeight;
+    expect([s(10),s(4),s(1),s(5),s('auto'),s('4')]).toEqual([10,4,1,undefined,undefined,undefined]);
+    expect(STATE_KEYS).toContain('readHeight');
+  });
+  it('the menu row Read height writes 10, 4 or 1, and Auto deletes the key, with no fetch',async()=>{
+    const m=await mk({tracks:[rdt],locus:SNV}),menu=await m.open(),fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),n0=fetch.mock.calls.length;
+    const g=menu.querySelector('[role=radiogroup][aria-label="Read height"]')!,b=(t:string)=>[...g.querySelectorAll<HTMLElement>('[role=radio]')].find(x=>x.textContent===t)!;
+    expect([...g.querySelectorAll('[role=radio]')].map(x=>x.textContent)).toEqual(['Auto','10 px','4 px','1 px']);expect(b('Auto').getAttribute('aria-checked')).toBe('true');
+    b('4 px').click();expect(m.st().readHeight).toBe(4);b('1 px').click();expect(m.st().readHeight).toBe(1);b('10 px').click();expect(m.st().readHeight).toBe(10);
+    b('Auto').click();expect('readHeight' in m.st()).toBe(false);await frame();expect(fetch.mock.calls.length).toBe(n0);
   });
 });
 

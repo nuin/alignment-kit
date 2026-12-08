@@ -103,6 +103,7 @@ const OPT2A:[string,object,string][]=[
   ['frames',T({url:'x.2bit',frames:4}),'frames: 3'],['colorBy',T({url:'x.bam',colorBy:'red'}),"colorBy: 'strand'"],['colorTag',T({url:'x.bam',colorTag:'H'}),"colorTag: 'HP'"],
   ['group',T({url:'x.bam',group:0}),'group: 3001'],['groupKind',T({url:'x.bam',group:3001,groupKind:'snv'}),"groupKind: 'ins'"],['groupBy',T({url:'x.bam',groupBy:'name'}),"groupBy: 'tag'"],['groupTag',T({url:'x.bam',groupTag:'1'}),"groupTag: 'HP'"],
   ['pairs',T({url:'x.bam',pairs:'yes'}),'pairs: true'],['quality',T({url:'x.bam',quality:'no'}),'quality: false'],['junctions',T({url:'x.bam',junctions:'yes'}),"junctions: 'on'"],
+  ['readHeight',T({url:'x.bam',readHeight:'tall'}),'readHeight: 4'],
   ['filterTag',T({url:'x.bam',filterTag:'RG'}),"filterTag: 'RG:sample1'"],['insertMin',T({url:'x.bam',insertMin:-1}),'insertMin: 250'],['insertMax',T({url:'x.bam',insertMax:1.5}),'insertMax: 450']
 ];
 describe('genome browser release 2a docs',()=>{

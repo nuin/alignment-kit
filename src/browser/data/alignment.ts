@@ -219,7 +219,3 @@ export function layoutReads(b:ReadBatch,idx:Uint32Array,ref:string|undefined,ref
   }
   return {idx,row,rows:last.length,mm:{read:Uint32Array.from(mr),pos:Int32Array.from(mp),base:Uint8Array.from(mb),q:Uint8Array.from(mq)},ins:ins.marks,del:del.marks,clip:clip.marks,skip:skip.marks,...(groups?tg?{groups,groupTag:tg}:{groups,groupAt:at,groupKind:ag!.kind}:{}),...(pairs?{mate,stub}:{})};
 }
-/** Row height for `rows` rows in `avail` px: 10, then 4, then 1; `hidden` counts the rows that do not fit at 1 px. */
-export function rowFit(rows:number,avail:number):{px:10|4|1;hidden:number}{
-  return rows*10<=avail?{px:10,hidden:0}:rows*4<=avail?{px:4,hidden:0}:{px:1,hidden:Math.max(0,rows-Math.floor(avail))};
-}

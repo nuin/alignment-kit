@@ -8,7 +8,7 @@ import {bytesText} from './nav';
 import {bands,type Band} from './draw/util';
 import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
 import {bandOn,JKEYS} from './draw/alignment';
-import {ALLOWED,okFilter,okGroup,okInsert,okTag} from './config';
+import {ALLOWED,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
@@ -87,7 +87,7 @@ export class TrackView{
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
     // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort, and a tag grouping of an allele grouping.
-    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
     if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
     if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
     this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
@@ -162,11 +162,11 @@ export class TrackView{
       h('span','ak-chip',{'data-tone':'warn'},'truncated'),h('span','gb:truncate gb:@max-narrow:hidden',undefined,`${num(n)} records drawn. One query stops at 1,000,000 records or 256 MiB.`),sm('Zoom in',zoomIn!));
     this.body.append(this.note);
   }
-  private setHidden(n:number):void{
+  private setHidden(n:number,px:number=1):void{
     if(!n){this.pill?.remove();this.pill=undefined;return;}
     if(!this.pill)this.body.append(this.pill=h('span','gb:absolute gb:left-1 gb:bottom-1 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-muted gb:max-w-[calc(100%-8px)] gb:truncate',{'data-hidden':true}));
-    // Read rows are hidden only once they are 1 px high.
-    this.pill.replaceChildren(`+${num(n)} rows hidden`,...(this.type==='alignment'?[h('span','gb:@max-narrow:hidden',undefined,' at 1 px per row. Drag the track edge to show more.')]:[]));
+    // Under Auto read rows are hidden only once they are 1 px high; a fixed height hides them at its own.
+    this.pill.replaceChildren(`+${num(n)} rows hidden`,...(this.type==='alignment'?[h('span','gb:@max-narrow:hidden',undefined,` at ${px} px per row. Drag the track edge to show more.`)]:[]));
   }
   /** Puts the track in its error state: the row of UI spec section 4 in place of the data. `contig` is the contig in view, for the title of a contig error; `file` the file name, for the title of a format error. */
   setError(e:BrowserTrackError,contig:string,file:string):void{
@@ -204,6 +204,6 @@ export class TrackView{
   draw(d:TrackData|undefined,v:ViewWindow,c:Colors):void{
     const p=new CanvasPainter(prepareCanvas(this.canvas,v.width,this.height));this.last=d;
     if(!d){this.hits=[];this.setHidden(0);bands(p,v,0,this.height,this.bands,c);return;}
-    const r=drawTrack(p,d,v,this.height,{...this.options,selected:this.selected,mate:this.mate,highlights:this.bands,insert:this.range},c);this.hits=r.hits;this.setHidden(r.hidden);
+    const r=drawTrack(p,d,v,this.height,{...this.options,selected:this.selected,mate:this.mate,highlights:this.bands,insert:this.range},c);this.hits=r.hits;this.setHidden(r.hidden,typeof this.options.readHeight==='number'?this.options.readHeight:1);
   }
 }

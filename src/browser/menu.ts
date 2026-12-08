@@ -74,7 +74,7 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
   const [hf,hbox]=field('Height in px',String(tv.height),'68px',n=>{if(n!==undefined)hk.height(n);},()=>String(tv.height),'px',`${HEIGHT_MIN} to ${HEIGHT_MAX} px`);
   const step=(label:string,ic:'minus'|'plus',d:number)=>{const b=h('button','ak-btn',{...sm,'data-icon':true,'aria-label':label},icon(ic,12));b.addEventListener('click',()=>{hk.height(tv.height+d);hf.value=String(tv.height);});return b;};
   kids.push(mrow('Height',h('div','gb:flex gb:items-center gb:gap-1',undefined,step('Lower','minus',-10),hbox,step('Taller','plus',10))));
-  const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string,then?:()=>void)=>mrow(label,seg(label,opts,on,v=>{hk.set({[key]:v===none?undefined:v});then?.();}));
+  const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string,then?:()=>void,conv?:(v:string)=>unknown)=>mrow(label,seg(label,opts,on,v=>{hk.set({[key]:v===none?undefined:conv?conv(v):v});then?.();}));
   if(type==='alignment'){
     // The insert note shows under Color by while it colors by insert size, and the tag field while it colors by tag.
     const ins=h('div',''),inote=()=>ins.replaceChildren(...(tv.options.colorBy==='pairs'?[note(insertNote(tv))]:tv.options.colorBy==='tag'?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Color tag'),text('Color tag',tv.options.colorTag??'','52px',s=>{if(!s)hk.set({colorTag:undefined});else if(okTag(s))hk.set({colorTag:s});},()=>tv.options.colorTag??'','HP',2))]:[]));inote();renote=()=>{if(tv.options.colorBy==='pairs')inote();};
@@ -91,7 +91,7 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
       if(focus)grp.querySelector<HTMLElement>(`[data-value=${focus}]`)?.focus();
     };
     group();sort();
-    kids.push(grp,srt,check('View as pairs',!!o.pairs,v=>hk.set({pairs:v||undefined})),check('Shade by base quality',o.quality!==false,v=>hk.set({quality:v?undefined:false})),S('Show junctions',[['auto','Auto'],...ALLOWED.junctions.map(v=>[v,v==='on'?'On':'Off'] as [string,string])],o.junctions??'auto','junctions','auto'),rule(),
+    kids.push(grp,srt,check('View as pairs',!!o.pairs,v=>hk.set({pairs:v||undefined})),check('Shade by base quality',o.quality!==false,v=>hk.set({quality:v?undefined:false})),S('Show junctions',[['auto','Auto'],...ALLOWED.junctions.map(v=>[v,v==='on'?'On':'Off'] as [string,string])],o.junctions??'auto','junctions','auto'),S('Read height',[['auto','Auto'],['10','10 px'],['4','4 px'],['1','1 px']],String(o.readHeight??'auto'),'readHeight','auto',undefined,v=>Number(v)),rule(),
       h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Filters'),
       check('Hide secondary reads',!!o.hideSecondary,v=>hk.set({hideSecondary:v||undefined})),check('Hide supplementary reads',!!o.hideSupplementary,v=>hk.set({hideSupplementary:v||undefined})),check('Show soft clips',!!o.softClips,v=>hk.set({softClips:v||undefined})));
     const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));

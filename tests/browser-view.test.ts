@@ -308,6 +308,11 @@ describe('tracks',()=>{
     await until(()=>/^\+[\d,]+ rows hidden/.test(track('Sample A').querySelector('[data-hidden]')?.textContent??''));
     expect(track('Sample A').querySelector('[data-hidden]')!.textContent).toMatch(/^\+[\d,]+ rows hidden at 1 px per row\. Drag the track edge to show more\.$/);
   });
+  it('a fixed read height names its own px in the hidden rows pill',async()=>{
+    const {track}=await mk({tracks:[{...bam,height:60,readHeight:4}],locus:'chr1:5001-6000'});
+    await until(()=>/^\+[\d,]+ rows hidden/.test(track('Sample A').querySelector('[data-hidden]')?.textContent??''));
+    expect(track('Sample A').querySelector('[data-hidden]')!.textContent).toMatch(/^\+[\d,]+ rows hidden at 4 px per row\. Drag the track edge to show more\.$/);
+  });
   it('a pan inside the held window draws without a fetch and one outside fetches',async()=>{
     const fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),{b,track}=await mk({assembly:{chromSizes:H+'chrom.sizes'},tracks:[genes],locus:'chr1:10001-11000'});
     await until(()=>fetch.mock.calls.length===1);expect(fetch.mock.calls[0][0]).toMatchObject({contig:'chr1',start:9000,end:12000,center:10500});expect(fetch.mock.calls[0][0].bpPerPx).toBeCloseTo(1000/870);

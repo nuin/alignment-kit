@@ -1,11 +1,11 @@
 import {BrowserTrackError} from '../formats/errors';
-import {ALLOWED,fnv8,formatOf,HL_MAX,indexCandidates,okColor,okFilter,okGroup,okInsert,okTag} from './config';
+import {ALLOWED,fnv8,formatOf,HL_MAX,indexCandidates,okColor,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import type {LocalFile} from './selector';
 import {HEIGHT_MAX,HEIGHT_MIN} from './track-view';
 import type {NamesConfig} from './names';
 import type {BrowserState,Highlight,ResolvedTrack,TrackConfig,TrackState} from './types';
 /** The options of a track that `getState` keeps. */
-export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','colorTag','groupBy','groupTag','filterTag','sortBy','group','groupKind','softClips','quality','pairs','junctions','insertMin','insertMax','frames'] as const;
+export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','colorTag','groupBy','groupTag','filterTag','sortBy','group','groupKind','softClips','quality','pairs','junctions','readHeight','insertMin','insertMax','frames'] as const;
 /** The hash key of the state, and the longest hash `readHash` decodes. */
 const KEY='gb',MAX=65536;
 const ENUM:Record<string,readonly string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],...ALLOWED};
@@ -21,6 +21,7 @@ export function cleanState(x:unknown):BrowserState|undefined{
     for(const k in ENUM)if(typeof t[k]==='string'&&ENUM[k].includes(t[k] as string))o[k]=t[k];
     for(const k of BOOL)if(typeof t[k]==='boolean')o[k]=t[k];
     for(const k of NUM)if(typeof t[k]==='number'&&Number.isFinite(t[k]))o[k]=t[k];
+    if(typeof t.readHeight==='number'&&READ_H.includes(t.readHeight))o.readHeight=t.readHeight;
     if(typeof t.frames==='number'&&FRAMES.includes(t.frames))o.frames=t.frames;
     // An insert range is whole numbers of 0 or more, the minimum at most the maximum.
     for(const k of ['insertMin','insertMax'])if(okInsert(t[k]))o[k]=t[k];

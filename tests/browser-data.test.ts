@@ -6,7 +6,8 @@ import type {SignalBins} from '../src/formats/bbi';
 import type {Feature} from '../src/formats/gff';
 import {budget} from '../src/formats/limits';
 import type {VcfRecord} from '../src/formats/vcf';
-import {coverage,downsample,keepReads,layoutReads,rowFit} from '../src/browser/data/alignment';
+import {coverage,downsample,keepReads,layoutReads} from '../src/browser/data/alignment';
+import {rowFit} from '../src/browser/draw/rowfit';
 import {chooseMode,density,layoutFeatures} from '../src/browser/data/features';
 import {summarize} from '../src/browser/data/signal';
 import type {ReadFilter,SequenceData,TrackData} from '../src/browser/data/types';
@@ -154,10 +155,14 @@ describe('read layout',()=>{
     expect([...layoutReads(b,all(b),undefined,0,{by:'mapq',at:5}).row]).toEqual([3,1,0,2,0]);
     expect([...layoutReads(b,all(b),undefined,0,{by:'mapq',at:500}).row]).toEqual([0,1,2,3,0]);
   });
-  it('rowFit shrinks rows from 10 to 4 to 1 px, then hides',()=>{
-    expect(rowFit(10,200)).toEqual({px:10,hidden:0});expect(rowFit(40,200)).toEqual({px:4,hidden:0});
-    expect(rowFit(150,200)).toEqual({px:1,hidden:0});expect(rowFit(300,200)).toEqual({px:1,hidden:100});
-    expect(rowFit(20,200)).toEqual({px:10,hidden:0});expect(rowFit(21,200)).toEqual({px:4,hidden:0});expect(rowFit(51,200)).toEqual({px:1,hidden:0});expect(rowFit(0,0)).toEqual({px:10,hidden:0});
+  it('rowFit under Auto: 10 px on a 12 px pitch, then the pitch that fills, then 1 px rows',()=>{
+    const f=(r:number,a:number,m?:'auto'|10|4|1)=>{const {px,pitch,hidden}=rowFit(r,a,m);return [px,pitch,hidden];};
+    expect(f(11,142)).toEqual([10,12,0]);expect(f(12,142)).toEqual([10,11,0]);expect(f(33,142)).toEqual([3,4,0]);expect(f(15,142)).toEqual([8,9,0]);
+    expect(f(47,142)).toEqual([2,3,0]);expect(f(71,142)).toEqual([2,2,0]);expect(f(72,142)).toEqual([1,1,0]);expect(f(200,142)).toEqual([1,1,58]);expect(f(0,0)).toEqual([10,12,0]);expect(f(5,0)).toEqual([1,1,5]);
+  });
+  it('rowFit with a fixed height keeps the pitch 12, 5 or 1 and hides the rows past the track',()=>{
+    const f=(r:number,a:number,m:10|4|1)=>{const {px,pitch,hidden}=rowFit(r,a,m);return [px,pitch,hidden];};
+    expect(f(33,142,10)).toEqual([10,12,22]);expect(f(33,142,4)).toEqual([4,5,5]);expect(f(33,142,1)).toEqual([1,1,0]);expect(f(10,200,10)).toEqual([10,12,0]);expect(f(40,200,4)).toEqual([4,5,0]);expect(f(300,200,1)).toEqual([1,1,100]);
   });
   it('mismatches, insertions, deletions and soft clips land at reference positions',()=>{
     //            clip  M 100..109  ins  M 110..119  del 120..122  M 123..132

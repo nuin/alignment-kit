@@ -111,9 +111,9 @@ describe('junctions: the band',()=>{
     expect(draw(d,v4).r.legend.filter(k=>k.startsWith('junction'))).toEqual(J);expect(draw(plain,v4,400,{junctions:'on'}).r.legend.filter(k=>k.startsWith('junction'))).toEqual(J);expect(draw(plain,v4).r.legend.some(k=>k.startsWith('junction'))).toBe(false);
   });
   it('the band moves the row fit, the shared band and the hidden row count with the reads',()=>{
-    // 20 rows of 10 px fit in 300 px without the band (48 + 240 + 6) and take 4 px rows with it.
+    // 20 rows of 10 px fit in 300 px without the band (48 + 240 + 6) and take 9 px rows on a 10 px pitch with it.
     const many=dat(mkb(rep(20,{start:0,cigar:'50M'}))),hs=(o:DrawOpts)=>draw(many,v4,300,o).r.hits.filter(x=>/^\d+$/.test(x.key));
-    expect(hs({}).every(x=>x.h===10)).toBe(true);expect(hs({junctions:'on'}).every(x=>x.h===4)).toBe(true);expect(hs({junctions:'on'})[0].y).toBe(88);
+    expect(hs({}).every(x=>x.h===10)).toBe(true);expect(hs({junctions:'on'}).every(x=>x.h===9)).toBe(true);expect(hs({junctions:'on'})[0].y).toBe(88);
     const sh:AlignmentData={...plain,cov:{...plain.cov,shared:Uint8Array.from(plain.cov.shared,(_,i)=>i===30?32:0),del:Uint32Array.from(plain.cov.del,(_,i)=>i===30?2:0)}};
     const band=(o:DrawOpts)=>draw(sh,v4,400,o).p.rects.find(q=>q.fill===c.deletion&&q.a===0.12)!;
     expect(band({})).toMatchObject({y:48,h:352});expect(band({junctions:'on'})).toMatchObject({y:88,h:312});
@@ -339,7 +339,7 @@ describe('junctions: the browser',()=>{
   it('the menu: Show junctions comes after Shade by base quality, and Color by gains First-of-pair strand',async()=>{
     const m=await mk({tracks:[rdt],locus:SPLICE}),menu=await m.open();
     const rows=[...menu.querySelectorAll('[role=radiogroup],[role=checkbox],input,button:not([role])')].map(x=>x.getAttribute('aria-label')??x.textContent);
-    expect(rows.slice(rows.indexOf('View as pairs'),rows.indexOf('View as pairs')+4)).toEqual(['View as pairs','Shade by base quality','Show junctions','Hide secondary reads']);
+    expect(rows.slice(rows.indexOf('View as pairs'),rows.indexOf('View as pairs')+5)).toEqual(['View as pairs','Shade by base quality','Show junctions','Read height','Hide secondary reads']);
     expect(radios(menu,'Show junctions').map(x=>x.textContent)).toEqual(['Auto','On','Off']);expect(menu.querySelector('[role=radiogroup][aria-label="Show junctions"]')!.classList.contains('ak-seg')).toBe(true);
     expect(menu.querySelector('[role=radiogroup][aria-label="Show junctions"] [aria-checked=true]')!.textContent).toBe('Auto');
     expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','First-of-pair strand','MAPQ','Insert size and orientation','Tag']);

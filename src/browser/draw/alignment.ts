@@ -4,6 +4,7 @@ import {rgb,type Colors} from '../colors';
 import {pairClass} from '../data/pairs';
 import type {AlignmentData,Coverage,GroupKind,ReadGroup,TrackData} from '../data/types';
 import type {Drawn,DrawOpts,Hit,LegendKey,Painter,ViewWindow} from '../painter';
+import {rowFit} from './rowfit';
 import {BASES,ring,scaleLabel} from './util';
 const TOP=48,CB=40,CH=34,JB=40;
 /** The legend keys of the junction band: all 3 whenever it shows, whatever strands the window holds. */
@@ -119,8 +120,8 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     }
   }
   if(!dens){
-    const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-rt-6),px=rows*12<=avail?10:rows*5<=avail?4:1,pitch=px===10?12:px===4?5:1,fit=px===1?Math.floor(avail):rows,gap=(pitch-px)/2;
-    r.hidden=Math.max(0,rows-fit);
+    const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-rt-6),{px,pitch,fit,hidden}=rowFit(rows,avail,o.readHeight),gap=(pitch-px)/2;
+    r.hidden=hidden;
     const y=(row:number)=>rt+row*pitch,show=(k:number)=>L.row[k]>=0&&L.row[k]<fit&&L.row[k]<rows;
     const tg=o.colorBy==='tag'&&o.colorTag?o.colorTag:undefined,rk=tg?new Map(ranked(d,tg).map((v,i)=>[v,i])):undefined,mq=o.colorBy==='mapq',fp=o.colorBy==='firstOfPair',st=o.colorBy==='strand'||fp,sc=o.softClips===true,qs=o.quality!==false,M=L.mate,S=L.stub,bod:string[]=[];let sel:number[]|undefined,mt:number[]|undefined;
     // The pair class of each read under Color by insert size and orientation.

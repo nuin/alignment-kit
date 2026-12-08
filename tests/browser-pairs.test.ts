@@ -224,7 +224,7 @@ describe('pairs: drawing',()=>{
     expect(bodies(p,c.read.fwd,c.read.rev).map(q=>[q.fill,q.x,q.w])).toEqual([[c.read.fwd,0,140],[c.read.rev,280,140]]);
     // Rows of 4 px and of 1 px put the line at the middle of the row.
     const four=aln(Array.from({length:30},(_,i)=>i%2?{s:40,e:60,f:147,row:(i-1)/2}:{s:0,e:20,f:99,row:i/2}),{mate:Array.from({length:30},(_,i)=>i^1),rows:15});
-    expect(rowLines(draw(four,v7,148).p).slice(0,2)).toEqual([[140,50,280,50,c.lineStrong,1],[140,55,280,55,c.lineStrong,1]]);
+    expect(rowLines(draw(four,v7,148,{readHeight:4}).p).slice(0,2)).toEqual([[140,50,280,50,c.lineStrong,1],[140,55,280,55,c.lineStrong,1]]);
     const one=aln(Array.from({length:400},(_,i)=>i%2?{s:40,e:60,f:147,row:(i-1)/2}:{s:0,e:20,f:99,row:i/2}),{mate:Array.from({length:400},(_,i)=>i^1),rows:200});
     expect(rowLines(draw(one,v7,148).p)[1]).toEqual([140,49.5,280,49.5,c.lineStrong,1]);
     // Mates that overlap or touch have no line, and a layout without mates none.
