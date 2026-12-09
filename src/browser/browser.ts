@@ -49,7 +49,8 @@ interface Opening{p:Promise<TrackInfo>;at?:[number,number];on?:OnProgress}
 /** A highlight as the browser holds it: the locus on a contig of the assembly, and a custom color. */
 interface Mark{l:Locus;color?:string}
 /** What `createBrowser` loads before the view exists. `marks` is the highlight list to apply: that of the state when there is one, else that of the config. */
-interface Boot{marks?:unknown;worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
+/** `cyto` is the read of `assembly.cytobands` and the name of its file: the text, or the error of a read that failed. It never rejects. */
+interface Boot{cyto?:[Promise<string|BrowserTrackError>,string];marks?:unknown;worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
 type Fn=(v:never)=>void;
 /** A linear genome browser in one element. Make it with `createBrowser`. */
 export class GenomeBrowser{
@@ -102,6 +103,12 @@ export class GenomeBrowser{
     for(const x of boot.tracks){const tv=this.place(x.t,x.input);if(tv.t&&(tv.shown||x.open))void this.open(tv,x.open);}
     p0.view=clampView(p0.view,this.length(p0),this.width(p0));this.chrome();this.refresh();
     for(const e of boot.errors)this.emit('error',e);
+    // The cytoband file never holds start-up back: its bands draw when its read ends.
+    void boot.cyto?.[0].then(r=>{
+      if(this.dead)return;let e:BrowserTrackError|undefined;
+      if(typeof r==='string'){const p=parseCytobands(r,boot.cyto![1],n=>this.asm.canonical(n));this.asm.cyto=p.bands;e=p.warn&&err('format',p.warn);this.contigCell();this.refresh();}else e=r;
+      if(e){e.trackId='cytobands';this.emit('error',e);}
+    });
     // `config.locus` as a name from the index: it applies when no link, state or locus placed the view and the view has not moved since.
     if(!placed&&config.locus&&this.nsrc){const v0=this.view;void this.byName(config.locus).then(x=>{if(x&&this.view===v0)void this.goToHit(x);});}
     // Errors from before the caller could subscribe are emitted once it can.
@@ -715,7 +722,7 @@ export class GenomeBrowser{
   }
 }
 /**
- * Mounts a browser in `el`. Resolves once the contig list is known: from `assembly.sequence`, else `assembly.chromSizes`, else the first track that lists lengths.
+ * Mounts a browser in `el`. Resolves once the contig list is known: from `assembly.sequence`, else `assembly.chromSizes`, else the first track that lists lengths. It does not wait for `assembly.cytobands`: the bands draw when that file has loaded, and a file that fails is one `error` event with `trackId` `cytobands`.
  *
  * Rejects with a `BrowserTrackError` of code `contig` when nothing gives contig lengths, and with the error of the sequence or table that failed to load. Nothing is added to `el` before it resolves.
  */
@@ -729,8 +736,8 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     const nm=resolveNames(config.names);
     if(nm.names||nm.local!==undefined)taken.add('names');if(nm.local!==undefined)locals.push(localNames(nm.local));
     if(nm.names)worker.nameIndex({data:nm.names.data,index:nm.names.index});
-    // `cytobands` is the ID of the cytoband file in errors, so no track takes it. The read starts here and never rejects.
-    const cb=config.assembly?.cytobands,cn=typeof cb==='string'?leaf(cb):cb instanceof File?cb.name:undefined;
+    // `cytobands` is the ID of the cytoband file in errors, so no track takes it. The read starts here and never rejects; an empty string is no file.
+    const cb=config.assembly?.cytobands||undefined,cn=typeof cb==='string'?leaf(cb):cb instanceof File?cb.name:undefined;
     const cy=cn===undefined?undefined:loadCytobands(cb!,{policy}).catch((e:unknown)=>e instanceof BrowserTrackError?e:err('format',cytobandRead(cn,(e as Error)?.message||String(e))));
     if(cy)taken.add('cytobands');
     let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
@@ -745,9 +752,6 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     const asm=await Assembly.load(config.assembly&&{...config.assembly,sequence:seq?config.assembly.sequence:undefined},tracks.flatMap(x=>x!==sx&&x.open?[lengths(x.open)]:[]),{policy,...(sx?{sequence:lengths(sx.open!)}:{})});
     if(!asm.contigs.length)throw new BrowserTrackError('contig','Neither the assembly nor a track lists contig lengths.','Give assembly.sequence or assembly.chromSizes, or add a track whose file lists contig lengths (BAM, BigWig, BigBed, 2bit, indexed FASTA).');
     worker.assembly({...(seq?{ref:seq.id}:{}),aliases:asm.aliases});
-    const errors=checkConfig(config,asm),r=await cy;
-    if(typeof r==='string'){const p=parseCytobands(r,cn!,n=>asm.canonical(n));asm.cyto=p.bands;if(p.warn)errors.push(err('format',p.warn,'cytobands'));}
-    else if(r){r.trackId='cytobands';errors.push(r);}
-    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors,marks:state?.highlights??config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
+    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors:checkConfig(config,asm),...(cy?{cyto:[cy,cn!]}:{}),marks:state?.highlights??config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
   }catch(e){worker.destroy();throw e;}
 }

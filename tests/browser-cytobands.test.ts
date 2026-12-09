@@ -13,12 +13,14 @@ const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(
 const H='https://h.test/',same=(n:string)=>n;
 /** cytoBandIdeo rows out of start order, with the row UCSC writes for an unbanded contig. */
 const IDEO='chr1\t14000\t40000\tq\tgpos\nchr1\t0\t14000\tp\tgneg\nchr2\t0\t12000\t\tgneg\n';
-let files:Record<string,Uint8Array>={},total:number|undefined,calls:{url:string;auth:string|null}[]=[],made:{b:GenomeBrowser;el:HTMLElement}[]=[];
+let files:Record<string,Uint8Array>={},gate:Promise<void>|undefined,total:number|undefined,calls:{url:string;auth:string|null}[]=[],made:{b:GenomeBrowser;el:HTMLElement}[]=[];
 const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
 beforeEach(()=>{
-  files={'chrom.sizes':raw('chrom.sizes'),'cytoBand.txt':raw('cytoBand.txt'),'cytoBandIdeo.txt.gz':gzipSync(IDEO)};total=undefined;calls=[];
+  files={'chrom.sizes':raw('chrom.sizes'),'cytoBand.txt':raw('cytoBand.txt'),'cytoBandIdeo.txt.gz':gzipSync(IDEO)};total=undefined;calls=[];gate=undefined;
   vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
     const u=new URL(String(url)),hd=new Headers(init?.headers),b=files[u.pathname.slice(1)];calls.push({url:u.href,auth:hd.get('Authorization')});
+    // A path under /slow/ answers once `gate` settles.
+    if(u.pathname.startsWith('/slow/'))await gate;
     if(b===undefined)return new Response('',{status:404});
     const m=/bytes=(\d+)-(\d+)/.exec(hd.get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
     const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
@@ -33,7 +35,10 @@ async function mk(cytobands:unknown,config:BrowserConfig={},assembly:Record<stri
   const el=document.createElement('div');document.body.append(el);
   const b=await createBrowser(el,{worker:false,...config,assembly:{chromSizes:H+'chrom.sizes',...assembly,...(cytobands===undefined?{}:{cytobands})} as BrowserConfig['assembly']});made.push({b,el});
   const errors:BrowserTrackError[]=[];b.on('error',e=>errors.push(e));await new Promise(r=>setTimeout(r,5));
-  return {b,errors,cyto:(b as unknown as {asm:{cyto:Map<string,Cyto>}}).asm.cyto};
+  const cyto=()=>(b as unknown as {asm:{cyto:Map<string,Cyto>}}).asm.cyto;
+  // The read of a cytoband file ends after start-up, with bands or with an error; a file under /slow/ ends when the test says.
+  if((cytobands instanceof File||(typeof cytobands==='string'&&cytobands&&!cytobands.includes('/slow/'))))await vi.waitFor(()=>{if(!errors.length&&!cyto().size)throw new Error('the cytoband read has not ended');},{timeout:30000,interval:5});
+  return {b,el,errors,get cyto(){return cyto();}};
 }
 const rowsOf=(c:Cyto)=>c.name.map((n,i)=>[c.start[i],c.end[i],STAINS[c.stain[i]],n]);
 
@@ -134,6 +139,39 @@ describe('overview row with cytobands',()=>{
   });
 });
 describe('assembly.cytobands',()=>{
+  const frame=()=>new Promise(r=>setTimeout(r,40)),cell=(el:HTMLElement)=>[...el.querySelector('[data-contig]')!.children].map(c=>c.textContent);
+  /** `mk`, or 'pending' when createBrowser has not resolved after 300 ms. */
+  const soon=(...a:Parameters<typeof mk>)=>Promise.race([mk(...a),new Promise<'pending'>(r=>setTimeout(()=>r('pending'),300))]);
+  it('a file whose host never answers leaves createBrowser resolved, with no bands and no error',async()=>{
+    gate=new Promise(()=>{});files['slow/cytoBand.txt']=raw('cytoBand.txt');
+    const m=await soon(H+'slow/cytoBand.txt',{locus:'chr1:1001-2000'});if(m==='pending')throw new Error('createBrowser waits for the cytoband file');
+    expect(m.cyto.size).toBe(0);expect(m.errors).toEqual([]);expect(cell(m.el)).toEqual(['chr1','40,000 bp']);expect(m.b.getLocus()).toEqual({contig:'chr1',start:1001,end:2000});
+    // The ID is taken while the read runs.
+    expect(calls.map(x=>x.url)).toContain(H+'slow/cytoBand.txt');m.b.destroy();
+  });
+  it('a file that arrives after start-up draws its bands and names the band in the contig cell',async()=>{
+    let go=()=>{};gate=new Promise(r=>{go=r;});files['slow/cytoBand.txt']=raw('cytoBand.txt');
+    const all:string[]=[];vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation((()=>{const x=ctx();return new Proxy(x,{get:(t,k:string)=>k==='fillRect'?()=>{all.push(String(t.fillStyle));}:Reflect.get(t,k),set:(t,k:string,v)=>Reflect.set(t,k,v)});}) as never);
+    const m=await soon(H+'slow/cytoBand.txt',{locus:'chr1:1-40000'});if(m==='pending')throw new Error('createBrowser waits for the cytoband file');
+    await frame();expect(m.cyto.size).toBe(0);expect(all).toContain('#bfd0e0');expect(all).not.toContain('#44566b');expect(cell(m.el)).toEqual(['chr1','40,000 bp']);
+    all.length=0;go();await frame();
+    expect(m.cyto.get('chr1')!.name).toHaveLength(9);expect(all).toContain('#44566b');expect(all).not.toContain('#bfd0e0');expect(cell(m.el)).toEqual(['chr1','40,000 bp','q21.31']);expect(m.errors).toEqual([]);
+    expect(m.b.exportSvg()).toContain('#44566b');
+  });
+  it('a file that fails after start-up is one error with trackId cytobands, and none after destroy',async()=>{
+    let go=()=>{};gate=new Promise(r=>{go=r;});
+    const m=await soon(H+'slow/gone.txt');if(m==='pending')throw new Error('createBrowser waits for the cytoband file');
+    expect(m.errors).toEqual([]);go();await frame();
+    expect(m.errors).toHaveLength(1);expect(m.errors[0]).toMatchObject({code:'http',trackId:'cytobands'});expect(m.cyto.size).toBe(0);
+    gate=new Promise(r=>{go=r;});files['slow/cytoBand.txt']=raw('cytoBand.txt');
+    const d=await soon(H+'slow/cytoBand.txt');if(d==='pending')throw new Error('createBrowser waits for the cytoband file');
+    d.b.destroy();go();await frame();expect(d.errors).toEqual([]);expect(d.cyto.size).toBe(0);
+  });
+  it('an empty cytobands string is no file: no fetch, no error and no ID taken',async()=>{
+    files['genes.gff3.gz']=raw('genes.gff3.gz');files['genes.gff3.gz.tbi']=raw('genes.gff3.gz.tbi');
+    const {b,cyto,errors}=await mk('',{tracks:[{url:H+'genes.gff3.gz',id:'cytobands'}]});
+    expect(errors).toEqual([]);expect(cyto.size).toBe(0);expect(calls.map(x=>x.url).filter(u=>!u.includes('genes.gff3.gz'))).toEqual([H+'chrom.sizes']);expect(b.getState().tracks.map(t=>t.id)).toEqual(['cytobands']);
+  });
   it('has no bands without a file',async()=>{const {cyto,errors}=await mk(undefined);expect(cyto.size).toBe(0);expect(errors).toEqual([]);});
   it('loads a cytoBand.txt URL and a gzip cytoBandIdeo.txt onto chr1, sorted by start',async()=>{
     const a=await mk(H+'cytoBand.txt');expect(a.errors).toEqual([]);expect(a.cyto.get('chr1')!.name).toEqual(['p12','p11.2','p11.1','q11','q21.1','q21.31','q21.32','q22','q23']);expect(a.cyto.get('chr2')!.name).toEqual(['p1']);
