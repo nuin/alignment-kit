@@ -59,7 +59,7 @@ function insertNote(tv:TrackView):string{
 }
 /** The upper limit of a fixed signal scale to start from: the largest value in view, to 3 digits, else 1. */
 function top(tv:TrackView):number{
-  const d=tv.data;if(d?.type!=='signal')return 1;let m=0;for(const v of d.values)if(v>m)m=v;return m>0?+m.toPrecision(3):1;
+  const d=tv.cells[0].data;if(d?.type!=='signal')return 1;let m=0;for(const v of d.values)if(v>m)m=v;return m>0?+m.toPrecision(3):1;
 }
 const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pairs:'Insert size and orientation',tag:'Tag'},SORT={base:'Base',strand:'Strand',mapq:'MAPQ'};
 /**
