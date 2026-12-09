@@ -6,7 +6,7 @@
   "element.js": 86016,
   "formats.js": 26624,
   "jbrowse.js": 6144,
-  "cli.js": 26624,
+  "cli.js": 27648,
   "browser-worker.js": 39936,
   "genome-browser.global.js": 204800,
   "style.css": 14336
