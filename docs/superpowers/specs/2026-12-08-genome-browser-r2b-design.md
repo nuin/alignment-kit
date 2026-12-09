@@ -23,7 +23,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 - Typing `BRCA1 BRCA2 chr13:32,315,508-32,400,268` in the locus field opens 3 regions side by side. Names resolve as `goTo` resolves them today.
 - Each region pans and zooms on its own. Every visible track draws once in each region, in one row whose height all regions share.
 - A link, a session file, `getState` and `exportSvg` keep the regions. A 0.7.0 build that opens a 2b link with several regions keeps its tracks and highlights and opens at its configured locus.
-- One region looks and behaves as 0.7.0: same DOM, same pixels, same events. The additions at 1 region are the ideogram when cytobands are set and the overview row's new click and drag.
+- One region looks and behaves as 0.7.0: same DOM, same pixels, same events. The additions at 1 region are the ideogram when cytobands are set, the overview row's new click and drag, the `,` and `.` row in the keyboard shortcuts sheet (the keys do nothing at 1 region), and `Open beside` in the detail panel, which opens a second region.
 
 ## Non-goals
 
@@ -37,7 +37,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 
 ## Anti-goals
 
-- Any change at one region beyond the overview row. The single-region path keeps every pixel, DOM node, event and state field of 0.7.0, and its tests pass unchanged. The 20 px overview row gains a click and a drag (see Ideogram). In 0.7.0 that row has no pointer handler, so this adds behavior and changes none.
+- Any change at one region beyond the 4 additions under Goals. The single-region path keeps every pixel, DOM node, event and state field of 0.7.0, and its tests pass unchanged. The 20 px overview row gains a click and a drag (see Ideogram). In 0.7.0 that row has no pointer handler, so this adds behavior and changes none.
 - A 2b link that breaks a 0.7.0 build. An older build must keep the tracks and highlights of the link.
 - Requests the caller did not ask for. The cytoband file is fetched only from the URL in the config, through `fetchInit` and `allowOrigins` like every other file.
 - Clinical meaning in the ideogram. Bands are cytogenetic coordinates as the file gives them, with no gene, disease or dosage layer.
@@ -45,7 +45,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 
 ## Constraints
 
-- Size. `check:size` today: `index.js` 79.5 KiB gzip against an 80 KiB row, the 4 wrappers 80.4 to 81.0 KiB against 81 to 82 KiB rows, `browser-worker.js` 38.0 KiB against 39 KiB, `jbrowse.js` 5.4 against 6.0, `style.css` 5.8 against 14.0. Release 2a's caps were 92 KiB (94,208 bytes) for `index.js` and the 4 wrappers and 41 KiB (41,984 bytes) for the worker. Release 2b needs about 6 to 9 KiB more in `index.js` (estimate). 2b caps (user, 2026-12-08): the same 94,208 and 41,984 bytes. Rows are raised to the next KiB above the Node 22 size (ruling R23), and the PR names each raised row.
+- Size, under Node 22 (ruling R23; the first draft of this line quoted Node 26 figures, which run about 2 KiB smaller): `index.js` 81,711 bytes gzip against an 81,920 row, `element.js` 83,218 against 83,968 (the largest entry), `browser-worker.js` 39,076 against 39,936, `jbrowse.js` 5,532 against 6,144, `style.css` 5,979. Release 2a's caps were 92 KiB (94,208 bytes) for `index.js` and the 4 wrappers and 41 KiB (41,984 bytes) for the worker. The plan's byte shares add about 9.8 KiB, which leaves `element.js` about 1.2 KiB under the cap; a task past a cap stops and reports (corrected in planning). 2b caps (user, 2026-12-08): the same 94,208 and 41,984 bytes. Rows are raised to the next KiB above the Node 22 size (ruling R23), and the PR names each raised row.
 - The worker grows by 2 changes at most. Cytoband files are read on the main thread with the chromSizes reader (`src/browser/assembly.ts:16-21`), and each region's fetch is the fetch a single window makes today, plus a `share` field (the column count) that divides the alignment query budget, since `budget()` runs in the worker. The host's read row cache keys by contig, at most 8 contigs, because `host.ts:255` clears it on every contig change and 2 columns on different contigs would repack rows on every fetch (amended in planning).
 - No edits to `src/genome/bgzf.ts`, `tabix.ts`, `contigs.ts` or `source.ts` (ruling R15). They are bundled into the msa-canvas `genome-worker.js`, which sits at its 12,288-byte budget.
 - `BrowserState` stays `v: 1` (see State below). `cleanState` must accept every 0.7.0 state unchanged.
@@ -173,7 +173,7 @@ State and links (my call):
 
 ### Messages
 
-The 2 cytoband errors are `Msg`s in `src/browser/msg.ts`, listed in `msgs.ts`, with what, cause and fix: a cytoband row that does not parse and a cytoband file that cannot be read. The 2a message test covers them. The refusals of regions are plain text lines with the wording given above, as the 2a highlight refusals are (`refuse(t)`, `browser.ts:219`): a token that resolves to nothing, a 9th region, a text over 2,400 characters (`Locus text has 2,401 characters; the field takes at most 2,400.`), columns under 100 px, and `Open beside` at 8 regions. The note line under the locus field and the live region show them, and `setLoci` and `setLocus` throw them as `Error` text (amended in planning).
+The 2 cytoband errors are `Msg`s in `src/browser/msg.ts`, listed in `msgs.ts`, with what, cause and fix: a cytoband row that does not parse and a cytoband file that cannot be read. The 2a message test covers them. The refusals of regions are plain text lines with the wording given above, as the 2a highlight refusals are (`refuse(t)`, `browser.ts:219`): a token that resolves to nothing, a 9th region, a text over 2,400 characters (`Locus text has 2,401 characters; the field takes at most 2,400.`), columns under 100 px, and `Open beside` at 8 regions. The note line under the locus field and the live region show them, and `setLoci` throws them as `Error` text. `setLocus` throws them too, except for a token it cannot place, where it keeps the 0.7.0 text `No contig or feature named <token>` (amended in planning).
 
 ### Hostile input
 
