@@ -118,7 +118,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     }
     if(a.cytobands!==undefined){
       const cy=obj(a.cytobands),ad=obj(cy?.adapter),t=str(ad?.type),l=t&&t!=='CytobandAdapter'?undefined:cy?.uri!==undefined?loc(cy,undefined,x):ad&&at(ad,'cytobandLocation',x);
-      if(l&&'u' in l)out.cytobands=l.u;else sk('cytobands','cytobands');
+      if(l&&'u' in l)out.cytobands=l.u;else sk('cytobands',l?l.skip:'cytobands');
     }
     if(a.geneticCodes!==undefined)sk('geneticCodes','geneticCodes');
     as.forEach((o,j)=>{if(j!==i)sk(`assembly ${str(o.name)??j+1}`,'assembly');});

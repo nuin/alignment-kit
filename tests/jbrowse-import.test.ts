@@ -45,10 +45,15 @@ describe('assembly rows',()=>{
     expect(c({uri:'b.txt.gz'},{base:'https://h.org/x/config.json'}).config.assembly?.cytobands).toBe('https://h.org/x/b.txt.gz');
     const rel=c({uri:'b.txt'});expect(rel.config.assembly?.cytobands).toBe('b.txt');expect(rel.notes).toHaveLength(1);
   });
-  it('another adapter type, a location that cannot load and a cytobands entry with no location skip with the cytobands reason',()=>{
+  it('another adapter type and a cytobands entry with no location skip with the cytobands reason, and a location that cannot load with the reason of its kind',()=>{
     const U={uri:D+'b.txt'};
-    for(const v of [{adapter:{type:'MadeUpAdapter',cytobandLocation:U}},{adapter:{type:'CytobandAdapter',cytobandLocation:{localPath:'/a/b.txt'}}},{adapter:{type:'CytobandAdapter',cytobandLocation:{blobId:'b1'}}},{adapter:{type:'CytobandAdapter',cytobandLocation:{...U,internetAccountId:'acct'}}},{uri:'file:///a/b.txt'},{adapter:{type:'CytobandAdapter'}},{},'b.txt',5]){
+    for(const v of [{adapter:{type:'MadeUpAdapter',cytobandLocation:U}},{adapter:{type:'CytobandAdapter'}},{},'b.txt',5]){
       const r=fromJBrowseConfig({assemblies:[{name:'a',cytobands:v}]});expect(r.config.assembly,JSON.stringify(v)).toEqual({name:'a'});expect(r.skipped,JSON.stringify(v)).toEqual([{what:'cytobands',reason:SKIP.cytobands}]);
+    }
+    // A location that cannot load gives the reason of its kind, as a sequence location does.
+    for(const [l,k] of [[{localPath:'/a/b.txt'},'LocalPathLocation'],[{blobId:'b1'},'BlobLocation'],[{...U,internetAccountId:'acct'},'internetAccountId'],[{uri:'file:///a/b.txt'},'LocalPathLocation']] as const){
+      const q=fromJBrowseConfig({assemblies:[{name:'a',sequence:{adapter:{type:'IndexedFastaAdapter',fastaLocation:l}}}]}).skipped.find(x=>x.what==='assembly sequence')!;expect(q.reason,k).toBe(SKIP[k]);
+      for(const v of [{adapter:{type:'CytobandAdapter',cytobandLocation:l}},...('uri' in l&&!('internetAccountId' in l)?[l]:[])]){const r=fromJBrowseConfig({assemblies:[{name:'a',cytobands:v}]});expect(r.config.assembly,JSON.stringify(v)).toEqual({name:'a'});expect(r.skipped,JSON.stringify(v)).toEqual([{what:'cytobands',reason:q.reason}]);}
     }
     const w=fromJBrowseConfig({assemblies:[{name:'a',cytobands:{adapter:{type:'MadeUpAdapter',uri:'b.txt'}}}]});expect(w.skipped).toEqual([{what:'cytobands',reason:SKIP.cytobands}]);expect(w.notes).toEqual([]);
     expect(SKIP.cytobands.slice(SKIP.cytobands.lastIndexOf(';')+1).trim()).toMatch(/^(keep|use|set)\b/);expect(SKIP.cytobands).not.toMatch(/release 2b/);
