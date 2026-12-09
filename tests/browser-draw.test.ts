@@ -372,6 +372,17 @@ describe('ruler: ideogram',()=>{
     // At the end of the contig the run stops at the end of the body.
     expect(xs('0 983600 a gneg\n983600 984000 b gpos100')).toEqual([[991.6,0.4,1,5]]);
   });
+  it('a band of 1 to 2 px after a padded run starts the next run with its rest, so a darker sub-pixel band after it gives the stain',()=>{
+    const xs=(rows:string)=>top(go(cy(rows))).map(r=>[+r.x.toFixed(3),+r.w.toFixed(3),r.a]);
+    // 0.4 px of gpos25 draws from x 8 to 9. The 1.5 px of gpos50 keeps 0.9 px, from x 9 to 9.9, and 0.4 px of gpos100 joins it: 1 rect of gpos100.
+    expect(xs('0 400 x gpos25\n400 1900 y gpos50\n1900 2300 z gpos100\n2300 984000 r gneg')).toEqual([[8,1,0.25],[9,1.3,1]]);
+    // A lighter sub-pixel band after it leaves the stain of the band.
+    expect(xs('0 400 x gpos25\n400 1900 y gpos50\n1900 2300 z gpos33\n2300 984000 r gneg')).toEqual([[8,1,0.25],[9,1.3,0.5]]);
+    // With a wide band after it, the rest draws 1 px wide in the stain of the band.
+    expect(xs('0 400 x gpos25\n400 1900 y gpos50\n1900 984000 r gneg')).toEqual([[8,1,0.25],[9,1,0.5]]);
+    // A band of 2 px or more keeps its stain and gives up at most 1 px: 2.5 px of gpos50 draws from x 9 to 10.9.
+    expect(xs('0 400 x gpos25\n400 2900 y gpos50\n2900 3300 z gpos100\n3300 984000 r gneg')).toEqual([[8,1,0.25],[9,1.9,0.5],[10.9,1,1]]);
+  });
   it('a gap of 1 px ends a run',()=>{
     expect(top(go(cy('0 400 x gpos100\n5000 5400 y gpos25\n5400 6400 z gpos25'))).map(r=>[r.x,+r.w.toFixed(3),r.a])).toEqual([[8,1,1],[13,1.4,0.25]]);
   });
