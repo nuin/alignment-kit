@@ -3,21 +3,26 @@ import type {Cyto} from '../cytobands';
 import type {Painter,ViewWindow} from '../painter';
 import {ticks,tickLabel,tickStep} from '../../synteny/axis';
 import {band,bands,rrect,type Band} from './util';
-/** The merge rank of each stain of `STAINS`: the shades by darkness, `gvar` with `gpos50`. `stalk` (8) and `acen` (9) merge only with their own stain. */
-const RANK=[0,1,2,3,4,5,6,9,3,8],ALPHA=[0,.25,.33,.5,.66,.75,1];
-/** The ideogram of a contig of `L` bp: the body from x 8 to `W`-8 and y 5 to 12, in 2 arms when a `p` `acen` row has an `acen` row after it. Bands merge into a run until it is 1 px wide, and the run takes its darkest stain. A stain change to or from `acen` or `stalk`, and a gap of 1 px, end a run. */
+/** The rank of each stain of `STAINS` when a run picks its stain: the shades by darkness, `gvar` and `stalk` with `gpos50`, `acen` with `gpos100`. */
+const RANK=[0,1,2,3,4,5,6,6,3,3],ALPHA=[0,.25,.33,.5,.66,.75,1];
+/**
+ * The ideogram of a contig of `L` bp: the body from x 8 to `W`-8 and y 5 to 12, in 2 arms when a `p` `acen` row has an `acen` row after it; the 2 rows draw as triangles when each is 1 px wide or more.
+ *
+ * A band of 1 px or more draws in its own stain. Bands under 1 px, less than 1 px apart, merge into a run until it is 1 px wide. The run takes the darkest stain of its bands, the first of a tie, and draws as a plain rect. A run still under 1 px before a wide band, a gap or the end draws 1 px wide, to the end of the body at most, and the band after it starts where the run ends; what is left of that band under 1 px starts the next run. So each rect starts at or after the end of the one before and all but the last are 1 px wide or more: at most `W`-15 rects.
+ */
 function ideo(p:Painter,cy:Cyto,L:number,W:number,c:Colors):void{
-  const X=(q:number)=>Math.min(q,L)/L*(W-16)+8,n=cy.start.length,T=cy.stain,K=(t:number)=>RANK[t]>7?t:0;let ce=-2,a=0,e=0,s=-1,z=8;
+  const X=(q:number)=>Math.min(q,L)/L*(W-16)+8,n=cy.start.length,T=cy.stain,col=(t:number)=>t>7?c.bandVar:t>6?c.bandAcen:c.band,wd=(i:number)=>X(cy.end[i])-X(cy.start[i])>=1;let ce=-2,a=0,e=0,s=-1,z=8;
   for(let i=0;i+1<n;i++)if(T[i]===7&&T[i+1]===7&&cy.name[i][0]==='p')ce=i;
-  const m=ce<0?8:X(cy.end[ce]),out=()=>{if(s>0)p.rect(a,s>8?7:5,e-a,s>8?3:7,s>7?c.bandVar:s>6?c.bandAcen:c.band,ALPHA[s]);s=-1;};
+  const m=ce<0?8:X(cy.end[ce]),tri=ce>=0&&wd(ce)&&wd(ce+1),out=()=>{if(s>0){if(e-a<1)e=Math.min(a+1,W-8);p.rect(a,5,e-a,7,col(s),ALPHA[s]);z=Math.max(z,e);}s=-1;};
   for(const [l,r] of ce<0?[[8,W-8]]:[[8,m],[m,W-8]])p.path(rrect(l,5,r-l,7,3.5),c.lineStrong,c.bg,1,1);
   for(let i=0;i<n;i++){
-    const t=T[i],x0=Math.max(X(cy.start[i]),z),x1=X(cy.end[i]);
-    if(i===ce||i===ce+1){out();z=Math.max(z,x1);p.path(i===ce?[x0,5,m,8.5,x0,12]:[m,8.5,z,5,z,12],null,c.bandAcen);continue;}
-    if(!(x1>x0))continue;
-    if(s>=0&&(K(t)!==K(s)||x0-e>=1))out();
-    if(s<0){a=x0;s=t;}else if(RANK[t]>RANK[s])s=t;
-    e=z=x1;if(e-a>=1)out();
+    const t=T[i],x1=X(cy.end[i]),P=tri&&(i===ce||i===ce+1);let x0=Math.max(X(cy.start[i]),z);
+    if(!P&&!(x1>x0))continue;
+    // An open run ends before a triangle, a gap and a wide band; a wide band of the run's stain takes the run in.
+    if(s>=0&&(P||x0-e>=1||x1-x0>=1)){if(!P&&s===t&&t<9&&x0-e<1){x0=a;s=-1;}else{out();x0=Math.max(x0,z);}}
+    if(P){z=Math.max(z,x1);p.path(i===ce?[x0,5,m,8.5,x0,12]:[m,8.5,z,5,z,12],null,c.bandAcen);}
+    else if(x1-x0>=1){z=x1;if(t)p.rect(x0,t>8?7:5,x1-x0,t>8?3:7,col(t),ALPHA[t]);}
+    else if(x1>x0){if(s<0){a=x0;s=t;}else if(RANK[t]>RANK[s])s=t;e=z=x1;if(e-a>=1)out();}
   }
   out();
 }

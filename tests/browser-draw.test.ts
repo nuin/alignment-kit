@@ -351,18 +351,48 @@ describe('ruler: ideogram',()=>{
     expect(r.length).toBeGreaterThan(900);expect(r.length).toBeLessThanOrEqual(984);expect(r.every(q=>q.fill===c.band&&q.a===1&&q.y===5&&q.h===7)).toBe(true);
     expect(r.slice(0,-1).every(q=>q.w>=1)).toBe(true);expect(r[0].x).toBe(8);expect(r[r.length-1].x+r[r.length-1].w).toBeCloseTo(992,6);
   });
-  it('merges by rank: gvar ties with gpos50 and the first of the 2 stays, stalk and acen stay apart',()=>{
+  it('merges by rank into one plain rect: gvar and stalk tie with gpos50, acen with gpos100, and the first of a tie stays',()=>{
     // 0.4 px bands at 1,000 bp per px.
     const run=(a:string,b:string,d='gneg')=>top(go(cy(`0 400 x ${a}\n400 800 y ${b}\n800 1200 z ${d}\n1200 984000 r gneg`))).map(r=>[r.fill,r.a,r.y,+r.w.toFixed(3)]);
     expect(run('gpos25','gpos75')).toEqual([[c.band,0.75,5,1.2]]);expect(run('gvar','gpos33')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('gvar','gpos66')).toEqual([[c.band,0.66,5,1.2]]);
     expect(run('gvar','gpos50')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('gpos50','gvar')).toEqual([[c.band,0.5,5,1.2]]);
-    expect(run('gpos100','stalk','stalk')).toEqual([[c.band,1,5,0.4],[c.bandVar,undefined,7,0.8]]);
-    // The rule as the plan gives it: a run still under 1 px takes the next band whole, here 982.8 px of gneg after 0.8 px of gpos.
-    expect(run('acen','gpos100','gpos75')).toEqual([[c.bandAcen,undefined,5,0.4],[c.band,1,5,983.6]]);
-    expect(top(go(cy('0 400 x gpos25\n400 984000 r gneg'))).map(r=>[r.a,r.w])).toEqual([[0.25,984]]);
+    // A stalk or an acen in a run draws as a plain rect, 7 px tall, in its own color.
+    expect(run('gpos100','stalk','stalk')).toEqual([[c.band,1,5,1.2]]);expect(run('stalk','gpos33','stalk')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('stalk','gpos66')).toEqual([[c.band,0.66,5,1.2]]);
+    expect(run('acen','gpos100','gpos75')).toEqual([[c.bandAcen,undefined,5,1.2]]);expect(run('gpos100','acen')).toEqual([[c.band,1,5,1.2]]);expect(run('gpos75','acen')).toEqual([[c.bandAcen,undefined,5,1.2]]);
+  });
+  it('a run under 1 px draws 1 px wide, and the wide band after it keeps its stain on the rest',()=>{
+    const xs=(rows:string)=>top(go(cy(rows))).map(r=>[r.x,r.w,r.a,r.y]);
+    // 0.8 px of gpos100 beside 983.2 px of gneg: 1 px is dark and the rest stays gneg, which draws no rect.
+    const p=go(cy('0 400 x gpos100\n400 800 y gpos100\n800 984000 r gneg'));expect(top(p).map(r=>[r.x,r.w,r.a])).toEqual([[8,1,1]]);expect(984-top(p).reduce((a,r)=>a+r.w,0)).toBeGreaterThanOrEqual(981);
+    expect(xs('0 400 x gpos25\n400 984000 r gneg')).toEqual([[8,1,0.25,5]]);
+    // A wide band gives up at most 1 px: 0.4 px of gpos100, then gpos25 from x 9 to its own end.
+    expect(xs('0 400 x gpos100\n400 100400 y gpos25')).toEqual([[8,1,1,5],[9,99.4,0.25,5]]);expect(xs('0 400 x gpos100\n400 100400 y stalk')).toEqual([[8,1,1,5],[9,99.4,undefined,7]]);
+    // A gneg run takes nothing, and a run of the stain of the wide band after it draws with it as one rect.
+    expect(xs('0 400 x gneg\n400 100400 y gpos25')).toEqual([[8.4,100,0.25,5]]);expect(xs('0 400 x gpos25\n400 100400 y gpos25')).toEqual([[8,100.4,0.25,5]]);
+    // At the end of the contig the run stops at the end of the body.
+    expect(xs('0 983600 a gneg\n983600 984000 b gpos100')).toEqual([[991.6,0.4,1,5]]);
   });
   it('a gap of 1 px ends a run',()=>{
-    expect(top(go(cy('0 400 x gpos100\n5000 5400 y gpos25\n5400 6400 z gpos25'))).map(r=>[r.x,+r.w.toFixed(3),r.a])).toEqual([[8,0.4,1],[13,1.4,0.25]]);
+    expect(top(go(cy('0 400 x gpos100\n5000 5400 y gpos25\n5400 6400 z gpos25'))).map(r=>[r.x,+r.w.toFixed(3),r.a])).toEqual([[8,1,1],[13,1.4,0.25]]);
+  });
+  it('an acen pair under 1 px a side joins the run, and the 2 arms stay',()=>{
+    const p=go(cy('0 300000 a gneg\n300000 300400 p1 acen\n300400 300800 q1 acen\n300800 984000 d gneg'));
+    expect(p.paths.some(q=>q.fill===c.bandAcen)).toBe(false);expect(top(p).map(r=>[r.x,r.w,r.y,r.h,r.fill])).toEqual([[308,1,5,7,c.bandAcen]]);expect(p.paths.filter(q=>q.stroke===c.lineStrong)).toHaveLength(2);
+  });
+  it('every rect starts at or after the end of the one before and all but the last are 1 px wide or more, so the width bounds the count',()=>{
+    // 1 px of gpos25 and 0.01 px of gpos100 in turn: 974 wide bands and 974 runs.
+    const r=top(go(cy(Array.from({length:974},(_,i)=>`${i*1010} ${i*1010+1000} w${i} gpos25\n${i*1010+1000} ${i*1010+1010} n${i} gpos100`).join('\n'))));
+    expect(r.length).toBeGreaterThan(900);expect(r.length).toBeLessThanOrEqual(984);expect(r.slice(0,-1).filter(q=>q.w<1-1e-6)).toEqual([]);expect(r.filter((q,i)=>i&&q.x<r[i-1].x+r[i-1].w-1e-6)).toEqual([]);
+  });
+  it('20,000 sub-pixel rows draw at most W rects in the canvas painter and in the SVG export',()=>{
+    for(const st of [['stalk','gpos50'],['gneg','gpos25','gpos100','gpos50'],['acen','gvar','stalk','gpos75']]){
+      const b=cy(Array.from({length:20000},(_,i)=>`${i*50} ${i*50+50} b${i} ${st[i%st.length]}`).join('\n')),o={contigLength:1e6,cyto:b},rec=go(b,{},1e6);
+      let n=0;const ctx=new Proxy({},{get:(_,k:string)=>k==='measureText'?()=>({width:5}):k==='fillRect'?()=>{n++;}:()=>{},set:()=>true});
+      drawRuler(new CanvasPainter(ctx as any),v,44,c,o);
+      const sp=new SvgPainter(1000,44),m=(re:RegExp)=>(sp.toString().match(re)??[]).length;drawRuler(sp,v,44,c,o);
+      expect(rec.rects.length,st[0]).toBeGreaterThan(900);expect(rec.rects.length,st[0]).toBeLessThanOrEqual(984);expect(n,st[0]).toBe(rec.rects.length);expect(m(/<rect/g)-m(/<clipPath/g),st[0]).toBe(rec.rects.length);
+      expect(rec.rects.every(q=>q.y===5&&q.h===7)).toBe(true);
+    }
   });
   it('draws the body and bands first, then the highlight marks, then the lens as a closed outline with no fill',()=>{
     const p=go(full,{highlights:[{start:1.2e5,end:1.3e5}],selected:[1.1e5,1.2e5]}),i=(f:(q:Call)=>boolean)=>p.calls.findIndex(f),last=(f:(q:Call)=>boolean)=>p.calls.length-1-[...p.calls].reverse().findIndex(f);
