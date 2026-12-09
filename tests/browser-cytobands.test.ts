@@ -84,6 +84,28 @@ describe('cytoAt',()=>{
   });
 });
 
+describe('ideogram in the view and in exports',()=>{
+  /** The fill of every fillRect, per canvas context, as highlights do. */
+  const fills=()=>{const all:string[]=[];vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation((()=>{const x=ctx();return new Proxy(x,{get:(t,k:string)=>k==='fillRect'?()=>{all.push(String(t.fillStyle));}:Reflect.get(t,k),set:(t,k:string,v)=>Reflect.set(t,k,v)});}) as never);return all;};
+  const frame=()=>new Promise(r=>setTimeout(r,40));
+  it('paint draws the bands of the contig in view on the head canvas, and the plain bar without them',async()=>{
+    const f=fills(),a=await mk(H+'cytoBand.txt',{locus:'chr1:1-40000'});await frame();expect(a.errors).toEqual([]);
+    expect(f).toContain('#44566b');expect(f).toContain('#8b97a6');expect(f).not.toContain('#bfd0e0');
+    f.length=0;a.b.setLocus('chr2:1-12000');await frame();expect(f).not.toContain('#44566b');expect(f).not.toContain('#bfd0e0');
+    const g=fills();await mk(undefined,{locus:'chr1:1-40000'});await frame();expect(g).toContain('#bfd0e0');expect(g).not.toContain('#44566b');
+  });
+  it('exportSvg holds the body, the band rects and the 2 triangles before the closed lens path, inside the ruler group',async()=>{
+    const {b}=await mk(H+'cytoBand.txt',{locus:'chr1:10001-20000'});await frame();
+    const svg=b.exportSvg(),g=svg.slice(svg.indexOf('data-part="ruler"')),ruler=g.slice(0,g.indexOf('</g></g>'));
+    const body=ruler.indexOf('stroke="#bfd0e0"'),band=ruler.lastIndexOf('fill="#44566b"'),acen=ruler.lastIndexOf('fill="#b4566c"'),lens=ruler.indexOf('stroke="#2463a6" stroke-width="1.5"');
+    expect(body).toBeGreaterThan(0);expect(band).toBeGreaterThan(body);expect(acen).toBeGreaterThan(body);expect(lens).toBeGreaterThan(band);expect(lens).toBeGreaterThan(acen);
+    expect(ruler.match(/<rect[^>]*fill="#44566b"/g)).toHaveLength(3);expect(ruler).toContain('fill="#44566b" fill-opacity="0.5"');expect(ruler.match(/<path[^>]*fill="#b4566c"/g)).toHaveLength(2);expect(ruler.match(/<rect[^>]*height="3" fill="#8b97a6"/g)).toHaveLength(1);
+    // The lens has no fill and ends on its first point.
+    const d=/<path d="(M[^"]*)" fill="none" stroke="#2463a6" stroke-width="1.5"/.exec(ruler)![1],first=/^M([\d.]+ [\d.]+)L/.exec(d)![1];expect(d.endsWith('L'+first)).toBe(true);
+    expect(ruler).not.toContain('fill-opacity="0.35"');
+    const plain=(await mk(undefined,{locus:'chr1:10001-20000'})).b.exportSvg();expect(plain).toContain('fill-opacity="0.35"');expect(plain).not.toContain('#44566b');
+  });
+});
 describe('assembly.cytobands',()=>{
   it('has no bands without a file',async()=>{const {cyto,errors}=await mk(undefined);expect(cyto.size).toBe(0);expect(errors).toEqual([]);});
   it('loads a cytoBand.txt URL and a gzip cytoBandIdeo.txt onto chr1, sorted by start',async()=>{

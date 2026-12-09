@@ -72,6 +72,9 @@ All values are custom properties on `.ak-browser`. The first row group has the s
 | `--ak-highlight` | `#ffe9a8` | `#5a4a14` | Fill of a highlighted region, under the data. Text over it is ink. Muted text keeps a bg chip | n/a | n/a |
 | `--ak-codon-start` | `#b9e0f2` | `#1d5a78` | Start codon block (`ATG`) of a translation row. The amino acid letter on it is ink | 9.06 for ink on it | 6.31 for ink on it |
 | `--ak-codon-stop` | `#f5cf8f` | `#7a5614` | Stop codon block (`*`) of a translation row. The letter on it is ink | 8.57 for ink on it | 5.55 for ink on it |
+| `--ak-band` | `#44566b` | `#c3d2e2` | Ideogram band of a `gpos` stain, at alpha 0.25 to 1 by the stain; `gpos100` is alpha 1 | 7.53 on bg | 10.30 on bg |
+| `--ak-band-acen` | `#b4566c` | `#e0899c` | Ideogram centromere (`acen`): 2 triangles that meet at the centromere point | 4.68 on bg | 6.21 on bg |
+| `--ak-band-var` | `#8b97a6` | `#6b7a8c` | Ideogram `gvar` band, and the 3 px bar of a `stalk` band | 2.97 on bg | 3.61 on bg |
 | `--ak-shadow` | `0 8px 28px #17273733` | `0 8px 28px #0009` | Popovers, menus, sheets | n/a | n/a |
 | `--ak-shadow-sm` | `0 1px 3px #17273714` | `0 1px 3px #0006` | Pointer readout | n/a | n/a |
 | `--ak-font` | `"Alignment Sans","Source Sans 3",system-ui,sans-serif` | `same` | UI text and coordinates (tabular figures) | n/a | n/a |
@@ -269,6 +272,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
   --ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;
   --ak-gene:#a63d59;--ak-cds:#a63d59;--ak-utr:#c27489;--ak-selection:#2463a6;--ak-highlight:#ffe9a8;
   --ak-codon-start:#b9e0f2;--ak-codon-stop:#f5cf8f;
+  --ak-band:#44566b;--ak-band-acen:#b4566c;--ak-band-var:#8b97a6;
   /* Type, shape and size. */
   --ak-font:"Alignment Sans","Source Sans 3",system-ui,sans-serif;
   --ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
@@ -294,6 +298,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
     --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
     --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
     --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
+    --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -311,6 +316,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
       --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
       --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
       --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
+      --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
       color-scheme: dark;
     }
   }
@@ -647,7 +653,7 @@ interface Colors{
   base:Record<'A'|'C'|'G'|'T'|'N',string>;
   strand:{fwd:string;rev:string;fwdEdge:string;revEdge:string};
   read:{fwd:string;rev:string};pair:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;pairBody:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;
-  tag:string[];tagOther:string;codon:{start:string;stop:string};
+  tag:string[];tagOther:string;codon:{start:string;stop:string};band:string;bandAcen:string;bandVar:string;
   coverage:string;allele:string;mismatch:string;insertion:string;deletion:string;softclip:string;
   signal:{pos:string;neg:string};
   variant:Record<'snv'|'mnv'|'ins'|'del'|'sv'|'bnd',string>;
@@ -665,6 +671,7 @@ interface Colors{
 | `pair`, `pairBody` | `--ak-pair-short` to `--ak-pair-other` | `pair`: the cap and the pair line of a read of that class. `pairBody` is derived: each `pair` color mixed 25% into `bg`, the body of that class |
 | `tag`, `tagOther` | `--ak-tag-1` to `--ak-tag-8` | the body of a read by the rank of its tag value. `tagOther` is `coverage` mixed 25% into `bg`: the body of a value past the 8th |
 | `codon.start`, `codon.stop` | `--ak-codon-start`, `--ak-codon-stop` | the start and stop blocks of a translation row |
+| `band`, `bandAcen`, `bandVar` | `--ak-band`, `--ak-band-acen`, `--ak-band-var` | the ideogram in the overview row, with `assembly.cytobands`: a `gpos` band in `band` at the alpha of its stain (0.25, 0.33, 0.5, 0.66, 0.75, 1), the 2 centromere triangles in `bandAcen`, a `gvar` band and the 3 px `stalk` bar in `bandVar`. A `gneg` band is the `bg` of the body, inside a 1 px `lineStrong` outline |
 | `coverage` | `--ak-coverage` | histogram fill at alpha 0.3 and a 1.25 px top line at alpha 1. Allele bars in base colors are 3:1 or more against that fill |
 | `allele` | `--ak-allele` | the part of a coverage bar that belongs to an indel allele |
 | `mismatch` | `--ak-mismatch` | no reads mark: a pixel of one read row under 1 px per base that holds 2 or more different mismatch bases draws in the base color of the lowest of them (A, C, G, T, N), so the legend has no mismatch key |

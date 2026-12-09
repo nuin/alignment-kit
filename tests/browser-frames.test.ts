@@ -3,7 +3,7 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
-import {LIGHT as c} from '../src/browser/colors';
+import {LIGHT as c,readColors} from '../src/browser/colors';
 import {checkConfig} from '../src/browser/config';
 import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
 import type {BrowserTrackError} from '../src/formats/errors';
@@ -157,6 +157,28 @@ describe('frames: tokens',()=>{
     expect(c.codon.start).toBe(/--ak-codon-start:(#[0-9a-f]+)/.exec(css)![1]);expect(c.codon.stop).toBe(/--ak-codon-stop:(#[0-9a-f]+)/.exec(css)![1]);
     expect(c.ink).toBe('#243447');
   });
+});
+
+describe('ideogram: tokens',()=>{
+  const lum=(hex:string)=>{const h=hex.length===4?'#'+[...hex.slice(1)].map(x=>x+x).join(''):hex,k=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return k[0]*.2126+k[1]*.7152+k[2]*.0722;};
+  const ratio=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+  const css=readFileSync('src/browser/style.css','utf8'),dark=css.indexOf('data-theme=dark'),auto=css.indexOf('data-theme=auto'),T=['band','band-acen','band-var'];
+  const get=(name:string,from:number)=>new RegExp('--ak-'+name+':(#[0-9a-f]{3,6})').exec(css.slice(from))![1];
+  it('readColors falls back to the light values of the stylesheet',()=>{
+    const e=document.createElement('div');document.body.append(e);const k=readColors(e);
+    expect([k.band,k.bandAcen,k.bandVar]).toEqual(['#44566b','#b4566c','#8b97a6']);expect(T.map(t=>get(t,0))).toEqual(['#44566b','#b4566c','#8b97a6']);expect([c.band,c.bandAcen,c.bandVar]).toEqual(T.map(t=>get(t,0)));
+    e.style.setProperty('--ak-band','#111111');e.style.setProperty('--ak-band-acen','#222222');e.style.setProperty('--ak-band-var','#333333');const o=readColors(e);expect([o.band,o.bandAcen,o.bandVar]).toEqual(['#111111','#222222','#333333']);
+  });
+  it('the dark and auto groups hold the same 3 dark values, once each',()=>{
+    for(const from of [dark,auto])expect(T.map(t=>get(t,from))).toEqual(['#c3d2e2','#e0899c','#6b7a8c']);
+    expect(dark).toBeGreaterThan(0);expect(auto).toBeGreaterThan(dark);for(const t of T)expect(css.match(new RegExp('--ak-'+t+':','g'))).toHaveLength(3);
+  });
+  it('--ak-band and --ak-band-acen reach 3:1 on --ak-bg in light, dark and auto',()=>{
+    for(const [from,bg] of [[0,'#fff'],[dark,'#172333'],[auto,'#172333']] as const){
+      expect(get('bg',from)).toBe(bg);for(const t of ['band','band-acen'])expect(ratio(get(t,from),bg),`${t} ${from}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it('src/tokens.json holds no band token',()=>{expect(readFileSync('src/tokens.json','utf8')).not.toContain('band');});
 });
 
 describe('frames: a value that checkConfig reports is not applied',()=>{

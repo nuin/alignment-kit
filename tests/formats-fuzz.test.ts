@@ -1,7 +1,10 @@
 // @vitest-environment node
 import {describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {parseCytobands} from '../src/browser/cytobands';
+import {LIGHT} from '../src/browser/colors';
+import {parseCytobands,type Cyto} from '../src/browser/cytobands';
+import {drawRuler} from '../src/browser/draw/ruler';
+import type {Painter} from '../src/browser/painter';
 import {NameIndex} from '../src/browser/names';
 import {writeNames} from '../src/browser-cli/names-write';
 import {BamFile,BigBed,BigWig,BrowserTrackError,GffReader,IndexedFasta,TabixFile,TwoBit,VcfReader} from '../src/formats';
@@ -31,8 +34,18 @@ const cases:{name:string;files:string[];data?:()=>Uint8Array[];run:(a:Uint8Array
   {name:'long GTF attributes',files:['generated'],data:()=>[gtfLong()],run:async([d])=>new GffReader(d,undefined,{format:'gtf'}).features('c',0,100)},
   {name:'long VCF header and BND fields',files:['generated'],data:()=>[vcfLong()],run:async([d])=>{const v=new VcfReader(d);await v.header();return v.records('c',0,100);}},
   {name:'names.tsv.bgz+idx',files:['names.tsv.bgz','names.tsv.bgz.idx'],data:names,run:async([d,i])=>new NameIndex(d,i).search('gene',10)},
-  {name:'cytoBand.txt',files:['cytoBand.txt'],run:async([d])=>parseCytobands(new TextDecoder().decode(d),'cytoBand.txt',n=>n).bands}
+  {name:'cytoBand.txt',files:['cytoBand.txt'],run:async([d])=>{const b=parseCytobands(new TextDecoder().decode(d),'cytoBand.txt',n=>n).bands;for(const cy of [...b.values(),undefined])ideogram(cy);return b;}}
 ];
+/** The overview row at W 1,000 over a contig of 40,000 bp, through a recording painter: `bands` or `bar` by what drew. Throws for a number that is not finite and for a negative width. */
+const drawn={bands:0,bar:0};
+function ideogram(cy:Cyto|undefined):void{
+  const n:number[]=[],w:number[]=[];let bar=false;
+  const p:Painter={rect:(x,y,rw,h,fill)=>{n.push(x,y,rw,h);w.push(rw);if(fill===LIGHT.lineStrong&&h===5)bar=true;},line:(a,b,c,d)=>{n.push(a,b,c,d);},path:pts=>{n.push(...pts);},text:(_s,x,y)=>{n.push(x,y);},clip:(_x,_y,_w,_h,fn)=>fn(),measure:s=>s.length*5};
+  drawRuler(p,{contig:'c',start:1000,end:5000,width:1000},44,LIGHT,{contigLength:40000,cyto:cy});
+  if(!n.length||n.some(x=>!Number.isFinite(x))||w.some(x=>x<0))throw new Error(`ideogram drew ${n.length} numbers, some not finite or a negative width`);
+  if(bar===!!cy)throw new Error('the plain bar draws without bands only');
+  drawn[cy?'bands':'bar']++;
+}
 /** Half of the positions fall in the first 256 bytes, where headers and counts sit. */
 const at=(r:()=>number,n:number)=>Math.floor(r()*(r()<0.5?Math.min(n,256):n));
 const mutate=(b:Uint8Array,r:()=>number,kind:number):Uint8Array=>{
@@ -52,6 +65,8 @@ describe('fuzz',()=>{
       if(out==='ok')ok++;else{fail++;expect(out,`${c.name} mutation ${i} (file ${c.files[which]}, kind ${i%3}): ${(out as Error)?.stack}`).toBeInstanceOf(BrowserTrackError);}
     }
     expect(ok+fail).toBe(200);
+    // Every cytoband mutation ends in a drawn ideogram for each contig with bands, and the plain bar for one without.
+    if(c.name==='cytoBand.txt'){expect(drawn.bar).toBe(200);expect(drawn.bands).toBeGreaterThan(200);}
     if(process.env.FUZZ_STATS)process.stderr.write(`${c.name} ok ${ok} fail ${fail} slowest ${max.toFixed(1)} ms\n`);
   },120000);
 });

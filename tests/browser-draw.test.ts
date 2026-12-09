@@ -4,6 +4,8 @@ import {LIGHT as c,readColors} from '../src/browser/colors';
 import {CanvasPainter,drawGlyph,drawTrack,SvgPainter,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
 import {tickLabel} from '../src/synteny/axis';
 import {drawRuler} from '../src/browser/draw/ruler';
+import {parseCytobands,type Cyto} from '../src/browser/cytobands';
+import {rrect} from '../src/browser/draw/util';
 import type {AlignmentData,FeatureData,SequenceData,SignalData,TrackData,VariantData} from '../src/browser/data/types';
 import type {BedRecord} from '../src/formats/bed';
 import type {Feature} from '../src/formats/gff';
@@ -314,6 +316,72 @@ describe('ruler',()=>{
   it('draws the extent bar of a selected feature',()=>{
     const p=new Rec();drawRuler(p,win(0,1000,1000),44,c,{contigLength:5000,selected:[100,200]});
     expect(p.rects.find(r=>r.fill===c.selection&&r.h===2)).toMatchObject({x:100,y:20,w:100});
+  });
+});
+describe('ruler: ideogram',()=>{
+  // 984,000 bp on 984 px from x 8: 1,000 bp per px.
+  const L=984e3,v=win(1e5,1.5e5,1000),cy=(rows:string):Cyto=>parseCytobands(rows.split('\n').map(r=>'c\t'+r.split(' ').join('\t')).join('\n'),'f',n=>n).bands.get('c')!;
+  const full=cy('0 100000 p13 gneg\n100000 200000 p12 gpos50\n200000 300000 p11.2 gvar\n300000 350000 p11.1 acen\n350000 400000 q11 acen\n400000 500000 q12 stalk\n500000 600000 q21 gpos25\n600000 700000 q22 gpos100\n700000 984000 q23 gneg');
+  const go=(c0:Cyto|undefined,o:object={},len=L,w=v)=>{const p=new Rec();drawRuler(p,w,44,c,{contigLength:len,cyto:c0,...o});return p;};
+  /** The rects of the overview row, x and w to 6 decimals. */
+  const top=(p:Rec)=>p.rects.filter(r=>r.y<20).map(r=>({...r,x:+r.x.toFixed(6),w:+r.w.toFixed(6)})),ok=(p:Rec)=>{for(const q of p.calls)for(const n of q.k==='rect'?[q.x,q.y,q.w,q.h]:q.k==='path'?q.pts:[])expect(Number.isFinite(n)).toBe(true);for(const r of p.rects)expect(r.w).toBeGreaterThanOrEqual(0);};
+  it('draws the 0.7.0 calls without cyto',()=>{
+    const a=new Rec(),o={contigLength:L,highlights:[{start:2e5,end:3e5}],selected:[1.1e5,1.2e5] as [number,number],tag:'125,001'};drawRuler(a,v,44,c,o);
+    expect(go(undefined,o).calls).toEqual(a.calls);expect(a.rects.find(r=>r.fill===c.lineStrong&&r.h===5)).toMatchObject({x:8,y:6,w:984});expect(a.rects.some(r=>r.a===0.35)).toBe(true);
+  });
+  it('draws the body in 2 rounded arms that meet at the end of the last p acen row, and each stain',()=>{
+    const p=go(full),arms=p.paths.filter(q=>q.stroke===c.lineStrong);
+    expect(arms).toEqual([{k:'path',pts:rrect(8,5,350,7,3.5),stroke:c.lineStrong,fill:c.bg,a:1,w:1},{k:'path',pts:rrect(358,5,634,7,3.5),stroke:c.lineStrong,fill:c.bg,a:1,w:1}]);
+    // gneg is the bg of the arm: no rect. The plain bar is gone.
+    expect(top(p)).toEqual([{k:'rect',x:108,y:5,w:100,h:7,fill:c.band,a:0.5},{k:'rect',x:208,y:5,w:100,h:7,fill:c.bandVar,a:undefined},{k:'rect',x:408,y:7,w:100,h:3,fill:c.bandVar,a:undefined},{k:'rect',x:508,y:5,w:100,h:7,fill:c.band,a:0.25},{k:'rect',x:608,y:5,w:100,h:7,fill:c.band,a:1}]);
+    expect(p.paths.filter(q=>q.fill===c.bandAcen).map(q=>[q.pts,q.stroke])).toEqual([[[308,5,358,8.5,308,12],null],[[358,8.5,408,5,408,12],null]]);
+  });
+  it('gives every gpos shade its alpha',()=>{
+    const p=go(cy(['gpos25','gpos33','gpos50','gpos66','gpos75','gpos100','gpos'].map((t,i)=>`${i*1e5} ${(i+1)*1e5} q${i} ${t}`).join('\n')));
+    expect(top(p).map(r=>[r.fill,r.a])).toEqual([.25,.33,.5,.66,.75,1,1].map(a=>[c.band,a]));
+  });
+  it('draws one rounded body and an acen rect when the acen pair is missing',()=>{
+    for(const rows of ['0 300000 p1 gneg\n300000 350000 p11 acen\n350000 984000 q1 gneg','0 300000 a gneg\n300000 350000 b acen\n350000 400000 c acen\n400000 984000 d gneg']){
+      const p=go(cy(rows));expect(p.paths.filter(q=>q.stroke===c.lineStrong).map(q=>q.pts)).toEqual([rrect(8,5,984,7,3.5)]);
+      expect(p.paths.some(q=>q.fill===c.bandAcen)).toBe(false);expect(top(p).every(r=>r.fill===c.bandAcen&&r.y===5&&r.h===7)).toBe(true);expect(top(p).reduce((a,r)=>a+r.w,0)).toBe(rows.includes('c acen')?100:50);
+    }
+  });
+  it('merges 20,000 bands into at most 984 rects of the darker stain',()=>{
+    const st=['gneg','gpos25','gpos100','gpos50'],p=go(cy(Array.from({length:20000},(_,i)=>`${i*50} ${i*50+50} b${i} ${st[i%4]}`).join('\n')),{},1e6),r=top(p);
+    expect(r.length).toBeGreaterThan(900);expect(r.length).toBeLessThanOrEqual(984);expect(r.every(q=>q.fill===c.band&&q.a===1&&q.y===5&&q.h===7)).toBe(true);
+    expect(r.slice(0,-1).every(q=>q.w>=1)).toBe(true);expect(r[0].x).toBe(8);expect(r[r.length-1].x+r[r.length-1].w).toBeCloseTo(992,6);
+  });
+  it('merges by rank: gvar ties with gpos50 and the first of the 2 stays, stalk and acen stay apart',()=>{
+    // 0.4 px bands at 1,000 bp per px.
+    const run=(a:string,b:string,d='gneg')=>top(go(cy(`0 400 x ${a}\n400 800 y ${b}\n800 1200 z ${d}\n1200 984000 r gneg`))).map(r=>[r.fill,r.a,r.y,+r.w.toFixed(3)]);
+    expect(run('gpos25','gpos75')).toEqual([[c.band,0.75,5,1.2]]);expect(run('gvar','gpos33')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('gvar','gpos66')).toEqual([[c.band,0.66,5,1.2]]);
+    expect(run('gvar','gpos50')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('gpos50','gvar')).toEqual([[c.band,0.5,5,1.2]]);
+    expect(run('gpos100','stalk','stalk')).toEqual([[c.band,1,5,0.4],[c.bandVar,undefined,7,0.8]]);
+    // The rule as the plan gives it: a run still under 1 px takes the next band whole, here 982.8 px of gneg after 0.8 px of gpos.
+    expect(run('acen','gpos100','gpos75')).toEqual([[c.bandAcen,undefined,5,0.4],[c.band,1,5,983.6]]);
+    expect(top(go(cy('0 400 x gpos25\n400 984000 r gneg'))).map(r=>[r.a,r.w])).toEqual([[0.25,984]]);
+  });
+  it('a gap of 1 px ends a run',()=>{
+    expect(top(go(cy('0 400 x gpos100\n5000 5400 y gpos25\n5400 6400 z gpos25'))).map(r=>[r.x,+r.w.toFixed(3),r.a])).toEqual([[8,0.4,1],[13,1.4,0.25]]);
+  });
+  it('draws the body and bands first, then the highlight marks, then the lens as a closed outline with no fill',()=>{
+    const p=go(full,{highlights:[{start:1.2e5,end:1.3e5}],selected:[1.1e5,1.2e5]}),i=(f:(q:Call)=>boolean)=>p.calls.findIndex(f),last=(f:(q:Call)=>boolean)=>p.calls.length-1-[...p.calls].reverse().findIndex(f);
+    const band=last(q=>q.k==='rect'&&q.fill===c.band),acen=last(q=>q.k==='path'&&q.fill===c.bandAcen),mark=i(q=>q.k==='rect'&&q.fill===c.highlight),lens=i(q=>q.k==='path'&&q.stroke===c.selection&&q.w===1.5);
+    expect(i(q=>q.k==='path'&&q.stroke===c.lineStrong)).toBe(0);expect(band).toBeLessThan(mark);expect(acen).toBeLessThan(mark);expect(mark).toBeLessThan(lens);expect(p.calls[mark]).toMatchObject({y:2,h:13});
+    const ln=p.calls[lens] as Extract<Call,{k:'path'}>,z=rrect(8+100,3.5,50,10,2);expect(ln.fill).toBeNull();expect(ln.pts).toEqual([...z,z[0],z[1]]);
+    expect(p.paths.some(q=>q.fill===c.bg&&q.stroke===c.selection)).toBe(false);expect(p.rects.some(r=>r.a===0.35)).toBe(false);expect(p.rects.some(r=>r.fill===c.lineStrong&&r.h===5)).toBe(false);
+    // The lens lines, the soft trapezoid and the selected extent stay.
+    expect(p.paths.filter(q=>q.a===0.45)).toHaveLength(2);expect(p.paths.some(q=>q.fill===c.accentSoft)).toBe(true);expect(p.rects.find(r=>r.fill===c.selection&&r.h===2)).toMatchObject({y:20});
+  });
+  it('clamps a band past the contig end, skips empty and covered rows, and keeps every number finite',()=>{
+    const p=go(cy('0 500000 a gpos50\n100000 300000 b gpos100\n300000 300000 c gpos100\n400000 600000 d gpos25\n900000 999999999999999 e gpos75\n999999999999990 999999999999999 f stalk'));ok(p);
+    expect(top(p).map(r=>[r.x,r.w,r.a])).toEqual([[8,500,0.5],[508,100,0.25],[908,84,0.75]]);
+    // An acen pair at either end of the contig gives an arm of 0 px.
+    for(const rows of ['0 0 p acen\n0 50000 q acen\n50000 984000 r gpos50','0 900000 r gpos50\n900000 984000 p acen\n984000 990000 q acen','2000000 3000000 p acen\n3000000 4000000 q acen']){const q=go(cy(rows));ok(q);expect(q.paths.filter(x=>x.stroke===c.lineStrong)).toHaveLength(2);}
+    ok(go(full,{},L,win(0,10,3)));
+  });
+  it('draws the plain bar for a contig with no bands or no length',()=>{
+    expect(go(undefined).rects.some(r=>r.fill===c.lineStrong&&r.h===5)).toBe(true);const p=new Rec();drawRuler(p,v,44,c,{contigLength:0,cyto:full});expect(top(p)).toEqual([]);expect(p.paths).toEqual([]);
   });
 });
 describe('legend glyphs and colors',()=>{

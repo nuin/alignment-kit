@@ -280,7 +280,7 @@ export class GenomeBrowser{
     const p=this.panes[0],W=this.width(p);if(!(W>0))return;
     const v=p.view,len=this.length(p),win={contig:v.contig,start:v.start,end:v.end,width:W};
     const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,hb=this.bands(p);
-    drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,tag:p.tag.textContent??'',highlights:hb,...(se?{selected:[se.start,se.end] as [number,number]}:{})});
+    drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,tag:p.tag.textContent??'',highlights:hb,cyto:this.asm.cyto.get(v.contig),...(se?{selected:[se.start,se.end] as [number,number]}:{})});
     const groups:LegendGroup[]=[];
     for(const t of this.tracks){if(!t.shown)continue;t.cells[0].bands=hb;this.update(t,p,W,len);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
     this.ft.legend(groups,this.colors);
@@ -676,7 +676,7 @@ export class GenomeBrowser{
   /** What an export draws: the view and the tracks that show, as they are now, at the current size. */
   private figure():Figure{
     const p=this.panes[0],v=p.view,c=this.colors,danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843';
-    return {contig:v.contig,length:this.length(p),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:this.width(p),colors:c,danger,highlights:this.bands(p),
+    return {contig:v.contig,length:this.length(p),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:this.width(p),colors:c,danger,highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),
       tracks:this.tracks.filter(t=>t.shown).map(tv=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.cells[0].last,opts:{...tv.options,insert:tv.range},note:tv.title,err:!!tv.err}))};
   }
   /** The ruler and the tracks that show, with the track names at the left, as an SVG document. Text stays text. */
