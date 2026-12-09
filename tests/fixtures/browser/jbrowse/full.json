@@ -29,6 +29,16 @@
             "locationType": "UriLocation"
           }
         }
+      },
+      "cytobands": {
+        "adapter": {
+          "type": "CytobandAdapter",
+          "cytobandLocation": {
+            "uri": "cytoBand.txt.gz",
+            "baseUri": "https://example.org/data/",
+            "locationType": "UriLocation"
+          }
+        }
       }
     }
   ],

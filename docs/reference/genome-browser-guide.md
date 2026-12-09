@@ -487,6 +487,7 @@ The JSON has 2-space indent and one key order, so a diff of 2 imports is readabl
 What maps:
 
 - Assembly sequence adapters (`IndexedFastaAdapter`, `BgzipFastaAdapter`, `TwoBitAdapter`) become `assembly.sequence`, with `index` and `gzi`. `refNameAliases` becomes `assembly.aliases`.
+- The assembly `cytobands` entry (`CytobandAdapter` with `cytobandLocation`) becomes `assembly.cytobands`, the file of the ideogram.
 - `BamAdapter` becomes an alignment track, `VcfTabixAdapter` and `VcfAdapter` a variant track.
 - `Gff3`, `Gtf`, `Bed` and `BigBed` adapters become feature tracks. `BigWig` and `BedGraph` adapters become signal tracks.
 - A `defaultSession` with a `LinearGenomeView` gives `locus` and hides the tracks that the view does not list.
@@ -503,7 +504,6 @@ skipped connections: track hubs are not read; add the files of the hub as tracks
 skipped internetAccounts: logins are not supported; use public URLs or set fetchInit in the browser config
 skipped configuration: JBrowse theme and settings do not map; set theme and size in the browser config
 skipped aggregateTextSearchAdapters: names are searched through an index file; run genome-browser prep -o out genes.gff3
-skipped cytobands: the ideogram comes in release 2b; keep the cytoband view in JBrowse 2 until then
 skipped geneticCodes: translation uses the standard code, NCBI table 1; open the contig in JBrowse 2 and pick the genetic code in its track menu
 skipped track cram (CramAdapter): CRAM needs the reference sequence to decode and comes in release 3; convert it to BAM with samtools view -b -T ref.fa -o reads.bam reads.cram
 skipped track local (LocalPathLocation): a local path, a drive letter or a non-http scheme cannot load in a page; upload the file and use its URL
@@ -521,7 +521,7 @@ skipped category of track cat: the browser has no track folders; name the tracks
 skipped displays of track cat: display settings do not map; set color, height and mode on each track of the browser config
 skipped displayDefaults of track cat: display settings do not map; set color, height and mode on each track of the browser config
 skipped textSearching of track cat: names are searched through an index file; run genome-browser prep -o out genes.gff3
-wrote skipped.json (2 tracks, 23 skipped parts)
+wrote skipped.json (2 tracks, 22 skipped parts)
 ```
 
 Skipped parts include CRAM tracks, local paths, blob and login locations, other track types such as Hi-C and GWAS, unknown adapters, plugins and connections. The reasons come from the same table that `@nuin/genome-browser/jbrowse` exports as `SKIP`.

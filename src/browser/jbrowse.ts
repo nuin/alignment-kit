@@ -16,7 +16,7 @@ export const SKIP:Record<string,string>={
   unknownAdapter:'the browser has no reader for this adapter; convert the data to BAM, VCF, GFF3, GTF, BED, bedGraph, BigWig or BigBed',
   textSearching:'names are searched through an index file; run genome-browser prep -o out genes.gff3',
   aggregateTextSearchAdapters:'names are searched through an index file; run genome-browser prep -o out genes.gff3',
-  cytobands:'the ideogram comes in release 2b; keep the cytoband view in JBrowse 2 until then',
+  cytobands:'the ideogram reads one UCSC cytoBand file by URL, from a CytobandAdapter of the assembly; set assembly.cytobands in browser.json to the url of the file',
   geneticCodes:'translation uses the standard code, NCBI table 1; open the contig in JBrowse 2 and pick the genetic code in its track menu',
   plugins:'the browser has no plugins; load the plugin in JBrowse 2 when you need it',
   connections:'track hubs are not read; add the files of the hub as tracks by URL',
@@ -116,7 +116,11 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
       const ad=obj(ra.adapter),t=str(ad?.type),l=ra.uri!==undefined?loc(ra,undefined,x):ad?loc(ad.location??(ad.uri!==undefined?{uri:ad.uri,baseUri:ad.baseUri}:undefined),ad.baseUri,x):undefined;
       if(t&&t!=='RefNameAliasAdapter')sk('refNameAliases','unknownAliases');else if(l&&'u' in l)out.aliases=l.u;else if(l)sk('refNameAliases',l.skip);
     }
-    for(const k of ['cytobands','geneticCodes'])if(a[k]!==undefined)sk(k,k);
+    if(a.cytobands!==undefined){
+      const cy=obj(a.cytobands),ad=obj(cy?.adapter),t=str(ad?.type),l=t&&t!=='CytobandAdapter'?undefined:cy?.uri!==undefined?loc(cy,undefined,x):ad&&at(ad,'cytobandLocation',x);
+      if(l&&'u' in l)out.cytobands=l.u;else sk('cytobands','cytobands');
+    }
+    if(a.geneticCodes!==undefined)sk('geneticCodes','geneticCodes');
     as.forEach((o,j)=>{if(j!==i)sk(`assembly ${str(o.name)??j+1}`,'assembly');});
     if(Object.keys(out).length)config.assembly=out;
   }
@@ -167,7 +171,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   if(Array.isArray(ts)||config.assembly)config.tracks=out;
   return {config,skipped,notes};
 }
-const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases'],trk:['id','name','type','format','url','index'],seq:['url','format','index','gzi']};
+const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases','cytobands'],trk:['id','name','type','format','url','index'],seq:['url','format','index','gzi']};
 const ord=<T extends object>(o:T,keys:string[]):T=>{const r:Record<string,unknown>={},s=o as Record<string,unknown>;for(const k of [...keys,...Object.keys(s)])if(k in s&&!(k in r))r[k]=s[k];return r as T;};
 /** The config with keys in the fixed order `assembly`, `names`, `locus`, `tracks`; a track starts `id`, `name`, `type`, `format`, `url`, `index`. Two imports then diff cleanly. */
 export function orderConfig(c:BrowserConfig):BrowserConfig{

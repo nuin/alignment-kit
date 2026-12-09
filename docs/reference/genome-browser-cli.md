@@ -177,6 +177,7 @@ What maps:
 | Assembly `IndexedFastaAdapter`, `BgzipFastaAdapter`, `TwoBitAdapter`, or a `uri` shorthand | `assembly.sequence`, with `index` and `gzi` |
 | `ChromSizesAdapter`, or a 2bit `chromSizesLocation` with no sequence | `assembly.chromSizes` |
 | `refNameAliases` | `assembly.aliases` |
+| Assembly `cytobands` with a `CytobandAdapter` and its `cytobandLocation`, or a `uri` shorthand | `assembly.cytobands` |
 | `BamAdapter`, with `index` and `csi` | an alignment track |
 | `VcfTabixAdapter`, `VcfAdapter` | a variant track |
 | `Gff3TabixAdapter`, `Gff3Adapter`, `GtfTabixAdapter`, `GtfAdapter`, `BedTabixAdapter`, `BedAdapter`, `BigBedAdapter` | a feature track, with `format` set from the adapter |
@@ -186,7 +187,7 @@ What maps:
 
 Only tracks whose `assemblyNames` include the chosen assembly are imported. A relative `uri` resolves against its `baseUri`, else `--base`, else stays relative, and a note says the page URL will resolve it.
 
-What is skipped, each with a reason and a next step in the output: `CramAdapter` (release 3), local paths, blob and internet-account locations, other track types such as Hi-C, GWAS, LD, MAF and synteny, unknown adapters, `aggregateTextSearchAdapters` and `textSearching` (run `genome-browser prep`), `cytobands` (release 2b), `geneticCodes`, `plugins`, `connections`, `internetAccounts`, `configuration`, `category`, `displays` and other views. The same table is exported as `SKIP` from `@nuin/genome-browser/jbrowse`, which also exports `fromJBrowseConfig(json, opts)` and `orderConfig(config)` for use in a page or in Node.
+What is skipped, each with a reason and a next step in the output: `CramAdapter` (release 3), local paths, blob and internet-account locations, other track types such as Hi-C, GWAS, LD, MAF and synteny, unknown adapters, `aggregateTextSearchAdapters` and `textSearching` (run `genome-browser prep`), `cytobands` with another adapter type, with no URL or at the top level of the config, `geneticCodes`, `plugins`, `connections`, `internetAccounts`, `configuration`, `category`, `displays` and other views. The same table is exported as `SKIP` from `@nuin/genome-browser/jbrowse`, which also exports `fromJBrowseConfig(json, opts)` and `orderConfig(config)` for use in a page or in Node.
 
 ```sh
 $ genome-browser import config.json -o browser.json

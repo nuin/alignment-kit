@@ -15,7 +15,7 @@ const D='https://example.org/data/',BAN=/[–—]|\b(significant|robust|comprehe
 const trk=(r:ReturnType<typeof imp>,id:string)=>(r.config.tracks as TrackConfig[]).find(t=>t.id===id);
 describe('assembly rows',()=>{
   it('BgzipFastaAdapter with refNameAlias gives sequence url, index, gzi and aliases',()=>{
-    const r=imp('full');expect(r.config.assembly).toEqual({name:'hg38',sequence:{url:D+'ref.fa.gz',format:'fasta',index:D+'ref.fa.gz.fai',gzi:D+'ref.fa.gz.gzi'},aliases:D+'aliases.txt'});expect(r.skipped).toEqual([]);expect(r.notes).toEqual([]);
+    const r=imp('full');expect(r.config.assembly).toEqual({name:'hg38',sequence:{url:D+'ref.fa.gz',format:'fasta',index:D+'ref.fa.gz.fai',gzi:D+'ref.fa.gz.gzi'},aliases:D+'aliases.txt',cytobands:D+'cytoBand.txt.gz'});expect(r.skipped).toEqual([]);expect(r.notes).toEqual([]);
   });
   it('IndexedFastaAdapter gives url and index, and a refNameAliases uri',()=>{expect(imp('shorthand').config.assembly).toEqual({name:'hg38',sequence:{url:D+'ref.fa',format:'fasta',index:D+'ref.fa.fai'},aliases:D+'aliases.txt'});});
   it('TwoBitAdapter gives the url alone',()=>{expect(imp('baseuri').config.assembly).toEqual({name:'hg38',sequence:'https://example.org/jb/data/ref.2bit'});});
@@ -36,6 +36,31 @@ describe('assembly rows',()=>{
     expect(fromJBrowseConfig({assemblies:[{name:'a',refNameAliases:{uri:D+'a.txt'}}]}).config.assembly?.aliases).toBe(D+'a.txt');
     const r=fromJBrowseConfig({assemblies:[{name:'a',refNameAliases:{adapter:{type:'NcbiSequenceReportAliasAdapter',location:{uri:D+'a.txt'}}}}]});
     expect(r.config.assembly?.aliases).toBeUndefined();expect(r.skipped[0]).toEqual({what:'refNameAliases',reason:SKIP.unknownAliases});
+  });
+  it('a CytobandAdapter cytobandLocation, an adapter uri and a cytobands uri all give cytobands, resolved as track URLs are',()=>{
+    const c=(cytobands:unknown,o?:{base?:string})=>fromJBrowseConfig({assemblies:[{name:'a',cytobands}]},o);
+    expect(imp('full').config.assembly?.cytobands).toBe(D+'cytoBand.txt.gz');
+    const s=imp('skips');expect(s.config.assembly?.cytobands).toBe(D+'cytoBand.txt');expect(s.skipped.some(k=>k.what==='cytobands')).toBe(false);
+    for(const v of [{adapter:{type:'CytobandAdapter',cytobandLocation:{uri:D+'b.txt'}}},{adapter:{cytobandLocation:D+'b.txt'}},{adapter:{type:'CytobandAdapter',uri:'b.txt',baseUri:D}},{uri:D+'b.txt'}]){const r=c(v);expect(r.config.assembly,JSON.stringify(v)).toEqual({name:'a',cytobands:D+'b.txt'});expect(r.skipped).toEqual([]);expect(r.notes).toEqual([]);}
+    expect(c({uri:'b.txt.gz'},{base:'https://h.org/x/config.json'}).config.assembly?.cytobands).toBe('https://h.org/x/b.txt.gz');
+    const rel=c({uri:'b.txt'});expect(rel.config.assembly?.cytobands).toBe('b.txt');expect(rel.notes).toHaveLength(1);
+  });
+  it('another adapter type, a location that cannot load and a cytobands entry with no location skip with the cytobands reason',()=>{
+    const U={uri:D+'b.txt'};
+    for(const v of [{adapter:{type:'MadeUpAdapter',cytobandLocation:U}},{adapter:{type:'CytobandAdapter',cytobandLocation:{localPath:'/a/b.txt'}}},{adapter:{type:'CytobandAdapter',cytobandLocation:{blobId:'b1'}}},{adapter:{type:'CytobandAdapter',cytobandLocation:{...U,internetAccountId:'acct'}}},{uri:'file:///a/b.txt'},{adapter:{type:'CytobandAdapter'}},{},'b.txt',5]){
+      const r=fromJBrowseConfig({assemblies:[{name:'a',cytobands:v}]});expect(r.config.assembly,JSON.stringify(v)).toEqual({name:'a'});expect(r.skipped,JSON.stringify(v)).toEqual([{what:'cytobands',reason:SKIP.cytobands}]);
+    }
+    const w=fromJBrowseConfig({assemblies:[{name:'a',cytobands:{adapter:{type:'MadeUpAdapter',uri:'b.txt'}}}]});expect(w.skipped).toEqual([{what:'cytobands',reason:SKIP.cytobands}]);expect(w.notes).toEqual([]);
+    expect(SKIP.cytobands.slice(SKIP.cytobands.lastIndexOf(';')+1).trim()).toMatch(/^(keep|use|set)\b/);expect(SKIP.cytobands).not.toMatch(/release 2b/);
+  });
+  it('the top-level cytobands key still skips, once when the assembly entry skips too',()=>{
+    const A={adapter:{type:'CytobandAdapter',cytobandLocation:{uri:D+'b.txt'}}};
+    const r=fromJBrowseConfig({cytobands:A,assemblies:[{name:'a',cytobands:A}]});expect(r.config.assembly).toEqual({name:'a',cytobands:D+'b.txt'});expect(r.skipped).toEqual([{what:'cytobands',reason:SKIP.cytobands}]);
+    expect(fromJBrowseConfig({cytobands:A,assemblies:[{name:'a',cytobands:{}}]}).skipped).toEqual([{what:'cytobands',reason:SKIP.cytobands}]);
+  });
+  it('orderConfig puts cytobands after aliases',()=>{
+    expect(Object.keys(orderConfig({assembly:{extra:1,cytobands:'c',aliases:'a',chromSizes:'s',name:'n'} as never}).assembly!)).toEqual(['name','chromSizes','aliases','cytobands','extra']);
+    expect(Object.keys(orderConfig(imp('full').config).assembly!)).toEqual(['name','sequence','aliases','cytobands']);
   });
 });
 describe('skipped locations and schemes',()=>{
@@ -122,7 +147,7 @@ describe('skips',()=>{
     expect(SKIP.textSearching).toBe('names are searched through an index file; run genome-browser prep -o out genes.gff3');has('textSearching of track cat',SKIP.textSearching);has('aggregateTextSearchAdapters',SKIP.aggregateTextSearchAdapters);
   });
   it('config parts that do not map are named once each',()=>{
-    for(const k of ['cytobands','geneticCodes','plugins','connections','internetAccounts','configuration'])has(k,SKIP[k]);
+    for(const k of ['geneticCodes','plugins','connections','internetAccounts','configuration'])has(k,SKIP[k]);
     has('category of track cat',SKIP.category);has('displays of track cat',SKIP.displays);has('displayDefaults of track cat',SKIP.displayDefaults);
   });
   it('a kind that hits several tracks is one entry with the count',()=>{
