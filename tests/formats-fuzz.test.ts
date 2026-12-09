@@ -1,6 +1,7 @@
 // @vitest-environment node
 import {describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
+import {parseCytobands} from '../src/browser/cytobands';
 import {NameIndex} from '../src/browser/names';
 import {writeNames} from '../src/browser-cli/names-write';
 import {BamFile,BigBed,BigWig,BrowserTrackError,GffReader,IndexedFasta,TabixFile,TwoBit,VcfReader} from '../src/formats';
@@ -29,7 +30,8 @@ const cases:{name:string;files:string[];data?:()=>Uint8Array[];run:(a:Uint8Array
   {name:'plain gzip bedgraph',files:['signal.bedgraph.gz'],run:async([d])=>new TabixFile(d).lines('chr1',0,2000)},
   {name:'long GTF attributes',files:['generated'],data:()=>[gtfLong()],run:async([d])=>new GffReader(d,undefined,{format:'gtf'}).features('c',0,100)},
   {name:'long VCF header and BND fields',files:['generated'],data:()=>[vcfLong()],run:async([d])=>{const v=new VcfReader(d);await v.header();return v.records('c',0,100);}},
-  {name:'names.tsv.bgz+idx',files:['names.tsv.bgz','names.tsv.bgz.idx'],data:names,run:async([d,i])=>new NameIndex(d,i).search('gene',10)}
+  {name:'names.tsv.bgz+idx',files:['names.tsv.bgz','names.tsv.bgz.idx'],data:names,run:async([d,i])=>new NameIndex(d,i).search('gene',10)},
+  {name:'cytoBand.txt',files:['cytoBand.txt'],run:async([d])=>parseCytobands(new TextDecoder().decode(d),'cytoBand.txt',n=>n).bands}
 ];
 /** Half of the positions fall in the first 256 bytes, where headers and counts sit. */
 const at=(r:()=>number,n:number)=>Math.floor(r()*(r()<0.5?Math.min(n,256):n));

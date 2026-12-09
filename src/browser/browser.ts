@@ -1,8 +1,9 @@
 import {prepareCanvas} from '../canvas';
 import {BrowserTrackError,fileName,FIX,isAbort,startsWith} from '../formats/errors';
-import {Assembly,sequenceTrack} from './assembly';
+import {Assembly,loadCytobands,sequenceTrack} from './assembly';
+import {parseCytobands} from './cytobands';
 import {LIGHT,readColors,type Colors} from './colors';
-import {checkConfig,fileOf,highlightOf,HL_MAX,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
+import {checkConfig,fileOf,highlightOf,HL_MAX,leaf,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
 import {insertRange,paired} from './data/pairs';
 import type {AlignmentData,FeatureData,GroupKind,TrackData} from './data/types';
 import type {Feature} from '../formats/gff';
@@ -19,7 +20,7 @@ import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,parseLocus} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
 import {trackMenu} from './menu';
-import {err,namesUnavailable} from './msg';
+import {cytobandRead,err,namesUnavailable} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit} from './painter';
 import type {Pane} from './pane';
@@ -669,7 +670,8 @@ export class GenomeBrowser{
     const c=this.config,a=c.assembly,on=(tv:TrackView)=>({id:tv.id,visible:tv.shown,height:tv.height}),sv=this.tracks.find(t=>t.id===this.asmSeq),s=a?.sequence;
     const seq=s===undefined||!sv?undefined:{...(typeof s==='string'?{url:s}:s instanceof Blob?{local:(s as File).name}:portable(s)),...on(sv)};
     const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...portable(tv.options),...on(tv),name:tv.name}));
-    return {...(a?{assembly:{...a,...(seq?{sequence:seq}:{})}}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:formatLocus(toLocus(this.view)),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
+    const as=a&&{...a,...(seq?{sequence:seq}:{})};if(as&&typeof as.cytobands!=='string')delete as.cytobands;
+    return {...(as?{assembly:as}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:formatLocus(toLocus(this.view)),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
   }
   /** What an export draws: the view and the tracks that show, as they are now, at the current size. */
   private figure():Figure{
@@ -716,6 +718,10 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     const nm=resolveNames(config.names);
     if(nm.names||nm.local!==undefined)taken.add('names');if(nm.local!==undefined)locals.push(localNames(nm.local));
     if(nm.names)worker.nameIndex({data:nm.names.data,index:nm.names.index});
+    // `cytobands` is the ID of the cytoband file in errors, so no track takes it. The read starts here and never rejects.
+    const cb=config.assembly?.cytobands,cn=typeof cb==='string'?leaf(cb):cb instanceof Blob?cb.name:undefined;
+    const cy=cn===undefined?undefined:loadCytobands(cb!,{policy}).catch((e:unknown)=>e instanceof BrowserTrackError?e:err('format',cytobandRead(cn,(e as Error)?.message||String(e))));
+    if(cy)taken.add('cytobands');
     let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
     const seq=s===undefined?undefined:sequenceTrack(s,taken);
     if(seq&&!(typeof s==='object'&&!(s instanceof Blob)&&s.name))seq.name='Sequence';
@@ -728,6 +734,9 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     const asm=await Assembly.load(config.assembly&&{...config.assembly,sequence:seq?config.assembly.sequence:undefined},tracks.flatMap(x=>x!==sx&&x.open?[lengths(x.open)]:[]),{policy,...(sx?{sequence:lengths(sx.open!)}:{})});
     if(!asm.contigs.length)throw new BrowserTrackError('contig','Neither the assembly nor a track lists contig lengths.','Give assembly.sequence or assembly.chromSizes, or add a track whose file lists contig lengths (BAM, BigWig, BigBed, 2bit, indexed FASTA).');
     worker.assembly({...(seq?{ref:seq.id}:{}),aliases:asm.aliases});
-    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors:checkConfig(config,asm),marks:state?.highlights??config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
+    const errors=checkConfig(config,asm),r=await cy;
+    if(typeof r==='string'){const p=parseCytobands(r,cn!,n=>asm.canonical(n));asm.cyto=p.bands;if(p.warn)errors.push(err('format',p.warn,'cytobands'));}
+    else if(r){r.trackId='cytobands';errors.push(r);}
+    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors,marks:state?.highlights??config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
   }catch(e){worker.destroy();throw e;}
 }

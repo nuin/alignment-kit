@@ -1,3 +1,3 @@
-import {badIdx,badKey,badLocus,idxHtml,manyHighlights,namesAlone,namesUnavailable,unknownLocus,type Msg} from './msg';
+import {badIdx,badKey,badLocus,cytobandRead,cytobandRow,idxHtml,manyHighlights,namesAlone,namesUnavailable,unknownLocus,type Msg} from './msg';
 /** Every browser-side message of release 2a, for the audit; the worker does not import this file. */
-export const MSG:Record<string,(...a:any[])=>Msg>={badIdx,idxHtml,namesUnavailable,namesAlone,badKey,badLocus,manyHighlights,unknownLocus};
+export const MSG:Record<string,(...a:any[])=>Msg>={badIdx,idxHtml,namesUnavailable,namesAlone,badKey,badLocus,manyHighlights,unknownLocus,cytobandRow,cytobandRead};

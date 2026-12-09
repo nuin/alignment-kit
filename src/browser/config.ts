@@ -3,7 +3,7 @@ import type {Input} from '../formats/source';
 import type {Assembly} from './assembly';
 import {isLocus,parseLocus} from './locus';
 import {parseTagFilter} from '../formats/tags';
-import {badKey,badLocus,err,manyHighlights,namesAlone,unknownLocus} from './msg';
+import {badKey,badLocus,CYTO,err,manyHighlights,namesAlone,unknownLocus} from './msg';
 import {idxUrl,type NamesConfig} from './names';
 import type {BrowserConfig,Format,Highlight,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
 const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
@@ -109,6 +109,7 @@ const EXH="highlights: ['chr1:1,000-2,000']",EXC="highlights: [{ locus: 'chr1:1,
 export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
   const out:BrowserTrackError[]=[],b=c.names===undefined?undefined:namesOf(c.names).bad,hl:unknown=c.highlights,no=(...k:Bad)=>out.push(err('format',badKey(...k),'config'));
   if(b)no(...b);
+  const cy:unknown=c.assembly?.cytobands;if(cy!==undefined&&typeof cy!=='string'&&!(cy instanceof Blob))no('assembly.cytobands',cy,'a URL or a File',CYTO);
   if(hl!==undefined&&!Array.isArray(hl))no('highlights',hl,'a list of loci',EXH);
   else if(hl){
     if(hl.length>HL_MAX)out.push(err('format',manyHighlights(hl.length),'config'));
