@@ -4,7 +4,7 @@ import type {TrackData} from './data/types';
 import {num} from './dom';
 import {drawRuler} from './draw/ruler';
 import {bands,type Band} from './draw/util';
-import {CanvasPainter,drawTrack,SvgPainter,type DrawOpts,type Painter} from './painter';
+import {CanvasPainter,drawTrack,shift,SvgPainter,type DrawOpts,type Painter} from './painter';
 import type {Locus,TrackType} from './types';
 /** The height of the ruler head: the overview, then the ruler. */
 const HEAD=44;
@@ -19,10 +19,6 @@ export const labelWidth=(w:number):number=>w>=560&&w<768?120:152;
 export const figureSize=(f:Figure):[number,number]=>[f.label+f.width,HEAD+f.tracks.reduce((a,t)=>a+t.h+1,0)];
 /** `1,332 x 782 px`. */
 export const sizeText=(w:number,h:number):string=>`${num(w)} x ${num(h)} px`;
-const at=(p:SvgPainter|CanvasPainter,x:number,y:number,fn:()=>void,tag?:string)=>{
-  if(p instanceof SvgPainter){p.group(x,y,fn,tag);return;}
-  const c=p.ctx;c.save();c.translate(x,y);fn();c.restore();
-};
 const swatch=(t:FigTrack,c:Colors,danger:string)=>!t.type?danger:t.type==='sequence'?c.base.N:t.type==='feature'?c.gene:t.type==='alignment'?c.strand.fwdEdge:t.type==='signal'?c.signal.pos:c.variant.snv;
 /** Text cut to `w` px with an ellipsis. */
 const fit=(p:Painter,s:string,font:string,w:number):string=>{
@@ -32,20 +28,20 @@ const fit=(p:Painter,s:string,font:string,w:number):string=>{
 function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
   const c=f.colors,[W,H]=figureSize(f),L=f.label,win={contig:f.contig,start:f.start,end:f.end,width:f.width,len:f.length},bold=`600 13px ${c.font}`,name=`600 12px ${c.font}`,small=`11px ${c.font}`;
   p.rect(0,0,W,H,c.bg);
-  at(p,0,0,()=>{
+  shift(p,0,0,()=>{
     p.rect(0,0,W,HEAD,c.panel);p.rect(L,HEAD-24,f.width,24,c.bg);p.line(L-0.5,0,L-0.5,HEAD,c.line);
     p.text(fit(p,f.contig,bold,L-16),12,20,{fill:c.ink,font:bold});p.text(`${num(f.length)} bp`,12,35,{fill:c.muted,font:small});
-    at(p,L,0,()=>drawRuler(p,win,HEAD,c,{contigLength:f.length,highlights:f.highlights,cyto:f.cyto}));
+    shift(p,L,0,()=>drawRuler(p,win,HEAD,c,{contigLength:f.length,highlights:f.highlights,cyto:f.cyto}));
   },'ruler');
   let y=HEAD;
   for(const t of f.tracks){
     const y0=y;y+=t.h+1;
-    at(p,0,y0,()=>{
+    shift(p,0,y0,()=>{
       p.rect(0,0,W,1,c.line);
-      p.clip(0,1,W,t.h,()=>at(p,0,1,()=>{
+      p.clip(0,1,W,t.h,()=>shift(p,0,1,()=>{
         p.rect(0,0,L,t.h,c.panel);p.rect(0,0,3,t.h,swatch(t,c,f.danger));p.line(L-0.5,0,L-0.5,t.h,c.line);
         p.text(fit(p,t.name,name,L-20),12,16,{fill:c.ink,font:name});p.text(fit(p,t.sub,small,L-20),12,31,{fill:c.muted,font:small});
-        at(p,L,0,()=>{
+        shift(p,L,0,()=>{
           if(t.data)drawTrack(p,t.data,win,t.h,{...t.opts,selected:undefined,highlights:f.highlights},c);else if(!t.err)bands(p,win,0,t.h,f.highlights,c);
           // Muted text keeps a `bg` plate over a highlight.
           if(t.note&&f.highlights?.length&&!t.err)p.rect(4,7,Math.ceil(p.measure(t.note,small))+8,15,c.bg);

@@ -69,6 +69,11 @@ export class SvgPainter implements Painter{
   }
   toString(){return `<svg xmlns="http://www.w3.org/2000/svg" width="${f(this.w)}" height="${f(this.h)}" viewBox="0 0 ${f(this.w)} ${f(this.h)}">${this.o.join('')}</svg>`;}
 }
+/** Runs `fn` with the origin moved to `x`,`y`: a translate on a canvas, a group on an SVG document, which takes `tag` as its `data-part`. */
+export function shift(p:Painter,x:number,y:number,fn:()=>void,tag?:string):void{
+  if(p instanceof SvgPainter){p.group(x,y,fn,tag);return;}
+  const c=(p as CanvasPainter).ctx;c.save();c.translate(x,y);fn();c.restore();
+}
 /** Draws one track's data into the box 0,0 to `v.width`,`h`, over the highlights of `o`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. */
 export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors):Drawn{
   const r:Drawn={hidden:0,hits:[],legend:[]};

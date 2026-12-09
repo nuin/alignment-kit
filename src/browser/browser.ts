@@ -22,16 +22,16 @@ import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from 
 import {trackMenu} from './menu';
 import {cytobandRead,err,namesUnavailable} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
-import {CanvasPainter,drawTrack,lastHit} from './painter';
-import type {Pane} from './pane';
+import {CanvasPainter,drawTrack,lastHit,shift} from './painter';
+import {cell,cols,PANES_MAX,type Cell,type Pane} from './pane';
 import {filesOf,isFiles,selector,type LocalFile} from './selector';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
 import {ITEMS,seqHeight,TrackView,type Held} from './track-view';
 import type {BrowserConfig,BrowserState,Highlight,Locus,NameHit,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
 import {BrowserWorker} from './worker-client';
-/** `locus` fires on every view change. `state` fires at once when a track changes, 150 ms after the last of a run of view changes, and once per `setState`. */
-export interface BrowserEvents{locus:Locus;select:{trackId:string;item:Record<string,unknown>};error:BrowserTrackError;state:BrowserState}
+/** `locus` fires on every view change of the first region, `loci` on every view change of any region, with the locus of each. `state` fires at once when a track changes, 150 ms after the last of a run of view changes, and once per `setState`. */
+export interface BrowserEvents{locus:Locus;loci:Locus[];select:{trackId:string;item:Record<string,unknown>};error:BrowserTrackError;state:BrowserState}
 /** Default visibility windows in bases: a wider view shows a zoom message in place of the data. */
 const WINDOW:Partial<Record<TrackType,number>>={feature:5_000_000,variant:1_000_000,alignment:30_000};
 /** Bases show at this many bases per pixel or closer. */
@@ -75,7 +75,7 @@ export class GenomeBrowser{
     this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=this.asmSeq=boot.ref;this.locals=[...boot.locals];this.nsrc=boot.names;this.ncfg=boot.ncfg;this.hls=this.marksOf(boot.marks);this.theme=config.theme??'auto';this.large=config.size==='large';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
     // The locus of a link or a state, else `config.locus`, else the whole first contig: a locus this assembly cannot place falls through.
     const c0=this.asm.contigs[0],at=(t?:string)=>t?parseLocus(t,this.asm):undefined,placed=at(boot.locus)??at(config.state?.locus)??at(config.locus),first=placed??{contig:c0.name,start:1,end:Math.max(1,c0.length)};
-    const p0:Pane={view:fromLocus(first),center:h('div','ak-center'),tag:h('span','ak-tag')};this.panes=[p0];
+    const p0=this.pane(fromLocus(first));this.panes=[p0];
     // tabindex -1: Safari gives a pressed button no focus, so focus would fall to the body and Escape and the single keys would stop. A focusable root takes it instead.
     const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-size':this.large?'large':'compact','data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine',tabindex:-1});
     this.panels=new Panels(root);
@@ -127,8 +127,10 @@ export class GenomeBrowser{
     }
     return undefined;
   }
-  /** The width of a pane's column in px: with 1 pane, the whole data area. */
-  private width(_p?:Pane):number{return this.ruler.clientWidth;}
+  private pane(view:View):Pane{return {view,center:h('div','ak-center'),tag:h('span','ak-tag')};}
+  /** The left edge and the width of a pane's column in px: with 1 pane, the whole data area. A pane that closed reads as the first. */
+  private box(p=this.cur):{left:number;width:number}{return cols(this.ruler.clientWidth,this.panes.length)[Math.max(0,this.panes.indexOf(p))];}
+  private width(p?:Pane):number{return this.box(p).width;}
   private length(p=this.cur):number{return this.asm.contigs.find(c=>c.name===p.view.contig)?.length??0;}
   private emit<K extends keyof BrowserEvents>(type:K,v:BrowserEvents[K]):void{
     if(this.dead)return;if(type==='error'&&this.early){this.early.push(v as BrowserTrackError);return;}
@@ -138,7 +140,7 @@ export class GenomeBrowser{
     if(!t)return;const a=(o===undefined?[type,f]:[type,f,o]) as [string,EventListener];t.addEventListener(...a);this.off.push(()=>t.removeEventListener(...a));
   }
   /** The x of a pointer in a pane's column, in px from its left edge: with 1 pane, that of the data area. */
-  private x(e:{clientX:number},_p?:Pane):number{return e.clientX-this.ruler.getBoundingClientRect().left;}
+  private x(e:{clientX:number},p?:Pane):number{return e.clientX-this.ruler.getBoundingClientRect().left-this.box(p).left;}
   private wire():void{
     const root=this.root,lane=this.lane,ruler=this.ruler;
     this.listen(root,'pointerdown',(e:PointerEvent)=>{root.dataset.pointer=e.pointerType==='touch'?'coarse':'fine';if(e.pointerType==='touch')this.point();this.panels.outside(e.target);},true);
@@ -208,7 +210,7 @@ export class GenomeBrowser{
     this.listen(root,'dragover',(e:DragEvent)=>{if(isFiles(e.dataTransfer))e.preventDefault();});
     this.listen(root,'drop',(e:DragEvent)=>{if(e.defaultPrevented||!isFiles(e.dataTransfer))return;const f=filesOf(e.dataTransfer);if(!f.length)return;e.preventDefault();void this.addFiles(f);});
     this.listen(media('(prefers-color-scheme: dark)'),'change',()=>this.recolor());
-    if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(()=>{for(const p of this.panes)this.setView(p.view,p);this.refresh();});ro.observe(this.ruler);this.off.push(()=>ro.disconnect());}
+    if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(()=>{for(const p of this.panes)this.setView(p.view,p);if(this.panes.length>1)this.chrome();this.refresh();});ro.observe(this.ruler);this.off.push(()=>ro.disconnect());}
   }
   /** The contig position, in bases from 0 to the contig length, under an x of a pane's overview row: the bar runs from x 8 to the width less 8. */
   private ovAt(x:number,p=this.cur):number{return Math.max(0,Math.min(1,(x-8)/(this.width(p)-16)||0))*this.length(p);}
@@ -264,14 +266,30 @@ export class GenomeBrowser{
     this.hpanel=p;this.panels.show('highlights',p.el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{this.hpanel=undefined;}});
   }
   private zoomBy(f:number,at=0.5,p=this.cur):void{this.setView(zoom(p.view,f,at,this.length(p),this.width(p)),p);}
-  private setView(v:View,p=this.cur):void{
-    if(this.dead)return;const o=p.view,n=clampView(v,v.contig===o.contig?this.length(p):this.asm.contigs.find(c=>c.name===v.contig)?.length??0,this.width(p));
-    if(n.contig===o.contig&&n.start===o.start&&n.end===o.end)return;
+  /** Puts `v`, clamped to its contig and the pane's width, in a pane. True when the view of the pane changed. */
+  private put(v:View,p:Pane):boolean{
+    const o=p.view,n=clampView(v,this.asm.contigs.find(c=>c.name===v.contig)?.length??0,this.width(p));
+    if(n.contig===o.contig&&n.start===o.start&&n.end===o.end)return false;
     // An allele grouping is a position on one contig: a move to another ends it, and the `state` event of the move tells. A state being applied carries its own.
     if(n.contig!==o.contig&&!this.hold)for(const t of this.tracks){delete t.options.group;delete t.options.groupKind;delete t.options.groupContig;}
-    p.view=n;this.chrome();this.emit('locus',toLocus(this.view));this.refresh();this.link();
+    p.view=n;return true;
+  }
+  /** A view changed: the chrome, the events, the drawing and the link follow. `first` is true when the first region changed. */
+  private went(first:boolean):void{
+    this.chrome();if(first)this.emit('locus',toLocus(this.view));this.emit('loci',this.getLoci());this.refresh();this.link();
     // `state` follows a moved view a moment after the last move, so a pan is one event.
     clearTimeout(this.moved);this.moved=setTimeout(()=>{this.moved=undefined;this.emit('state',this.getState());},150);
+  }
+  private setView(v:View,p=this.cur):void{if(!this.dead&&this.put(v,p))this.went(p===this.panes[0]);}
+  /** Makes `ps` the panes. Each track keeps the cell of a pane that stays and takes an empty one for a new pane; the fetches of a pane that left are cancelled, and its center line and tag go. Alignment tracks fetch again. */
+  private setPanes(ps:Pane[]):void{
+    const old=this.panes;this.panes=ps;this.active=Math.min(this.active,ps.length-1);
+    // The messages go by column index, so every column draws its own again.
+    for(const tv of this.tracks){const m=new Map(old.map((p,i)=>[p,tv.cells[i]]));tv.clear();tv.cells=ps.map(p=>m.get(p)??cell());for(const p of old)if(!ps.includes(p))this.worker.cancel(tv.id,p);}
+    for(const p of old)if(!ps.includes(p)){p.center.remove();p.tag.remove();}
+    for(const p of ps)if(!old.includes(p)){this.lane.append(p.center);this.ruler.append(p.tag);}
+    // An alignment job stops at its share of the budget, so the reads in hand load again under the new share.
+    this.stale();
   }
   private setTheme(t:Theme):Theme{this.theme=t;this.root.dataset.theme=t;this.tb.theme(t);this.recolor();return t;}
   /** Sets the root's `data-size`, reads the palette and the text sizes again and redraws every track. Any other value than `large` gives `compact`. Track heights stay, except a sequence track with `frames` at the default height of the old size, which takes the default of the new one; a track added later takes the default height of this size. Not part of the state or the session. */
@@ -284,23 +302,30 @@ export class GenomeBrowser{
   private recolor():void{this.colors=readColors(this.root);this.refresh();}
   /** The text around the canvases, which follows the view at once: locus field, span chip, contig cell, center line and tag, scale. */
   private chrome():void{
-    const p=this.cur,v=p.view,W=this.width(p),s=v.end-v.start,c=(v.start+v.end)/2,sort=this.tracks.find(t=>t.type==='alignment'&&t.options.sortBy)?.options.sortBy;
+    const p=this.cur,v=p.view,W=this.width(p),s=v.end-v.start,T=this.ruler.clientWidth,n=this.panes.length,sort=this.tracks.find(t=>t.type==='alignment'&&t.options.sortBy)?.options.sortBy;
     this.tb.locus(formatLocus(toLocus(v)),spanText(Math.round(s)));this.contigCell();
-    p.tag.textContent=num(Math.floor(c)+1)+(sort?`, sorted by ${sort}`:'');
-    const col=W>0&&W/s>=COL_PX,st=p.center.style;
-    if(col){p.center.setAttribute('data-col','');st.setProperty('--ak-cols',String(+s.toFixed(3)));st.setProperty('--ak-at',String(+((Math.floor(c)-v.start)/s).toFixed(6)));}
-    else{p.center.removeAttribute('data-col');st.removeProperty('--ak-cols');st.removeProperty('--ak-at');}
+    // Each pane's tag and center line sit at the middle of its column; with 1 pane they keep the places the stylesheet gives.
+    for(const q of this.panes){
+      const v=q.view,b=this.box(q),s=v.end-v.start,c=(v.start+v.end)/2,st=q.center.style,w=b.width,col=w>0&&w/s>=COL_PX;
+      q.tag.textContent=num(Math.floor(c)+1)+(sort?`, sorted by ${sort}`:'');
+      if(n>1)q.tag.style.setProperty('--ak-at',b.left+w/2+'px');else q.tag.removeAttribute('style');
+      q.center.toggleAttribute('data-col',col);
+      if(col)st.setProperty('--ak-cols',String(+(s*T/w).toFixed(3)));else st.removeProperty('--ak-cols');
+      if(col||n>1)st.setProperty('--ak-at',String(+((b.left+(col?(Math.floor(c)-v.start)/s:.5)*w)/T||.5).toFixed(6)));else st.removeProperty('--ak-at');
+    }
     this.ft.scale(W>0?scaleText(s,W):'');const len=this.length(p);this.ft.widest(len>0?`${v.contig}:${num(len)}`:'');
   }
   private refresh():void{if(this.queued||this.dead)return;this.queued=true;frame(()=>{this.queued=false;if(!this.dead)this.paint();});}
-  /** One frame: the ruler, then each track from the data it holds, with a fetch for each track whose data no longer covers the view. */
+  /** One frame: the ruler of each column on the one head canvas, then each track from the data it holds, with a fetch for each column whose data no longer covers its view. */
   private paint():void{
-    const p=this.panes[0],W=this.width(p);if(!(W>0))return;
-    const v=p.view,len=this.length(p),win={contig:v.contig,start:v.start,end:v.end,width:W};
-    const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,hb=this.bands(p);
-    drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,tag:p.tag.textContent??'',highlights:hb,cyto:this.asm.cyto.get(v.contig),...(se?{selected:[se.start,se.end] as [number,number]}:{})});
+    const W=this.ruler.clientWidth;if(!(W>0))return;
+    const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,hp=new CanvasPainter(prepareCanvas(this.head,W,44));
+    this.panes.forEach((p,i)=>{
+      const v=p.view,b=this.box(p);
+      shift(hp,b.left,0,()=>hp.clip(0,0,b.width,44,()=>drawRuler(hp,{...v,width:b.width},44,this.colors,{contigLength:this.length(p),tag:p.tag.textContent??'',highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(se&&!i?{selected:[se.start,se.end] as [number,number]}:{})})));
+    });
     const groups:LegendGroup[]=[];
-    for(const t of this.tracks){if(!t.shown)continue;t.cells[0].bands=hb;this.update(t,p,W,len);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
+    for(const t of this.tracks){if(!t.shown)continue;this.update(t);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
     this.ft.legend(groups,this.colors);
   }
   private count(d:TrackData,p:Pane):number{
@@ -310,16 +335,26 @@ export class GenomeBrowser{
     else if(d.type==='alignment'){for(let i=0;i<d.batch.n;i++)if(inn(d.batch.start[i],d.batch.end[i]))n++;}
     return n;
   }
-  private update(tv:TrackView,p:Pane,W:number,len:number):void{
-    const v=p.view,c=tv.cells[this.panes.indexOf(p)],span=v.end-v.start,bpp=span/W,type=tv.type,win={contig:v.contig,start:v.start,end:v.end,width:W,len};
-    if(tv.nomap&&tv.errFor!==v.contig&&tv.t){
-      const f=fileOf(tv.t);this.fail(tv,new BrowserTrackError('contig',startsWith(f,tv.info!.contigs),FIX.contig(v.contig,f,typeof this.config.assembly?.aliases==='string'),tv.id));tv.errFor=v.contig;
+  /** One track of a frame: its error or its opening, else every column drawn on its canvas. */
+  private update(tv:TrackView):void{
+    const n=this.view.contig;
+    if(tv.nomap&&tv.errFor!==n&&tv.t){
+      const f=fileOf(tv.t);this.fail(tv,new BrowserTrackError('contig',startsWith(f,tv.info!.contigs),FIX.contig(n,f,typeof this.config.assembly?.aliases==='string'),tv.id));tv.errFor=n;
     }
-    if(tv.err||!tv.t||!type)return;
-    const idle=()=>{if(c.loading){this.worker.cancel(tv.id);c.job++;c.loading=false;c.pending=undefined;}tv.setLoading(tv.loading);};
+    if(tv.err||!tv.t||!tv.type)return;
+    if(tv.opening)tv.setLoading(true);
+    tv.draw(this.panes.map((p,i)=>{
+      const v=p.view,b=this.box(p),len=this.length(p);tv.cells[i].bands=this.bands(p);
+      return {d:tv.opening?undefined:this.col(tv,p,i,b,len),v:{...v,width:b.width,len},left:b.left};
+    }),this.colors);
+  }
+  /** One column of a track: its fetch when the data no longer covers the view, its message and its truncation line. Returns the data to draw, if any. The sub line follows the active pane. */
+  private col(tv:TrackView,p:Pane,i:number,b:{left:number;width:number},len:number):TrackData|undefined{
+    const v=p.view,c=tv.cells[i],W=b.width,span=v.end-v.start,bpp=span/W,type=tv.type!,act=p===this.cur,bx=this.panes.length>1?b:undefined;
+    const msg=(t?:string,d?:string,k?:[string,()=>void])=>tv.setMessage(t,d,k,i,bx),cut=(n?:number,z?:()=>void)=>tv.setTruncated(n,z,i,bx);
+    const idle=()=>{if(c.loading){this.worker.cancel(tv.id,p);c.job++;c.loading=false;c.pending=undefined;}tv.setLoading(tv.loading);};
     const none=type==='variant'?'0 records':type==='alignment'?'depth 0':'0 in view';
-    const blank=(text:string,detail?:string,button?:[string,()=>void])=>{idle();tv.setTruncated();tv.setMessage(text,detail,button);tv.draw(undefined,win,this.colors);tv.setSub(detail===undefined?none:undefined);};
-    if(tv.opening){tv.setLoading(true);tv.draw(undefined,win,this.colors);return;}
+    const blank=(text:string,detail?:string,button?:[string,()=>void]):undefined=>{idle();cut();msg(text,detail,button);if(act)tv.setSub(detail===undefined?none:undefined);};
     const w=type==='alignment'?Math.min(tv.options.visibilityWindow??WINDOW.alignment!,READS_MAX):tv.options.visibilityWindow??WINDOW[type],what=ITEMS[type],What=what[0].toUpperCase()+what.slice(1);
     if(type==='sequence'&&bpp>SEQ_BP_PER_PX)return blank('Zoom in to see bases','Blocks show at 2 bp per px or closer, letters at 7 px per base.');
     if(w!==undefined&&span<=w)c.forced=false;
@@ -334,14 +369,14 @@ export class GenomeBrowser{
     const have=c.held?.contig===v.contig?c.held:undefined,now={start:v.start,end:v.end,bpPerPx:bpp};
     // Data loads again when the view leaves it, and when its allele grouping no longer matches whether the position is in view.
     const gin=this.grouped(tv,p),stale=(x?:Held)=>needsFetch(x,now,type)||!!x!.grouped!==gin;
-    if(stale(have)&&!(c.pending?.contig===v.contig&&!stale(c.pending)))this.load(tv,p,fc,W,len);
+    if(stale(have)&&!(c.pending?.contig===v.contig&&!stale(c.pending)))this.load(tv,p,c,fc,W,len);
     const d=have?c.data:undefined;
     tv.setLoading(tv.loading);
-    if(!d){tv.setMessage();tv.setTruncated();tv.draw(undefined,win,this.colors);return;}
+    if(!d){msg();cut();return;}
     const dens=d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density,n=this.count(d,p),counted=type==='feature'||type==='variant'||type==='alignment';
-    tv.setMessage(counted&&!dens&&!n?`No ${what} in ${locus}`:undefined);
-    tv.setTruncated(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p));
-    c.selected=this.selKey(tv,d);c.mate=this.mateKey(d,c.selected);tv.draw(d,win,this.colors);
+    msg(counted&&!dens&&!n?`No ${what} in ${locus}`:undefined);
+    cut(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p));
+    c.selected=this.selKey(tv,d);c.mate=this.mateKey(d,c.selected);
     let more:string|undefined;
     if(dens)more='density';
     else if(d.type==='feature')more=`${num(n)} in view`;
@@ -349,16 +384,17 @@ export class GenomeBrowser{
     else if(d.type==='alignment'){let m=this.depth.get(d);if(m===undefined)this.depth.set(d,m=d.cov.depth.reduce((a,b)=>Math.max(a,b),0));more=tv.options.sortBy?`sorted by ${tv.options.sortBy}`:`depth ${num(m)}`;}
     else if(d.type==='signal')more=d.how;
     else more='both strands';
-    if(!tv.loading)tv.setSub(more);
+    if(act&&!tv.loading)tv.setSub(more);
+    return d;
   }
-  private load(tv:TrackView,p:Pane,contig:string,W:number,len:number):void{
-    const v=p.view,c=tv.cells[this.panes.indexOf(p)],bpPerPx=(v.end-v.start)/W,[start,end]=padWindow(v.start,v.end,len,tv.type==='alignment'?READS_MAX:undefined),n=++c.job,key=`${v.contig}:${v.start}:${v.end}`;
+  private load(tv:TrackView,p:Pane,c:Cell,contig:string,W:number,len:number):void{
+    const v=p.view,ps=this.panes.length,bpPerPx=(v.end-v.start)/W,[start,end]=padWindow(v.start,v.end,len,tv.type==='alignment'?READS_MAX:undefined),n=++c.job,key=`${v.contig}:${v.start}:${v.end}`;
     // A result is dropped once a newer fetch of the cell started or its pane closed.
     const gone=()=>this.dead||c.job!==n||!this.panes.includes(p);
     // The job carries the allele grouping only while its position is in view: out of view the rows lay out ungrouped.
     const grouped=this.grouped(tv,p),options={...tv.options};delete options.groupContig;if(!grouped){delete options.group;delete options.groupKind;}
     c.loading=true;tv.progress=c.progress=[0,0];c.pending={contig:v.contig,start,end,bpPerPx,grouped};tv.setLoading(true);
-    this.worker.fetch({track:tv.id,contig,start,end,bpPerPx,options,center:(v.start+v.end)/2},(r,t)=>{if(!gone()){tv.progress=c.progress=[r,t];tv.setLoading(true);}}).then(d=>{
+    this.worker.fetch({track:tv.id,contig,start,end,bpPerPx,options,center:(v.start+v.end)/2,...(tv.type==='alignment'&&ps>1?{share:ps}:{})},(r,t)=>{if(!gone()){tv.progress=c.progress=[r,t];tv.setLoading(true);}},p).then(d=>{
       if(gone())return;c.loading=false;c.pending=undefined;
       // A result that came back as a zoom request spans the whole job, so it is not held: a zoom-in inside it must fetch.
       if(d.type==='alignment'&&d.zoom){c.capped=key;c.data=c.held=undefined;}
@@ -382,9 +418,9 @@ export class GenomeBrowser{
     const hooks={retry:(v:TrackView)=>this.retry(v),resized:()=>this.refresh(),menu:(v:TrackView,o:HTMLElement)=>this.menu(v,o),changed:()=>this.state()};
     if(t instanceof BrowserTrackError){
       // An unplaced track is named, and its format error titled, by its file.
-      const c=typeof input==='object'?input:{url:input},f=fileName(c.url??c.file),file=f==='<file>'?undefined:f,tv=new TrackView(t.trackId!,c.name??file??'Track',undefined,c,hooks,this.large);tv.file=file;this.tracks.push(tv);this.list.append(tv.el);this.grab(tv);this.fail(tv,t);return tv;
+      const c=typeof input==='object'?input:{url:input},f=fileName(c.url??c.file),file=f==='<file>'?undefined:f,tv=new TrackView(t.trackId!,c.name??file??'Track',undefined,c,hooks,this.large);tv.cells=this.panes.map(cell);tv.file=file;this.tracks.push(tv);this.list.append(tv.el);this.grab(tv);this.fail(tv,t);return tv;
     }
-    const tv=new TrackView(t.id,t.name,t,t.options,hooks,this.large);this.tracks.push(tv);tv.shown=t.options.visible!==false;
+    const tv=new TrackView(t.id,t.name,t,t.options,hooks,this.large);tv.cells=this.panes.map(cell);this.tracks.push(tv);tv.shown=t.options.visible!==false;
     if(tv.shown)this.list.append(tv.el);this.grab(tv);return tv;
   }
   private open(tv:TrackView,o?:Opening):Promise<void>{
@@ -609,11 +645,29 @@ export class GenomeBrowser{
 
   /** Moves the view. A string is a locus (`chr1:1,001-2,000`, `chr1:5000`, `chr1`) or the name or ID of a feature a shown track holds; a `Locus` is 1-based inclusive. The view is clamped to the contig. Throws for a contig or name the browser cannot place. */
   setLocus(l:string|Locus):void{
-    let x:Locus|undefined;
-    if(typeof l==='string')x=parseLocus(l,this.asm,q=>this.named(q));
-    else{const c=this.asm.canonical(l.contig);if(c!==undefined){const a=Math.max(1,Math.min(l.start,l.end));x={contig:c,start:a,end:Math.max(a,l.start,l.end)};}}
-    if(!x)throw new Error(`No contig or feature named ${typeof l==='string'?l:l.contig}`);
+    const x=this.locusOf(l);if(!x)throw new Error(`No contig or feature named ${typeof l==='string'?l:l.contig}`);
     this.setView(fromLocus(x));
+  }
+  /** A locus text, the name or ID of a feature a shown track holds, or a `Locus`, as a locus on a contig of the assembly. */
+  private locusOf(l:string|Locus):Locus|undefined{
+    if(typeof l==='string')return parseLocus(l,this.asm,q=>this.named(q));
+    const c=this.asm.canonical(l.contig),a=Math.max(1,Math.min(l.start,l.end));return c===undefined?c:{contig:c,start:a,end:Math.max(a,l.start,l.end)};
+  }
+  /** The view of every region, in order, each as a 1-based inclusive locus in whole bases. */
+  getLoci():Locus[]{return this.panes.map(p=>toLocus(p.view));}
+  /**
+   * Shows the regions of `list` side by side, in order, 1 to 8 of them. An entry is what `setLocus` takes: a locus text, the name or ID of a feature a shown track holds, or a `Locus`. Each view is clamped to its contig. Emits `loci`, and `locus` when the first region changed.
+   *
+   * Throws and changes nothing for more than 8 entries (`At most 8 regions; remove 1.`), for an entry the browser cannot place (`zz is not a contig or a name; 1 of 2 regions found.`) and, when it can place none, with the text of `setLocus`.
+   */
+  setLoci(list:(string|Locus)[]):void{
+    if(this.dead)return;const n=list.length,nm=(l:string|Locus)=>typeof l==='string'?l:l.contig;
+    if(n>PANES_MAX)throw new Error(`At most ${PANES_MAX} regions; remove ${n-PANES_MAX}.`);
+    const ls=list.map(l=>this.locusOf(l)),bad=ls.indexOf(undefined),found=ls.filter(x=>x).length;
+    if(!found)throw new Error(`No contig or feature named ${list.map(nm).join(' ')}`);
+    if(bad>=0)throw new Error(`${nm(list[bad])} is not a contig or a name; ${found} of ${n} regions found.`);
+    const old=this.panes,vs=(ls as Locus[]).map(fromLocus),ps=vs.map((v,i)=>old[i]??this.pane(v)),grew=n!==old.length;if(grew)this.setPanes(ps);
+    const ch=ps.map((p,i)=>this.put(vs[i],p));if(grew||ch.includes(true))this.went(ch[0]);
   }
   /** The first hit of the name index whose name equals `text` in any ASCII case and whose contig the assembly has. */
   private async byName(text:string):Promise<NameHit|undefined>{const k=fold(text.trim());return k?(await this.search(k,NAMES.LIMIT)).find(x=>fold(x.name)===k&&!x.missing):undefined;}

@@ -7,7 +7,7 @@ import type {TrackInfo} from './host-util';
 import {bytesText} from './nav';
 import {bands} from './draw/util';
 import {cell,type Cell} from './pane';
-import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
+import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendKey,type ViewWindow} from './painter';
 import {bandOn,JKEYS} from './draw/alignment';
 import {ALLOWED,okContig,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
@@ -51,7 +51,7 @@ export class TrackView{
   /** The drag handle of the label. */
   readonly grip:HTMLElement;
   /** What the track holds for each pane, in pane order. */
-  readonly cells:Cell[]=[cell()];
+  cells:Cell[]=[cell()];
   /** The expected insert size of an alignment track's library, from its first fetch with 1,000 or more proper pairs. It stays for the life of the track. */
   insert?:{min:number;max:number;n:number};
   /** The insert range that `colorBy: 'pairs'` colors sizes by: `insertMin` and `insertMax`, each alone bounding one side, else `insert`. */
@@ -78,13 +78,15 @@ export class TrackView{
   nomap=false;errFor?:string;
   /** The file name of a track that could not be placed, when its input names one. */
   file?:string;
-  /** The legend keys of the footer, from the type, the display mode and the `frames` of a sequence track alone: the drawing in view, the loading and an error leave them as they are. The one exception is the junction band of an alignment track, whose 3 keys show with the band (`bandOn`) of the last drawing: a track that drew a message or nothing, as after a contig change or zoomed out, lists none. Color by Tag with a color tag lists no quiet body, since its bodies take the tag tints. */
+  /** The legend keys of the footer, from the type, the display mode and the `frames` of a sequence track alone: the drawing in view, the loading and an error leave them as they are. The one exception is the junction band of an alignment track, whose 3 keys show with the band (`bandOn`) of the last drawing of any region: a track that drew a message or nothing, as after a contig change or zoomed out, lists none. Color by Tag with a color tag lists no quiet body, since its bodies take the tag tints. */
   get legend():LegendKey[]{
-    const o=this.options,d=this.err?undefined:this.cells[0].last,k=this.type?KEYS[this.type][o.mode==='density'?1:0]:[],j=d?.type==='alignment'&&!d.zoom&&bandOn(o,d)?JKEYS:[];
+    const o=this.options,k=this.type?KEYS[this.type][o.mode==='density'?1:0]:[],j=!this.err&&this.cells.some(x=>{const d=x.last;return d?.type==='alignment'&&!d.zoom&&bandOn(o,d);})?JKEYS:[];
     return this.type==='sequence'&&o.frames?['seq','start','stop']:this.type==='alignment'&&o.mode!=='density'&&o.colorBy!=='mapq'?[...(o.colorBy==='strand'||o.colorBy==='firstOfPair'?['fwd','rev'] as const:o.colorBy==='tag'&&o.colorTag?[]:['quiet-fwd','quiet-rev'] as const),...(o.colorBy==='pairs'?PAIR:[]),...k,...j]:[...k,...j];
   }
   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
-  private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';private cp?:Copier;
+  private bar?:HTMLElement;private skel?:HTMLElement[];private pill?:HTMLElement;private alert?:HTMLElement;private cp?:Copier;
+  /** The message and the truncation note of each column, and the key of what each message shows. */
+  private msgs:(HTMLElement|undefined)[]=[];private notes:(HTMLElement|undefined)[]=[];private keys:string[]=[];
   /** `large` picks the default height of `size: 'large'` for a track with no `height`. */
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
@@ -117,7 +119,7 @@ export class TrackView{
   /** The title line of the error or the message that shows in place of the data, for the export figure. */
   get title():string|undefined{
     if(this.err)return this.alert?.querySelector('[data-title]')?.textContent||undefined;
-    return this.msg?(this.msg.firstElementChild??this.msg).textContent||undefined:undefined;
+    const m=this.msgs[0];return m?(m.firstElementChild??m).textContent||undefined:undefined;
   }
   /** The color of the label stripe. */
   get swatch():string{return this.t?SWATCH[this.t.type]:'var(--ak-danger)';}
@@ -146,25 +148,29 @@ export class TrackView{
     if(!this.bar)this.body.append(this.bar=h('div','ak-bar gb:absolute gb:inset-x-0 gb:top-0',{role:'progressbar','aria-valuemin':0,'aria-valuemax':100,'aria-label':`${this.name} loading`},h('i','')));
     const i=this.bar.firstElementChild as HTMLElement,pc=total>0?Math.round(Math.min(1,read/total)*100):-1;
     if(pc<0){this.bar.removeAttribute('aria-valuenow');i.style.width='100%';i.style.opacity='0.4';}else{this.bar.setAttribute('aria-valuenow',String(pc));i.style.width=pc+'%';i.style.opacity='';}
-    const bare=!this.cells.some(c=>c.data)&&!this.msg;
+    const bare=!this.cells.some(c=>c.data)&&!this.msgs.some(x=>x);
     if(bare&&!this.skel)this.body.append(...this.skel=[h('div','ak-skel gb:absolute gb:inset-x-0 gb:top-[10px] gb:bottom-[28px]'),
       h('span','gb:absolute gb:left-1 gb:bottom-1 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-muted gb:max-w-[calc(100%-8px)] gb:truncate',undefined,`Loading ${this.type?ITEMS[this.type]:'track'}`)]);
     if(!bare&&this.skel){this.skel.forEach(x=>x.remove());this.skel=undefined;}
     this.setSub();
   }
-  /** A message over the data area: muted text alone, or a line in ink with a line of detail and a button. Muted text sits on a `bg` chip, so it reads over a highlight. Nothing removes it. */
-  setMessage(text?:string,detail='',button?:[string,()=>void]):void{
-    const k=text===undefined?'':[text,detail,button?.[0]].join('\0');if(k===this.msgKey)return;this.msgKey=k;this.msg?.remove();this.msg=undefined;if(text===undefined)return;
-    this.msg=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,h('span','gb:bg-bg',undefined,detail)),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,h('span','gb:bg-bg',undefined,text));
-    this.body.append(this.msg);
+  /** A message over the data area of column `i`: muted text alone, or a line in ink with a line of detail and a button. Muted text sits on a `bg` chip, so it reads over a highlight. Nothing removes it. `box` is the column, which the message of one of several takes; without it the message spans the data area. */
+  setMessage(text?:string,detail='',button?:[string,()=>void],i=0,box?:{left:number;width:number}):void{
+    const k=text===undefined?'':[text,detail,button?.[0],box?.left,box?.width].join('\0');if(k===(this.keys[i]??''))return;this.keys[i]=k;this.msgs[i]?.remove();this.msgs[i]=undefined;if(text===undefined)return;
+    const m=this.msgs[i]=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,h('span','gb:bg-bg',undefined,detail)),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,h('span','gb:bg-bg',undefined,text));
+    if(box){m.style.left=box.left+'px';m.style.width=box.width+'px';}
+    this.body.append(m);
   }
-  /** The truncation note for `n` records drawn; `zoomIn` runs from its button. */
-  setTruncated(n?:number,zoomIn?:()=>void):void{
-    this.note?.remove();this.note=undefined;if(n===undefined)return;
-    this.note=h('div','gb:absolute gb:right-1 gb:top-1 gb:flex gb:items-center gb:gap-2 gb:bg-bg gb:bd gb:rounded-sm gb:pl-1 gb:pr-0.5 gb:py-0.5 gb:max-w-[calc(100%-8px)]',undefined,
+  /** The truncation note of column `i` for `n` records drawn; `zoomIn` runs from its button. With `box` it sits in that column. */
+  setTruncated(n?:number,zoomIn?:()=>void,i=0,box?:{left:number;width:number}):void{
+    this.notes[i]?.remove();this.notes[i]=undefined;if(n===undefined)return;
+    const t=this.notes[i]=h('div','gb:absolute gb:right-1 gb:top-1 gb:flex gb:items-center gb:gap-2 gb:bg-bg gb:bd gb:rounded-sm gb:pl-1 gb:pr-0.5 gb:py-0.5 gb:max-w-[calc(100%-8px)]',undefined,
       h('span','ak-chip',{'data-tone':'warn'},'truncated'),h('span','gb:truncate gb:@max-narrow:hidden',undefined,`${num(n)} records drawn. One query stops at 1,000,000 records or 256 MiB.`),sm('Zoom in',zoomIn!));
-    this.body.append(this.note);
+    if(box){t.style.right=`calc(100% - ${box.left+box.width-4}px)`;t.style.maxWidth=box.width-8+'px';}
+    this.body.append(t);
   }
+  /** Removes the message and the truncation note of every column. */
+  clear():void{this.keys.forEach((_,i)=>this.setMessage(undefined,'',undefined,i));this.notes.forEach((_,i)=>this.setTruncated(undefined,undefined,i));}
   private setHidden(n:number,px:number=1):void{
     if(!n){this.pill?.remove();this.pill=undefined;return;}
     if(!this.pill)this.body.append(this.pill=h('span','gb:absolute gb:left-1 gb:bottom-1 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-muted gb:max-w-[calc(100%-8px)] gb:truncate',{'data-hidden':true}));
@@ -173,7 +179,7 @@ export class TrackView{
   }
   /** Puts the track in its error state: the row of UI spec section 4 in place of the data. `contig` is the contig in view, for the title of a contig error; `file` the file name, for the title of a format error. */
   setError(e:BrowserTrackError,contig:string,file:string):void{
-    this.clearError();this.err=e;this.setLoading(false);this.setMessage();this.setTruncated();this.setHidden(0);
+    this.clearError();this.err=e;this.setLoading(false);this.clear();this.setHidden(0);
     const nl=e.fix.indexOf('\n'),fix=nl<0?e.fix:e.fix.slice(0,nl),cmd=nl<0?'':e.fix.slice(nl+1),status=h('span','ak-sr',{role:'status'});
     const title=TITLE[e.code]+(e.code==='contig'?contig:e.code==='format'?file:'');
     const acts:HTMLElement[]=[];
@@ -203,10 +209,14 @@ export class TrackView{
     this.dispose();if(!this.err)return;this.err=this.errFor=undefined;this.alert?.remove();this.alert=undefined;this.canvas.hidden=false;this.el.style.setProperty('--h',this.height+'px');this.body.removeAttribute('data-auto');
     this.el.setAttribute('aria-label',`${this.name} track`);this.setSub();
   }
-  /** Draws `d` for the window `v`, or clears the canvas without data, and keeps the hits and the hidden row count of the drawing. */
-  draw(d:TrackData|undefined,v:ViewWindow,c:Colors):void{
-    const p=new CanvasPainter(prepareCanvas(this.canvas,v.width,this.height)),k=this.cells[0];k.last=d;
-    if(!d){k.hits=[];this.setHidden(k.hidden=0);bands(p,v,0,this.height,k.bands,c);return;}
-    const r=drawTrack(p,d,v,this.height,{...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range},c);k.hits=r.hits;this.setHidden(k.hidden=r.hidden,typeof this.options.readHeight==='number'?this.options.readHeight:1);
+  /** Draws the columns on the one canvas, each from its left edge `left` and inside the width of its window `v`: its data `d`, or its highlights alone without data. `o` adds draw options of the column. Each cell keeps the hits of its drawing, in column coordinates; the pill shows the largest hidden row count. */
+  draw(cs:{d?:TrackData;v:ViewWindow;left:number;o?:Partial<DrawOpts>}[],c:Colors):void{
+    const z=cs[cs.length-1],H=this.height,p=new CanvasPainter(prepareCanvas(this.canvas,z.left+z.v.width,H));let n=0;
+    cs.forEach((x,i)=>shift(p,x.left,0,()=>{
+      const k=this.cells[i],d=k.last=x.d;
+      if(!d){k.hits=[];k.hidden=0;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
+      const r=drawTrack(p,d,x.v,H,{...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,...x.o},c);k.hits=r.hits;n=Math.max(n,k.hidden=r.hidden);
+    }));
+    this.setHidden(n,typeof this.options.readHeight==='number'?this.options.readHeight:1);
   }
 }
