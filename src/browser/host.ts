@@ -25,7 +25,7 @@ import {fileOf,isGzi,leaf} from './config';
 import {NameIndex,type NameLine} from './names';
 import type {ResolvedTrack} from './types';
 import {READS_MAX,variantKey,readName,readKey,type FetchJob,type TrackInfo,type HostAssembly,type DetailItem,type IndexType,type NameSource} from './host-util';
-interface Ctx{signal:AbortSignal;budget:Budget;progress?:Progress;rows:Map<string,number>;ref:(contig:string,start:number,end:number)=>Promise<string|undefined>}
+interface Ctx{signal:AbortSignal;budget:Budget;progress?:Progress;rows?:Map<string,number>;ref:(contig:string,start:number,end:number)=>Promise<string|undefined>}
 type Detail=Record<string,unknown>;
 /** One open file. `get` loads a window, `none` is the same window without records, `one` finds an item again for the detail panel. */
 interface Rd{info:TrackInfo;get(j:FetchJob,c:Ctx):Promise<TrackData>;none(j:FetchJob,c:Ctx):TrackData;one(contig:string,i:DetailItem,c:Ctx):Promise<Detail|undefined>;seq?:(contig:string,start:number,end:number,o:QueryOptions)=>Promise<string>}
@@ -43,7 +43,7 @@ const wide=(i:DetailItem):[number,number]=>[i.start,Math.max(i.end,i.start+1)];
 function featureData(list:Feature[]|BedRecord[],j:FetchJob,c:Ctx):FeatureData{
   const f:(Feature|BedRecord)[]=list,mode=chooseMode(f.length,0,Infinity,j.options.mode??'expanded'),d=density(Int32Array.from(f,x=>x.start),Int32Array.from(f,x=>x.end),j.start,j.end,px(j));
   if(f.length>DENSITY_ABOVE)return {type:'feature',...span(j,c),mode,count:f.length,features:[],rows:new Int32Array(0),density:d};
-  return {type:'feature',...span(j,c),mode,count:f.length,features:list,rows:layoutFeatures(list,c.rows,mode==='collapsed'?'collapsed':'expanded'),density:d};
+  return {type:'feature',...span(j,c),mode,count:f.length,features:list,rows:layoutFeatures(list,c.rows!,mode==='collapsed'?'collapsed':'expanded'),density:d};
 }
 function variantData(r:VcfRecord[],j:FetchJob,c:Ctx):VariantData{
   const at=variantArrays(r);for(const x of r)x.samples='';
@@ -182,8 +182,8 @@ const meter=(f:OnProgress|undefined,off?:()=>boolean):Progress|undefined=>{
   return {plan:n=>{plan+=n;say();},got:n=>{got+=n;say();}};
 };
 interface Shared{p:Promise<Rd>;n:number}
-/** `contig` is the contig the row cache belongs to; `shown` is the contig of the last fetch whose result was delivered. */
-interface Slot{t:ResolvedTrack;key:string;sh:Shared;rows:Map<string,number>;contig?:string;shown?:string;bad?:unknown}
+/** `rows` holds one row cache per contig, for the 8 contigs fetched last; `shown` is the contig of the last fetch whose result was delivered. */
+interface Slot{t:ResolvedTrack;key:string;sh:Shared;rows:Map<string,Map<string,number>>;shown?:string;bad?:unknown}
 /**
  * The open files of one browser, on the worker or on the main thread. One page cache and one block cache serve every track.
  *
@@ -218,7 +218,7 @@ export class TrackHost{
     if(!s)throw new BrowserTrackError('format',`Track ${track} is not open.`,'Open the track before querying it.',track);
     if(s.bad)throw s.bad;
     if(signal.aborted)throw abortError();
-    const c:Ctx={signal,budget:this.quota(),progress,rows:s.rows,ref:(n,a,z)=>this.ref(n,a,z,signal)};
+    const c:Ctx={signal,budget:this.quota(),progress,ref:(n,a,z)=>this.ref(n,a,z,signal)};
     try{
       const r=await until(s.sh.p.then(rd=>f(rd,s,c)),signal);
       if(signal.aborted||this.tracks.get(track)!==s)throw abortError();
@@ -245,14 +245,15 @@ export class TrackHost{
       return n===undefined||!rd.seq?undefined:await rd.seq(n,start,end,{signal,budget:budget()});
     }catch(e){if(isAbort(e))throw e;return undefined;}
   }
-  /** The data of a window. A contig the file lacks gives the same result as a window without records. `progress` gets the file bytes read so far and the bytes the job plans to read, from the main query of the track's reader: `read` never falls and never passes `total`, and `total` is 0 while the plan is unknown. The plan is the span of the index chunks or data blocks, or the file size for a text file held whole in memory. */
+  /** The data of a window. A contig the file lacks gives the same result as a window without records. `progress` gets the file bytes read so far and the bytes the job plans to read, from the main query of the track's reader: `read` never falls and never passes `total`, and `total` is 0 while the plan is unknown. The plan is the span of the index chunks or data blocks, or the file size for a text file held whole in memory. An alignment job with `share` above 1 gets 1/`share` of the query budget; the bucket reads left of its window and the reference read keep their own. */
   fetch(job:FetchJob,signal:AbortSignal,progress?:OnProgress):Promise<TrackData>{
     const pr=meter(progress,()=>signal.aborted);
     const j:FetchJob={...job,start:Math.floor(job.start),end:Math.ceil(job.end),...(job.center!==undefined?{center:Math.floor(job.center)}:{})};
     return this.run(j.track,signal,async(rd,s,c)=>{
       // A job cancelled before its reader was ready leaves the row cache alone.
       if(c.signal.aborted)throw abortError();
-      if(s.contig!==j.contig||s.rows.size>100000){s.rows.clear();s.contig=j.contig;}
+      const m=s.rows,r=m.get(j.contig);m.delete(j.contig);m.set(j.contig,c.rows=r&&r.size<=100000?r:new Map());if(m.size>8)m.delete(m.keys().next().value!);
+      if(j.share!>1&&s.t.type==='alignment'){const b=c.budget;b.bytes=Math.floor(b.bytes/j.share!);b.records=Math.floor(b.records/j.share!);}
       try{return await rd.get(j,c);}catch(e){if(!coded(e,'contig'))throw e;return rd.none(j,c);}
     },s=>{s.shown=j.contig;},pr);
   }
