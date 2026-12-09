@@ -146,13 +146,12 @@ describe('frames: drawing',()=>{
   });
 });
 
+const lum=(hex:string)=>{const h=hex.length===4?'#'+[...hex.slice(1)].map(x=>x+x).join(''):hex,k=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return k[0]*.2126+k[1]*.7152+k[2]*.0722;};
+const ratio=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+const css=readFileSync('src/browser/style.css','utf8'),dark=css.indexOf('data-theme=dark'),auto=css.indexOf('data-theme=auto');
+const get=(name:string,from:number)=>new RegExp('--ak-'+name+':(#[0-9a-f]{3,6})').exec(css.slice(from))![1];
 describe('frames: tokens',()=>{
-  const lum=(hex:string)=>{const h=hex.length===4?'#'+[...hex.slice(1)].map(x=>x+x).join(''):hex,k=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return k[0]*.2126+k[1]*.7152+k[2]*.0722;};
-  const ratio=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
-  const css=readFileSync('src/browser/style.css','utf8');
   it('ink on --ak-codon-start and --ak-codon-stop is at least 4.5:1 in light and dark',()=>{
-    const get=(name:string,from:number)=>new RegExp('--ak-'+name+':(#[0-9a-f]{3,6})').exec(css.slice(from))![1];
-    const dark=css.indexOf('data-theme=dark'),auto=css.indexOf('data-theme=auto');
     for(const [from,ink] of [[0,'#243447'],[dark,'#e3ecf5'],[auto,'#e3ecf5']] as const)for(const t of ['codon-start','codon-stop'])expect(ratio(ink,get(t,from)),`${t} ${from}`).toBeGreaterThanOrEqual(4.5);
     expect(c.codon.start).toBe(/--ak-codon-start:(#[0-9a-f]+)/.exec(css)![1]);expect(c.codon.stop).toBe(/--ak-codon-stop:(#[0-9a-f]+)/.exec(css)![1]);
     expect(c.ink).toBe('#243447');
@@ -160,10 +159,7 @@ describe('frames: tokens',()=>{
 });
 
 describe('ideogram: tokens',()=>{
-  const lum=(hex:string)=>{const h=hex.length===4?'#'+[...hex.slice(1)].map(x=>x+x).join(''):hex,k=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return k[0]*.2126+k[1]*.7152+k[2]*.0722;};
-  const ratio=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
-  const css=readFileSync('src/browser/style.css','utf8'),dark=css.indexOf('data-theme=dark'),auto=css.indexOf('data-theme=auto'),T=['band','band-acen','band-var'];
-  const get=(name:string,from:number)=>new RegExp('--ak-'+name+':(#[0-9a-f]{3,6})').exec(css.slice(from))![1];
+  const T=['band','band-acen','band-var'];
   it('readColors falls back to the light values of the stylesheet',()=>{
     const e=document.createElement('div');document.body.append(e);const k=readColors(e);
     expect([k.band,k.bandAcen,k.bandVar]).toEqual(['#44566b','#b4566c','#8b97a6']);expect(T.map(t=>get(t,0))).toEqual(['#44566b','#b4566c','#8b97a6']);expect([c.band,c.bandAcen,c.bandVar]).toEqual(T.map(t=>get(t,0)));
