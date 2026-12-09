@@ -89,6 +89,8 @@ export const READ_H:readonly number[]=[10,4,1];
 export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']} as const satisfies Record<string,readonly string[]>;
 /** True for the `group` of an alignment track: a whole number of 1 or more. */
 export const okGroup=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>0;
+/** True for the `groupContig` of an alignment track: a contig name of 1 to 200 characters. */
+export const okContig=(x:unknown):x is string=>typeof x==='string'&&!!x&&x.length<=200;
 /** True for the `insertMin` or `insertMax` of an alignment track: a whole number of 0 or more. */
 export const okInsert=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>=0;
 /** True for the `colorTag` or `groupTag` of an alignment track: a letter and a letter or digit. */
@@ -126,6 +128,7 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
   if(Array.isArray(c.tracks))c.tracks.forEach((t,i)=>{
     if(typeof t!=='object'||t===null)return;const p=`tracks[${i}].`;fr(t.frames,p+'frames');
     if(t.group!==undefined&&!okGroup(t.group))no(p+'group',t.group,'a whole number of 1 or more',B+'group: 3001 }]');
+    if(t.groupContig!==undefined&&!okContig(t.groupContig))no(p+'groupContig',t.groupContig,'a contig name of 1 to 200 characters',B+"group: 3001, groupContig: 'chr17' }]");
     en(t.groupKind,p+'groupKind',ALLOWED.groupKind,"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',ALLOWED.colorBy,"colorBy: 'strand'");if(t.readHeight!==undefined&&t.readHeight!=='auto'&&!READ_H.includes(t.readHeight as number))no(p+'readHeight',t.readHeight,"'auto', 10, 4 or 1",B+"readHeight: 4 }]");en(t.junctions,p+'junctions',ALLOWED.junctions,"junctions: 'on'");en(t.groupBy,p+'groupBy',ALLOWED.groupBy,"groupBy: 'tag', groupTag: 'HP'");
     // A grouping takes the place of the one after it: tag grouping, then allele grouping, then Sort at center.
     const tg=t.groupBy==='tag',GT=" which takes the place of ";

@@ -5,7 +5,11 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
 import {LIGHT} from '../src/browser/colors';
 import {drawTrack,SvgPainter} from '../src/browser/painter';
-import {cleanState,readHash,stateText,writeHash} from '../src/browser/session';
+import {cleanState,readHash,stateText,STATE_KEYS,writeHash} from '../src/browser/session';
+import {Assembly} from '../src/browser/assembly';
+import {ALLOWED,checkConfig,HL_MAX,okColor,okFilter,okGroup,okInsert,okTag,READ_H} from '../src/browser/config';
+import {MAXTEXT,parseLocus} from '../src/browser/locus';
+import {HEIGHT_MAX,HEIGHT_MIN} from '../src/browser/track-view';
 import type {FeatureData} from '../src/browser/data/types';
 import type {Feature} from '../src/formats/gff';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
@@ -304,5 +308,87 @@ describe('dialogs',()=>{
   it('Export and Share open from the More menu under 560 px',async()=>{
     W=400;const {root,btn,$$}=await mk({tracks:[genes]});btn('More: export, share, highlights, theme, shortcuts').click();
     $$('[role=menuitem]').find(x=>x.textContent==='Export')!.click();expect(dialog(root,'Export figure')).not.toBeNull();expect(dialog(root,'Export figure').textContent).toContain('552 x');
+  });
+});
+
+/** `cleanState` as 0.7.0 ships it (`src/browser/session.ts` at the `v0.7.0` tag), pinned here so a 2b state is read the way an older build reads it. */
+function clean070(x:any):BrowserState|undefined{
+  const ENUM:Record<string,readonly string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],...ALLOWED},FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips','quality','pairs'],NUM=['min','max','minMapq','visibilityWindow'];
+  const obj=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
+  if(!obj(x)||x.v!==1||typeof x.locus!=='string'||x.locus.length>500||!Array.isArray(x.tracks)||x.tracks.length>1000)return undefined;
+  const tracks:BrowserState['tracks']=[];
+  for(const t of x.tracks){
+    if(!obj(t)||typeof t.id!=='string'||!t.id||t.id.length>200||typeof t.visible!=='boolean'||typeof t.height!=='number'||!Number.isFinite(t.height))return undefined;
+    const o:BrowserState['tracks'][number]={id:t.id,visible:t.visible,height:Math.max(HEIGHT_MIN,Math.min(HEIGHT_MAX,Math.round(t.height)))};
+    for(const k in ENUM)if(typeof t[k]==='string'&&ENUM[k].includes(t[k] as string))o[k]=t[k];
+    for(const k of BOOL)if(typeof t[k]==='boolean')o[k]=t[k];
+    for(const k of NUM)if(typeof t[k]==='number'&&Number.isFinite(t[k]))o[k]=t[k];
+    if(typeof t.readHeight==='number'&&READ_H.includes(t.readHeight))o.readHeight=t.readHeight;
+    if(typeof t.frames==='number'&&FRAMES.includes(t.frames))o.frames=t.frames;
+    for(const k of ['insertMin','insertMax'])if(okInsert(t[k]))o[k]=t[k];
+    if((o.insertMin as number)>(o.insertMax as number)){delete o.insertMin;delete o.insertMax;}
+    if(okGroup(t.group))o.group=t.group;else delete o.groupKind;
+    for(const k of ['colorTag','groupTag'])if(okTag(t[k]))o[k]=t[k];
+    if(okFilter(t.filterTag))o.filterTag=t.filterTag;
+    if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else delete o.groupTag;
+    if(okColor(t.color))o.color=t.color;
+    tracks.push(o);
+  }
+  const hl:NonNullable<BrowserState['highlights']>=[];
+  if(Array.isArray(x.highlights))for(const q of x.highlights){
+    if(hl.length>=HL_MAX)break;
+    if(obj(q)&&typeof q.locus==='string'&&q.locus&&q.locus.length<=500)hl.push({locus:q.locus,...(okColor(q.color)?{color:q.color}:{})});
+  }
+  return {v:1,locus:x.locus,tracks,...(Array.isArray(x.highlights)?{highlights:hl}:{})};
+}
+describe('2b state: locus cap and groupContig',()=>{
+  const tr=(o:object)=>({id:'a',visible:true,height:150,...o}),one=(o:object)=>cleanState({v:1,locus:'chr1:1-5',tracks:[tr(o)]})!.tracks[0];
+  it('cleanState accepts a locus of 2,400 characters and rejects 2,401',()=>{
+    expect(MAXTEXT).toBe(2400);
+    for(const n of [501,2400])expect(cleanState({v:1,locus:'a'.repeat(n),tracks:[]})).toEqual({v:1,locus:'a'.repeat(n),tracks:[]});
+    expect(cleanState({v:1,locus:'a'.repeat(2401),tracks:[]})).toBeUndefined();
+    // A highlight locus keeps its 500 cap.
+    expect(cleanState({v:1,locus:'chr1',tracks:[],highlights:[{locus:'a'.repeat(501)},{locus:'a'.repeat(500)}]})!.highlights).toEqual([{locus:'a'.repeat(500)}]);
+  });
+  it('groupContig stays as a string of 1 to 200 characters beside a kept group, and drops otherwise',()=>{
+    expect(STATE_KEYS).toContain('groupContig');
+    expect(one({group:5,groupContig:'chr2'})).toEqual(tr({group:5,groupContig:'chr2'}));
+    expect(one({group:5,groupKind:'ins',groupContig:'c'.repeat(200)})).toEqual(tr({group:5,groupKind:'ins',groupContig:'c'.repeat(200)}));
+    for(const g of ['','c'.repeat(201),5,null,['chr2'],{}])expect(one({group:5,groupContig:g})).toEqual(tr({group:5}));
+    // Without a kept group: no group, a group that is no position, and a tag grouping, which takes the place of group.
+    expect(one({groupContig:'chr2'})).toEqual(tr({}));expect(one({group:0,groupContig:'chr2'})).toEqual(tr({}));
+    expect(one({groupBy:'tag',groupTag:'HP',group:5,groupContig:'chr2'})).toEqual(tr({groupBy:'tag',groupTag:'HP'}));
+    const s:BrowserState={v:1,locus:'chr1:1-5 chr2:1-9',tracks:[tr({group:5,groupContig:'chr2'})]};expect(readHash(writeHash(s,''))).toEqual(s);expect(JSON.parse(stateText(s))).toEqual(s);
+  });
+  it('every 0.7.0 state deep-equals its cleanState output, with no new key',async()=>{
+    const {b}=await mk({tracks:[genes,{...bam,group:120,groupKind:'del',colorBy:'pairs',insertMin:100,insertMax:900,readHeight:4,pairs:true,softClips:true,minMapq:20,filterTag:'HP:1,2'},{...bam,id:'t',groupBy:'tag',groupTag:'HP',colorBy:'tag',colorTag:'RG',junctions:'on'},{...bw,summary:'max',style:'line',min:0,max:9,color:'#c33'},vcf],locus:'chr1:101-600',highlights:['chr1:100-200',{locus:'chr1:300-400',color:'#c33'}]}),s=b.getState();
+    const {highlights:_h,...bare}=s,states=[s,bare,{v:1,locus:'a'.repeat(500),tracks:[]},{v:1,locus:'chr1',tracks:[tr({mode:'collapsed',frames:3,sortBy:'base',visibilityWindow:5000,hideSecondary:true,hideSupplementary:false,quality:true})],highlights:[]}];
+    for(const x of states){
+      const c=cleanState(JSON.parse(JSON.stringify(x)));expect(c).toEqual(x);expect(c).toEqual(clean070(JSON.parse(JSON.stringify(x))));
+      expect(JSON.stringify(c)).not.toContain('groupContig');
+    }
+    expect(s.tracks[2]).toMatchObject({group:120,groupKind:'del'});
+  });
+  it('a 0.7.0 build reads a 2b link: it keeps the tracks and highlights, and start-up falls to config.locus',async()=>{
+    const a=await Assembly.load(undefined,[{contigs:async()=>[{name:'chr1',length:10000},{name:'chr2',length:5000}]}]);
+    const tracks=[tr({group:5,groupKind:'ins',groupContig:'chr2',minMapq:20}),{id:'b',visible:false,height:40}],highlights=[{locus:'chr1:100-200'},{locus:'chr2:1-50',color:'#c33'}];
+    const link={v:1,locus:'chr1:1-1,000 chr2:1-500 chr1:5,001-6,000',tracks,highlights},boot=clean070(JSON.parse(JSON.stringify(link)))!;
+    // 0.7.0 drops `groupContig` as an unknown key and keeps the rest.
+    expect(boot).toEqual({v:1,locus:link.locus,tracks:[tr({group:5,groupKind:'ins',minMapq:20}),tracks[1]],highlights});
+    // The start-up locus path of 0.7.0 (`browser.ts`): the link, then `config.state`, then `config.locus`.
+    const config:BrowserConfig={locus:'chr2:101-200'},at=(t?:string)=>t?parseLocus(t,a):undefined,placed=at(boot.locus)??at(config.state?.locus)??at(config.locus);
+    expect(at(boot.locus)).toBeUndefined();expect(placed).toEqual({contig:'chr2',start:101,end:200});
+    // The 2b build keeps the key of the same link.
+    expect(cleanState(link)!.tracks[0]).toEqual(tracks[0]);
+    // A link of 8 regions is past the 500 characters 0.7.0 reads, so that build opens with its own config.
+    const long={...link,locus:Array.from({length:8},(_,i)=>`chr1:${i+1},000,001-${i+1},100,000`.padEnd(70,' ')).join(' ').trim()};
+    expect(long.locus.length).toBeGreaterThan(500);expect(clean070(long)).toBeUndefined();expect(cleanState(long)!.tracks).toHaveLength(2);
+  });
+  it('checkConfig reports a groupContig that is no contig name, with an example',()=>{
+    const [e,...rest]=checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:5 as never}]});
+    expect(rest).toEqual([]);expect(e).toMatchObject({code:'format',trackId:'config'});expect(e.message).toBe('tracks[0].groupContig: 5 is not a contig name of 1 to 200 characters');
+    expect(e.fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', group: 3001, groupContig: 'chr17' }]");
+    for(const g of ['','c'.repeat(201)])expect(checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:g}]})).toHaveLength(1);
+    expect(checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:'chr17'},{url:H+'reads.bam',group:5}]})).toEqual([]);
   });
 });
