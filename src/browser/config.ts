@@ -109,7 +109,7 @@ const EXH="highlights: ['chr1:1,000-2,000']",EXC="highlights: [{ locus: 'chr1:1,
 export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
   const out:BrowserTrackError[]=[],b=c.names===undefined?undefined:namesOf(c.names).bad,hl:unknown=c.highlights,no=(...k:Bad)=>out.push(err('format',badKey(...k),'config'));
   if(b)no(...b);
-  const cy:unknown=c.assembly?.cytobands;if(cy!==undefined&&typeof cy!=='string'&&!(cy instanceof Blob))no('assembly.cytobands',cy,'a URL or a File',CYTO);
+  const cy:unknown=c.assembly?.cytobands;if(cy!==undefined&&typeof cy!=='string'&&!(cy instanceof File))no('assembly.cytobands',cy,'a URL or a File',CYTO);
   if(hl!==undefined&&!Array.isArray(hl))no('highlights',hl,'a list of loci',EXH);
   else if(hl){
     if(hl.length>HL_MAX)out.push(err('format',manyHighlights(hl.length),'config'));

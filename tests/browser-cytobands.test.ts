@@ -136,6 +136,14 @@ describe('assembly.cytobands',()=>{
     expect(checkConfig({assembly:{cytobands:H+'cytoBand.txt'}})).toEqual([]);expect(checkConfig({assembly:{cytobands:new File(['x'],'cytoBand.txt')}})).toEqual([]);expect(checkConfig({assembly:{}})).toEqual([]);
     const {errors,cyto}=await mk(5);expect(errors.map(x=>x.trackId)).toEqual(['config']);expect(cyto.size).toBe(0);
   });
+  it('refuses a Blob with no name through checkConfig, starts no read and takes no ID',async()=>{
+    files['genes.gff3.gz']=raw('genes.gff3.gz');files['genes.gff3.gz.tbi']=raw('genes.gff3.gz.tbi');
+    const bl=new Blob(['chr1\t0\t100\ta\tgneg\n']),[e]=checkConfig({assembly:{cytobands:bl as never}});
+    expect(e).toMatchObject({code:'format',trackId:'config',message:'assembly.cytobands: a Blob is not a URL or a File'});
+    const {b,errors,cyto}=await mk(bl,{tracks:[{url:H+'genes.gff3.gz',id:'cytobands'}]});
+    expect(errors).toHaveLength(1);expect(errors[0]).toMatchObject({code:'format',trackId:'config',message:'assembly.cytobands: a Blob is not a URL or a File'});
+    expect(cyto.size).toBe(0);expect(b.getState().tracks.map(t=>t.id)).toEqual(['cytobands']);expect('cytobands' in b.exportSession().assembly!).toBe(false);
+  });
   it('sends fetchInit with the cytoband URL only to the page origin and allowOrigins, and fetches only URLs of the config',async()=>{
     const policy={fetchInit:{headers:{Authorization:'Bearer x'}},allowOrigins:['https://ok.test']},seen:Record<string,(string|null)[]>={};
     for(const u of [location.origin+'/cytoBand.txt','https://ok.test/cytoBand.txt','https://other.test/cytoBand.txt']){

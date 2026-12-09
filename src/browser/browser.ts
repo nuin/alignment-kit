@@ -719,7 +719,7 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     if(nm.names||nm.local!==undefined)taken.add('names');if(nm.local!==undefined)locals.push(localNames(nm.local));
     if(nm.names)worker.nameIndex({data:nm.names.data,index:nm.names.index});
     // `cytobands` is the ID of the cytoband file in errors, so no track takes it. The read starts here and never rejects.
-    const cb=config.assembly?.cytobands,cn=typeof cb==='string'?leaf(cb):cb instanceof Blob?cb.name:undefined;
+    const cb=config.assembly?.cytobands,cn=typeof cb==='string'?leaf(cb):cb instanceof File?cb.name:undefined;
     const cy=cn===undefined?undefined:loadCytobands(cb!,{policy}).catch((e:unknown)=>e instanceof BrowserTrackError?e:err('format',cytobandRead(cn,(e as Error)?.message||String(e))));
     if(cy)taken.add('cytobands');
     let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
