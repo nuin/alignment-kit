@@ -114,6 +114,9 @@ describe('fetches per column',()=>{
     b.setLoci(['chr1:1-40,000','chr1:20,001-20,800']);await frame();
     expect(cancel.mock.calls).toEqual([[t.id,x.panes[0]]]);expect(t.cells.map(c=>c.loading)).toEqual([false,true]);expect(t.el.querySelector('.ak-msg')!.textContent).toContain('Zoom in to see reads');
     held[1].go();await until(()=>t.cells[1].data&&!t.loading);expect(t.cells[1].held).toMatchObject({contig:'chr1'});expect(t.cells[1].last).toBe(t.cells[1].data);
+    // The message clips at its column and its title ends in an ellipsis; with 1 region it is the node of 0.7.0.
+    const m=()=>t.el.querySelector<HTMLElement>('.ak-msg')!;expect(m().style.overflow).toBe('hidden');expect(m().firstElementChild!.className).toBe('gb:text-ink gb:truncate');
+    b.setLoci(['chr1:1-40,000']);await frame();expect(m().getAttribute('style')).toBeNull();expect(m().firstElementChild!.className).toBe('gb:text-ink gb:whitespace-nowrap');
   });
   it('a track hidden during 2 fetches and shown again fetches both columns',async()=>{
     const held=holdFetch(),{b,x,tv}=await mk({tracks:[genes],locus:A}),t=tv('Genes');
@@ -143,7 +146,7 @@ describe('drawing per column',()=>{
   it('shows a message in the column it is for',async()=>{
     const {b,tv,landed}=await mk({tracks:[genes]}),t=tv('Genes'),msgs=()=>[...t.el.querySelectorAll<HTMLElement>('.ak-msg')].sort((a,b)=>parseFloat(a.style.left)-parseFloat(b.style.left));
     b.setLoci(['chr1:1-4,000','chr2:210-480']);await landed('Genes');await frame();
-    expect(msgs()).toHaveLength(1);expect(msgs()[0].textContent).toBe('No features in chr2:210-480');expect(msgs()[0].style.left).toBe('439px');expect(msgs()[0].style.width).toBe('431px');
+    expect(msgs()).toHaveLength(1);expect(msgs()[0].textContent).toBe('No features in chr2:210-480');expect(msgs()[0].style.left).toBe('439px');expect(msgs()[0].style.width).toBe('431px');expect(msgs()[0].style.overflow).toBe('hidden');
     b.setLoci(['chr1:38,001-39,000','chr2:210-480']);await landed('Genes');await until(()=>msgs().length===2);
     // The first column's node is the node of 0.7.0, in its column.
     expect(msgs()[0].className).toBe('ak-msg gb:text-muted');expect(msgs()[0].innerHTML).toBe('<span class="gb:bg-bg">No features in chr1:38,001-39,000</span>');expect(msgs()[0].style.left).toBe('0px');expect(msgs()[0].style.width).toBe('431px');

@@ -615,3 +615,29 @@ test.describe('content security policy',()=>{
     expect(msgs).toEqual([]);
   });
 });
+
+test.describe('regions in columns',()=>{
+  // Every region spans chr1, wider than the 30 kb reads window, so Sample A shows `Zoom in to see reads` with its button in each column.
+  for(const [n,w] of [[4,870],[8,1180]])test(`at ${n} regions each message of Sample A stays inside its column`,async({page})=>{
+    await open(page,{w});
+    await page.evaluate(k=>window.browserDemo.browser!.setLoci(Array.from({length:k},()=>'chr1:1-40,000')),n);
+    const msgs=track(page,'Sample A').locator('.ak-msg');await expect(msgs).toHaveCount(n);await frames(page);
+    const got=await track(page,'Sample A').evaluate(t=>{
+      const body=t.querySelector('.ak-body')!.getBoundingClientRect();
+      const ms=[...t.querySelectorAll<HTMLElement>('.ak-msg')].sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
+      return {body:body.width,cols:ms.map((m,i)=>{
+        const r=m.getBoundingClientRect(),title=m.firstElementChild!.getBoundingClientRect(),next=ms[i+1]?.getBoundingClientRect(),y=r.top+r.height/2;
+        // The 8 px gap right of the column, and the first 4 px of the next column: a hit there must not belong to this message.
+        const over=next?[r.right+4,next.left+4].some(x=>m.contains(document.elementFromPoint(x,y))):false;
+        return {text:m.firstElementChild!.textContent,left:r.left-body.left,width:r.width,clip:getComputedStyle(m).overflow,title:title.right<=r.right+.5,over};
+      })};
+    });
+    const cw=(got.body-8*(n-1))/n;
+    expect(got.cols).toHaveLength(n);
+    got.cols.forEach((c,i)=>{
+      expect(c.text).toBe('Zoom in to see reads');
+      expect(c.left).toBeCloseTo(i*(cw+8),0);expect(c.width).toBeCloseTo(cw,0);
+      expect({title:c.title,over:c.over,clip:c.clip}).toEqual({title:true,over:false,clip:'hidden'});
+    });
+  });
+});

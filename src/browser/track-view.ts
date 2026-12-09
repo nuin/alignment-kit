@@ -154,11 +154,11 @@ export class TrackView{
     if(!bare&&this.skel){this.skel.forEach(x=>x.remove());this.skel=undefined;}
     this.setSub();
   }
-  /** A message over the data area of column `i`: muted text alone, or a line in ink with a line of detail and a button. Muted text sits on a `bg` chip, so it reads over a highlight. Nothing removes it. `box` is the column, which the message of one of several takes; without it the message spans the data area. */
+  /** A message over the data area of column `i`: muted text alone, or a line in ink with a line of detail and a button. Muted text sits on a `bg` chip, so it reads over a highlight. Nothing removes it. `box` is the column, which the message of one of several takes: the node clips at the column's width and the line in ink ends in an ellipsis. Without it the message spans the data area. */
   setMessage(text?:string,detail='',button?:[string,()=>void],i=0,box?:{left:number;width:number}):void{
     const k=text===undefined?'':[text,detail,button?.[0],box?.left,box?.width].join('\0');if(k===(this.keys[i]??''))return;this.keys[i]=k;this.msgs[i]?.remove();this.msgs[i]=undefined;if(text===undefined)return;
-    const m=this.msgs[i]=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,h('span','gb:bg-bg',undefined,detail)),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,h('span','gb:bg-bg',undefined,text));
-    if(box){m.style.left=box.left+'px';m.style.width=box.width+'px';}
+    const m=this.msgs[i]=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span',box?'gb:text-ink gb:truncate':'gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,h('span','gb:bg-bg',undefined,detail)),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,h('span','gb:bg-bg',undefined,text));
+    if(box){m.style.left=box.left+'px';m.style.width=box.width+'px';m.style.overflow='hidden';}
     this.body.append(m);
   }
   /** The truncation note of column `i` for `n` records drawn; `zoomIn` runs from its button. With `box` it sits in that column. */
