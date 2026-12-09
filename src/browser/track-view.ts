@@ -9,7 +9,7 @@ import {bands} from './draw/util';
 import {cell,type Cell} from './pane';
 import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
 import {bandOn,JKEYS} from './draw/alignment';
-import {ALLOWED,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
+import {ALLOWED,okContig,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
@@ -92,6 +92,7 @@ export class TrackView{
     if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
     if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
     if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
+    if(o.group===undefined||!okContig(o.groupContig))delete o.groupContig;
     this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));

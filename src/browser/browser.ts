@@ -261,7 +261,7 @@ export class GenomeBrowser{
     if(this.dead)return;const o=p.view,n=clampView(v,v.contig===o.contig?this.length(p):this.asm.contigs.find(c=>c.name===v.contig)?.length??0,this.width(p));
     if(n.contig===o.contig&&n.start===o.start&&n.end===o.end)return;
     // An allele grouping is a position on one contig: a move to another ends it, and the `state` event of the move tells. A state being applied carries its own.
-    if(n.contig!==o.contig&&!this.hold)for(const t of this.tracks){delete t.options.group;delete t.options.groupKind;}
+    if(n.contig!==o.contig&&!this.hold)for(const t of this.tracks){delete t.options.group;delete t.options.groupKind;delete t.options.groupContig;}
     p.view=n;this.chrome();this.emit('locus',toLocus(this.view));this.refresh();this.link();
     // `state` follows a moved view a moment after the last move, so a pan is one event.
     clearTimeout(this.moved);this.moved=setTimeout(()=>{this.moved=undefined;this.emit('state',this.getState());},150);
@@ -349,7 +349,7 @@ export class GenomeBrowser{
     // A result is dropped once a newer fetch of the cell started or its pane closed.
     const gone=()=>this.dead||c.job!==n||!this.panes.includes(p);
     // The job carries the allele grouping only while its position is in view: out of view the rows lay out ungrouped.
-    const grouped=this.grouped(tv,p),options={...tv.options};if(!grouped){delete options.group;delete options.groupKind;}
+    const grouped=this.grouped(tv,p),options={...tv.options};delete options.groupContig;if(!grouped){delete options.group;delete options.groupKind;}
     c.loading=true;tv.progress=c.progress=[0,0];c.pending={contig:v.contig,start,end,bpPerPx,grouped};tv.setLoading(true);
     this.worker.fetch({track:tv.id,contig,start,end,bpPerPx,options,center:(v.start+v.end)/2},(r,t)=>{if(!gone()){tv.progress=c.progress=[r,t];tv.setLoading(true);}}).then(d=>{
       if(gone())return;c.loading=false;c.pending=undefined;
@@ -439,7 +439,7 @@ export class GenomeBrowser{
     for(const [k,v] of Object.entries(p)){if(v===undefined)delete o[k];else o[k]=v;if(!DRAWN.has(k)&&!(k==='mode'&&tv.type==='alignment'))load=true;}
     // An allele grouping, a tag grouping and Sort at center are one at a time: the one that was set stays.
     if(p.groupBy!==undefined){delete o.group;delete o.sortBy;}else if(p.group!==undefined||p.sortBy!==undefined){delete o.groupBy;delete o.groupTag;if(p.group!==undefined)delete o.sortBy;else delete o.group;}
-    if(o.group===undefined)delete o.groupKind;
+    if(o.group===undefined){delete o.groupKind;delete o.groupContig;}
     // The data in hand stays on screen until the new window arrives.
     if(load)tv.resetCells(c=>{if(c.held){c.held={...c.held,start:Infinity,end:-Infinity};c.pending=undefined;}});
     this.chrome();this.refresh();this.state();
@@ -650,10 +650,10 @@ export class GenomeBrowser{
   setHighlights(list:(string|Highlight)[]):void{if(this.dead)return;this.hls=this.marksOf(list);this.marked();}
   /** The view as a 1-based inclusive locus in whole bases. */
   getLocus():Locus{return toLocus(this.view);}
-  /** The locus, every track in order with its ID, visibility, height and display options and the highlights, an empty list included. Hidden tracks are in; no URL or file name is. */
+  /** The locus, every track in order with its ID, visibility, height and display options and the highlights, an empty list included. Hidden tracks are in; no URL or file name is. `groupContig` is in only with 2 or more regions. */
   getState():BrowserState{
     return {v:1,locus:formatLocus(toLocus(this.view)),tracks:this.tracks.map(tv=>{
-      const o:Record<string,unknown>={};for(const k of STATE_KEYS)if(tv.options[k]!==undefined)o[k]=tv.options[k];
+      const o:Record<string,unknown>={};for(const k of STATE_KEYS)if(tv.options[k]!==undefined&&(k!=='groupContig'||this.panes.length>1))o[k]=tv.options[k];
       return {id:tv.id,visible:tv.shown,height:tv.height,...o} as TrackState;
     }),highlights:this.getHighlights()};
   }

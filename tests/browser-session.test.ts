@@ -384,6 +384,23 @@ describe('2b state: locus cap and groupContig',()=>{
     const long={...link,locus:Array.from({length:8},(_,i)=>`chr1:${i+1},000,001-${i+1},100,000`.padEnd(70,' ')).join(' ').trim()};
     expect(long.locus.length).toBeGreaterThan(500);expect(clean070(long)).toBeUndefined();expect(cleanState(long)!.tracks).toHaveLength(2);
   });
+  it('a track drops a groupContig that is no contig name, and one beside no group',async()=>{
+    const {b}=await mk({tracks:[{...bam,group:120,groupContig:5 as never},{...bam,id:'t',groupContig:'chr1'},{...bam,id:'u',group:0,groupContig:'chr1'},{...bam,id:'w',groupBy:'tag',groupTag:'HP',group:120,groupContig:'chr1'},{...bam,id:'x',group:120,groupKind:'del',groupContig:'chr1'}],locus:'chr1:101-600'});
+    const o=(b as unknown as {tracks:{type:string;options:Record<string,unknown>}[]}).tracks.filter(t=>t.type==='alignment').map(t=>t.options);
+    expect(o[0].group).toBe(120);for(const i of [0,1,2,3])expect('groupContig' in o[i],String(i)).toBe(false);
+    expect(o[4]).toMatchObject({group:120,groupKind:'del',groupContig:'chr1'});
+  });
+  it('with 1 region getState leaves groupContig out, and the end of the grouping clears it',async()=>{
+    const {b}=await mk({tracks:[{...bam,group:120,groupKind:'del',groupContig:'chr1'},{...bam,id:'t',group:130,groupContig:'chr1'},{...bam,id:'u',group:140,groupContig:'chr1'},{...bam,id:'w',group:150,groupContig:'chr1'}],locus:'chr1:101-600'});
+    const I=b as unknown as {tracks:{type:string;options:Record<string,unknown>}[];ungroup(t:unknown):void;setOptions(t:unknown,p:object):void},T=I.tracks.filter(t=>t.type==='alignment'),o=T.map(t=>t.options);
+    expect(o[0].groupContig).toBe('chr1');
+    const s=b.getState();expect(s.tracks.find(t=>t.group===120)).toMatchObject({group:120,groupKind:'del'});expect(JSON.stringify(s)).not.toContain('groupContig');expect(JSON.stringify(b.exportSession().state)).not.toContain('groupContig');
+    // Each way a grouping ends: cleared, replaced by a tag grouping or by a sort, and a move to another contig.
+    I.ungroup(T[0]);expect('group' in o[0]||'groupKind' in o[0]||'groupContig' in o[0]).toBe(false);
+    I.setOptions(T[1],{groupBy:'tag',groupTag:'HP'});expect('group' in o[1]||'groupContig' in o[1]).toBe(false);
+    I.setOptions(T[2],{sortBy:'base'});expect('group' in o[2]||'groupContig' in o[2]).toBe(false);
+    expect(o[3].groupContig).toBe('chr1');b.setLocus('chr2:1-500');expect('group' in o[3]||'groupContig' in o[3]).toBe(false);
+  });
   it('checkConfig reports a groupContig that is no contig name, with an example',()=>{
     const [e,...rest]=checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:5 as never}]});
     expect(rest).toEqual([]);expect(e).toMatchObject({code:'format',trackId:'config'});expect(e.message).toBe('tracks[0].groupContig: 5 is not a contig name of 1 to 200 characters');
