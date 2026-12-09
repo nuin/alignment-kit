@@ -35,3 +35,22 @@ export function isLocus(text:string,a?:Assembly):boolean{
   return i>0&&(m===undefined?num(r)!==undefined:m!==null);
 }
 export const formatLocus=(l:Locus):string=>{const f=(n:number)=>String(n).replace(/\B(?=(\d{3})+$)/g,',');return `${l.contig}:${f(l.start)}-${f(l.end)}`;};
+export const MAXTEXT=2400;
+/** `[start, end)` of each token of `t`, in one pass: a run without whitespace, or a double-quoted run with its quotes; an unclosed quote runs to the end. */
+const spans=(t:string):[number,number][]=>{
+  const o:[number,number][]=[],n=t.length,ws=(k:number)=>{const c=t.charCodeAt(k);return c<=32||c===160;};
+  for(let i=0;i<n;){
+    if(ws(i)){i++;continue;}
+    const s=i;
+    if(t[i]==='"'){const e=t.indexOf('"',i+1);i=e<0?n:e+1;}else while(i<n&&!ws(i)&&t[i]!=='"')i++;
+    o.push([s,i]);
+  }
+  return o;
+};
+/** The tokens of a locus text: split on whitespace, a double-quoted run kept whole without its quotes. `undefined` above `MAXTEXT` characters. The caller counts the tokens before any lookup. */
+export function tokens(text:string):string[]|undefined{
+  if(text.length>MAXTEXT)return undefined;
+  return spans(text).map(([s,e])=>text[s]==='"'?text.slice(s+1,e-s>1&&text[e-1]==='"'?e-1:e):text.slice(s,e)).filter(Boolean);
+}
+/** Start and exclusive end of the token that holds or touches `caret`, quotes included; `[caret, caret]` in whitespace. */
+export const tokenAt=(text:string,caret:number):[number,number]=>spans(text).find(([s,e])=>s<=caret&&caret<=e)||[caret,caret];

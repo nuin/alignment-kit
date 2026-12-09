@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {fnv8,formatOf,indexCandidates,leaf,pairFiles,resolveTrack,resolveTracks as all} from '../src/browser/config';
 import type {TrackInput} from '../src/browser/types';
 import {Assembly} from '../src/browser/assembly';
-import {formatLocus,isLocus,parseLocus} from '../src/browser/locus';
+import {MAXTEXT,formatLocus,isLocus,parseLocus,tokenAt,tokens} from '../src/browser/locus';
 import {BrowserTrackError} from '../src/formats/errors';
 const bp=Blob.prototype as {arrayBuffer?:()=>Promise<ArrayBuffer>};
 bp.arrayBuffer??=function(this:Blob){return new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result as ArrayBuffer);f.readAsArrayBuffer(this);});};
@@ -146,5 +146,42 @@ describe('long input',()=>{
   it('leaf drops trailing slashes in linear time',()=>{
     expect(leaf('https://h.org/a/b///')).toBe('b');expect(leaf('https://h.org/a/b')).toBe('b');expect(leaf('///')).toBe('');
     const t=Date.now();expect(leaf('https://h.org/'+'/'.repeat(200_000)+'a')).toBe('a');expect(leaf('/'.repeat(200_000)+'?x')).toBe('');expect(Date.now()-t).toBeLessThan(500);
+  });
+});
+describe('locus tokens',()=>{
+  it('splits on runs of whitespace',()=>{
+    expect(tokens('BRCA1 BRCA2  chr13:32,315,508-32,400,268')).toEqual(['BRCA1','BRCA2','chr13:32,315,508-32,400,268']);
+    expect(tokens('a\tb\nc\r\n d')).toEqual(['a','b','c','d']);
+    expect(tokens('  a  ')).toEqual(['a']);expect(tokens('')).toEqual([]);expect(tokens(' \t\n')).toEqual([]);
+  });
+  it('keeps a double-quoted run as one token without its quotes',()=>{
+    expect(tokens('"heat shock protein" BRCA2')).toEqual(['heat shock protein','BRCA2']);
+    expect(tokens('BRCA2 "heat shock protein"')).toEqual(['BRCA2','heat shock protein']);
+    expect(tokens('a "b c')).toEqual(['a','b c']);expect(tokens('"b\tc" d')).toEqual(['b\tc','d']);
+    expect(tokens('a"b c"d')).toEqual(['a','b c','d']);
+    expect(tokens('"" a "')).toEqual(['a']);
+  });
+  it('takes at most 2,400 characters',()=>{
+    expect(MAXTEXT).toBe(2400);
+    expect(tokens('a'.repeat(2401))).toBeUndefined();expect(tokens('a'.repeat(2400))).toEqual(['a'.repeat(2400)]);
+    const nine=Array.from({length:9},(_,i)=>String(i).repeat(200)),text=nine.join(' ');
+    expect(text.length).toBe(1808);expect(tokens(text)).toEqual(nine);
+  });
+  it('scans 1,200 names and refuses 10,000 in under 50 ms each',()=>{
+    const one=Array.from({length:1200},()=>'a').join(' ');expect(one.length).toBe(2399);
+    let t=performance.now();const r=tokens(one);expect(performance.now()-t).toBeLessThan(50);
+    expect(r).toHaveLength(1200);expect(r![1199]).toBe('a');
+    const many=Array.from({length:10_000},(_,i)=>'G'+i).join(' ');
+    t=performance.now();expect(tokens(many)).toBeUndefined();expect(performance.now()-t).toBeLessThan(50);
+  });
+  it('tokenAt gives the span of the token under the caret',()=>{
+    const t='BRCA1  "heat shock" chr1:5';
+    expect(tokenAt(t,0)).toEqual([0,5]);expect(tokenAt(t,3)).toEqual([0,5]);expect(tokenAt(t,5)).toEqual([0,5]);
+    expect(tokenAt(t,6)).toEqual([6,6]);
+    expect(tokenAt(t,7)).toEqual([7,19]);expect(tokenAt(t,12)).toEqual([7,19]);expect(tokenAt(t,19)).toEqual([7,19]);
+    expect(tokenAt(t,20)).toEqual([20,26]);expect(tokenAt(t,26)).toEqual([20,26]);
+    expect(t.slice(...tokenAt(t,12))).toBe('"heat shock"');
+    expect(tokenAt('a "b c',4)).toEqual([2,6]);expect(tokenAt('a "b c',6)).toEqual([2,6]);
+    expect(tokenAt('',0)).toEqual([0,0]);expect(tokenAt('a  ',3)).toEqual([3,3]);expect(tokenAt('BRCA',2)).toEqual([0,4]);
   });
 });
