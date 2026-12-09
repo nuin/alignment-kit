@@ -14,6 +14,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 - Stage 2 is split: 2a was `prep`, `check`, name search, JBrowse 2 import, highlights and translation; 2b is the ideogram and the multi-region view (2a design, "Decisions (user)").
 - For 2b the user handed the design choices over ("do whatever is best to the user", 2026-12-08). Every decision below is therefore marked "(my call)" and is open to correction at review.
 - The user approved this spec and the 2b size caps on 2026-12-08: `index.js` and the 4 wrappers at most 94,208 bytes gzip, `browser-worker.js` at most 41,984.
+- Amended during planning on 2026-12-08 (my calls, after the plan's code review): band tokens in `src/browser/style.css`, the per-contig row cache in the worker, the column as a fetch cancel key, one shared head canvas, and plain-text refusals. Each amended line says "amended in planning".
 - Release 1 and 2a decisions stand: zero runtime dependencies, clean-room code, nothing leaves the browser except fetches of caller URLs, one unified design across the four packages with each installable alone, and the 2a usability rules (3-part messages, clear configs, a detailed guide with no filler).
 
 ## Goals
@@ -45,11 +46,11 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 ## Constraints
 
 - Size. `check:size` today: `index.js` 79.5 KiB gzip against an 80 KiB row, the 4 wrappers 80.4 to 81.0 KiB against 81 to 82 KiB rows, `browser-worker.js` 38.0 KiB against 39 KiB, `jbrowse.js` 5.4 against 6.0, `style.css` 5.8 against 14.0. Release 2a's caps were 92 KiB (94,208 bytes) for `index.js` and the 4 wrappers and 41 KiB (41,984 bytes) for the worker. Release 2b needs about 6 to 9 KiB more in `index.js` (estimate). 2b caps (user, 2026-12-08): the same 94,208 and 41,984 bytes. Rows are raised to the next KiB above the Node 22 size (ruling R23), and the PR names each raised row.
-- The worker grows by one fetch field at most. Cytoband files are read on the main thread with the chromSizes reader (`src/browser/assembly.ts:16-21`), and each region's fetch is the fetch a single window makes today, plus a `share` field (the column count) that divides the alignment query budget, since `budget()` runs in the worker.
+- The worker grows by 2 changes at most. Cytoband files are read on the main thread with the chromSizes reader (`src/browser/assembly.ts:16-21`), and each region's fetch is the fetch a single window makes today, plus a `share` field (the column count) that divides the alignment query budget, since `budget()` runs in the worker. The host's read row cache keys by contig, at most 8 contigs, because `host.ts:255` clears it on every contig change and 2 columns on different contigs would repack rows on every fetch (amended in planning).
 - No edits to `src/genome/bgzf.ts`, `tabix.ts`, `contigs.ts` or `source.ts` (ruling R15). They are bundled into the msa-canvas `genome-worker.js`, which sits at its 12,288-byte budget.
 - `BrowserState` stays `v: 1` (see State below). `cleanState` must accept every 0.7.0 state unchanged.
 - Contig names hold no whitespace. chromSizes rows split on whitespace (`assembly.ts:24`), FASTA names end at the first whitespace, and SAM `@SQ SN` allows none. A space therefore separates loci without ambiguity, as it does in igv.js and JBrowse 2 locus boxes.
-- Source style, DOM class literals, `gb:` Tailwind prefix and the `.ak-browser` scope as in 2a. New tokens go in `src/tokens.json` and through `npm run sync:tokens`.
+- Source style, DOM class literals, `gb:` Tailwind prefix and the `.ak-browser` scope as in 2a. The 3 band tokens go in the data-token groups of `src/browser/style.css`, beside the 2a codon tokens. `src/tokens.json` holds the family tokens every package shares and feeds the msa-canvas, genome-canvas and synteny-canvas stylesheets, which do not need these 3 (amended in planning).
 - Spec sources for the clean room: the UCSC table schema pages for `cytoBand` and `cytoBandIdeo`; the JBrowse 2 documentation for the assembly `cytobands` config.
 
 ## Approaches
@@ -90,7 +91,7 @@ Drawing (`drawRuler`, overview row, `y` 0 to 20):
 - `gneg` fills with `--ak-bg` inside a 1 px `--ak-line-strong` outline. `gposN` fills with `--ak-band` at alpha N/100. `gvar` fills with `--ak-band-var`. `stalk` draws as a bar 3 px tall at the body's middle, in `--ak-band-var`. `acen` draws as 2 triangles in `--ak-band-acen` that meet at the centromere point, the boundary between the `p` and `q` rows (the 2 `acen` rows meet there).
 - A band narrower than 1 px merges into its neighbor by the darker stain, so a 20,000-band file draws at most W rectangles.
 - The lens, its 2 lines to the ruler ends, the highlight marks and the selected extent draw over the bands. Today the lens box fills with opaque `--ak-bg` and an inner `--ak-selection` bar at alpha 0.35 (`ruler.ts:15`), which would hide the bands under it. With cytobands loaded the lens draws as its 1.5 px `--ak-selection` outline only, so the bands inside stay visible. Without cytobands it draws as in 0.7.0 (my call).
-- New tokens, light and dark, in `src/tokens.json`: `--ak-band`, `--ak-band-acen`, `--ak-band-var`. `gpos100` and `acen` each reach at least 3:1 against `--ak-bg`. The centromere is told apart from `gpos100` by its hue and its pinched shape. The UI token spec gets their contrast rows. Starting values (my call, the builder checks contrast): light `#44566b`, `#b4566c`, `#8b97a6`; dark `#c3d2e2`, `#e0899c`, `#6b7a8c`.
+- New tokens, light and dark, in the data-token groups of `src/browser/style.css`: `--ak-band`, `--ak-band-acen`, `--ak-band-var`. `gpos100` and `acen` each reach at least 3:1 against `--ak-bg`. The centromere is told apart from `gpos100` by its hue and its pinched shape. The UI token spec gets their contrast rows. Starting values (my call, the builder checks contrast): light `#44566b`, `#b4566c`, `#8b97a6`; dark `#c3d2e2`, `#e0899c`, `#6b7a8c`.
 - `paintFigure` passes the bands to `drawRuler`, so SVG and PNG exports show the ideogram.
 
 Reading it:
@@ -107,12 +108,12 @@ JBrowse import:
 
 Model (my call):
 
-- `GenomeBrowser` holds `panes: Pane[]` (1 to 8) and `active: number`. A `Pane` owns what one window owns today: the view `{contig, start, end}`, its center line and tag, its head canvas and, per track, the `Held` window, `pending` window, job counter, data and drawn hits. Today these live on `GenomeBrowser.view` and on `TrackView.held`, `pending`, `job` and `data`.
+- `GenomeBrowser` holds `panes: Pane[]` (1 to 8) and `active: number`. A `Pane` owns what one window owns today: the view `{contig, start, end}`, its center line, tag and header cell and, per track, the `Held` window, `pending` window, job counter, data and drawn hits. Today these live on `GenomeBrowser.view` and on `TrackView.held`, `pending`, `job` and `data`. One head canvas and one ruler row serve every column, so the 1-region DOM stays as it is (amended in planning).
 - Plan task 1 moves the state into `Pane` with exactly 1 pane and no behavior change. Its gate: every existing unit test and all 204 Playwright specs pass unchanged, and `check:size` grows by at most 0.5 KiB.
 
 Entering regions:
 
-- Locus field: the whole text first resolves as one locus or one name, exactly as in 0.7.0, so a feature name that holds a space (`Name=heat shock protein` in GFF3, a BED name) still works. Only when that fails does the text split into tokens: on runs of whitespace, with a double-quoted run (`"heat shock protein" BRCA2`) kept as one token (my call). 2 to 8 tokens each resolve the way `goTo` resolves one: a locus, then a name a shown track holds, then an exact name in the name index. When every token resolves, the regions open in token order. When a token fails, nothing changes, the text stays in the field, and the line under it names the token: `BRCA3 is not a contig or a name; 2 of 3 regions found.` A 9th token gives `At most 8 regions; remove 1.` (Msg rule).
+- Locus field: the whole text first resolves as one locus or one name, exactly as in 0.7.0, so a feature name that holds a space (`Name=heat shock protein` in GFF3, a BED name) still works. Only when that fails does the text split into tokens: on runs of whitespace, with a double-quoted run (`"heat shock protein" BRCA2`) kept as one token (my call). 2 to 8 tokens each resolve the way `goTo` resolves one: a locus, then a name a shown track holds, then an exact name in the name index. When every token resolves, the regions open in token order. When a token fails, nothing changes, the text stays in the field, and the line under it names the token: `BRCA3 is not a contig or a name; 2 of 3 regions found.` A 9th token gives `At most 8 regions; remove 1.` (a refusal line, see Messages).
 - Typeahead: the name list completes the token at the caret, from 2 characters, as today; with no space in the field that token is the whole text, as in 0.7.0. Picking a row replaces that token and applies the whole field. A picked name that holds a space goes in double-quoted when the field holds other tokens.
 - `config.locus`, `setLocus(text)`, `goTo(text)` and the `locus` attribute and prop of every wrapper take the same space-separated text. A locus a 0.7.0 caller passes has no space, so it behaves as before.
   - `setLocus` stays synchronous and never reads the name index, as in 0.7.0: each token resolves as a locus or a name a shown track holds. It throws on the first token that fails, naming it (`No contig or feature named BRCA3`), and changes nothing. The wrappers' `locus` prop goes through `setLocus` (`genome-browser-integration.ts:19`) and reports that error through `onError` as today.
@@ -150,7 +151,7 @@ Interaction with 2a features:
 
 Data and limits:
 
-- Each track runs one fetch per column, through the existing `BrowserWorker.fetch`. Columns on the same contig share the worker's page and block caches.
+- Each track runs one fetch per column, through `BrowserWorker.fetch` with the column as a cancel key. Today a second fetch of one track aborts the first (`worker-client.ts:45`), so 2 columns would cancel each other (amended in planning). Columns on the same contig share the worker's page and block caches.
 - An alignment track's query budget (`QUERY_BYTES` 256 MiB, `QUERY_RECORDS` 1,000,000) splits evenly across columns. 8 regions then hold no more reads in memory than 1. A column that reaches its share shows the truncation line as today (my call).
 - A pan or zoom refetches only the column that moved.
 
@@ -172,7 +173,7 @@ State and links (my call):
 
 ### Messages
 
-Every new message is a `Msg` in `src/browser/msg.ts`, listed in `msgs.ts`, with what, cause and fix: a cytoband row that does not parse, a cytoband file that cannot be read, a token that resolves to nothing, a 9th region, columns under 100 px, and `Open beside` at 8 regions. The 2a message test covers them.
+The 2 cytoband errors are `Msg`s in `src/browser/msg.ts`, listed in `msgs.ts`, with what, cause and fix: a cytoband row that does not parse and a cytoband file that cannot be read. The 2a message test covers them. The refusals of regions are plain text lines with the wording given above, as the 2a highlight refusals are (`refuse(t)`, `browser.ts:219`): a token that resolves to nothing, a 9th region, a text over 2,400 characters (`Locus text has 2,401 characters; the field takes at most 2,400.`), columns under 100 px, and `Open beside` at 8 regions. The note line under the locus field and the live region show them, and `setLoci` and `setLocus` throw them as `Error` text (amended in planning).
 
 ### Hostile input
 
