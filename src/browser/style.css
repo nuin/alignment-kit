@@ -308,6 +308,8 @@
     & i { display: inline-block; width: 10px; height: 8px; border-radius: 1px; } }
   /* The pointer position keeps the width of the longest position of the contig, in data-max, with and without text, so the legend beside it keeps its width. Numbers are tabular from the root. */
   [data-pos]::after { content: attr(data-max); height: 0; overflow: hidden; visibility: hidden; }
+  /* With the band as a third line the contig cell stays 44 px: 18, 13 and 13 px at the large size. */
+  [data-contig][data-band] { gap: 0; & > :not(:first-child) { line-height: calc(var(--ak-text-xs) + 1px); } }
   .ak-svg text { font: 400 11px var(--ak-font,"Alignment Sans","Source Sans 3",system-ui,sans-serif); fill: var(--ak-muted); font-variant-numeric: tabular-nums; }
   .ak-svg text.ak-ink { fill: var(--ak-ink); }
 

@@ -106,6 +106,33 @@ describe('ideogram in the view and in exports',()=>{
     const plain=(await mk(undefined,{locus:'chr1:10001-20000'})).b.exportSvg();expect(plain).toContain('fill-opacity="0.35"');expect(plain).not.toContain('#44566b');
   });
 });
+describe('overview row with cytobands',()=>{
+  const ptr=(el:Element,type:string,x=0)=>{const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x});Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'mouse'}});el.dispatchEvent(e);};
+  const parts=(el:HTMLElement)=>({ov:el.querySelectorAll<HTMLElement>('.ak-ruler')[0],pos:()=>el.querySelector('[data-pos]')!.textContent,cell:()=>[...el.querySelector('[data-contig]')!.children].map(c=>c.textContent)});
+  it('centers on a press and release and zooms on a drag, as without cytobands',async()=>{
+    const {b}=await mk(H+'cytoBand.txt',{locus:'chr1:1001-2000'}),{ov}=parts(made[0].el);
+    ptr(ov,'pointerdown',435);ptr(ov,'pointerup',435);expect(b.getLocus()).toEqual({contig:'chr1',start:19501,end:20500});
+    ptr(ov,'pointerdown',100);ptr(ov,'pointermove',300);ptr(ov,'pointerup',300);expect(b.getLocus()).toEqual({contig:'chr1',start:4310,end:13677});
+  });
+  it('the footer names the band under the pointer, and the position alone where no band lies',async()=>{
+    files['gap.txt']=te.encode('chr1\t0\t10000\tp1\tgneg\nchr1\t30000\t40000\tq1\tgpos50\n');
+    await mk(H+'cytoBand.txt',{locus:'chr1:1001-2000'});const a=parts(made[0].el);
+    ptr(a.ov,'pointermove',435);expect(a.pos()).toBe('chr1:20,001 q21.31');ptr(a.ov,'pointermove',8);expect(a.pos()).toBe('chr1:1 p12');ptr(a.ov,'pointermove',870);expect(a.pos()).toBe('chr1:40,000 q23');
+    ptr(a.ov,'pointerleave');expect(a.pos()).toBe('');
+    await mk(H+'gap.txt',{locus:'chr1:1001-2000'});const g=parts(made[1].el);ptr(g.ov,'pointermove',435);expect(g.pos()).toBe('chr1:20,001');
+    await mk(undefined,{locus:'chr1:1001-2000'});const n=parts(made[2].el);ptr(n.ov,'pointermove',435);expect(n.pos()).toBe('chr1:20,001');
+  });
+  it('the contig cell names the band at the view center on a third line, and has 2 lines where no band lies',async()=>{
+    const {b}=await mk(H+'cytoBandIdeo.txt.gz',{locus:'chr1:1001-2000'}),a=parts(made[0].el);expect(a.cell()).toEqual(['chr1','40,000 bp','p']);
+    b.setLocus('chr1:20001-21000');expect(a.cell()).toEqual(['chr1','40,000 bp','q']);
+    // data-band is on the cell while it has 3 lines: the stylesheet then keeps it 44 px tall.
+    const cc=made[0].el.querySelector('[data-contig]')!;expect(cc.hasAttribute('data-band')).toBe(true);
+    b.setLocus('chr2:1-1000');expect(a.cell()).toEqual(['chr2','12,000 bp']);expect(cc.hasAttribute('data-band')).toBe(false);
+    b.setLocus('chr1:1-100');expect(a.cell()).toEqual(['chr1','40,000 bp','p']);
+    await mk(H+'cytoBand.txt',{locus:'chr1:1001-2000'});expect(parts(made[1].el).cell()).toEqual(['chr1','40,000 bp','p12']);
+    await mk(undefined,{locus:'chr1:1001-2000'});expect(parts(made[2].el).cell()).toEqual(['chr1','40,000 bp']);
+  });
+});
 describe('assembly.cytobands',()=>{
   it('has no bands without a file',async()=>{const {cyto,errors}=await mk(undefined);expect(cyto.size).toBe(0);expect(errors).toEqual([]);});
   it('loads a cytoBand.txt URL and a gzip cytoBandIdeo.txt onto chr1, sorted by start',async()=>{

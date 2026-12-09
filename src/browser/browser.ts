@@ -1,7 +1,7 @@
 import {prepareCanvas} from '../canvas';
 import {BrowserTrackError,fileName,FIX,isAbort,startsWith} from '../formats/errors';
 import {Assembly,loadCytobands,sequenceTrack} from './assembly';
-import {parseCytobands} from './cytobands';
+import {cytoAt,parseCytobands} from './cytobands';
 import {LIGHT,readColors,type Colors} from './colors';
 import {checkConfig,fileOf,highlightOf,HL_MAX,leaf,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
 import {insertRange,paired} from './data/pairs';
@@ -53,7 +53,7 @@ interface Boot{marks?:unknown;worker:BrowserWorker;asm:Assembly;taken:Set<string
 type Fn=(v:never)=>void;
 /** A linear genome browser in one element. Make it with `createBrowser`. */
 export class GenomeBrowser{
-  private root:HTMLElement;private lane:HTMLElement;private list:HTMLElement;private ruler:HTMLElement;private head:HTMLCanvasElement;
+  private root:HTMLElement;private lane:HTMLElement;private list:HTMLElement;private ruler:HTMLElement;private ov:HTMLElement;private head:HTMLCanvasElement;
   private tb:Toolbar;private ft:Footer;private panels:Panels;private cursor?:[HTMLElement,HTMLElement,HTMLElement,HTMLElement];
   private worker:BrowserWorker;private asm:Assembly;private taken:Set<string>;private tracks:TrackView[]=[];
   /** The windows side by side, and the index of the one that keys, the toolbar and the chrome act on. */
@@ -86,17 +86,18 @@ export class GenomeBrowser{
       return l||!this.nsrc||!t.trim()?!!l:this.byName(t).then(x=>x&&live()?this.goToHit(x):undefined).then(x=>!!x||(this.ndown?'Name search unavailable':false));
     },zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else if(n==='highlights')this.marksPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
     this.ft=footer();
-    const name=h('span','gb:semibold gb:truncate'),len=h('span','gb:text-xs gb:text-muted gb:truncate');
+    const lc='gb:text-xs gb:text-muted gb:truncate',name=h('span','gb:semibold gb:truncate'),len=h('span',lc),bd=h('span',lc);
     this.head=h('canvas','gb:absolute gb:left-0 gb:top-0 gb:pointer-events-none',{'aria-hidden':'true'}) as HTMLCanvasElement;
     this.ruler=h('div','ak-ruler gb:relative gb:h-[24px] gb:bg-bg',undefined,p0.tag);
-    const hd=h('div','gb:grid gb:bd-t gb:bg-panel',undefined,
-      h('div','gb:bd-r gb:flex gb:flex-col gb:justify-center gb:gap-0.5 gb:pl-3 gb:pr-1 gb:min-w-0 gb:overflow-hidden gb:@max-narrow:hidden',{'data-contig':true},h('span','gb:flex gb:items-center gb:gap-1.5 gb:min-w-0',undefined,name),len),
-      h('div','gb:relative gb:min-w-0 gb:@max-narrow:col-span-2',undefined,h('div','ak-ruler gb:relative gb:h-[20px]'),this.ruler,this.head));
+    this.ov=h('div','ak-ruler gb:relative gb:h-[20px]');
+    const cc=h('div','gb:bd-r gb:flex gb:flex-col gb:justify-center gb:gap-0.5 gb:pl-3 gb:pr-1 gb:min-w-0 gb:overflow-hidden gb:@max-narrow:hidden',{'data-contig':true},h('span','gb:flex gb:items-center gb:gap-1.5 gb:min-w-0',undefined,name),len);
+    const hd=h('div','gb:grid gb:bd-t gb:bg-panel',undefined,cc,h('div','gb:relative gb:min-w-0 gb:@max-narrow:col-span-2',undefined,this.ov,this.ruler,this.head));
     hd.style.gridTemplateColumns='var(--ak-gutter) minmax(0,1fr)';this.list=h('div','gb:relative');
     this.lane=h('div','gb:relative gb:flex-1 gb:min-w-0',undefined,hd,this.list,p0.center);
     this.row=h('div','gb:flex gb:min-w-0',undefined,this.lane);this.sr=h('div','ak-sr',{'aria-live':'polite'});
     root.append(this.tb.el,this.row,this.ft.el,this.sr);
-    this.contigCell=()=>{const n=this.cur.view.contig,c=this.asm.contigs.find(x=>x.name===n);name.textContent=n;len.textContent=c?`${num(c.length)} bp`:'';};
+    // The third line, the band at the view center, is in the cell only while there is one.
+    this.contigCell=()=>{const v=this.cur.view,n=v.contig,c=this.asm.contigs.find(x=>x.name===n),t=cytoAt(this.asm.cyto.get(n),Math.floor((v.start+v.end)/2));name.textContent=n;len.textContent=c?`${num(c.length)} bp`:'';bd.textContent=t??'';cc.toggleAttribute('data-band',!!t);if(t)cc.append(bd);else bd.remove();};
     el.append(root);this.colors=readColors(root);this.wire();
     for(const x of boot.tracks){const tv=this.place(x.t,x.input);if(tv.t&&(tv.shown||x.open))void this.open(tv,x.open);}
     p0.view=clampView(p0.view,this.length(p0),this.width(p0));this.chrome();this.refresh();
@@ -179,29 +180,39 @@ export class GenomeBrowser{
       else if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&!(e.target as Element).closest('.ak-cmd')){e.preventDefault();this.setView(pan(v,e.deltaX*s/W,this.length(),W));}
     },{passive:false});
     // A drag on the ruler zooms to the region under it; with Shift held at the press it highlights that region. A press and release in place opens the popover of the highlight there.
-    let from:number|undefined,sel:HTMLElement|undefined,mark=false;const end=()=>{from=undefined;sel?.remove();sel=undefined;};
-    this.listen(ruler,'pointerdown',(e:PointerEvent)=>{if(e.button!==0)return;from=this.x(e);mark=e.shiftKey;try{ruler.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}e.preventDefault();});
-    this.listen(ruler,'pointermove',(e:PointerEvent)=>{
-      if(from===undefined)return;const W=this.width(),x=Math.max(0,Math.min(W,this.x(e)));
-      if(!sel){ruler.append(sel=h('div','gb:absolute gb:inset-y-0 gb:bg-accent-soft gb:bd-l gb:bd-r',{'data-sel':true,'data-mark':mark}));if(mark)sel.style.background='var(--ak-highlight)';}
-      sel.style.left=Math.min(from,x)+'px';sel.style.width=Math.abs(x-from)+'px';
-    });
-    this.listen(ruler,'pointerup',(e:PointerEvent)=>{
-      if(from===undefined)return;const W=this.width(),x=Math.max(0,Math.min(W,this.x(e))),a=Math.min(from,x),z=Math.max(from,x),v=this.cur.view,k=(v.end-v.start)/W;end();
-      const r={contig:v.contig,start:v.start+a*k,end:v.start+z*k};
-      if(z-a<3)this.bandAt(x);else if(mark)this.mark(toLocus(r));else this.setView(r);
-    });
-    this.listen(ruler,'pointercancel',end);
+    // On the overview row a press and release in place centers the view on the contig position under the press, and a drag zooms to the contig range under it.
+    let from:number|undefined,sel:HTMLElement|undefined,mark=false,on=ruler;const end=()=>{from=undefined;sel?.remove();sel=undefined;};
+    for(const el of [ruler,this.ov]){
+      this.listen(el,'pointerdown',(e:PointerEvent)=>{if(e.button!==0)return;on=el;from=this.x(e,this.cur);mark=e.shiftKey&&el===ruler;try{el.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}e.preventDefault();});
+      this.listen(el,'pointermove',(e:PointerEvent)=>{
+        if(from===undefined)return;const W=this.width(),x=Math.max(0,Math.min(W,this.x(e,this.cur)));
+        if(!sel){on.append(sel=h('div','gb:absolute gb:inset-y-0 gb:bg-accent-soft gb:bd-l gb:bd-r',{'data-sel':true,'data-mark':mark}));if(mark)sel.style.background='var(--ak-highlight)';}
+        sel.style.left=Math.min(from,x)+'px';sel.style.width=Math.abs(x-from)+'px';
+      });
+      this.listen(el,'pointerup',(e:PointerEvent)=>{
+        if(from===undefined)return;const W=this.width(),f=from,x=Math.max(0,Math.min(W,this.x(e,this.cur))),a=Math.min(f,x),z=Math.max(f,x),v=this.cur.view,s=v.end-v.start,k=s/W,c=this.ovAt(f);end();
+        const r={contig:v.contig,start:v.start+a*k,end:v.start+z*k};
+        if(on!==ruler)this.setView(z-a<3?{...r,start:c-s/2,end:c+s/2}:{...r,start:this.ovAt(a),end:this.ovAt(z)});
+        else if(z-a<3)this.bandAt(x);else if(mark)this.mark(toLocus(r));else this.setView(r);
+      });
+      this.listen(el,'pointercancel',end);
+    }
     // Files dropped anywhere on the browser become tracks.
     this.listen(root,'dragover',(e:DragEvent)=>{if(isFiles(e.dataTransfer))e.preventDefault();});
     this.listen(root,'drop',(e:DragEvent)=>{if(e.defaultPrevented||!isFiles(e.dataTransfer))return;const f=filesOf(e.dataTransfer);if(!f.length)return;e.preventDefault();void this.addFiles(f);});
     this.listen(media('(prefers-color-scheme: dark)'),'change',()=>this.recolor());
     if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(()=>{for(const p of this.panes)this.setView(p.view,p);this.refresh();});ro.observe(this.ruler);this.off.push(()=>ro.disconnect());}
   }
-  /** Moves the pointer line and its readout to the pointer, or removes them: without an event, with a touch pointer, with a coarse root, or outside the data area. */
+  /** The contig position, in bases from 0 to the contig length, under an x of a pane's overview row: the bar runs from x 8 to the width less 8. */
+  private ovAt(x:number,p=this.cur):number{return Math.max(0,Math.min(1,(x-8)/(this.width(p)-16)||0))*this.length(p);}
+  /** Moves the pointer line and its readout to the pointer, or removes them: without an event, with a touch pointer, with a coarse root, or outside the data area. Over the overview row there is no line, and the footer gives the contig position under the pointer and its band. */
   private point(e?:PointerEvent):void{
-    const W=this.width(),x=e?this.x(e):-1;
-    if(!e||e.pointerType==='touch'||this.root.dataset.pointer==='coarse'||x<0||x>W||!(W>0)){this.cursor?.forEach(c=>c.remove());this.cursor=undefined;this.ft.pos('');return;}
+    const W=this.width(),x=e?this.x(e):-1,off=!e||e.pointerType==='touch'||this.root.dataset.pointer==='coarse'||!(W>0),o=e?.target===this.ov;
+    if(off||o||x<0||x>W){
+      this.cursor?.forEach(c=>c.remove());this.cursor=undefined;let t='';
+      if(o&&!off){const p=this.cur,n=p.view.contig,q=Math.min(Math.floor(this.ovAt(x,p)),this.length(p)-1),b=cytoAt(this.asm.cyto.get(n),q);t=`${n}:${num(q+1)}${b?' '+b:''}`;}
+      this.ft.pos(t);return;
+    }
     if(!this.cursor){const b=h('b',''),n=h('span','gb:text-muted');this.cursor=[h('div','ak-cursor gb:@max-narrow:hidden'),h('div','ak-tip gb:@max-narrow:hidden',{role:'tooltip'},b,n),b,n];this.lane.append(this.cursor[0],this.cursor[1]);}
     const at=String(x/W),v=this.cur.view,p0=Math.min(Math.floor(v.start+(v.end-v.start)*x/W),Math.ceil(v.end)-1),p=num(p0+1),[line,tip,b,n]=this.cursor;
     line.style.setProperty('--ak-at',at);tip.style.setProperty('--ak-at',at);tip.style.top=e.clientY-this.lane.getBoundingClientRect().top+12+'px';b.textContent=p;this.ft.pos(`${v.contig}:${p}`);

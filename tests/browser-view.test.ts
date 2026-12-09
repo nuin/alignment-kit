@@ -509,6 +509,34 @@ describe('chrome',()=>{
     ptr(body,'pointermove',{x:100});ptr(root,'pointerdown',{pt:'touch'});expect(root.dataset.pointer).toBe('coarse');expect($('.ak-cursor')).toBeNull();expect($('.ak-tip')).toBeNull();
     ptr(body,'pointermove',{x:100,pt:'touch'});expect($('.ak-cursor')).toBeNull();
   });
+  it('a press and release on the overview row centers the view on the contig position and keeps the span',async()=>{
+    const {b,$$}=await mk({locus:'chr1:1001-2000'}),ov=$$('.ak-ruler')[0];
+    // (435-8)/(870-16)*40,000 is 20,000.
+    const d=ptr(ov,'pointerdown',{x:435});expect(d.defaultPrevented).toBe(true);ptr(ov,'pointerup',{x:437});expect(b.getLocus()).toEqual({contig:'chr1',start:19501,end:20500});
+    ptr(ov,'pointerdown',{x:0});ptr(ov,'pointerup',{x:0});expect(b.getLocus()).toEqual({contig:'chr1',start:1,end:1000});
+    ptr(ov,'pointerdown',{x:435,button:2});ptr(ov,'pointerup',{x:435});expect(b.getLocus()).toEqual({contig:'chr1',start:1,end:1000});
+  });
+  it('a drag on the overview row zooms to the contig range under it, clamped to the contig',async()=>{
+    const {b,$$}=await mk({locus:'chr1:1001-2000'}),ov=$$('.ak-ruler')[0];
+    // 92/854*40,000 is 4,309.1 and 292/854*40,000 is 13,676.8.
+    ptr(ov,'pointerdown',{x:100,y:5});ptr(ov,'pointermove',{x:300});const sel=ov.querySelector<HTMLElement>('[data-sel]')!;expect(sel.style.left).toBe('100px');expect(sel.style.width).toBe('200px');expect(sel.style.background).toBe('');
+    ptr(ov,'pointerup',{x:300});expect(ov.querySelector('[data-sel]')).toBeNull();expect(b.getLocus()).toEqual({contig:'chr1',start:4310,end:13677});
+    // A drag from past the right end: 40,000 down to the 20,000 under x 435.
+    ptr(ov,'pointerdown',{x:900});ptr(ov,'pointerup',{x:435});expect(b.getLocus()).toEqual({contig:'chr1',start:20001,end:40000});
+    ptr(ov,'pointerdown',{x:100});ptr(ov,'pointercancel');ptr(ov,'pointerup',{x:300});expect(b.getLocus()).toEqual({contig:'chr1',start:20001,end:40000});
+  });
+  it('the pointer over the overview row gives the contig position in the footer, with no pointer line',async()=>{
+    const {$,$$,root}=await mk({tracks:[genes],locus:'chr1:1001-2000'}),ov=$$('.ak-ruler')[0],pos=()=>$('[data-pos]')!.textContent;
+    ptr(ov,'pointermove',{x:435});expect(pos()).toBe('chr1:20,001');expect($('.ak-cursor')).toBeNull();expect($('.ak-tip')).toBeNull();
+    ptr(ov,'pointermove',{x:0});expect(pos()).toBe('chr1:1');ptr(ov,'pointermove',{x:870});expect(pos()).toBe('chr1:40,000');
+    ptr($$('.ak-ruler')[1],'pointermove',{x:435});expect(pos()).toBe('chr1:1,501');expect($('.ak-cursor')).toBeTruthy();
+    ptr(ov,'pointermove',{x:435});expect(pos()).toBe('chr1:20,001');expect($('.ak-cursor')).toBeNull();
+    ptr(ov,'pointerleave');expect(pos()).toBe('');
+    ptr(ov,'pointermove',{x:435,pt:'touch'});expect(pos()).toBe('');ptr(root,'pointerdown',{pt:'touch'});ptr(ov,'pointermove',{x:435});expect(pos()).toBe('');
+  });
+  it('the contig cell has 2 lines without cytobands',async()=>{
+    const {$}=await mk({locus:'chr1:1001-2000'});expect([...$('[data-contig]')!.children].map(c=>c.textContent)).toEqual(['chr1','40,000 bp']);
+  });
   it('the center line is one base wide at 7 px per base or more',async()=>{
     W=1208;const {$,b}=await mk({tracks:[{...bam,sortBy:'base'}],locus:'chr1:1001-1080'}),c=$('.ak-center')!;
     expect(c.hasAttribute('data-col')).toBe(true);expect(c.style.getPropertyValue('--ak-cols')).toBe('80');expect(c.style.getPropertyValue('--ak-at')).toBe('0.5');
@@ -584,6 +612,8 @@ describe('css',()=>{
     for(const c of used)expect(css.includes(esc(c)),c).toBe(true);
     for(const bad of ['@property','@layer',':root','--tw-','color-mix','&'])expect(css.includes(bad),bad).toBe(false);
     for(const m of src.join('\n').matchAll(/['" ]ak-([a-z]+)['" ]/g))expect(css.includes('.ak-'+m[1]),m[0]).toBe(true);
+    // The 3-line contig cell: no gap, and the 2 muted lines at the xs size plus 1 px.
+    expect(css).toContain('.ak-browser [data-contig][data-band]{gap:0}');expect(css).toContain('.ak-browser [data-contig][data-band]>:not(:first-child){line-height:calc(var(--ak-text-xs) + 1px)}');
     expect(execFileSync('gzip',['-c',out]).length).toBeLessThanOrEqual(14336);
   },60000);
 });
