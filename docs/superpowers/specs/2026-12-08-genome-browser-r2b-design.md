@@ -142,7 +142,7 @@ The active region:
 Interaction with 2a features:
 
 - Highlights: each column draws the highlights on its own contig. Shift-drag on a column's ruler adds a highlight there. `Zoom to` in the highlight popover and panel moves the active region.
-- Selection: the selection records its column (`sel` gains the pane index). A click selects in the column clicked. `[`, `]` and Enter step through the items of the focused track in the column of the selection, else in the active column. The detail panel and `Open beside` use the selection's column. The selected item's extent bar draws on the ruler of every column on its contig.
+- Selection: the selection records its column (`sel` gains the column's `Pane` object, so closing another region cannot shift it; amended in planning). A click selects in the column clicked. `[`, `]` and Enter step through the items of the focused track in the column of the selection, else in the active column. The detail panel and `Open beside` use the selection's column. The selected item's extent bar draws on the ruler of every column on its contig.
 - Y range: each track uses one y range across its columns, so equal heights mean equal values in every region: a signal track's automatic range spans the lowest and highest value in view across all columns, an alignment track's coverage scale the deepest column in view, and variant density the densest bin. `min` and `max` set on the track still fix the range. The range is computed after each column's data arrives and is passed to `drawTrack` through `DrawOpts`, so the draw functions only read it (my call).
 - Allele grouping: `g` groups at the active region's center line. The grouping keeps its contig, held internally and in the state as `groupContig`, so a grouping position cannot match the same number on another contig. A column fetches grouped data when its window holds the grouping position on that contig. The grouping ends when no region shows its contig; today it ends when the view moves to another contig. A state without `groupContig` means the first region's contig.
 - Name search `goToHit` moves the active region.
@@ -173,7 +173,7 @@ State and links (my call):
 
 ### Messages
 
-The 2 cytoband errors are `Msg`s in `src/browser/msg.ts`, listed in `msgs.ts`, with what, cause and fix: a cytoband row that does not parse and a cytoband file that cannot be read. The 2a message test covers them. The refusals of regions are plain text lines with the wording given above, as the 2a highlight refusals are (`refuse(t)`, `browser.ts:219`): a token that resolves to nothing, a 9th region, a text over 2,400 characters (`Locus text has 2,401 characters; the field takes at most 2,400.`), columns under 100 px, and `Open beside` at 8 regions. The note line under the locus field and the live region show them, and `setLoci` throws them as `Error` text. `setLocus` throws them too, except for a token it cannot place, where it keeps the 0.7.0 text `No contig or feature named <token>` (amended in planning).
+The 2 cytoband errors are `Msg`s in `src/browser/msg.ts`, listed in `msgs.ts`, with what, cause and fix: a cytoband row that does not parse and a cytoband file that cannot be read. The 2a message test covers them. The refusals of regions are plain text lines with the wording given above, as the 2a highlight refusals are (`refuse(t)`, `browser.ts:219`): a token that resolves to nothing, a 9th region, a text over 2,400 characters (`Locus text has 2,401 characters; the field takes at most 2,400.`), columns under 100 px, and `Open beside` at 8 regions. The note line under the locus field and the live region show them, and `setLoci` throws them as `Error` text. `setLocus` throws them too, except for a token it cannot place, where it keeps the 0.7.0 text `No contig or feature named <token>` (amended in planning). When no token resolves, the locus field and `setLoci` show the 0.7.0 line `No contig or feature named <text>` with the whole text (`setLoci`: the entries joined by one space), so the 0.7.0 test of `nothing here` passes unchanged. The token refusal with counts needs at least 1 resolved token (amended in planning).
 
 ### Hostile input
 
@@ -197,7 +197,7 @@ Measured by `npm run benchmark:genome-browser`, headed Chromium, results in `doc
 
 - 8 regions, each with a feature, a signal and a variant track: pan frames of one region p95 at most 16 ms.
 - 4 regions with an alignment track each at 30x coverage: first draw of all 4 at most 1.5 times the time of 1 region on the same data.
-- Ideogram draw of the UCSC hg38 `cytoBand.txt` at most 1 ms per frame.
+- Ideogram draw of a seeded synthetic file of 862 rows over hg38 contig lengths, the row count of UCSC hg38 `cytoBand.txt`, at most 1 ms per frame. The UCSC file is not in the repo (amended in planning).
 - Size rows within the approved caps; `genome-browser.global.js` at most 200 KB gzip.
 
 ## Left to the builder

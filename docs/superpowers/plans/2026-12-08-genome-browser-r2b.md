@@ -132,6 +132,26 @@ Plan rulings:
 
   `element.js` ends 1,178 bytes under its 94,208 cap. Worker: Task 8 share 250, ceiling 39,326 of 41,984. `jbrowse.js`: Task 5 share 300, ceiling 5,832 under its 6,144 row. `cli.js` bundles `jbrowse.ts` (`src/browser-cli/import.ts:4`) and sits at 26,574 against its 26,624 row, so Task 5's share likely raises that row to 27,648. Parallel tasks measure against the feat branch they rebase on; the ceiling of a parallel task is its share added to the rows it finds there.
 
+## Preflight rulings (2026-12-08)
+
+The pre-flight scan found 17 conflicts. These rulings override any task text they contradict; implementers and reviewers apply them.
+
+- P1 (Tasks 9, 12): `setLoci` with a token that resolves to nothing throws the token refusal, `zz is not a contig or a name; 1 of 2 regions found.` Task 9 builds that string and its test expects it; Task 12 reuses it. P15 covers 0 resolved tokens.
+- P2 (Tasks 1, 9, 14, 15, 18): Task 1 keeps pane 0 accessors on `TrackView` only for the fields a test reads today: `data`, `held`, `hits`, `selected`, `mate`. Production code reads `cells[i]`. Some production paths read pane 0 until later tasks (selection paths until Task 14, `menu.ts` `top` until Task 15, `figure` until Task 18), so "no production path reads them after Task 9" reads "after Task 18". Task 18 removes every accessor no test reads. The `view` getter stays, with a one-line comment naming the benchmark as its reader.
+- P3 (Task 11): Task 11 may edit `src/browser/style.css` for the `[aria-current=true]` rule. Its test asserts the rule in the compiled CSS test (`tests/browser-view.test.ts:579`), not in the source text.
+- P4 (every task with a share): a serial task may raise rows in `packages/genome-browser/size-budget.json` under the Global Constraints rule (next KiB above the Node 22 size, named in the commit body). Parallel tasks do not edit that file; the merge step raises rows after the rebase.
+- P5 (Tasks 10, 12, 17): Task 12 wires the start-up locus sources (link, `config.state`, `config.locus`, session file) to `openLoci(list,true)` and owns their tests. Task 17 owns `setState` and the rest of the state, link and session work.
+- P6 (Tasks 6, 13): Task 6 also exports `tokenAt(text:string,caret:number):[number,number]`, the start and exclusive end of the token under the caret. A quoted run's span includes its quotes; a caret in whitespace gives the empty span `[caret,caret]`. Task 13 uses it and does not scan quotes again.
+- P7 (Tasks 1, 6, 7, 12): no `MAXREG`; `PANES_MAX` in `pane.ts` is the one 8. `MAXTEXT` lives in `locus.ts` (Task 6), and Task 7's `cleanState` cap and Task 12 import it. `GAP` and the other constants are exported only when another module or a test imports them. Order: Task 7 runs in Task 6's worktree after Task 6 completes and Task 2 commits; it first rebases `feat/r2b-t6` on `feat/genome-browser-r2b`, and Tasks 6 and 7 merge together.
+- P8 (Task 22): the ideogram gate times the seeded synthetic 862-row file over hg38 contig lengths. Spec amended.
+- P9 (Task 14): the selection holds the `Pane` object (ruling 4). Spec amended.
+- P10 (Task 18): Step 3 reads `shift`, the name Task 9 gives the `at` helper.
+- P11 (Tasks 2, 3, 4, 14): the cytoband names are `cytoAt` (for `bandAt`) and `Assembly.cyto` (for `Assembly.bands`), because `browser.ts` already has private `bandAt` and `bands()` for highlights.
+- P12 (Task 15): the pitch test pins the 2 pitch numbers as literals and does not call `rowFit`.
+- P13 (Tasks 12, 19): `go` in `src/genome-browser-integration.ts` gives each `setLocus` refusal its own fix line. Task 19 adds the echo case where a clamp leaves pane 0 at fractional bases.
+- P14 (Tasks 13, 14): Task 14 starts after Task 13 merges.
+- P15 (Task 12): when no token resolves, the field shows the 0.7.0 line `No contig or feature named <text>` with the whole text (`setLoci`: the entries joined by one space), so `tests/browser-view.test.ts:105-106` passes unchanged. The token refusal with counts needs at least 1 resolved token. Spec amended.
+
 ---
 
 ### Task 1: Pane extraction with 1 pane (Fable 5.2)
