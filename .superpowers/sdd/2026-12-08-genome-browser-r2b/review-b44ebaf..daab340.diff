@@ -1,0 +1,627 @@
+# Review package: b44ebaf..daab3401ae18fdabb0188d01b4bf231d5ce4f250
+
+## Commits
+daab340 Start the browser without waiting for the cytoband file, and read an empty cytobands string as no file
+2f031dd Merge sub-pixel cytobands with each other, 1 px wide at least, and keep the stain of a wide band
+e793270 Drop a bad groupContig from a track, leave it out of a 1-region state and clear it with the grouping
+cecc60f Give a JBrowse cytoband location that cannot load the skip reason of its kind
+
+## Files changed
+ packages/genome-browser/size-budget.json |  2 +-
+ src/browser/browser.ts                   | 30 ++++++++++++----------
+ src/browser/draw/ruler.ts                | 27 ++++++++++++--------
+ src/browser/jbrowse.ts                   |  2 +-
+ src/browser/track-view.ts                |  3 ++-
+ tests/browser-cytobands.test.ts          | 44 +++++++++++++++++++++++++++++---
+ tests/browser-draw.test.ts               | 42 +++++++++++++++++++++++++-----
+ tests/browser-session.test.ts            | 17 ++++++++++++
+ tests/jbrowse-import.test.ts             |  9 +++++--
+ 9 files changed, 138 insertions(+), 38 deletions(-)
+
+## Diff
+diff --git a/packages/genome-browser/size-budget.json b/packages/genome-browser/size-budget.json
+index 1a186ab..30ad2e7 100644
+--- a/packages/genome-browser/size-budget.json
++++ b/packages/genome-browser/size-budget.json
+@@ -1,13 +1,13 @@
+ {
+   "index.js": 84992,
+   "react.js": 86016,
+   "svelte.js": 86016,
+   "vue.js": 86016,
+-  "element.js": 86016,
++  "element.js": 87040,
+   "formats.js": 26624,
+   "jbrowse.js": 6144,
+   "cli.js": 27648,
+   "browser-worker.js": 39936,
+   "genome-browser.global.js": 204800,
+   "style.css": 14336
+ }
+diff --git a/src/browser/browser.ts b/src/browser/browser.ts
+index 53a70e3..376366d 100644
+--- a/src/browser/browser.ts
++++ b/src/browser/browser.ts
+@@ -42,21 +42,22 @@ const COL_PX=7;
+ const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'|'mark'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys',h:'mark'};
+ /** The options that only change how the data in hand is drawn; any other change loads the window again. */
+ const DRAWN=new Set<string>(['colorBy','colorTag','style','min','max','color','softClips','quality','junctions','readHeight','insertMin','insertMax','height','frames']);
+ const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?matchMedia(q):undefined;
+ type OnProgress=(read:number,total:number)=>void;
+ /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
+ interface Opening{p:Promise<TrackInfo>;at?:[number,number];on?:OnProgress}
+ /** A highlight as the browser holds it: the locus on a contig of the assembly, and a custom color. */
+ interface Mark{l:Locus;color?:string}
+ /** What `createBrowser` loads before the view exists. `marks` is the highlight list to apply: that of the state when there is one, else that of the config. */
+-interface Boot{marks?:unknown;worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
++/** `cyto` is the read of `assembly.cytobands` and the name of its file: the text, or the error of a read that failed. It never rejects. */
++interface Boot{cyto?:[Promise<string|BrowserTrackError>,string];marks?:unknown;worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
+ type Fn=(v:never)=>void;
+ /** A linear genome browser in one element. Make it with `createBrowser`. */
+ export class GenomeBrowser{
+   private root:HTMLElement;private lane:HTMLElement;private list:HTMLElement;private ruler:HTMLElement;private ov:HTMLElement;private head:HTMLCanvasElement;
+   private tb:Toolbar;private ft:Footer;private panels:Panels;private cursor?:[HTMLElement,HTMLElement,HTMLElement,HTMLElement];
+   private worker:BrowserWorker;private asm:Assembly;private taken:Set<string>;private tracks:TrackView[]=[];
+   /** The windows side by side, and the index of the one that keys, the toolbar and the chrome act on. */
+   private panes:Pane[];private active=0;private colors:Colors;private theme:Theme;private large:boolean;
+   private subs=new Map<string,Set<Fn>>();private early:BrowserTrackError[]|undefined=[];private queued=false;private dead=false;private off:(()=>void)[]=[];
+   private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private asmSeq?:string;private sel?:{tv:TrackView;it:Item};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number};
+@@ -95,20 +96,26 @@ export class GenomeBrowser{
+     hd.style.gridTemplateColumns='var(--ak-gutter) minmax(0,1fr)';this.list=h('div','gb:relative');
+     this.lane=h('div','gb:relative gb:flex-1 gb:min-w-0',undefined,hd,this.list,p0.center);
+     this.row=h('div','gb:flex gb:min-w-0',undefined,this.lane);this.sr=h('div','ak-sr',{'aria-live':'polite'});
+     root.append(this.tb.el,this.row,this.ft.el,this.sr);
+     // The third line, the band at the view center, is in the cell only while there is one.
+     this.contigCell=()=>{const v=this.cur.view,n=v.contig,c=this.asm.contigs.find(x=>x.name===n),t=cytoAt(this.asm.cyto.get(n),Math.floor((v.start+v.end)/2));name.textContent=n;len.textContent=c?`${num(c.length)} bp`:'';bd.textContent=t??'';cc.toggleAttribute('data-band',!!t);if(t)cc.append(bd);else bd.remove();};
+     el.append(root);this.colors=readColors(root);this.wire();
+     for(const x of boot.tracks){const tv=this.place(x.t,x.input);if(tv.t&&(tv.shown||x.open))void this.open(tv,x.open);}
+     p0.view=clampView(p0.view,this.length(p0),this.width(p0));this.chrome();this.refresh();
+     for(const e of boot.errors)this.emit('error',e);
++    // The cytoband file never holds start-up back: its bands draw when its read ends.
++    void boot.cyto?.[0].then(r=>{
++      if(this.dead)return;let e:BrowserTrackError|undefined;
++      if(typeof r==='string'){const p=parseCytobands(r,boot.cyto![1],n=>this.asm.canonical(n));this.asm.cyto=p.bands;e=p.warn&&err('format',p.warn);this.contigCell();this.refresh();}else e=r;
++      if(e){e.trackId='cytobands';this.emit('error',e);}
++    });
+     // `config.locus` as a name from the index: it applies when no link, state or locus placed the view and the view has not moved since.
+     if(!placed&&config.locus&&this.nsrc){const v0=this.view;void this.byName(config.locus).then(x=>{if(x&&this.view===v0)void this.goToHit(x);});}
+     // Errors from before the caller could subscribe are emitted once it can.
+     setTimeout(()=>{const q=this.early!;this.early=undefined;for(const e of q)this.emit('error',e);},0);
+   }
+   private contigCell:()=>void;
+   private get cur():Pane{return this.panes[this.active];}
+   /** The view of pane 0. The benchmark reads it too. */
+   private get view():View{return this.panes[0].view;}
+   /** The first feature named `q`, by name or ID in any case, in the data of a shown feature track: its extent, 1-based, on the assembly's contig. */
+@@ -254,21 +261,21 @@ export class GenomeBrowser{
+   private marksPanel(opener:HTMLElement):void{
+     if(this.panels.has('highlights')){this.panels.close('highlights');return;}
+     const p=highlightsPanel({list:()=>this.getHighlights(),zoom:i=>{const m=this.hls[i];if(m)this.setView(fromLocus(m.l));},remove:i=>{this.hls.splice(i,1);this.marked();},clear:()=>{this.hls=[];this.marked();},close:()=>{this.panels.close('highlights');}});
+     this.hpanel=p;this.panels.show('highlights',p.el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{this.hpanel=undefined;}});
+   }
+   private zoomBy(f:number,at=0.5,p=this.cur):void{this.setView(zoom(p.view,f,at,this.length(p),this.width(p)),p);}
+   private setView(v:View,p=this.cur):void{
+     if(this.dead)return;const o=p.view,n=clampView(v,v.contig===o.contig?this.length(p):this.asm.contigs.find(c=>c.name===v.contig)?.length??0,this.width(p));
+     if(n.contig===o.contig&&n.start===o.start&&n.end===o.end)return;
+     // An allele grouping is a position on one contig: a move to another ends it, and the `state` event of the move tells. A state being applied carries its own.
+-    if(n.contig!==o.contig&&!this.hold)for(const t of this.tracks){delete t.options.group;delete t.options.groupKind;}
++    if(n.contig!==o.contig&&!this.hold)for(const t of this.tracks){delete t.options.group;delete t.options.groupKind;delete t.options.groupContig;}
+     p.view=n;this.chrome();this.emit('locus',toLocus(this.view));this.refresh();this.link();
+     // `state` follows a moved view a moment after the last move, so a pan is one event.
+     clearTimeout(this.moved);this.moved=setTimeout(()=>{this.moved=undefined;this.emit('state',this.getState());},150);
+   }
+   private setTheme(t:Theme):Theme{this.theme=t;this.root.dataset.theme=t;this.tb.theme(t);this.recolor();return t;}
+   /** Sets the root's `data-size`, reads the palette and the text sizes again and redraws every track. Any other value than `large` gives `compact`. Track heights stay, except a sequence track with `frames` at the default height of the old size, which takes the default of the new one; a track added later takes the default height of this size. Not part of the state or the session. */
+   setSize(size:'compact'|'large'):void{
+     if(this.dead)return;const was=this.large;this.large=size==='large';this.root.dataset.size=this.large?'large':'compact';
+     // A sequence track with frames sits at the default height of the old size: its rows take the pitch of the new size, so it follows.
+     if(was!==this.large){let n=0;for(const t of this.tracks){const f=t.options.frames;if(t.type==='sequence'&&f&&t.height===seqHeight(f,was)){t.setHeight(seqHeight(f,this.large));n++;}}if(n)this.state();}
+@@ -342,21 +349,21 @@ export class GenomeBrowser{
+     else if(d.type==='alignment'){let m=this.depth.get(d);if(m===undefined)this.depth.set(d,m=d.cov.depth.reduce((a,b)=>Math.max(a,b),0));more=tv.options.sortBy?`sorted by ${tv.options.sortBy}`:`depth ${num(m)}`;}
+     else if(d.type==='signal')more=d.how;
+     else more='both strands';
+     if(!tv.loading)tv.setSub(more);
+   }
+   private load(tv:TrackView,p:Pane,contig:string,W:number,len:number):void{
+     const v=p.view,c=tv.cells[this.panes.indexOf(p)],bpPerPx=(v.end-v.start)/W,[start,end]=padWindow(v.start,v.end,len,tv.type==='alignment'?READS_MAX:undefined),n=++c.job,key=`${v.contig}:${v.start}:${v.end}`;
+     // A result is dropped once a newer fetch of the cell started or its pane closed.
+     const gone=()=>this.dead||c.job!==n||!this.panes.includes(p);
+     // The job carries the allele grouping only while its position is in view: out of view the rows lay out ungrouped.
+-    const grouped=this.grouped(tv,p),options={...tv.options};if(!grouped){delete options.group;delete options.groupKind;}
++    const grouped=this.grouped(tv,p),options={...tv.options};delete options.groupContig;if(!grouped){delete options.group;delete options.groupKind;}
+     c.loading=true;tv.progress=c.progress=[0,0];c.pending={contig:v.contig,start,end,bpPerPx,grouped};tv.setLoading(true);
+     this.worker.fetch({track:tv.id,contig,start,end,bpPerPx,options,center:(v.start+v.end)/2},(r,t)=>{if(!gone()){tv.progress=c.progress=[r,t];tv.setLoading(true);}}).then(d=>{
+       if(gone())return;c.loading=false;c.pending=undefined;
+       // A result that came back as a zoom request spans the whole job, so it is not held: a zoom-in inside it must fetch.
+       if(d.type==='alignment'&&d.zoom){c.capped=key;c.data=c.held=undefined;}
+       // The insert range of the library comes from the first fetch with 1,000 proper pairs.
+       else{if(d.type==='alignment'&&!tv.insert&&(tv.insert=insertRange(d.batch))&&this.menuFor===tv)this.mnote?.();c.data=d;c.held={contig:v.contig,start:d.start,end:d.end,bpPerPx,grouped,density:d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density};}
+       if(this.gsay===tv){
+         const a=d.type==='alignment'?d:undefined,L=a?.layout,G=L?.groups,tag=options.groupBy==='tag'?options.groupTag:undefined;this.gsay=undefined;
+         // An allele grouping says its groups and the counts of its column, which the pointer readout gives too; a tag grouping says the tag and the number of groups, never a value.
+@@ -432,21 +439,21 @@ export class GenomeBrowser{
+     if(on){this.sync();if(tv.t&&!tv.info&&!tv.opening&&!tv.err)void this.open(tv);}
+     else{tv.el.remove();this.worker.cancel(tv.id);tv.job++;tv.opening=false;tv.resetCells(c=>{c.job++;c.loading=false;c.pending=undefined;});tv.setLoading(false);this.drop(tv);}
+     this.chrome();this.refresh();this.state();
+   }
+   /** Writes options to a track; a value of undefined deletes the key. The data loads again unless the change only alters the drawing. */
+   private setOptions(tv:TrackView,p:Partial<TrackConfig>):void{
+     const o=tv.options as Record<string,unknown>;let load=false;
+     for(const [k,v] of Object.entries(p)){if(v===undefined)delete o[k];else o[k]=v;if(!DRAWN.has(k)&&!(k==='mode'&&tv.type==='alignment'))load=true;}
+     // An allele grouping, a tag grouping and Sort at center are one at a time: the one that was set stays.
+     if(p.groupBy!==undefined){delete o.group;delete o.sortBy;}else if(p.group!==undefined||p.sortBy!==undefined){delete o.groupBy;delete o.groupTag;if(p.group!==undefined)delete o.sortBy;else delete o.group;}
+-    if(o.group===undefined)delete o.groupKind;
++    if(o.group===undefined){delete o.groupKind;delete o.groupContig;}
+     // The data in hand stays on screen until the new window arrives.
+     if(load)tv.resetCells(c=>{if(c.held){c.held={...c.held,start:Infinity,end:-Infinity};c.pending=undefined;}});
+     this.chrome();this.refresh();this.state();
+   }
+   private menu(tv:TrackView,opener:HTMLElement):void{
+     const same=this.menuFor===tv&&this.panels.has('menu');this.panels.close('menu');if(same)return;
+     const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if(p.groupBy==='tag'||p.groupTag)this.gsay=tv;this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv)},this.cur.view.contig);
+     this.menuFor=tv;this.mnote=el.renote;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=undefined;}});
+   }
+   private tracksPanel(opener:HTMLElement):void{
+@@ -643,24 +650,24 @@ export class GenomeBrowser{
+     const top=c.length>0?c.length:Infinity,start=Math.max(1,Math.min(h.start,h.end,top)),l={contig:c.name,start,end:Math.max(start,Math.min(Math.max(h.start,h.end),top))};
+     const tv=h.track===undefined?undefined:this.tracks.find(t=>t.id===h.track);if(tv&&!tv.shown)this.toggle(tv,true);
+     this.setView(fromLocus(l));return l;
+   }
+   /** The highlights in order, each with its locus on the assembly's contig as `chr1:1,001-2,000` and its color when it has one. */
+   getHighlights():Highlight[]{return this.hls.map(x=>({locus:formatLocus(x.l),...(x.color?{color:x.color}:{})}));}
+   /** Replaces every highlight. An entry is a locus in coordinates or `{locus, color}`; the first 100 entries count. Left out: an entry that is not a locus, one on a contig the assembly lacks, and an exact duplicate (same locus and color). A color that breaks the track color rule gives the token color. Emits `state`. */
+   setHighlights(list:(string|Highlight)[]):void{if(this.dead)return;this.hls=this.marksOf(list);this.marked();}
+   /** The view as a 1-based inclusive locus in whole bases. */
+   getLocus():Locus{return toLocus(this.view);}
+-  /** The locus, every track in order with its ID, visibility, height and display options and the highlights, an empty list included. Hidden tracks are in; no URL or file name is. */
++  /** The locus, every track in order with its ID, visibility, height and display options and the highlights, an empty list included. Hidden tracks are in; no URL or file name is. `groupContig` is in only with 2 or more regions. */
+   getState():BrowserState{
+     return {v:1,locus:formatLocus(toLocus(this.view)),tracks:this.tracks.map(tv=>{
+-      const o:Record<string,unknown>={};for(const k of STATE_KEYS)if(tv.options[k]!==undefined)o[k]=tv.options[k];
++      const o:Record<string,unknown>={};for(const k of STATE_KEYS)if(tv.options[k]!==undefined&&(k!=='groupContig'||this.panes.length>1))o[k]=tv.options[k];
+       return {id:tv.id,visible:tv.shown,height:tv.height,...o} as TrackState;
+     }),highlights:this.getHighlights()};
+   }
+   /** Applies a state: the locus, the order, visibility, height and options of each track it lists, and its highlights, none when it has no `highlights`. Tracks it lists that the browser lacks are ignored, and tracks it leaves out follow the listed ones. Emits one `state` event. Throws for a value that is not a state of version 1. */
+   setState(s:BrowserState):void{
+     const st=cleanState(s);if(!st)throw new Error('Not a browser state: expected {v:1,locus,tracks}.');
+     const by=new Map(this.tracks.map(t=>[t.id,t])),seen=new Set<TrackView>(),order:[TrackView,TrackState][]=[];
+     for(const e of st.tracks){const tv=by.get(e.id);if(tv&&!seen.has(tv)){seen.add(tv);order.push([tv,e]);}}
+     this.tracks=[...order.map(x=>x[0]),...this.tracks.filter(t=>!seen.has(t))];
+     this.hold=true;
+@@ -708,46 +715,43 @@ export class GenomeBrowser{
+   }
+   /** Subscribes to an event and returns the function that unsubscribes. */
+   on<K extends keyof BrowserEvents>(type:K,fn:(v:BrowserEvents[K])=>void):()=>void{
+     let s=this.subs.get(type);if(!s)this.subs.set(type,s=new Set());s.add(fn as Fn);return ()=>{s.delete(fn as Fn);};
+   }
+   destroy():void{
+     if(this.dead)return;clearTimeout(this.hashTimer);clearTimeout(this.moved);this.panels.destroy();for(const t of this.tracks)t.dispose();this.detail?.dispose();this.dead=true;for(const f of this.off)f();this.off=[];this.subs.clear();this.worker.destroy();this.root.remove();
+   }
+ }
+ /**
+- * Mounts a browser in `el`. Resolves once the contig list is known: from `assembly.sequence`, else `assembly.chromSizes`, else the first track that lists lengths.
++ * Mounts a browser in `el`. Resolves once the contig list is known: from `assembly.sequence`, else `assembly.chromSizes`, else the first track that lists lengths. It does not wait for `assembly.cytobands`: the bands draw when that file has loaded, and a file that fails is one `error` event with `trackId` `cytobands`.
+  *
+  * Rejects with a `BrowserTrackError` of code `contig` when nothing gives contig lengths, and with the error of the sequence or table that failed to load. Nothing is added to `el` before it resolves.
+  */
+ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise<GenomeBrowser>{
+   const policy={fetchInit:config.fetchInit,allowOrigins:config.allowOrigins},worker=new BrowserWorker(typeof config.worker==='boolean'?undefined:config.worker,config.worker!==false,policy),taken=new Set<string>();
+   try{
+     // A link wins over `state`, which wins over `locus`. Tracks of a session file that hold only a file name wait for it.
+     const state=(config.hash===true&&typeof location!=='undefined'?readHash(location.hash):undefined)??(config.state?cleanState(config.state):undefined),locals:LocalFile[]=[];
+     const wait=(c:TrackConfig)=>{const l=localOf(c);taken.add(l.id);locals.push(l);};
+     // `names` is the ID of the name index in errors and in the list of local files, so no track takes it.
+     const nm=resolveNames(config.names);
+     if(nm.names||nm.local!==undefined)taken.add('names');if(nm.local!==undefined)locals.push(localNames(nm.local));
+     if(nm.names)worker.nameIndex({data:nm.names.data,index:nm.names.index});
+-    // `cytobands` is the ID of the cytoband file in errors, so no track takes it. The read starts here and never rejects.
+-    const cb=config.assembly?.cytobands,cn=typeof cb==='string'?leaf(cb):cb instanceof File?cb.name:undefined;
++    // `cytobands` is the ID of the cytoband file in errors, so no track takes it. The read starts here and never rejects; an empty string is no file.
++    const cb=config.assembly?.cytobands||undefined,cn=typeof cb==='string'?leaf(cb):cb instanceof File?cb.name:undefined;
+     const cy=cn===undefined?undefined:loadCytobands(cb!,{policy}).catch((e:unknown)=>e instanceof BrowserTrackError?e:err('format',cytobandRead(cn,(e as Error)?.message||String(e))));
+     if(cy)taken.add('cytobands');
+     let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
+     const seq=s===undefined?undefined:sequenceTrack(s,taken);
+     if(seq&&!(typeof s==='object'&&!(s instanceof Blob)&&s.name))seq.name='Sequence';
+     const inputs=(config.tracks??[]).filter(t=>{if(typeof t==='object'&&t.local!==undefined){wait(t);return false;}return true;});
+     const open=(t:ResolvedTrack):Opening=>{const o={} as Opening;o.p=worker.open(t,(r,n)=>{o.at=[r,n];o.on?.(r,n);});o.p.catch(()=>{});return o;};
+     const all:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput}[]=[...(seq?[{t:seq}]:[]),...resolveTracks(inputs,taken).map((t,i)=>({t,input:inputs[i]}))];
+     // The assembly sequence always opens: the contigs come from it.
+     const tracks:Boot['tracks']=(state?applyState(all,state):all).map(x=>({...x,...(x.t instanceof BrowserTrackError||(x.t.options.visible===false&&x.t.id!==seq?.id)?{}:{open:open(x.t)})}));
+     const lengths=(o:Opening)=>({contigs:async()=>(await o.p).lengths??[]}),sx=seq&&tracks.find(x=>!(x.t instanceof BrowserTrackError)&&x.t.id===seq.id);
+     const asm=await Assembly.load(config.assembly&&{...config.assembly,sequence:seq?config.assembly.sequence:undefined},tracks.flatMap(x=>x!==sx&&x.open?[lengths(x.open)]:[]),{policy,...(sx?{sequence:lengths(sx.open!)}:{})});
+     if(!asm.contigs.length)throw new BrowserTrackError('contig','Neither the assembly nor a track lists contig lengths.','Give assembly.sequence or assembly.chromSizes, or add a track whose file lists contig lengths (BAM, BigWig, BigBed, 2bit, indexed FASTA).');
+     worker.assembly({...(seq?{ref:seq.id}:{}),aliases:asm.aliases});
+-    const errors=checkConfig(config,asm),r=await cy;
+-    if(typeof r==='string'){const p=parseCytobands(r,cn!,n=>asm.canonical(n));asm.cyto=p.bands;if(p.warn)errors.push(err('format',p.warn,'cytobands'));}
+-    else if(r){r.trackId='cytobands';errors.push(r);}
+-    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors,marks:state?.highlights??config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
++    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors:checkConfig(config,asm),...(cy?{cyto:[cy,cn!]}:{}),marks:state?.highlights??config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
+   }catch(e){worker.destroy();throw e;}
+ }
+diff --git a/src/browser/draw/ruler.ts b/src/browser/draw/ruler.ts
+index d344da9..fcf445d 100644
+--- a/src/browser/draw/ruler.ts
++++ b/src/browser/draw/ruler.ts
+@@ -1,30 +1,35 @@
+ import type {Colors} from '../colors';
+ import type {Cyto} from '../cytobands';
+ import type {Painter,ViewWindow} from '../painter';
+ import {ticks,tickLabel,tickStep} from '../../synteny/axis';
+ import {band,bands,rrect,type Band} from './util';
+-/** The merge rank of each stain of `STAINS`: the shades by darkness, `gvar` with `gpos50`. `stalk` (8) and `acen` (9) merge only with their own stain. */
+-const RANK=[0,1,2,3,4,5,6,9,3,8],ALPHA=[0,.25,.33,.5,.66,.75,1];
+-/** The ideogram of a contig of `L` bp: the body from x 8 to `W`-8 and y 5 to 12, in 2 arms when a `p` `acen` row has an `acen` row after it. Bands merge into a run until it is 1 px wide, and the run takes its darkest stain. A stain change to or from `acen` or `stalk`, and a gap of 1 px, end a run. */
++/** The rank of each stain of `STAINS` when a run picks its stain: the shades by darkness, `gvar` and `stalk` with `gpos50`, `acen` with `gpos100`. */
++const RANK=[0,1,2,3,4,5,6,6,3,3],ALPHA=[0,.25,.33,.5,.66,.75,1];
++/**
++ * The ideogram of a contig of `L` bp: the body from x 8 to `W`-8 and y 5 to 12, in 2 arms when a `p` `acen` row has an `acen` row after it; the 2 rows draw as triangles when each is 1 px wide or more.
++ *
++ * A band of 1 px or more draws in its own stain. Bands under 1 px, less than 1 px apart, merge into a run until it is 1 px wide. The run takes the darkest stain of its bands, the first of a tie, and draws as a plain rect. A run still under 1 px before a wide band, a gap or the end draws 1 px wide, to the end of the body at most, and the band after it starts where the run ends; what is left of that band under 1 px starts the next run. So each rect starts at or after the end of the one before and all but the last are 1 px wide or more: at most `W`-15 rects.
++ */
+ function ideo(p:Painter,cy:Cyto,L:number,W:number,c:Colors):void{
+-  const X=(q:number)=>Math.min(q,L)/L*(W-16)+8,n=cy.start.length,T=cy.stain,K=(t:number)=>RANK[t]>7?t:0;let ce=-2,a=0,e=0,s=-1,z=8;
++  const X=(q:number)=>Math.min(q,L)/L*(W-16)+8,n=cy.start.length,T=cy.stain,col=(t:number)=>t>7?c.bandVar:t>6?c.bandAcen:c.band,wd=(i:number)=>X(cy.end[i])-X(cy.start[i])>=1;let ce=-2,a=0,e=0,s=-1,z=8;
+   for(let i=0;i+1<n;i++)if(T[i]===7&&T[i+1]===7&&cy.name[i][0]==='p')ce=i;
+-  const m=ce<0?8:X(cy.end[ce]),out=()=>{if(s>0)p.rect(a,s>8?7:5,e-a,s>8?3:7,s>7?c.bandVar:s>6?c.bandAcen:c.band,ALPHA[s]);s=-1;};
++  const m=ce<0?8:X(cy.end[ce]),tri=ce>=0&&wd(ce)&&wd(ce+1),out=()=>{if(s>0){if(e-a<1)e=Math.min(a+1,W-8);p.rect(a,5,e-a,7,col(s),ALPHA[s]);z=Math.max(z,e);}s=-1;};
+   for(const [l,r] of ce<0?[[8,W-8]]:[[8,m],[m,W-8]])p.path(rrect(l,5,r-l,7,3.5),c.lineStrong,c.bg,1,1);
+   for(let i=0;i<n;i++){
+-    const t=T[i],x0=Math.max(X(cy.start[i]),z),x1=X(cy.end[i]);
+-    if(i===ce||i===ce+1){out();z=Math.max(z,x1);p.path(i===ce?[x0,5,m,8.5,x0,12]:[m,8.5,z,5,z,12],null,c.bandAcen);continue;}
+-    if(!(x1>x0))continue;
+-    if(s>=0&&(K(t)!==K(s)||x0-e>=1))out();
+-    if(s<0){a=x0;s=t;}else if(RANK[t]>RANK[s])s=t;
+-    e=z=x1;if(e-a>=1)out();
++    const t=T[i],x1=X(cy.end[i]),P=tri&&(i===ce||i===ce+1);let x0=Math.max(X(cy.start[i]),z);
++    if(!P&&!(x1>x0))continue;
++    // An open run ends before a triangle, a gap and a wide band; a wide band of the run's stain takes the run in.
++    if(s>=0&&(P||x0-e>=1||x1-x0>=1)){if(!P&&s===t&&t<9&&x0-e<1){x0=a;s=-1;}else{out();x0=Math.max(x0,z);}}
++    if(P){z=Math.max(z,x1);p.path(i===ce?[x0,5,m,8.5,x0,12]:[m,8.5,z,5,z,12],null,c.bandAcen);}
++    else if(x1-x0>=1){z=x1;if(t)p.rect(x0,t>8?7:5,x1-x0,t>8?3:7,col(t),ALPHA[t]);}
++    else if(x1>x0){if(s<0){a=x0;s=t;}else if(RANK[t]>RANK[s])s=t;e=z=x1;if(e-a>=1)out();}
+   }
+   out();
+ }
+ /** The overview (top `h`-24 px) and the ruler (bottom 24 px). `h` is 44. Without `contigLength` the overview is left out. `selected` is a feature extent as 0-based positions. `tag` is the text of the center tag the view lays over the middle of the ruler; a tick label under it is left out. `highlights` are the highlighted regions of the contig: each draws first, as a mark on the overview and as a band on the ruler, and a tick label over a band is ink. With `cyto`, the bands of the contig, the ideogram replaces the contig bar and draws before the highlights, and the lens is its outline with no fill. */
+ export function drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors,o?:{contigLength:number;selected?:[number,number];tag?:string;highlights?:Band[];cyto?:Cyto}):void{
+   const W=v.width,oy=h-24,sp=v.end-v.start,x=(q:number)=>(q-v.start)/sp*W;if(!(sp>0)||!(W>0))return;
+   const cy=o&&o.contigLength>0?o.cyto:undefined;if(cy)ideo(p,cy,o!.contigLength,W,c);
+   for(const b of o?.highlights??[]){
+     if(o!.contigLength>0){const L=o!.contigLength,X=(q:number)=>Math.max(0,Math.min(q,L))/L*(W-16)+8,a=X(b.start);band(p,a,2,Math.max(X(b.end)-a,2),13,b,c);}
+     bands(p,v,oy,24,[b],c);
+diff --git a/src/browser/jbrowse.ts b/src/browser/jbrowse.ts
+index 633a5b5..1694b18 100644
+--- a/src/browser/jbrowse.ts
++++ b/src/browser/jbrowse.ts
+@@ -111,21 +111,21 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
+     if(nm)out.name=nm;
+     const sq=obj(a.sequence),sa=obj(sq?.adapter)??(a.uri!==undefined?{uri:a.uri,baseUri:a.baseUri}:undefined);
+     if(sa)sequence(out,sa,x,(w,k)=>sk(w,k));
+     const ra=obj(a.refNameAliases);
+     if(ra){
+       const ad=obj(ra.adapter),t=str(ad?.type),l=ra.uri!==undefined?loc(ra,undefined,x):ad?loc(ad.location??(ad.uri!==undefined?{uri:ad.uri,baseUri:ad.baseUri}:undefined),ad.baseUri,x):undefined;
+       if(t&&t!=='RefNameAliasAdapter')sk('refNameAliases','unknownAliases');else if(l&&'u' in l)out.aliases=l.u;else if(l)sk('refNameAliases',l.skip);
+     }
+     if(a.cytobands!==undefined){
+       const cy=obj(a.cytobands),ad=obj(cy?.adapter),t=str(ad?.type),l=t&&t!=='CytobandAdapter'?undefined:cy?.uri!==undefined?loc(cy,undefined,x):ad&&at(ad,'cytobandLocation',x);
+-      if(l&&'u' in l)out.cytobands=l.u;else sk('cytobands','cytobands');
++      if(l&&'u' in l)out.cytobands=l.u;else sk('cytobands',l?l.skip:'cytobands');
+     }
+     if(a.geneticCodes!==undefined)sk('geneticCodes','geneticCodes');
+     as.forEach((o,j)=>{if(j!==i)sk(`assembly ${str(o.name)??j+1}`,'assembly');});
+     if(Object.keys(out).length)config.assembly=out;
+   }
+   const ts=r.tracks;if(ts!==undefined&&!Array.isArray(ts))sk('tracks','notList');
+   const list=Array.isArray(ts)?ts:[],out:TrackConfig[]=[],ids:string[]=[];
+   if(list.length>CAP)sk('tracks','tooManyTracks');
+   for(const [n,v] of list.slice(0,CAP).entries()){
+     const t=obj(v);if(!t){sk(`track ${n+1}`,'notObject');continue;}
+diff --git a/src/browser/track-view.ts b/src/browser/track-view.ts
+index 104847d..ae2a3b1 100644
+--- a/src/browser/track-view.ts
++++ b/src/browser/track-view.ts
+@@ -2,21 +2,21 @@ import {prepareCanvas} from '../canvas';
+ import type {BrowserTrackError,ErrorCode} from '../formats/errors';
+ import type {Colors} from './colors';
+ import type {TrackData} from './data/types';
+ import {copier,h,icon,num,type Copier} from './dom';
+ import type {TrackInfo} from './host-util';
+ import {bytesText} from './nav';
+ import {bands} from './draw/util';
+ import {cell,type Cell} from './pane';
+ import {CanvasPainter,drawTrack,type Hit,type LegendKey,type ViewWindow} from './painter';
+ import {bandOn,JKEYS} from './draw/alignment';
+-import {ALLOWED,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
++import {ALLOWED,okContig,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
+ import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
+ /** The range of a track's data height in px (UI spec section 4, resize edge). */
+ export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
+ /** Default data heights by type: compact, then large (1.25 times, in whole px). */
+ const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40},HEIGHT_LG:Record<TrackType,number>={sequence:30,feature:88,alignment:245,signal:72,variant:50};
+ /** The default height of a sequence track: 24 px, or 30 px large; with `frames` 3 or 6 the rows of the frames, the forward and the reverse strand at 16 px each, or 18 px large. */
+ export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
+ /** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its read bodies in front, by `colorBy`, and the 3 junction keys at the end while its junction band shows; under Auto that follows the data in hand. */
+ const PAIR:LegendKey[]=['pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other'];
+ const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['shared','single','insertion','deletion','softclip'],['shared']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
+@@ -85,20 +85,21 @@ export class TrackView{
+   }
+   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
+   private bar?:HTMLElement;private skel?:HTMLElement[];private msg?:HTMLElement;private note?:HTMLElement;private pill?:HTMLElement;private alert?:HTMLElement;private msgKey='';private cp?:Copier;
+   /** `large` picks the default height of `size: 'large'` for a track with no `height`. */
+   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
+     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
+     // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort, and a tag grouping of an allele grouping.
+     if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
+     if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
+     if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
++    if(o.group===undefined||!okContig(o.groupContig))delete o.groupContig;
+     this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
+     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
+     more.addEventListener('click',()=>hk.menu(this,more));
+     // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.
+     more.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();hk.menu(this,more);}});
+     this.grip=h('span','ak-grip gb:text-muted gb:-ml-2',{title:'Drag to reorder','aria-hidden':'true'},icon('grip',12));
+     this.sub=h('span','gb:text-xs gb:text-muted gb:truncate gb:pl-1 gb:@max-narrow:pl-0 gb:@max-narrow:flex-1',{'data-sub':true});
+     const label=h('div','ak-label',{'--ak-swatch':t?SWATCH[t.type]:'var(--ak-danger)'},
+       h('div','gb:flex gb:items-center gb:min-w-0 gb:@max-narrow:contents',undefined,this.grip,h('span','gb:semibold gb:truncate gb:flex-1 gb:@max-narrow:flex-none',undefined,name),more),this.sub);
+     this.canvas=h('canvas','gb:absolute gb:left-0 gb:top-0',{'aria-hidden':'true'}) as HTMLCanvasElement;
+diff --git a/tests/browser-cytobands.test.ts b/tests/browser-cytobands.test.ts
+index 32a3be5..0db7c7b 100644
+--- a/tests/browser-cytobands.test.ts
++++ b/tests/browser-cytobands.test.ts
+@@ -6,41 +6,46 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
+ import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
+ import {checkConfig} from '../src/browser/config';
+ import {cytoAt,parseCytobands,STAINS,type Cyto} from '../src/browser/cytobands';
+ import {PLAIN_CAP} from '../src/formats/limits';
+ import type {BrowserTrackError} from '../src/formats/errors';
+ vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
+ const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),te=new TextEncoder(),BAND=readFileSync(dir+'cytoBand.txt','utf8');
+ const H='https://h.test/',same=(n:string)=>n;
+ /** cytoBandIdeo rows out of start order, with the row UCSC writes for an unbanded contig. */
+ const IDEO='chr1\t14000\t40000\tq\tgpos\nchr1\t0\t14000\tp\tgneg\nchr2\t0\t12000\t\tgneg\n';
+-let files:Record<string,Uint8Array>={},total:number|undefined,calls:{url:string;auth:string|null}[]=[],made:{b:GenomeBrowser;el:HTMLElement}[]=[];
++let files:Record<string,Uint8Array>={},gate:Promise<void>|undefined,total:number|undefined,calls:{url:string;auth:string|null}[]=[],made:{b:GenomeBrowser;el:HTMLElement}[]=[];
+ const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+ beforeEach(()=>{
+-  files={'chrom.sizes':raw('chrom.sizes'),'cytoBand.txt':raw('cytoBand.txt'),'cytoBandIdeo.txt.gz':gzipSync(IDEO)};total=undefined;calls=[];
++  files={'chrom.sizes':raw('chrom.sizes'),'cytoBand.txt':raw('cytoBand.txt'),'cytoBandIdeo.txt.gz':gzipSync(IDEO)};total=undefined;calls=[];gate=undefined;
+   vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+     const u=new URL(String(url)),hd=new Headers(init?.headers),b=files[u.pathname.slice(1)];calls.push({url:u.href,auth:hd.get('Authorization')});
++    // A path under /slow/ answers once `gate` settles.
++    if(u.pathname.startsWith('/slow/'))await gate;
+     if(b===undefined)return new Response('',{status:404});
+     const m=/bytes=(\d+)-(\d+)/.exec(hd.get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
+     const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
+     return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${(u.pathname==='/chrom.sizes'?undefined:total)??b.length}`}});
+   });
+   vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>ctx() as never);
+   vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>870);
+ });
+ afterEach(()=>{for(const m of made){m.b.destroy();m.el.remove();}made=[];vi.unstubAllGlobals();vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);vi.restoreAllMocks();document.body.replaceChildren();});
+ /** A browser over chr1 (40,000) and chr2 (12,000) with `cytobands` on the assembly; the errors are those of start-up. */
+ async function mk(cytobands:unknown,config:BrowserConfig={},assembly:Record<string,unknown>={}){
+   const el=document.createElement('div');document.body.append(el);
+   const b=await createBrowser(el,{worker:false,...config,assembly:{chromSizes:H+'chrom.sizes',...assembly,...(cytobands===undefined?{}:{cytobands})} as BrowserConfig['assembly']});made.push({b,el});
+   const errors:BrowserTrackError[]=[];b.on('error',e=>errors.push(e));await new Promise(r=>setTimeout(r,5));
+-  return {b,errors,cyto:(b as unknown as {asm:{cyto:Map<string,Cyto>}}).asm.cyto};
++  const cyto=()=>(b as unknown as {asm:{cyto:Map<string,Cyto>}}).asm.cyto;
++  // The read of a cytoband file ends after start-up, with bands or with an error; a file under /slow/ ends when the test says.
++  if((cytobands instanceof File||(typeof cytobands==='string'&&cytobands&&!cytobands.includes('/slow/'))))await vi.waitFor(()=>{if(!errors.length&&!cyto().size)throw new Error('the cytoband read has not ended');},{timeout:30000,interval:5});
++  return {b,el,errors,get cyto(){return cyto();}};
+ }
+ const rowsOf=(c:Cyto)=>c.name.map((n,i)=>[c.start[i],c.end[i],STAINS[c.stain[i]],n]);
+ 
+ describe('parseCytobands',()=>{
+   it('reads the 5 UCSC columns into typed arrays sorted by start',()=>{
+     const {bands,warn}=parseCytobands(BAND,'cytoBand.txt',same),c=bands.get('chr1')!;
+     expect(warn).toBeUndefined();expect([...bands.keys()]).toEqual(['chr1','chr2']);
+     expect(c.start).toBeInstanceOf(Float64Array);expect(c.end).toBeInstanceOf(Float64Array);expect(c.stain).toBeInstanceOf(Uint8Array);
+     expect(rowsOf(c)).toEqual([[0,8000,'gneg','p12'],[8000,12000,'gpos50','p11.2'],[12000,14000,'acen','p11.1'],[14000,16000,'acen','q11'],[16000,19000,'gvar','q21.1'],[19000,24000,'gpos75','q21.31'],[24000,30000,'gneg','q21.32'],[30000,32000,'stalk','q22'],[32000,40000,'gpos100','q23']]);
+     expect(rowsOf(bands.get('chr2')!)).toEqual([[0,12000,'gneg','p1']]);
+@@ -127,20 +132,53 @@ describe('overview row with cytobands',()=>{
+     b.setLocus('chr1:20001-21000');expect(a.cell()).toEqual(['chr1','40,000 bp','q']);
+     // data-band is on the cell while it has 3 lines: the stylesheet then keeps it 44 px tall.
+     const cc=made[0].el.querySelector('[data-contig]')!;expect(cc.hasAttribute('data-band')).toBe(true);
+     b.setLocus('chr2:1-1000');expect(a.cell()).toEqual(['chr2','12,000 bp']);expect(cc.hasAttribute('data-band')).toBe(false);
+     b.setLocus('chr1:1-100');expect(a.cell()).toEqual(['chr1','40,000 bp','p']);
+     await mk(H+'cytoBand.txt',{locus:'chr1:1001-2000'});expect(parts(made[1].el).cell()).toEqual(['chr1','40,000 bp','p12']);
+     await mk(undefined,{locus:'chr1:1001-2000'});expect(parts(made[2].el).cell()).toEqual(['chr1','40,000 bp']);
+   });
+ });
+ describe('assembly.cytobands',()=>{
++  const frame=()=>new Promise(r=>setTimeout(r,40)),cell=(el:HTMLElement)=>[...el.querySelector('[data-contig]')!.children].map(c=>c.textContent);
++  /** `mk`, or 'pending' when createBrowser has not resolved after 300 ms. */
++  const soon=(...a:Parameters<typeof mk>)=>Promise.race([mk(...a),new Promise<'pending'>(r=>setTimeout(()=>r('pending'),300))]);
++  it('a file whose host never answers leaves createBrowser resolved, with no bands and no error',async()=>{
++    gate=new Promise(()=>{});files['slow/cytoBand.txt']=raw('cytoBand.txt');
++    const m=await soon(H+'slow/cytoBand.txt',{locus:'chr1:1001-2000'});if(m==='pending')throw new Error('createBrowser waits for the cytoband file');
++    expect(m.cyto.size).toBe(0);expect(m.errors).toEqual([]);expect(cell(m.el)).toEqual(['chr1','40,000 bp']);expect(m.b.getLocus()).toEqual({contig:'chr1',start:1001,end:2000});
++    // The ID is taken while the read runs.
++    expect(calls.map(x=>x.url)).toContain(H+'slow/cytoBand.txt');m.b.destroy();
++  });
++  it('a file that arrives after start-up draws its bands and names the band in the contig cell',async()=>{
++    let go=()=>{};gate=new Promise(r=>{go=r;});files['slow/cytoBand.txt']=raw('cytoBand.txt');
++    const all:string[]=[];vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation((()=>{const x=ctx();return new Proxy(x,{get:(t,k:string)=>k==='fillRect'?()=>{all.push(String(t.fillStyle));}:Reflect.get(t,k),set:(t,k:string,v)=>Reflect.set(t,k,v)});}) as never);
++    const m=await soon(H+'slow/cytoBand.txt',{locus:'chr1:1-40000'});if(m==='pending')throw new Error('createBrowser waits for the cytoband file');
++    await frame();expect(m.cyto.size).toBe(0);expect(all).toContain('#bfd0e0');expect(all).not.toContain('#44566b');expect(cell(m.el)).toEqual(['chr1','40,000 bp']);
++    all.length=0;go();await frame();
++    expect(m.cyto.get('chr1')!.name).toHaveLength(9);expect(all).toContain('#44566b');expect(all).not.toContain('#bfd0e0');expect(cell(m.el)).toEqual(['chr1','40,000 bp','q21.31']);expect(m.errors).toEqual([]);
++    expect(m.b.exportSvg()).toContain('#44566b');
++  });
++  it('a file that fails after start-up is one error with trackId cytobands, and none after destroy',async()=>{
++    let go=()=>{};gate=new Promise(r=>{go=r;});
++    const m=await soon(H+'slow/gone.txt');if(m==='pending')throw new Error('createBrowser waits for the cytoband file');
++    expect(m.errors).toEqual([]);go();await frame();
++    expect(m.errors).toHaveLength(1);expect(m.errors[0]).toMatchObject({code:'http',trackId:'cytobands'});expect(m.cyto.size).toBe(0);
++    gate=new Promise(r=>{go=r;});files['slow/cytoBand.txt']=raw('cytoBand.txt');
++    const d=await soon(H+'slow/cytoBand.txt');if(d==='pending')throw new Error('createBrowser waits for the cytoband file');
++    d.b.destroy();go();await frame();expect(d.errors).toEqual([]);expect(d.cyto.size).toBe(0);
++  });
++  it('an empty cytobands string is no file: no fetch, no error and no ID taken',async()=>{
++    files['genes.gff3.gz']=raw('genes.gff3.gz');files['genes.gff3.gz.tbi']=raw('genes.gff3.gz.tbi');
++    const {b,cyto,errors}=await mk('',{tracks:[{url:H+'genes.gff3.gz',id:'cytobands'}]});
++    expect(errors).toEqual([]);expect(cyto.size).toBe(0);expect(calls.map(x=>x.url).filter(u=>!u.includes('genes.gff3.gz'))).toEqual([H+'chrom.sizes']);expect(b.getState().tracks.map(t=>t.id)).toEqual(['cytobands']);
++  });
+   it('has no bands without a file',async()=>{const {cyto,errors}=await mk(undefined);expect(cyto.size).toBe(0);expect(errors).toEqual([]);});
+   it('loads a cytoBand.txt URL and a gzip cytoBandIdeo.txt onto chr1, sorted by start',async()=>{
+     const a=await mk(H+'cytoBand.txt');expect(a.errors).toEqual([]);expect(a.cyto.get('chr1')!.name).toEqual(['p12','p11.2','p11.1','q11','q21.1','q21.31','q21.32','q22','q23']);expect(a.cyto.get('chr2')!.name).toEqual(['p1']);
+     const g=await mk(H+'cytoBandIdeo.txt.gz');expect(g.errors).toEqual([]);expect([...g.cyto.get('chr1')!.start]).toEqual([0,14000]);expect(g.cyto.has('chr2')).toBe(false);
+   });
+   it('maps a file naming 1 onto chr1 through the alias table and drops contigs the assembly lacks',async()=>{
+     files['num.txt']=te.encode('1\t0\t40000\tp1\tgpos50\nchrUn_x\t0\t500\tu1\tgneg\n');
+     const {cyto,errors}=await mk(H+'num.txt',{},{aliases:{chr1:['1']}});
+     expect(errors).toEqual([]);expect([...cyto.keys()]).toEqual(['chr1']);expect(cyto.get('chr1')!.name).toEqual(['p1']);
+   });
+diff --git a/tests/browser-draw.test.ts b/tests/browser-draw.test.ts
+index 3533713..ca3b8dd 100644
+--- a/tests/browser-draw.test.ts
++++ b/tests/browser-draw.test.ts
+@@ -344,32 +344,62 @@ describe('ruler: ideogram',()=>{
+     for(const rows of ['0 300000 p1 gneg\n300000 350000 p11 acen\n350000 984000 q1 gneg','0 300000 a gneg\n300000 350000 b acen\n350000 400000 c acen\n400000 984000 d gneg']){
+       const p=go(cy(rows));expect(p.paths.filter(q=>q.stroke===c.lineStrong).map(q=>q.pts)).toEqual([rrect(8,5,984,7,3.5)]);
+       expect(p.paths.some(q=>q.fill===c.bandAcen)).toBe(false);expect(top(p).every(r=>r.fill===c.bandAcen&&r.y===5&&r.h===7)).toBe(true);expect(top(p).reduce((a,r)=>a+r.w,0)).toBe(rows.includes('c acen')?100:50);
+     }
+   });
+   it('merges 20,000 bands into at most 984 rects of the darker stain',()=>{
+     const st=['gneg','gpos25','gpos100','gpos50'],p=go(cy(Array.from({length:20000},(_,i)=>`${i*50} ${i*50+50} b${i} ${st[i%4]}`).join('\n')),{},1e6),r=top(p);
+     expect(r.length).toBeGreaterThan(900);expect(r.length).toBeLessThanOrEqual(984);expect(r.every(q=>q.fill===c.band&&q.a===1&&q.y===5&&q.h===7)).toBe(true);
+     expect(r.slice(0,-1).every(q=>q.w>=1)).toBe(true);expect(r[0].x).toBe(8);expect(r[r.length-1].x+r[r.length-1].w).toBeCloseTo(992,6);
+   });
+-  it('merges by rank: gvar ties with gpos50 and the first of the 2 stays, stalk and acen stay apart',()=>{
++  it('merges by rank into one plain rect: gvar and stalk tie with gpos50, acen with gpos100, and the first of a tie stays',()=>{
+     // 0.4 px bands at 1,000 bp per px.
+     const run=(a:string,b:string,d='gneg')=>top(go(cy(`0 400 x ${a}\n400 800 y ${b}\n800 1200 z ${d}\n1200 984000 r gneg`))).map(r=>[r.fill,r.a,r.y,+r.w.toFixed(3)]);
+     expect(run('gpos25','gpos75')).toEqual([[c.band,0.75,5,1.2]]);expect(run('gvar','gpos33')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('gvar','gpos66')).toEqual([[c.band,0.66,5,1.2]]);
+     expect(run('gvar','gpos50')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('gpos50','gvar')).toEqual([[c.band,0.5,5,1.2]]);
+-    expect(run('gpos100','stalk','stalk')).toEqual([[c.band,1,5,0.4],[c.bandVar,undefined,7,0.8]]);
+-    // The rule as the plan gives it: a run still under 1 px takes the next band whole, here 982.8 px of gneg after 0.8 px of gpos.
+-    expect(run('acen','gpos100','gpos75')).toEqual([[c.bandAcen,undefined,5,0.4],[c.band,1,5,983.6]]);
+-    expect(top(go(cy('0 400 x gpos25\n400 984000 r gneg'))).map(r=>[r.a,r.w])).toEqual([[0.25,984]]);
++    // A stalk or an acen in a run draws as a plain rect, 7 px tall, in its own color.
++    expect(run('gpos100','stalk','stalk')).toEqual([[c.band,1,5,1.2]]);expect(run('stalk','gpos33','stalk')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('stalk','gpos66')).toEqual([[c.band,0.66,5,1.2]]);
++    expect(run('acen','gpos100','gpos75')).toEqual([[c.bandAcen,undefined,5,1.2]]);expect(run('gpos100','acen')).toEqual([[c.band,1,5,1.2]]);expect(run('gpos75','acen')).toEqual([[c.bandAcen,undefined,5,1.2]]);
++  });
++  it('a run under 1 px draws 1 px wide, and the wide band after it keeps its stain on the rest',()=>{
++    const xs=(rows:string)=>top(go(cy(rows))).map(r=>[r.x,r.w,r.a,r.y]);
++    // 0.8 px of gpos100 beside 983.2 px of gneg: 1 px is dark and the rest stays gneg, which draws no rect.
++    const p=go(cy('0 400 x gpos100\n400 800 y gpos100\n800 984000 r gneg'));expect(top(p).map(r=>[r.x,r.w,r.a])).toEqual([[8,1,1]]);expect(984-top(p).reduce((a,r)=>a+r.w,0)).toBeGreaterThanOrEqual(981);
++    expect(xs('0 400 x gpos25\n400 984000 r gneg')).toEqual([[8,1,0.25,5]]);
++    // A wide band gives up at most 1 px: 0.4 px of gpos100, then gpos25 from x 9 to its own end.
++    expect(xs('0 400 x gpos100\n400 100400 y gpos25')).toEqual([[8,1,1,5],[9,99.4,0.25,5]]);expect(xs('0 400 x gpos100\n400 100400 y stalk')).toEqual([[8,1,1,5],[9,99.4,undefined,7]]);
++    // A gneg run takes nothing, and a run of the stain of the wide band after it draws with it as one rect.
++    expect(xs('0 400 x gneg\n400 100400 y gpos25')).toEqual([[8.4,100,0.25,5]]);expect(xs('0 400 x gpos25\n400 100400 y gpos25')).toEqual([[8,100.4,0.25,5]]);
++    // At the end of the contig the run stops at the end of the body.
++    expect(xs('0 983600 a gneg\n983600 984000 b gpos100')).toEqual([[991.6,0.4,1,5]]);
+   });
+   it('a gap of 1 px ends a run',()=>{
+-    expect(top(go(cy('0 400 x gpos100\n5000 5400 y gpos25\n5400 6400 z gpos25'))).map(r=>[r.x,+r.w.toFixed(3),r.a])).toEqual([[8,0.4,1],[13,1.4,0.25]]);
++    expect(top(go(cy('0 400 x gpos100\n5000 5400 y gpos25\n5400 6400 z gpos25'))).map(r=>[r.x,+r.w.toFixed(3),r.a])).toEqual([[8,1,1],[13,1.4,0.25]]);
++  });
++  it('an acen pair under 1 px a side joins the run, and the 2 arms stay',()=>{
++    const p=go(cy('0 300000 a gneg\n300000 300400 p1 acen\n300400 300800 q1 acen\n300800 984000 d gneg'));
++    expect(p.paths.some(q=>q.fill===c.bandAcen)).toBe(false);expect(top(p).map(r=>[r.x,r.w,r.y,r.h,r.fill])).toEqual([[308,1,5,7,c.bandAcen]]);expect(p.paths.filter(q=>q.stroke===c.lineStrong)).toHaveLength(2);
++  });
++  it('every rect starts at or after the end of the one before and all but the last are 1 px wide or more, so the width bounds the count',()=>{
++    // 1 px of gpos25 and 0.01 px of gpos100 in turn: 974 wide bands and 974 runs.
++    const r=top(go(cy(Array.from({length:974},(_,i)=>`${i*1010} ${i*1010+1000} w${i} gpos25\n${i*1010+1000} ${i*1010+1010} n${i} gpos100`).join('\n'))));
++    expect(r.length).toBeGreaterThan(900);expect(r.length).toBeLessThanOrEqual(984);expect(r.slice(0,-1).filter(q=>q.w<1-1e-6)).toEqual([]);expect(r.filter((q,i)=>i&&q.x<r[i-1].x+r[i-1].w-1e-6)).toEqual([]);
++  });
++  it('20,000 sub-pixel rows draw at most W rects in the canvas painter and in the SVG export',()=>{
++    for(const st of [['stalk','gpos50'],['gneg','gpos25','gpos100','gpos50'],['acen','gvar','stalk','gpos75']]){
++      const b=cy(Array.from({length:20000},(_,i)=>`${i*50} ${i*50+50} b${i} ${st[i%st.length]}`).join('\n')),o={contigLength:1e6,cyto:b},rec=go(b,{},1e6);
++      let n=0;const ctx=new Proxy({},{get:(_,k:string)=>k==='measureText'?()=>({width:5}):k==='fillRect'?()=>{n++;}:()=>{},set:()=>true});
++      drawRuler(new CanvasPainter(ctx as any),v,44,c,o);
++      const sp=new SvgPainter(1000,44),m=(re:RegExp)=>(sp.toString().match(re)??[]).length;drawRuler(sp,v,44,c,o);
++      expect(rec.rects.length,st[0]).toBeGreaterThan(900);expect(rec.rects.length,st[0]).toBeLessThanOrEqual(984);expect(n,st[0]).toBe(rec.rects.length);expect(m(/<rect/g)-m(/<clipPath/g),st[0]).toBe(rec.rects.length);
++      expect(rec.rects.every(q=>q.y===5&&q.h===7)).toBe(true);
++    }
+   });
+   it('draws the body and bands first, then the highlight marks, then the lens as a closed outline with no fill',()=>{
+     const p=go(full,{highlights:[{start:1.2e5,end:1.3e5}],selected:[1.1e5,1.2e5]}),i=(f:(q:Call)=>boolean)=>p.calls.findIndex(f),last=(f:(q:Call)=>boolean)=>p.calls.length-1-[...p.calls].reverse().findIndex(f);
+     const band=last(q=>q.k==='rect'&&q.fill===c.band),acen=last(q=>q.k==='path'&&q.fill===c.bandAcen),mark=i(q=>q.k==='rect'&&q.fill===c.highlight),lens=i(q=>q.k==='path'&&q.stroke===c.selection&&q.w===1.5);
+     expect(i(q=>q.k==='path'&&q.stroke===c.lineStrong)).toBe(0);expect(band).toBeLessThan(mark);expect(acen).toBeLessThan(mark);expect(mark).toBeLessThan(lens);expect(p.calls[mark]).toMatchObject({y:2,h:13});
+     const ln=p.calls[lens] as Extract<Call,{k:'path'}>,z=rrect(8+100,3.5,50,10,2);expect(ln.fill).toBeNull();expect(ln.pts).toEqual([...z,z[0],z[1]]);
+     expect(p.paths.some(q=>q.fill===c.bg&&q.stroke===c.selection)).toBe(false);expect(p.rects.some(r=>r.a===0.35)).toBe(false);expect(p.rects.some(r=>r.fill===c.lineStrong&&r.h===5)).toBe(false);
+     // The lens lines, the soft trapezoid and the selected extent stay.
+     expect(p.paths.filter(q=>q.a===0.45)).toHaveLength(2);expect(p.paths.some(q=>q.fill===c.accentSoft)).toBe(true);expect(p.rects.find(r=>r.fill===c.selection&&r.h===2)).toMatchObject({y:20});
+   });
+diff --git a/tests/browser-session.test.ts b/tests/browser-session.test.ts
+index 0f9116c..c251194 100644
+--- a/tests/browser-session.test.ts
++++ b/tests/browser-session.test.ts
+@@ -377,18 +377,35 @@ describe('2b state: locus cap and groupContig',()=>{
+     expect(boot).toEqual({v:1,locus:link.locus,tracks:[tr({group:5,groupKind:'ins',minMapq:20}),tracks[1]],highlights});
+     // The start-up locus path of 0.7.0 (`browser.ts`): the link, then `config.state`, then `config.locus`.
+     const config:BrowserConfig={locus:'chr2:101-200'},at=(t?:string)=>t?parseLocus(t,a):undefined,placed=at(boot.locus)??at(config.state?.locus)??at(config.locus);
+     expect(at(boot.locus)).toBeUndefined();expect(placed).toEqual({contig:'chr2',start:101,end:200});
+     // The 2b build keeps the key of the same link.
+     expect(cleanState(link)!.tracks[0]).toEqual(tracks[0]);
+     // A link of 8 regions is past the 500 characters 0.7.0 reads, so that build opens with its own config.
+     const long={...link,locus:Array.from({length:8},(_,i)=>`chr1:${i+1},000,001-${i+1},100,000`.padEnd(70,' ')).join(' ').trim()};
+     expect(long.locus.length).toBeGreaterThan(500);expect(clean070(long)).toBeUndefined();expect(cleanState(long)!.tracks).toHaveLength(2);
+   });
++  it('a track drops a groupContig that is no contig name, and one beside no group',async()=>{
++    const {b}=await mk({tracks:[{...bam,group:120,groupContig:5 as never},{...bam,id:'t',groupContig:'chr1'},{...bam,id:'u',group:0,groupContig:'chr1'},{...bam,id:'w',groupBy:'tag',groupTag:'HP',group:120,groupContig:'chr1'},{...bam,id:'x',group:120,groupKind:'del',groupContig:'chr1'}],locus:'chr1:101-600'});
++    const o=(b as unknown as {tracks:{type:string;options:Record<string,unknown>}[]}).tracks.filter(t=>t.type==='alignment').map(t=>t.options);
++    expect(o[0].group).toBe(120);for(const i of [0,1,2,3])expect('groupContig' in o[i],String(i)).toBe(false);
++    expect(o[4]).toMatchObject({group:120,groupKind:'del',groupContig:'chr1'});
++  });
++  it('with 1 region getState leaves groupContig out, and the end of the grouping clears it',async()=>{
++    const {b}=await mk({tracks:[{...bam,group:120,groupKind:'del',groupContig:'chr1'},{...bam,id:'t',group:130,groupContig:'chr1'},{...bam,id:'u',group:140,groupContig:'chr1'},{...bam,id:'w',group:150,groupContig:'chr1'}],locus:'chr1:101-600'});
++    const I=b as unknown as {tracks:{type:string;options:Record<string,unknown>}[];ungroup(t:unknown):void;setOptions(t:unknown,p:object):void},T=I.tracks.filter(t=>t.type==='alignment'),o=T.map(t=>t.options);
++    expect(o[0].groupContig).toBe('chr1');
++    const s=b.getState();expect(s.tracks.find(t=>t.group===120)).toMatchObject({group:120,groupKind:'del'});expect(JSON.stringify(s)).not.toContain('groupContig');expect(JSON.stringify(b.exportSession().state)).not.toContain('groupContig');
++    // Each way a grouping ends: cleared, replaced by a tag grouping or by a sort, and a move to another contig.
++    I.ungroup(T[0]);expect('group' in o[0]||'groupKind' in o[0]||'groupContig' in o[0]).toBe(false);
++    I.setOptions(T[1],{groupBy:'tag',groupTag:'HP'});expect('group' in o[1]||'groupContig' in o[1]).toBe(false);
++    I.setOptions(T[2],{sortBy:'base'});expect('group' in o[2]||'groupContig' in o[2]).toBe(false);
++    expect(o[3].groupContig).toBe('chr1');b.setLocus('chr2:1-500');expect('group' in o[3]||'groupContig' in o[3]).toBe(false);
++  });
+   it('checkConfig reports a groupContig that is no contig name, with an example',()=>{
+     const [e,...rest]=checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:5 as never}]});
+     expect(rest).toEqual([]);expect(e).toMatchObject({code:'format',trackId:'config'});expect(e.message).toBe('tracks[0].groupContig: 5 is not a contig name of 1 to 200 characters');
+     expect(e.fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', group: 3001, groupContig: 'chr17' }]");
+     for(const g of ['','c'.repeat(201)])expect(checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:g}]})).toHaveLength(1);
+     expect(checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:'chr17'},{url:H+'reads.bam',group:5}]})).toEqual([]);
+   });
+ });
+diff --git a/tests/jbrowse-import.test.ts b/tests/jbrowse-import.test.ts
+index 3de0652..e3cfbc4 100644
+--- a/tests/jbrowse-import.test.ts
++++ b/tests/jbrowse-import.test.ts
+@@ -38,25 +38,30 @@ describe('assembly rows',()=>{
+     expect(r.config.assembly?.aliases).toBeUndefined();expect(r.skipped[0]).toEqual({what:'refNameAliases',reason:SKIP.unknownAliases});
+   });
+   it('a CytobandAdapter cytobandLocation, an adapter uri and a cytobands uri all give cytobands, resolved as track URLs are',()=>{
+     const c=(cytobands:unknown,o?:{base?:string})=>fromJBrowseConfig({assemblies:[{name:'a',cytobands}]},o);
+     expect(imp('full').config.assembly?.cytobands).toBe(D+'cytoBand.txt.gz');
+     const s=imp('skips');expect(s.config.assembly?.cytobands).toBe(D+'cytoBand.txt');expect(s.skipped.some(k=>k.what==='cytobands')).toBe(false);
+     for(const v of [{adapter:{type:'CytobandAdapter',cytobandLocation:{uri:D+'b.txt'}}},{adapter:{cytobandLocation:D+'b.txt'}},{adapter:{type:'CytobandAdapter',uri:'b.txt',baseUri:D}},{uri:D+'b.txt'}]){const r=c(v);expect(r.config.assembly,JSON.stringify(v)).toEqual({name:'a',cytobands:D+'b.txt'});expect(r.skipped).toEqual([]);expect(r.notes).toEqual([]);}
+     expect(c({uri:'b.txt.gz'},{base:'https://h.org/x/config.json'}).config.assembly?.cytobands).toBe('https://h.org/x/b.txt.gz');
+     const rel=c({uri:'b.txt'});expect(rel.config.assembly?.cytobands).toBe('b.txt');expect(rel.notes).toHaveLength(1);
+   });
+-  it('another adapter type, a location that cannot load and a cytobands entry with no location skip with the cytobands reason',()=>{
++  it('another adapter type and a cytobands entry with no location skip with the cytobands reason, and a location that cannot load with the reason of its kind',()=>{
+     const U={uri:D+'b.txt'};
+-    for(const v of [{adapter:{type:'MadeUpAdapter',cytobandLocation:U}},{adapter:{type:'CytobandAdapter',cytobandLocation:{localPath:'/a/b.txt'}}},{adapter:{type:'CytobandAdapter',cytobandLocation:{blobId:'b1'}}},{adapter:{type:'CytobandAdapter',cytobandLocation:{...U,internetAccountId:'acct'}}},{uri:'file:///a/b.txt'},{adapter:{type:'CytobandAdapter'}},{},'b.txt',5]){
++    for(const v of [{adapter:{type:'MadeUpAdapter',cytobandLocation:U}},{adapter:{type:'CytobandAdapter'}},{},'b.txt',5]){
+       const r=fromJBrowseConfig({assemblies:[{name:'a',cytobands:v}]});expect(r.config.assembly,JSON.stringify(v)).toEqual({name:'a'});expect(r.skipped,JSON.stringify(v)).toEqual([{what:'cytobands',reason:SKIP.cytobands}]);
+     }
++    // A location that cannot load gives the reason of its kind, as a sequence location does.
++    for(const [l,k] of [[{localPath:'/a/b.txt'},'LocalPathLocation'],[{blobId:'b1'},'BlobLocation'],[{...U,internetAccountId:'acct'},'internetAccountId'],[{uri:'file:///a/b.txt'},'LocalPathLocation']] as const){
++      const q=fromJBrowseConfig({assemblies:[{name:'a',sequence:{adapter:{type:'IndexedFastaAdapter',fastaLocation:l}}}]}).skipped.find(x=>x.what==='assembly sequence')!;expect(q.reason,k).toBe(SKIP[k]);
++      for(const v of [{adapter:{type:'CytobandAdapter',cytobandLocation:l}},...('uri' in l&&!('internetAccountId' in l)?[l]:[])]){const r=fromJBrowseConfig({assemblies:[{name:'a',cytobands:v}]});expect(r.config.assembly,JSON.stringify(v)).toEqual({name:'a'});expect(r.skipped,JSON.stringify(v)).toEqual([{what:'cytobands',reason:q.reason}]);}
++    }
+     const w=fromJBrowseConfig({assemblies:[{name:'a',cytobands:{adapter:{type:'MadeUpAdapter',uri:'b.txt'}}}]});expect(w.skipped).toEqual([{what:'cytobands',reason:SKIP.cytobands}]);expect(w.notes).toEqual([]);
+     expect(SKIP.cytobands.slice(SKIP.cytobands.lastIndexOf(';')+1).trim()).toMatch(/^(keep|use|set)\b/);expect(SKIP.cytobands).not.toMatch(/release 2b/);
+   });
+   it('the top-level cytobands key still skips, once when the assembly entry skips too',()=>{
+     const A={adapter:{type:'CytobandAdapter',cytobandLocation:{uri:D+'b.txt'}}};
+     const r=fromJBrowseConfig({cytobands:A,assemblies:[{name:'a',cytobands:A}]});expect(r.config.assembly).toEqual({name:'a',cytobands:D+'b.txt'});expect(r.skipped).toEqual([{what:'cytobands',reason:SKIP.cytobands}]);
+     expect(fromJBrowseConfig({cytobands:A,assemblies:[{name:'a',cytobands:{}}]}).skipped).toEqual([{what:'cytobands',reason:SKIP.cytobands}]);
+   });
+   it('orderConfig puts cytobands after aliases',()=>{
+     expect(Object.keys(orderConfig({assembly:{extra:1,cytobands:'c',aliases:'a',chromSizes:'s',name:'n'} as never}).assembly!)).toEqual(['name','chromSizes','aliases','cytobands','extra']);

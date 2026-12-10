@@ -1,0 +1,99 @@
+# Review package: 051b1b64e4fc80219760beda028f74010e95a2ee..e96a366
+
+## Commits
+e96a366 Refuse a Blob with no name in assembly.cytobands
+
+## Files changed
+ src/browser/browser.ts          | 2 +-
+ src/browser/config.ts           | 2 +-
+ tests/browser-cytobands.test.ts | 8 ++++++++
+ 3 files changed, 10 insertions(+), 2 deletions(-)
+
+## Diff
+diff --git a/src/browser/browser.ts b/src/browser/browser.ts
+index 2432a8d..684880d 100644
+--- a/src/browser/browser.ts
++++ b/src/browser/browser.ts
+@@ -712,21 +712,21 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
+   const policy={fetchInit:config.fetchInit,allowOrigins:config.allowOrigins},worker=new BrowserWorker(typeof config.worker==='boolean'?undefined:config.worker,config.worker!==false,policy),taken=new Set<string>();
+   try{
+     // A link wins over `state`, which wins over `locus`. Tracks of a session file that hold only a file name wait for it.
+     const state=(config.hash===true&&typeof location!=='undefined'?readHash(location.hash):undefined)??(config.state?cleanState(config.state):undefined),locals:LocalFile[]=[];
+     const wait=(c:TrackConfig)=>{const l=localOf(c);taken.add(l.id);locals.push(l);};
+     // `names` is the ID of the name index in errors and in the list of local files, so no track takes it.
+     const nm=resolveNames(config.names);
+     if(nm.names||nm.local!==undefined)taken.add('names');if(nm.local!==undefined)locals.push(localNames(nm.local));
+     if(nm.names)worker.nameIndex({data:nm.names.data,index:nm.names.index});
+     // `cytobands` is the ID of the cytoband file in errors, so no track takes it. The read starts here and never rejects.
+-    const cb=config.assembly?.cytobands,cn=typeof cb==='string'?leaf(cb):cb instanceof Blob?cb.name:undefined;
++    const cb=config.assembly?.cytobands,cn=typeof cb==='string'?leaf(cb):cb instanceof File?cb.name:undefined;
+     const cy=cn===undefined?undefined:loadCytobands(cb!,{policy}).catch((e:unknown)=>e instanceof BrowserTrackError?e:err('format',cytobandRead(cn,(e as Error)?.message||String(e))));
+     if(cy)taken.add('cytobands');
+     let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
+     const seq=s===undefined?undefined:sequenceTrack(s,taken);
+     if(seq&&!(typeof s==='object'&&!(s instanceof Blob)&&s.name))seq.name='Sequence';
+     const inputs=(config.tracks??[]).filter(t=>{if(typeof t==='object'&&t.local!==undefined){wait(t);return false;}return true;});
+     const open=(t:ResolvedTrack):Opening=>{const o={} as Opening;o.p=worker.open(t,(r,n)=>{o.at=[r,n];o.on?.(r,n);});o.p.catch(()=>{});return o;};
+     const all:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput}[]=[...(seq?[{t:seq}]:[]),...resolveTracks(inputs,taken).map((t,i)=>({t,input:inputs[i]}))];
+     // The assembly sequence always opens: the contigs come from it.
+     const tracks:Boot['tracks']=(state?applyState(all,state):all).map(x=>({...x,...(x.t instanceof BrowserTrackError||(x.t.options.visible===false&&x.t.id!==seq?.id)?{}:{open:open(x.t)})}));
+diff --git a/src/browser/config.ts b/src/browser/config.ts
+index 1388a16..8df14d3 100644
+--- a/src/browser/config.ts
++++ b/src/browser/config.ts
+@@ -102,21 +102,21 @@ export const okColor=(c:unknown):c is string=>typeof c==='string'&&c.length<=64&
+ /** A `highlights` entry by its shape: a string is the locus, and a color that breaks the color rule is left out. Undefined for any other value. */
+ export function highlightOf(x:unknown):Highlight|undefined{
+   if(typeof x==='string')return {locus:x};if(typeof x!=='object'||x===null)return undefined;
+   const {locus,color}=x as Record<string,unknown>;return typeof locus==='string'?{locus,...(okColor(color)?{color}:{})}:undefined;
+ }
+ const EXH="highlights: ['chr1:1,000-2,000']",EXC="highlights: [{ locus: 'chr1:1,000-2,000', color: '#c33' }]";
+ /** The 2a config values that are wrong, each as a `format` error with `trackId` `config` that names the key path, the value and an example. The rest of the config still loads. With `a`, a highlight may name a contig of the assembly that holds a colon. */
+ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
+   const out:BrowserTrackError[]=[],b=c.names===undefined?undefined:namesOf(c.names).bad,hl:unknown=c.highlights,no=(...k:Bad)=>out.push(err('format',badKey(...k),'config'));
+   if(b)no(...b);
+-  const cy:unknown=c.assembly?.cytobands;if(cy!==undefined&&typeof cy!=='string'&&!(cy instanceof Blob))no('assembly.cytobands',cy,'a URL or a File',CYTO);
++  const cy:unknown=c.assembly?.cytobands;if(cy!==undefined&&typeof cy!=='string'&&!(cy instanceof File))no('assembly.cytobands',cy,'a URL or a File',CYTO);
+   if(hl!==undefined&&!Array.isArray(hl))no('highlights',hl,'a list of loci',EXH);
+   else if(hl){
+     if(hl.length>HL_MAX)out.push(err('format',manyHighlights(hl.length),'config'));
+     hl.slice(0,HL_MAX).forEach((x:unknown,i)=>{
+       const p=`highlights[${i}]`,o=typeof x==='object'&&x!==null&&!Array.isArray(x)?x as Record<string,unknown>:undefined,l=o?o.locus:x;
+       if(typeof x!=='string'&&!o){no(p,x,'a locus or { locus, color }',EXC);return;}
+       if(typeof l!=='string'||!isLocus(l,a))out.push(err('format',badLocus(o?p+'.locus':p,l),'config'));
+       else if(a&&!parseLocus(l,a))out.push(err('format',unknownLocus(o?p+'.locus':p,l),'config'));
+       if(o&&o.color!==undefined&&!okColor(o.color))no(p+'.color',o.color,'a CSS color of at most 64 characters',EXC);
+     });
+diff --git a/tests/browser-cytobands.test.ts b/tests/browser-cytobands.test.ts
+index 2adb318..979afd6 100644
+--- a/tests/browser-cytobands.test.ts
++++ b/tests/browser-cytobands.test.ts
+@@ -129,20 +129,28 @@ describe('assembly.cytobands',()=>{
+     files['genes.gff3.gz']=raw('genes.gff3.gz');files['genes.gff3.gz.tbi']=raw('genes.gff3.gz.tbi');
+     const {b}=await mk(H+'cytoBand.txt',{tracks:[{url:H+'genes.gff3.gz',id:'cytobands'}]});expect(b.getState().tracks.map(t=>t.id)).toEqual(['cytobands-2']);
+     const n=await mk(undefined,{tracks:[{url:H+'genes.gff3.gz',id:'cytobands'}]});expect(n.b.getState().tracks.map(t=>t.id)).toEqual(['cytobands']);
+   });
+   it('checkConfig names a cytobands value that is not a URL or a File, and the read does not start',async()=>{
+     const [e]=checkConfig({assembly:{cytobands:5 as never}});
+     expect(e).toMatchObject({code:'format',trackId:'config'});expect(e.message).toBe('assembly.cytobands: 5 is not a URL or a File');expect(e.fix).toBe("Set assembly like this:\nassembly: { cytobands: 'https://data.example.org/cytoBand.txt.gz' }");
+     expect(checkConfig({assembly:{cytobands:H+'cytoBand.txt'}})).toEqual([]);expect(checkConfig({assembly:{cytobands:new File(['x'],'cytoBand.txt')}})).toEqual([]);expect(checkConfig({assembly:{}})).toEqual([]);
+     const {errors,cyto}=await mk(5);expect(errors.map(x=>x.trackId)).toEqual(['config']);expect(cyto.size).toBe(0);
+   });
++  it('refuses a Blob with no name through checkConfig, starts no read and takes no ID',async()=>{
++    files['genes.gff3.gz']=raw('genes.gff3.gz');files['genes.gff3.gz.tbi']=raw('genes.gff3.gz.tbi');
++    const bl=new Blob(['chr1\t0\t100\ta\tgneg\n']),[e]=checkConfig({assembly:{cytobands:bl as never}});
++    expect(e).toMatchObject({code:'format',trackId:'config',message:'assembly.cytobands: a Blob is not a URL or a File'});
++    const {b,errors,cyto}=await mk(bl,{tracks:[{url:H+'genes.gff3.gz',id:'cytobands'}]});
++    expect(errors).toHaveLength(1);expect(errors[0]).toMatchObject({code:'format',trackId:'config',message:'assembly.cytobands: a Blob is not a URL or a File'});
++    expect(cyto.size).toBe(0);expect(b.getState().tracks.map(t=>t.id)).toEqual(['cytobands']);expect('cytobands' in b.exportSession().assembly!).toBe(false);
++  });
+   it('sends fetchInit with the cytoband URL only to the page origin and allowOrigins, and fetches only URLs of the config',async()=>{
+     const policy={fetchInit:{headers:{Authorization:'Bearer x'}},allowOrigins:['https://ok.test']},seen:Record<string,(string|null)[]>={};
+     for(const u of [location.origin+'/cytoBand.txt','https://ok.test/cytoBand.txt','https://other.test/cytoBand.txt']){
+       calls=[];const {cyto,errors}=await mk(u,policy);expect(errors).toEqual([]);expect(cyto.get('chr1')!.name).toHaveLength(9);
+       seen[u]=calls.filter(c=>c.url===u).map(c=>c.auth);expect(seen[u].length).toBeGreaterThan(0);
+       expect([...new Set(calls.map(c=>c.url))].sort()).toEqual([H+'chrom.sizes',u].sort());
+     }
+     expect(new Set(seen[location.origin+'/cytoBand.txt'])).toEqual(new Set(['Bearer x']));expect(new Set(seen['https://ok.test/cytoBand.txt'])).toEqual(new Set(['Bearer x']));expect(new Set(seen['https://other.test/cytoBand.txt'])).toEqual(new Set([null]));
+   });
+ });

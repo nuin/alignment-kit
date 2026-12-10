@@ -1,0 +1,46 @@
+# Review package: daab3401ae18fdabb0188d01b4bf231d5ce4f250..92c5638ca94df30bc58cc522d377cd48e2c62b89
+
+## Commits
+92c5638 Pin the stain of a 1 to 2 px cytoband after a padded run
+
+## Files changed
+ tests/browser-draw.test.ts | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+## Diff
+diff --git a/tests/browser-draw.test.ts b/tests/browser-draw.test.ts
+index ca3b8dd..1143b76 100644
+--- a/tests/browser-draw.test.ts
++++ b/tests/browser-draw.test.ts
+@@ -365,20 +365,31 @@ describe('ruler: ideogram',()=>{
+     // 0.8 px of gpos100 beside 983.2 px of gneg: 1 px is dark and the rest stays gneg, which draws no rect.
+     const p=go(cy('0 400 x gpos100\n400 800 y gpos100\n800 984000 r gneg'));expect(top(p).map(r=>[r.x,r.w,r.a])).toEqual([[8,1,1]]);expect(984-top(p).reduce((a,r)=>a+r.w,0)).toBeGreaterThanOrEqual(981);
+     expect(xs('0 400 x gpos25\n400 984000 r gneg')).toEqual([[8,1,0.25,5]]);
+     // A wide band gives up at most 1 px: 0.4 px of gpos100, then gpos25 from x 9 to its own end.
+     expect(xs('0 400 x gpos100\n400 100400 y gpos25')).toEqual([[8,1,1,5],[9,99.4,0.25,5]]);expect(xs('0 400 x gpos100\n400 100400 y stalk')).toEqual([[8,1,1,5],[9,99.4,undefined,7]]);
+     // A gneg run takes nothing, and a run of the stain of the wide band after it draws with it as one rect.
+     expect(xs('0 400 x gneg\n400 100400 y gpos25')).toEqual([[8.4,100,0.25,5]]);expect(xs('0 400 x gpos25\n400 100400 y gpos25')).toEqual([[8,100.4,0.25,5]]);
+     // At the end of the contig the run stops at the end of the body.
+     expect(xs('0 983600 a gneg\n983600 984000 b gpos100')).toEqual([[991.6,0.4,1,5]]);
+   });
++  it('a band of 1 to 2 px after a padded run starts the next run with its rest, so a darker sub-pixel band after it gives the stain',()=>{
++    const xs=(rows:string)=>top(go(cy(rows))).map(r=>[+r.x.toFixed(3),+r.w.toFixed(3),r.a]);
++    // 0.4 px of gpos25 draws from x 8 to 9. The 1.5 px of gpos50 keeps 0.9 px, from x 9 to 9.9, and 0.4 px of gpos100 joins it: 1 rect of gpos100.
++    expect(xs('0 400 x gpos25\n400 1900 y gpos50\n1900 2300 z gpos100\n2300 984000 r gneg')).toEqual([[8,1,0.25],[9,1.3,1]]);
++    // A lighter sub-pixel band after it leaves the stain of the band.
++    expect(xs('0 400 x gpos25\n400 1900 y gpos50\n1900 2300 z gpos33\n2300 984000 r gneg')).toEqual([[8,1,0.25],[9,1.3,0.5]]);
++    // With a wide band after it, the rest draws 1 px wide in the stain of the band.
++    expect(xs('0 400 x gpos25\n400 1900 y gpos50\n1900 984000 r gneg')).toEqual([[8,1,0.25],[9,1,0.5]]);
++    // A band of 2 px or more keeps its stain and gives up at most 1 px: 2.5 px of gpos50 draws from x 9 to 10.9.
++    expect(xs('0 400 x gpos25\n400 2900 y gpos50\n2900 3300 z gpos100\n3300 984000 r gneg')).toEqual([[8,1,0.25],[9,1.9,0.5],[10.9,1,1]]);
++  });
+   it('a gap of 1 px ends a run',()=>{
+     expect(top(go(cy('0 400 x gpos100\n5000 5400 y gpos25\n5400 6400 z gpos25'))).map(r=>[r.x,+r.w.toFixed(3),r.a])).toEqual([[8,1,1],[13,1.4,0.25]]);
+   });
+   it('an acen pair under 1 px a side joins the run, and the 2 arms stay',()=>{
+     const p=go(cy('0 300000 a gneg\n300000 300400 p1 acen\n300400 300800 q1 acen\n300800 984000 d gneg'));
+     expect(p.paths.some(q=>q.fill===c.bandAcen)).toBe(false);expect(top(p).map(r=>[r.x,r.w,r.y,r.h,r.fill])).toEqual([[308,1,5,7,c.bandAcen]]);expect(p.paths.filter(q=>q.stroke===c.lineStrong)).toHaveLength(2);
+   });
+   it('every rect starts at or after the end of the one before and all but the last are 1 px wide or more, so the width bounds the count',()=>{
+     // 1 px of gpos25 and 0.01 px of gpos100 in turn: 974 wide bands and 974 runs.
+     const r=top(go(cy(Array.from({length:974},(_,i)=>`${i*1010} ${i*1010+1000} w${i} gpos25\n${i*1010+1000} ${i*1010+1010} n${i} gpos100`).join('\n'))));

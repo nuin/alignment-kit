@@ -1,0 +1,758 @@
+# Review package: e96a36659e800152fc4106a988a567e82e6797dc..da91876c3a31a83760675a0a5d93852064cf519b
+
+## Commits
+da91876 Draw the cytoband ideogram in the overview row and in exports, with 3 band tokens
+
+## Files changed
+ .../specs/2026-12-06-genome-browser-ui-tokens.md   |  3 +
+ .../specs/2026-12-06-genome-browser-ui.md          |  9 ++-
+ packages/genome-browser/size-budget.json           |  2 +-
+ src/browser/browser.ts                             |  4 +-
+ src/browser/colors.ts                              |  8 +--
+ src/browser/draw/ruler.ts                          | 28 ++++++++-
+ src/browser/export.ts                              |  7 ++-
+ src/browser/style.css                              |  3 +
+ tests/browser-cytobands.test.ts                    | 22 +++++++
+ tests/browser-draw.test.ts                         | 68 ++++++++++++++++++++++
+ tests/browser-frames.test.ts                       | 24 +++++++-
+ tests/formats-fuzz.test.ts                         | 19 +++++-
+ 12 files changed, 180 insertions(+), 17 deletions(-)
+
+## Diff
+diff --git a/docs/superpowers/specs/2026-12-06-genome-browser-ui-tokens.md b/docs/superpowers/specs/2026-12-06-genome-browser-ui-tokens.md
+index dabdd69..56ba044 100644
+--- a/docs/superpowers/specs/2026-12-06-genome-browser-ui-tokens.md
++++ b/docs/superpowers/specs/2026-12-06-genome-browser-ui-tokens.md
+@@ -41,20 +41,23 @@ Source: the Tailwind input in section 2 of `2026-12-06-genome-browser-ui.md`, as
+ | `--ak-var-mnv` | `#309f9b` | `#85c4b2` | Variant class MNV, double tick | 3.20 on bg | 7.95 on bg |
+ | `--ak-var-ins` | `#6d1ebb` | `#995cf6` | Variant class insertion, caret | 8.22 on bg | 3.94 on bg |
+ | `--ak-var-del` | `#d07310` | `#e8a628` | Variant class deletion, bracket | 3.42 on bg | 7.49 on bg |
+ | `--ak-var-sv` | `#6b0159` | `#e62497` | Variant class symbolic SV, outlined bar | 11.84 on bg | 3.82 on bg |
+ | `--ak-var-bnd` | `#626262` | `#dfe9f5` | Variant class BND, flag | 6.10 on bg | 12.92 on bg |
+ | `--ak-gene` | `#a63d59` | `#e58aa3` | Gene and intron line, strand chevrons, density line | 6.12 on bg | 6.41 on bg |
+ | `--ak-cds` | `#a63d59` | `#e58aa3` | CDS block | 6.12 on bg | 6.41 on bg |
+ | `--ak-utr` | `#c27489` | `#a8647a` | UTR block, half height; legend swatch on the footer | 3.41 on bg, 3.21 on panel | 3.60 on bg, 3.26 on panel |
+ | `--ak-selection` | `#2463a6` | `#82b5ef` | Outline of the selected feature, overview lens, extent on the ruler | 6.16 on bg | 7.40 on bg |
+ | `--ak-highlight` | `#ffe9a8` | `#5a4a14` | Fill of a highlighted region, under the data. Text over it is ink. Muted text keeps a bg chip | n/a | n/a |
++| `--ak-band` | `#44566b` | `#c3d2e2` | Ideogram band of a `gpos` stain, at alpha 0.25 to 1 by the stain; `gpos100` is alpha 1 | 7.53 on bg | 10.30 on bg |
++| `--ak-band-acen` | `#b4566c` | `#e0899c` | Ideogram centromere (`acen`): 2 triangles that meet at the centromere point | 4.68 on bg | 6.21 on bg |
++| `--ak-band-var` | `#8b97a6` | `#6b7a8c` | Ideogram `gvar` band, and the 3 px bar of a `stalk` band | 2.97 on bg | 3.61 on bg |
+ | `--ak-shadow` | `0 8px 28px #17273733` | `0 8px 28px #0009` | Popovers, menus, sheets | n/a | n/a |
+ | `--ak-shadow-sm` | `0 1px 3px #17273714` | `0 1px 3px #0006` | Pointer readout | n/a | n/a |
+ | `--ak-font` | `"Alignment Sans","Source Sans 3",system-ui,sans-serif` | `same` | UI text and coordinates (tabular figures) | n/a | n/a |
+ | `--ak-mono` | `ui-monospace,"SF Mono",Menlo,Consolas,monospace` | `same` | Commands, URLs, file text, base letters | n/a | n/a |
+ | `--ak-text-xs` | `11px` | `same` | Sub lines, axis labels, notes, tables, chips. The smallest UI text | n/a | n/a |
+ | `--ak-text-sm` | `12px` | `same` | Default UI text | n/a | n/a |
+ | `--ak-text-md` | `13px` | `same` | Dialog and panel titles | n/a | n/a |
+ | `--ak-text-lg` | `17px` | `same` | Feature name in the detail panel | n/a | n/a |
+ | `--ak-radius-sm` | `3px` | `same` | Chips, menu items, checkboxes | n/a | n/a |
+ | `--ak-radius` | `5px` | `same` | Buttons, inputs | n/a | n/a |
+diff --git a/docs/superpowers/specs/2026-12-06-genome-browser-ui.md b/docs/superpowers/specs/2026-12-06-genome-browser-ui.md
+index d830d52..d9bb691 100644
+--- a/docs/superpowers/specs/2026-12-06-genome-browser-ui.md
++++ b/docs/superpowers/specs/2026-12-06-genome-browser-ui.md
+@@ -65,20 +65,23 @@ All values are custom properties on `.ak-browser`. The first row group has the s
+ | `--ak-var-del` | `#d07310` | `#e8a628` | Variant class deletion, bracket | 3.42 on bg | 7.49 on bg |
+ | `--ak-var-sv` | `#6b0159` | `#e62497` | Variant class symbolic SV, outlined bar | 11.84 on bg | 3.82 on bg |
+ | `--ak-var-bnd` | `#626262` | `#dfe9f5` | Variant class BND, flag | 6.10 on bg | 12.92 on bg |
+ | `--ak-gene` | `#a63d59` | `#e58aa3` | Gene and intron line, strand chevrons, density line | 6.12 on bg | 6.41 on bg |
+ | `--ak-cds` | `#a63d59` | `#e58aa3` | CDS block | 6.12 on bg | 6.41 on bg |
+ | `--ak-utr` | `#c27489` | `#a8647a` | UTR block, half height; legend swatch on the footer | 3.41 on bg, 3.21 on panel | 3.60 on bg, 3.26 on panel |
+ | `--ak-selection` | `#2463a6` | `#82b5ef` | Outline of the selected feature, overview lens, extent on the ruler | 6.16 on bg | 7.40 on bg |
+ | `--ak-highlight` | `#ffe9a8` | `#5a4a14` | Fill of a highlighted region, under the data. Text over it is ink. Muted text keeps a bg chip | n/a | n/a |
+ | `--ak-codon-start` | `#b9e0f2` | `#1d5a78` | Start codon block (`ATG`) of a translation row. The amino acid letter on it is ink | 9.06 for ink on it | 6.31 for ink on it |
+ | `--ak-codon-stop` | `#f5cf8f` | `#7a5614` | Stop codon block (`*`) of a translation row. The letter on it is ink | 8.57 for ink on it | 5.55 for ink on it |
++| `--ak-band` | `#44566b` | `#c3d2e2` | Ideogram band of a `gpos` stain, at alpha 0.25 to 1 by the stain; `gpos100` is alpha 1 | 7.53 on bg | 10.30 on bg |
++| `--ak-band-acen` | `#b4566c` | `#e0899c` | Ideogram centromere (`acen`): 2 triangles that meet at the centromere point | 4.68 on bg | 6.21 on bg |
++| `--ak-band-var` | `#8b97a6` | `#6b7a8c` | Ideogram `gvar` band, and the 3 px bar of a `stalk` band | 2.97 on bg | 3.61 on bg |
+ | `--ak-shadow` | `0 8px 28px #17273733` | `0 8px 28px #0009` | Popovers, menus, sheets | n/a | n/a |
+ | `--ak-shadow-sm` | `0 1px 3px #17273714` | `0 1px 3px #0006` | Pointer readout | n/a | n/a |
+ | `--ak-font` | `"Alignment Sans","Source Sans 3",system-ui,sans-serif` | `same` | UI text and coordinates (tabular figures) | n/a | n/a |
+ | `--ak-mono` | `ui-monospace,"SF Mono",Menlo,Consolas,monospace` | `same` | Commands, URLs, file text, base letters | n/a | n/a |
+ | `--ak-text-xs` | `11px` | `same` | Sub lines, axis labels, notes, tables, chips. The smallest UI text | n/a | n/a |
+ | `--ak-text-sm` | `12px` | `same` | Default UI text | n/a | n/a |
+ | `--ak-text-md` | `13px` | `same` | Dialog and panel titles | n/a | n/a |
+ | `--ak-text-lg` | `17px` | `same` | Feature name in the detail panel | n/a | n/a |
+ | `--ak-radius-sm` | `3px` | `same` | Chips, menu items, checkboxes | n/a | n/a |
+ | `--ak-radius` | `5px` | `same` | Buttons, inputs | n/a | n/a |
+@@ -262,20 +265,21 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
+   /* Added by the browser: data. */
+   --ak-base-a:#098474;--ak-base-c:#1e35c5;--ak-base-g:#b05a00;--ak-base-t:#9d001a;--ak-base-n:#445060;
+   --ak-strand-fwd:#d0ddf5;--ak-strand-rev:#e3d1ba;--ak-strand-fwd-edge:#6583b4;--ak-strand-rev-edge:#b0764f;--ak-read-fwd:#e6ebf2;--ak-read-rev:#efe9e3;
+   --ak-pair-short:#2051d6;--ak-pair-long:#b86e8d;--ak-pair-rl:#2c6600;--ak-pair-ll:#225970;--ak-pair-rr:#a77af5;--ak-pair-other:#cc820a;
+   --ak-tag-1:#bfe6ff;--ak-tag-2:#ffd3bb;--ak-tag-3:#c1efc9;--ak-tag-4:#fdd1f8;--ak-tag-5:#f0e2ad;--ak-tag-6:#aaf0f4;--ak-tag-7:#ffcfce;--ak-tag-8:#dcdcff;
+   --ak-coverage:#7f8ea0;--ak-allele:#6d1ebb;--ak-mismatch:#101a24;--ak-insertion:#6d1ebb;--ak-deletion:#243447;--ak-softclip:#8794a5;
+   --ak-signal-pos:#167f8c;--ak-signal-neg:#b05e18;
+   --ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;
+   --ak-gene:#a63d59;--ak-cds:#a63d59;--ak-utr:#c27489;--ak-selection:#2463a6;--ak-highlight:#ffe9a8;
+   --ak-codon-start:#b9e0f2;--ak-codon-stop:#f5cf8f;
++  --ak-band:#44566b;--ak-band-acen:#b4566c;--ak-band-var:#8b97a6;
+   /* Type, shape and size. */
+   --ak-font:"Alignment Sans","Source Sans 3",system-ui,sans-serif;
+   --ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+   --ak-text-xs:11px;--ak-text-sm:12px;--ak-text-md:13px;--ak-text-lg:17px;
+   --ak-radius-sm:3px;--ak-radius:5px;--ak-radius-lg:10px;--ak-control:28px;--ak-gutter:152px;--ak-detail:296px;
+ 
+   position: relative; container-type: inline-size; isolation: isolate; color-scheme: light;
+   font: 400 var(--ak-text-sm)/16px var(--ak-font); font-variant-numeric: tabular-nums;
+   color: var(--ak-ink); background: var(--ak-bg); border: 1px solid var(--ak-line-strong);
+   border-radius: var(--ak-radius-lg); text-align: left; -webkit-text-size-adjust: 100%;
+@@ -287,37 +291,39 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
+     --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
+     --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
+     --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
+     --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
+     --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
+     --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
+     --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
+     --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
+     --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
+     --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
++    --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
+     color-scheme: dark;
+   }
+   @media (prefers-color-scheme: dark) {
+     &[data-theme=auto] {
+       --ak-bg:#172333;--ak-panel:#1d2b3c;--ak-ink:#e3ecf5;--ak-muted:#a5b7c8;--ak-line:#354356;--ak-line-strong:#4d6078;
+       --ak-accent:#82b5ef;--ak-accent-soft:#82b5ef2e;--ak-hover:#293e55;--ak-danger:#ff9fb2;--ak-danger-bg:#3a1f2a;--ak-warn:#f0b04a;
+       --ak-shadow:0 8px 28px #0009;--ak-shadow-sm:0 1px 3px #0006;
+       --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
+       --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
+       --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
+       --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
+       --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
+       --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
+       --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
+       --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
+       --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
+       --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
++      --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
+       color-scheme: dark;
+     }
+   }
+   /* Container steps: under 560 px the label is a strip above its track; 560 to 767 px the label column is 120 px;
+      1280 px and wider the detail panel is 336 px. */
+   @container (max-width: 559.98px) { & > * { --ak-gutter: 0px; } }
+   @container (min-width: 560px) and (max-width: 767.98px) { & > * { --ak-gutter: 120px; } }
+   @container (min-width: 1280px) { & > * { --ak-detail: 336px; } }
+   &[data-pointer=coarse] { --ak-control: 44px; }
+ 
+@@ -640,38 +646,39 @@ LC_ALL=C sort -k1,1 -k2,2n '<f>' | bgzip > '<f>.gz' && tabix -p bed '<f>.gz'
+ ## 5. Data palette on the Painter `Colors` interface (plan Task 11)
+ 
+ `readColors(el)` reads each token with `getComputedStyle(el).getPropertyValue`, trims it, and falls back to the light value when it is empty (jsdom). It runs again when `data-theme` changes or `prefers-color-scheme` changes.
+ 
+ ```ts
+ interface Colors{
+   ink:string;muted:string;bg:string;panel:string;line:string;lineStrong:string;controlLine:string;accent:string;accentSoft:string;warn:string;
+   base:Record<'A'|'C'|'G'|'T'|'N',string>;
+   strand:{fwd:string;rev:string;fwdEdge:string;revEdge:string};
+   read:{fwd:string;rev:string};pair:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;pairBody:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;
+-  tag:string[];tagOther:string;codon:{start:string;stop:string};
++  tag:string[];tagOther:string;codon:{start:string;stop:string};band:string;bandAcen:string;bandVar:string;
+   coverage:string;allele:string;mismatch:string;insertion:string;deletion:string;softclip:string;
+   signal:{pos:string;neg:string};
+   variant:Record<'snv'|'mnv'|'ins'|'del'|'sv'|'bnd',string>;
+   gene:string;cds:string;utr:string;selection:string;highlight:string;
+   font:string;mono:string}
+ ```
+ 
+ | `Colors` field | Token | Drawn as |
+ |---|---|---|
+ | `ink`, `muted`, `bg`, `panel`, `line`, `lineStrong`, `controlLine`, `accent`, `accentSoft`, `warn` | `--ak-ink`, `--ak-muted`, `--ak-bg`, `--ak-panel`, `--ak-line`, `--ak-line-strong`, `--ak-control-line`, `--ak-accent`, `--ak-accent-soft`, `--ak-warn` | feature labels in `ink`; axis labels and scale text in `muted`, 11 px `font`; zero lines in `line`; minor ruler ticks `lineStrong` (y 20 to 24), major ticks `controlLine` (y 9 to 24); truncation edge dashed in `warn` |
+ | `base.A` … `base.N` | `--ak-base-a` … `--ak-base-n` | Sequence track: letters 12 px `mono`, 600 for the forward row and 400 for the reverse row, at 7 px per base or more; blocks 12 px high down to 0.5 px per base. Reads: a mismatch tile in the base color with a 9 px 600 `mono` letter at 7 px per base or more, in `bg` on a full tile and in `ink` on a tile below full opacity; a tick in the base color below that. A shared change draws at full color and any other mark at 0.3 |
+ | `strand.fwd`, `strand.rev` | `--ak-strand-fwd`, `--ak-strand-rev` | read body. Under 12 px per read the 2 tints are the only strand cue |
+ | `strand.fwdEdge`, `strand.revEdge` | `--ak-strand-fwd-edge`, `--ak-strand-rev-edge` | the 3' end of a read in rows of 4 px and taller: a 1.5 px cap, or the read's width if narrower, in place of the 5 px point of the first draft. The label stripe of an alignment track |
+ | `read.fwd`, `read.rev` | `--ak-read-fwd`, `--ak-read-rev` | the quiet read body, the default |
+ | `pair`, `pairBody` | `--ak-pair-short` to `--ak-pair-other` | `pair`: the cap and the pair line of a read of that class. `pairBody` is derived: each `pair` color mixed 25% into `bg`, the body of that class |
+ | `tag`, `tagOther` | `--ak-tag-1` to `--ak-tag-8` | the body of a read by the rank of its tag value. `tagOther` is `coverage` mixed 25% into `bg`: the body of a value past the 8th |
+ | `codon.start`, `codon.stop` | `--ak-codon-start`, `--ak-codon-stop` | the start and stop blocks of a translation row |
++| `band`, `bandAcen`, `bandVar` | `--ak-band`, `--ak-band-acen`, `--ak-band-var` | the ideogram in the overview row, with `assembly.cytobands`: a `gpos` band in `band` at the alpha of its stain (0.25, 0.33, 0.5, 0.66, 0.75, 1), the 2 centromere triangles in `bandAcen`, a `gvar` band and the 3 px `stalk` bar in `bandVar`. A `gneg` band is the `bg` of the body, inside a 1 px `lineStrong` outline |
+ | `coverage` | `--ak-coverage` | histogram fill at alpha 0.3 and a 1.25 px top line at alpha 1. Allele bars in base colors are 3:1 or more against that fill |
+ | `allele` | `--ak-allele` | the part of a coverage bar that belongs to an indel allele |
+ | `mismatch` | `--ak-mismatch` | no reads mark: a pixel of one read row under 1 px per base that holds 2 or more different mismatch bases draws in the base color of the lowest of them (A, C, G, T, N), so the legend has no mismatch key |
+ | `insertion` | `--ak-insertion` | an I-beam 2 px wide with 7 px serifs at 10 px rows; a 1.5 px tick at 4 px rows |
+ | `deletion` | `--ak-deletion` | the body is cleared to `bg` over the gap and a 2 px line joins the 2 parts; the length in `ink` when the gap is 12 px or wider |
+ | `softclip` | `--ak-softclip` | soft-clipped ends when `softClips` is true; the outline of a MAPQ 0 read in Color by MAPQ |
+ | `signal.pos`, `signal.neg` | `--ak-signal-pos`, `--ak-signal-neg` | bars, line (1.5 px) or points (2 px) above and below the zero line |
+ | `variant.snv` … `variant.bnd` | `--ak-var-snv` … `--ak-var-bnd` | one glyph per class, 14 px high: SNV a 3 px tick; MNV 2 ticks 1 px apart; insertion a 10 px caret on a 1.5 px stem; deletion a bracket (3 px floor, 2 posts) over its span, 11 px minimum; SV an outlined bar over its span (1.5 px stroke, fill alpha 0.2) with `<type> <length>` inside when 70 px or wider; BND a flag. Density: bars in `variant.snv` |
+ | `gene`, `cds`, `utr` | `--ak-gene`, `--ak-cds`, `--ak-utr` | intron line 1 px and strand chevrons every 36 px in `gene`; CDS 11 px high in `cds`; UTR 5 px high in `utr`; density fill in `gene` at alpha 0.34 with a 1.5 px top line |
+ | `selection` | `--ak-selection` | 1.5 px outline, 3 px radius, 4 px outside the selected feature, over `accentSoft`; the overview lens; the extent bar on the ruler |
+diff --git a/packages/genome-browser/size-budget.json b/packages/genome-browser/size-budget.json
+index 02e5ad0..3984df1 100644
+--- a/packages/genome-browser/size-budget.json
++++ b/packages/genome-browser/size-budget.json
+@@ -1,13 +1,13 @@
+ {
+   "index.js": 83968,
+   "react.js": 84992,
+   "svelte.js": 84992,
+   "vue.js": 84992,
+-  "element.js": 84992,
++  "element.js": 86016,
+   "formats.js": 26624,
+   "jbrowse.js": 6144,
+   "cli.js": 26624,
+   "browser-worker.js": 39936,
+   "genome-browser.global.js": 204800,
+   "style.css": 14336
+ }
+diff --git a/src/browser/browser.ts b/src/browser/browser.ts
+index 684880d..85aad4e 100644
+--- a/src/browser/browser.ts
++++ b/src/browser/browser.ts
+@@ -273,21 +273,21 @@ export class GenomeBrowser{
+     if(col){p.center.setAttribute('data-col','');st.setProperty('--ak-cols',String(+s.toFixed(3)));st.setProperty('--ak-at',String(+((Math.floor(c)-v.start)/s).toFixed(6)));}
+     else{p.center.removeAttribute('data-col');st.removeProperty('--ak-cols');st.removeProperty('--ak-at');}
+     this.ft.scale(W>0?scaleText(s,W):'');const len=this.length(p);this.ft.widest(len>0?`${v.contig}:${num(len)}`:'');
+   }
+   private refresh():void{if(this.queued||this.dead)return;this.queued=true;frame(()=>{this.queued=false;if(!this.dead)this.paint();});}
+   /** One frame: the ruler, then each track from the data it holds, with a fetch for each track whose data no longer covers the view. */
+   private paint():void{
+     const p=this.panes[0],W=this.width(p);if(!(W>0))return;
+     const v=p.view,len=this.length(p),win={contig:v.contig,start:v.start,end:v.end,width:W};
+     const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,hb=this.bands(p);
+-    drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,tag:p.tag.textContent??'',highlights:hb,...(se?{selected:[se.start,se.end] as [number,number]}:{})});
++    drawRuler(new CanvasPainter(prepareCanvas(this.head,W,44)),win,44,this.colors,{contigLength:len,tag:p.tag.textContent??'',highlights:hb,cyto:this.asm.cyto.get(v.contig),...(se?{selected:[se.start,se.end] as [number,number]}:{})});
+     const groups:LegendGroup[]=[];
+     for(const t of this.tracks){if(!t.shown)continue;t.cells[0].bands=hb;this.update(t,p,W,len);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
+     this.ft.legend(groups,this.colors);
+   }
+   private count(d:TrackData,p:Pane):number{
+     const v=p.view,inn=(s:number,e:number)=>e>v.start&&s<v.end;let n=0;
+     if(d.type==='feature'){for(const f of d.features)if(inn(f.start,f.end))n++;}
+     else if(d.type==='variant'){for(let i=0;i<d.at.start.length;i++)if(inn(d.at.start[i],Math.max(d.at.end[i],d.at.start[i]+1)))n++;}
+     else if(d.type==='alignment'){for(let i=0;i<d.batch.n;i++)if(inn(d.batch.start[i],d.batch.end[i]))n++;}
+     return n;
+@@ -669,21 +669,21 @@ export class GenomeBrowser{
+   exportSession():BrowserConfig{
+     const c=this.config,a=c.assembly,on=(tv:TrackView)=>({id:tv.id,visible:tv.shown,height:tv.height}),sv=this.tracks.find(t=>t.id===this.asmSeq),s=a?.sequence;
+     const seq=s===undefined||!sv?undefined:{...(typeof s==='string'?{url:s}:s instanceof Blob?{local:(s as File).name}:portable(s)),...on(sv)};
+     const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...portable(tv.options),...on(tv),name:tv.name}));
+     const as=a&&{...a,...(seq?{sequence:seq}:{})};if(as&&typeof as.cytobands!=='string')delete as.cytobands;
+     return {...(as?{assembly:as}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:formatLocus(toLocus(this.view)),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
+   }
+   /** What an export draws: the view and the tracks that show, as they are now, at the current size. */
+   private figure():Figure{
+     const p=this.panes[0],v=p.view,c=this.colors,danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843';
+-    return {contig:v.contig,length:this.length(p),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:this.width(p),colors:c,danger,highlights:this.bands(p),
++    return {contig:v.contig,length:this.length(p),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:this.width(p),colors:c,danger,highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),
+       tracks:this.tracks.filter(t=>t.shown).map(tv=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.cells[0].last,opts:{...tv.options,insert:tv.range},note:tv.title,err:!!tv.err}))};
+   }
+   /** The ruler and the tracks that show, with the track names at the left, as an SVG document. Text stays text. */
+   exportSvg():string{return figureSvg(this.figure());}
+   /** The same figure as a PNG at `ratio` times its size (default 2). Rejects for a ratio that is not positive and for a canvas the browser refuses. */
+   async exportPng(o?:{ratio?:number}):Promise<Blob>{return figurePng(this.figure(),o?.ratio??2);}
+   private exportPanel(opener:HTMLElement):void{
+     if(this.panels.has('export')){this.panels.close('export');return;}
+     const f=this.figure(),l=toLocus(this.view);
+     this.panels.show('export',exportDialog({name:stem(l),locus:formatLocus(l),tracks:f.tracks.length,size:figureSize(f),svg:()=>this.exportSvg(),png:ratio=>this.exportPng({ratio}),close:()=>{this.panels.close('export');}}),opener,true,{focus:'opener'});
+diff --git a/src/browser/colors.ts b/src/browser/colors.ts
+index f1ec1ba..26b03a8 100644
+--- a/src/browser/colors.ts
++++ b/src/browser/colors.ts
+@@ -2,29 +2,29 @@
+ type Pair=Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;
+ /** The 3 sRGB channels of a 3 or 6 digit hex color; `null` for any other text. */
+ export const rgb=(c:string)=>{const m=/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c);return m&&(m[1].length<6?m[1].replace(/./g,'$&$&'):m[1]).match(/../g)!.map(x=>parseInt(x,16));};
+ /** Each color of `p` mixed 25% into `bg`, per sRGB channel; `color-mix()` does it for a color that is not hex. */
+ const tints=(p:Record<string,string>,bg:string):Record<string,string>=>{
+   const b=rgb(bg),o:Record<string,string>={};
+   for(const [k,v] of Object.entries(p)){const a=rgb(v);o[k]=a&&b?'#'+a.map((x,i)=>Math.round(.25*x+.75*b[i]).toString(16).padStart(2,'0')).join(''):`color-mix(in srgb,${v} 25%,${bg})`;}
+   return o;
+ };
+ const PAIR:Pair={short:'#2051d6',long:'#b86e8d',rl:'#2c6600',ll:'#225970',rr:'#a77af5',other:'#cc820a'};
+-/** Data palette of the painter: one field per `--ak-*` token of UI spec section 5. `tag` holds the 8 tints of Color by Tag (`--ak-tag-1` to `--ak-tag-8`) and `tagOther` the gray body of a value past the 8th, `coverage` mixed 25% into `bg`. `pairBody` is derived: each `pair` color mixed 25% into `bg`, the body of a read of that class. `textXs` and `textSm` are the px of `--ak-text-xs` and `--ak-text-sm`, the canvas label and base letter sizes. */
+-export interface Colors{ink:string;muted:string;bg:string;panel:string;line:string;lineStrong:string;controlLine:string;accent:string;accentSoft:string;warn:string;base:Record<'A'|'C'|'G'|'T'|'N',string>;strand:{fwd:string;rev:string;fwdEdge:string;revEdge:string};read:{fwd:string;rev:string};pair:Pair;pairBody:Pair;tag:string[];tagOther:string;coverage:string;allele:string;mismatch:string;insertion:string;deletion:string;softclip:string;signal:{pos:string;neg:string};variant:Record<'snv'|'mnv'|'ins'|'del'|'sv'|'bnd',string>;gene:string;cds:string;utr:string;selection:string;highlight:string;codon:{start:string;stop:string};font:string;mono:string;textXs:number;textSm:number}
++/** Data palette of the painter: one field per `--ak-*` token of UI spec section 5. `band`, `bandAcen` and `bandVar` are the ideogram stains: the `gpos` shade, the centromere, and `gvar` with `stalk`. `tag` holds the 8 tints of Color by Tag (`--ak-tag-1` to `--ak-tag-8`) and `tagOther` the gray body of a value past the 8th, `coverage` mixed 25% into `bg`. `pairBody` is derived: each `pair` color mixed 25% into `bg`, the body of a read of that class. `textXs` and `textSm` are the px of `--ak-text-xs` and `--ak-text-sm`, the canvas label and base letter sizes. */
++export interface Colors{ink:string;muted:string;bg:string;panel:string;line:string;lineStrong:string;controlLine:string;accent:string;accentSoft:string;warn:string;base:Record<'A'|'C'|'G'|'T'|'N',string>;strand:{fwd:string;rev:string;fwdEdge:string;revEdge:string};read:{fwd:string;rev:string};pair:Pair;pairBody:Pair;tag:string[];tagOther:string;coverage:string;allele:string;mismatch:string;insertion:string;deletion:string;softclip:string;signal:{pos:string;neg:string};variant:Record<'snv'|'mnv'|'ins'|'del'|'sv'|'bnd',string>;gene:string;cds:string;utr:string;selection:string;highlight:string;codon:{start:string;stop:string};band:string;bandAcen:string;bandVar:string;font:string;mono:string;textXs:number;textSm:number}
+ /** The light values, used for every token the element does not define (jsdom, a page without the stylesheet). @public */
+ export const LIGHT:Colors={ink:'#243447',muted:'#586b80',bg:'#fff',panel:'#f6f8fb',line:'#d7e0e7',lineStrong:'#bfd0e0',controlLine:'#8091a3',accent:'#2463a6',accentSoft:'#2463a61a',warn:'#8a5200',
+   base:{A:'#098474',C:'#1e35c5',G:'#b05a00',T:'#9d001a',N:'#445060'},strand:{fwd:'#d0ddf5',rev:'#e3d1ba',fwdEdge:'#6583b4',revEdge:'#b0764f'},read:{fwd:'#e6ebf2',rev:'#efe9e3'},pair:PAIR,pairBody:tints(PAIR,'#fff') as Pair,tag:['#bfe6ff','#ffd3bb','#c1efc9','#fdd1f8','#f0e2ad','#aaf0f4','#ffcfce','#dcdcff'],tagOther:tints({o:'#7f8ea0'},'#fff').o,
+   coverage:'#7f8ea0',allele:'#6d1ebb',mismatch:'#101a24',insertion:'#6d1ebb',deletion:'#243447',softclip:'#8794a5',signal:{pos:'#167f8c',neg:'#b05e18'},
+-  variant:{snv:'#0682f8',mnv:'#309f9b',ins:'#6d1ebb',del:'#d07310',sv:'#6b0159',bnd:'#626262'},gene:'#a63d59',cds:'#a63d59',utr:'#c27489',selection:'#2463a6',highlight:'#ffe9a8',codon:{start:'#b9e0f2',stop:'#f5cf8f'},
++  variant:{snv:'#0682f8',mnv:'#309f9b',ins:'#6d1ebb',del:'#d07310',sv:'#6b0159',bnd:'#626262'},gene:'#a63d59',cds:'#a63d59',utr:'#c27489',selection:'#2463a6',highlight:'#ffe9a8',codon:{start:'#b9e0f2',stop:'#f5cf8f'},band:'#44566b',bandAcen:'#b4566c',bandVar:'#8b97a6',
+   font:'"Alignment Sans","Source Sans 3",system-ui,sans-serif',mono:'ui-monospace,"SF Mono",Menlo,Consolas,monospace',textXs:11,textSm:12};
+ /** Reads every field from its `--ak-*` token on `el`; an empty property gives the light value, and so does a text size not in px. */
+ export function readColors(el:HTMLElement):Colors{
+   const cs=getComputedStyle(el),g=(t:string,d:string)=>cs.getPropertyValue('--ak-'+t).trim()||el.style.getPropertyValue('--ak-'+t).trim()||d,L=LIGHT,px=(t:string,d:number)=>{const m=/^(\d*\.?\d+)px$/.exec(g(t,''));return m?+m[1]:d;};
+   const bg=g('bg',L.bg),cov=g('coverage',L.coverage),pair=Object.fromEntries(Object.entries(L.pair).map(([k,v])=>[k,g('pair-'+k,v)])) as Pair;
+   return {ink:g('ink',L.ink),muted:g('muted',L.muted),bg,panel:g('panel',L.panel),line:g('line',L.line),lineStrong:g('line-strong',L.lineStrong),controlLine:g('control-line',L.controlLine),accent:g('accent',L.accent),accentSoft:g('accent-soft',L.accentSoft),warn:g('warn',L.warn),
+     base:{A:g('base-a',L.base.A),C:g('base-c',L.base.C),G:g('base-g',L.base.G),T:g('base-t',L.base.T),N:g('base-n',L.base.N)},
+     strand:{fwd:g('strand-fwd',L.strand.fwd),rev:g('strand-rev',L.strand.rev),fwdEdge:g('strand-fwd-edge',L.strand.fwdEdge),revEdge:g('strand-rev-edge',L.strand.revEdge)},read:{fwd:g('read-fwd',L.read.fwd),rev:g('read-rev',L.read.rev)},pair,pairBody:tints(pair,bg) as Pair,tag:Array.from({length:8},(_,i)=>g('tag-'+(i+1),L.tag[i])),tagOther:tints({o:cov},bg).o,
+     coverage:cov,allele:g('allele',L.allele),mismatch:g('mismatch',L.mismatch),insertion:g('insertion',L.insertion),deletion:g('deletion',L.deletion),softclip:g('softclip',L.softclip),signal:{pos:g('signal-pos',L.signal.pos),neg:g('signal-neg',L.signal.neg)},
+     variant:{snv:g('var-snv',L.variant.snv),mnv:g('var-mnv',L.variant.mnv),ins:g('var-ins',L.variant.ins),del:g('var-del',L.variant.del),sv:g('var-sv',L.variant.sv),bnd:g('var-bnd',L.variant.bnd)},
+-    gene:g('gene',L.gene),cds:g('cds',L.cds),utr:g('utr',L.utr),selection:g('selection',L.selection),highlight:g('highlight',L.highlight),codon:{start:g('codon-start',L.codon.start),stop:g('codon-stop',L.codon.stop)},font:g('font',L.font),mono:g('mono',L.mono),textXs:px('text-xs',L.textXs),textSm:px('text-sm',L.textSm)};
++    gene:g('gene',L.gene),cds:g('cds',L.cds),utr:g('utr',L.utr),selection:g('selection',L.selection),highlight:g('highlight',L.highlight),codon:{start:g('codon-start',L.codon.start),stop:g('codon-stop',L.codon.stop)},band:g('band',L.band),bandAcen:g('band-acen',L.bandAcen),bandVar:g('band-var',L.bandVar),font:g('font',L.font),mono:g('mono',L.mono),textXs:px('text-xs',L.textXs),textSm:px('text-sm',L.textSm)};
+ }
+diff --git a/src/browser/draw/ruler.ts b/src/browser/draw/ruler.ts
+index 58d56b2..d344da9 100644
+--- a/src/browser/draw/ruler.ts
++++ b/src/browser/draw/ruler.ts
+@@ -1,26 +1,48 @@
+ import type {Colors} from '../colors';
++import type {Cyto} from '../cytobands';
+ import type {Painter,ViewWindow} from '../painter';
+ import {ticks,tickLabel,tickStep} from '../../synteny/axis';
+ import {band,bands,rrect,type Band} from './util';
+-/** The overview (top `h`-24 px) and the ruler (bottom 24 px). `h` is 44. Without `contigLength` the overview is left out. `selected` is a feature extent as 0-based positions. `tag` is the text of the center tag the view lays over the middle of the ruler; a tick label under it is left out. `highlights` are the highlighted regions of the contig: each draws first, as a mark on the overview and as a band on the ruler, and a tick label over a band is ink. */
+-export function drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors,o?:{contigLength:number;selected?:[number,number];tag?:string;highlights?:Band[]}):void{
++/** The merge rank of each stain of `STAINS`: the shades by darkness, `gvar` with `gpos50`. `stalk` (8) and `acen` (9) merge only with their own stain. */
++const RANK=[0,1,2,3,4,5,6,9,3,8],ALPHA=[0,.25,.33,.5,.66,.75,1];
++/** The ideogram of a contig of `L` bp: the body from x 8 to `W`-8 and y 5 to 12, in 2 arms when a `p` `acen` row has an `acen` row after it. Bands merge into a run until it is 1 px wide, and the run takes its darkest stain. A stain change to or from `acen` or `stalk`, and a gap of 1 px, end a run. */
++function ideo(p:Painter,cy:Cyto,L:number,W:number,c:Colors):void{
++  const X=(q:number)=>Math.min(q,L)/L*(W-16)+8,n=cy.start.length,T=cy.stain,K=(t:number)=>RANK[t]>7?t:0;let ce=-2,a=0,e=0,s=-1,z=8;
++  for(let i=0;i+1<n;i++)if(T[i]===7&&T[i+1]===7&&cy.name[i][0]==='p')ce=i;
++  const m=ce<0?8:X(cy.end[ce]),out=()=>{if(s>0)p.rect(a,s>8?7:5,e-a,s>8?3:7,s>7?c.bandVar:s>6?c.bandAcen:c.band,ALPHA[s]);s=-1;};
++  for(const [l,r] of ce<0?[[8,W-8]]:[[8,m],[m,W-8]])p.path(rrect(l,5,r-l,7,3.5),c.lineStrong,c.bg,1,1);
++  for(let i=0;i<n;i++){
++    const t=T[i],x0=Math.max(X(cy.start[i]),z),x1=X(cy.end[i]);
++    if(i===ce||i===ce+1){out();z=Math.max(z,x1);p.path(i===ce?[x0,5,m,8.5,x0,12]:[m,8.5,z,5,z,12],null,c.bandAcen);continue;}
++    if(!(x1>x0))continue;
++    if(s>=0&&(K(t)!==K(s)||x0-e>=1))out();
++    if(s<0){a=x0;s=t;}else if(RANK[t]>RANK[s])s=t;
++    e=z=x1;if(e-a>=1)out();
++  }
++  out();
++}
++/** The overview (top `h`-24 px) and the ruler (bottom 24 px). `h` is 44. Without `contigLength` the overview is left out. `selected` is a feature extent as 0-based positions. `tag` is the text of the center tag the view lays over the middle of the ruler; a tick label under it is left out. `highlights` are the highlighted regions of the contig: each draws first, as a mark on the overview and as a band on the ruler, and a tick label over a band is ink. With `cyto`, the bands of the contig, the ideogram replaces the contig bar and draws before the highlights, and the lens is its outline with no fill. */
++export function drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors,o?:{contigLength:number;selected?:[number,number];tag?:string;highlights?:Band[];cyto?:Cyto}):void{
+   const W=v.width,oy=h-24,sp=v.end-v.start,x=(q:number)=>(q-v.start)/sp*W;if(!(sp>0)||!(W>0))return;
++  const cy=o&&o.contigLength>0?o.cyto:undefined;if(cy)ideo(p,cy,o!.contigLength,W,c);
+   for(const b of o?.highlights??[]){
+     if(o!.contigLength>0){const L=o!.contigLength,X=(q:number)=>Math.max(0,Math.min(q,L))/L*(W-16)+8,a=X(b.start);band(p,a,2,Math.max(X(b.end)-a,2),13,b,c);}
+     bands(p,v,oy,24,[b],c);
+   }
+   if(o&&o.contigLength>0){
+     const X=(q:number)=>q/o.contigLength*(W-16)+8,xa=X(v.start),w=Math.max(X(v.end)-xa,7),l=Math.max(Math.min(xa-(w===7?3.5:0),W-w-1),1),r=l+w;
+     p.path([l,13.5,0,oy,W,oy,r,13.5],null,c.accentSoft);
+     p.path([l,13.5,0.5,oy],c.selection,null,0.45,1);p.path([r,13.5,W-0.5,oy],c.selection,null,0.45,1);
+-    p.rect(8,6,W-16,5,c.lineStrong);p.path(rrect(l,3.5,w,10,2),c.selection,c.bg,1,1.5);p.rect(l+1.5,6,Math.max(w-3,0),5,c.selection,0.35);
++    // Over an ideogram the lens is its outline only, closed by hand: a path with no fill stays open.
++    if(cy){const z=rrect(l,3.5,w,10,2);p.path([...z,z[0],z[1]],c.selection,null,1,1.5);}
++    else{p.rect(8,6,W-16,5,c.lineStrong);p.path(rrect(l,3.5,w,10,2),c.selection,c.bg,1,1.5);p.rect(l+1.5,6,Math.max(w-3,0),5,c.selection,0.35);}
+   }
+   const t=ticks(v.start,v.end,Math.max(2,Math.floor(W/124))),st=tickStep(t),mn=st/(String(st)[0]==='2'?4:5),font=`${c.textXs}px ${c.font}`,hx=(o?.highlights??[]).filter(b=>b.end>v.start&&b.start<v.end).map(b=>[x(b.start),Math.max(x(b.end),x(b.start)+1)]),gap=o?.tag?p.measure(o.tag,font)/2+10:undefined;
+   if(t.length>1&&mn>0)for(let q=Math.ceil(v.start/mn)*mn,z=0;q<=v.end&&z<400;q+=mn,z++){const X=Math.round(x(q))+0.5;p.line(X,oy+20,X,oy+24,c.lineStrong);}
+   for(const q of t){
+     const X=Math.round(x(q))+0.5,s=tickLabel(q,st);p.line(X,oy+9,X,oy+24,c.controlLine);
+     const tw=p.measure(s,font);
+     if(X<W-58&&(gap===undefined||X+5>W/2+gap||X+5+tw<W/2-gap))p.text(s,X+5,oy+17,{fill:hx.some(([a,z])=>X+5<z&&X+5+tw>a)?c.ink:c.muted,font});
+   }
+   if(o?.selected){const a=x(o.selected[0]);p.rect(a,oy,Math.max(x(o.selected[1])-a,2),2,c.selection);}
+ }
+diff --git a/src/browser/export.ts b/src/browser/export.ts
+index 7cece31..7da3a01 100644
+--- a/src/browser/export.ts
++++ b/src/browser/export.ts
+@@ -1,23 +1,24 @@
+ import type {Colors} from './colors';
++import type {Cyto} from './cytobands';
+ import type {TrackData} from './data/types';
+ import {num} from './dom';
+ import {drawRuler} from './draw/ruler';
+ import {bands,type Band} from './draw/util';
+ import {CanvasPainter,drawTrack,SvgPainter,type DrawOpts,type Painter} from './painter';
+ import type {Locus,TrackType} from './types';
+ /** The height of the ruler head: the overview, then the ruler. */
+ const HEAD=44;
+ /** The largest side of a PNG in px, and its largest area: browsers refuse a canvas above these. */
+ const SIDE=16384,AREA=268_435_456;
+-/** What an export draws: the view, the label column and the tracks that show, top to bottom. A track has its label, its height and what it drew; `note` is the title line of a message or an error. `danger` is the label stripe of a track that could not be placed. `highlights` are the highlighted regions of the contig, 0-based half-open: they draw on the ruler and under each track but an error row (`err`), as on screen. */
+-export interface Figure{contig:string;length:number;start:number;end:number;label:number;width:number;tracks:{name:string;sub:string;type?:TrackType;h:number;data?:TrackData;opts:DrawOpts;note?:string;err?:boolean}[];colors:Colors;danger:string;highlights?:Band[]}
++/** What an export draws: the view, the label column and the tracks that show, top to bottom. A track has its label, its height and what it drew; `note` is the title line of a message or an error. `danger` is the label stripe of a track that could not be placed. `highlights` are the highlighted regions of the contig, 0-based half-open: they draw on the ruler and under each track but an error row (`err`), as on screen. `cyto` are the bands of the contig, drawn as the ideogram. */
++export interface Figure{contig:string;length:number;start:number;end:number;label:number;width:number;tracks:{name:string;sub:string;type?:TrackType;h:number;data?:TrackData;opts:DrawOpts;note?:string;err?:boolean}[];colors:Colors;danger:string;highlights?:Band[];cyto?:Cyto}
+ type FigTrack=Figure['tracks'][number];
+ /** The label column in px for a root of `w` px: the gutter of UI spec section 6, and 152 where the column is hidden. */
+ export const labelWidth=(w:number):number=>w>=560&&w<768?120:152;
+ /** The figure in CSS px: the label column and the data area wide, the head and each track with its 1 px line high. */
+ export const figureSize=(f:Figure):[number,number]=>[f.label+f.width,HEAD+f.tracks.reduce((a,t)=>a+t.h+1,0)];
+ /** `1,332 x 782 px`. */
+ export const sizeText=(w:number,h:number):string=>`${num(w)} x ${num(h)} px`;
+ const at=(p:SvgPainter|CanvasPainter,x:number,y:number,fn:()=>void,tag?:string)=>{
+   if(p instanceof SvgPainter){p.group(x,y,fn,tag);return;}
+   const c=p.ctx;c.save();c.translate(x,y);fn();c.restore();
+@@ -27,21 +28,21 @@ const swatch=(t:FigTrack,c:Colors,danger:string)=>!t.type?danger:t.type==='seque
+ const fit=(p:Painter,s:string,font:string,w:number):string=>{
+   if(p.measure(s,font)<=w)return s;let n=s.length;while(n>1&&p.measure(s.slice(0,n)+'…',font)>w)n--;return s.slice(0,n)+'…';
+ };
+ /** Draws the figure: background, the ruler head, then each track with its 1 px line and its label. Not drawn: toolbar, footer, legend, center and pointer lines, selection, pills and buttons. */
+ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
+   const c=f.colors,[W,H]=figureSize(f),L=f.label,win={contig:f.contig,start:f.start,end:f.end,width:f.width,len:f.length},bold=`600 13px ${c.font}`,name=`600 12px ${c.font}`,small=`11px ${c.font}`;
+   p.rect(0,0,W,H,c.bg);
+   at(p,0,0,()=>{
+     p.rect(0,0,W,HEAD,c.panel);p.rect(L,HEAD-24,f.width,24,c.bg);p.line(L-0.5,0,L-0.5,HEAD,c.line);
+     p.text(fit(p,f.contig,bold,L-16),12,20,{fill:c.ink,font:bold});p.text(`${num(f.length)} bp`,12,35,{fill:c.muted,font:small});
+-    at(p,L,0,()=>drawRuler(p,win,HEAD,c,{contigLength:f.length,highlights:f.highlights}));
++    at(p,L,0,()=>drawRuler(p,win,HEAD,c,{contigLength:f.length,highlights:f.highlights,cyto:f.cyto}));
+   },'ruler');
+   let y=HEAD;
+   for(const t of f.tracks){
+     const y0=y;y+=t.h+1;
+     at(p,0,y0,()=>{
+       p.rect(0,0,W,1,c.line);
+       p.clip(0,1,W,t.h,()=>at(p,0,1,()=>{
+         p.rect(0,0,L,t.h,c.panel);p.rect(0,0,3,t.h,swatch(t,c,f.danger));p.line(L-0.5,0,L-0.5,t.h,c.line);
+         p.text(fit(p,t.name,name,L-20),12,16,{fill:c.ink,font:name});p.text(fit(p,t.sub,small,L-20),12,31,{fill:c.muted,font:small});
+         at(p,L,0,()=>{
+diff --git a/src/browser/style.css b/src/browser/style.css
+index 9ccbb35..3d76a07 100644
+--- a/src/browser/style.css
++++ b/src/browser/style.css
+@@ -63,20 +63,21 @@
+   /* Added by the browser: data. */
+   --ak-base-a:#098474;--ak-base-c:#1e35c5;--ak-base-g:#b05a00;--ak-base-t:#9d001a;--ak-base-n:#445060;
+   --ak-strand-fwd:#d0ddf5;--ak-strand-rev:#e3d1ba;--ak-strand-fwd-edge:#6583b4;--ak-strand-rev-edge:#b0764f;--ak-read-fwd:#e6ebf2;--ak-read-rev:#efe9e3;
+   --ak-pair-short:#2051d6;--ak-pair-long:#b86e8d;--ak-pair-rl:#2c6600;--ak-pair-ll:#225970;--ak-pair-rr:#a77af5;--ak-pair-other:#cc820a;
+   --ak-tag-1:#bfe6ff;--ak-tag-2:#ffd3bb;--ak-tag-3:#c1efc9;--ak-tag-4:#fdd1f8;--ak-tag-5:#f0e2ad;--ak-tag-6:#aaf0f4;--ak-tag-7:#ffcfce;--ak-tag-8:#dcdcff;
+   --ak-coverage:#7f8ea0;--ak-allele:#6d1ebb;--ak-mismatch:#101a24;--ak-insertion:#6d1ebb;--ak-deletion:#243447;--ak-softclip:#8794a5;
+   --ak-signal-pos:#167f8c;--ak-signal-neg:#b05e18;
+   --ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;
+   --ak-gene:#a63d59;--ak-cds:#a63d59;--ak-utr:#c27489;--ak-selection:#2463a6;--ak-highlight:#ffe9a8;
+   --ak-codon-start:#b9e0f2;--ak-codon-stop:#f5cf8f;
++  --ak-band:#44566b;--ak-band-acen:#b4566c;--ak-band-var:#8b97a6;
+   /* Type, shape and size. */
+   --ak-control:28px;--ak-gutter:152px;--ak-detail:296px;
+ 
+   position: relative; container-type: inline-size; isolation: isolate; color-scheme: light;
+   font: 400 var(--ak-text-sm)/calc(var(--ak-text-sm) + 4px) var(--ak-font,"Alignment Sans","Source Sans 3",system-ui,sans-serif); font-variant-numeric: tabular-nums;
+   color: var(--ak-ink); background: var(--ak-bg); border: 1px solid var(--ak-line-strong);
+   border-radius: var(--ak-radius-lg); text-align: left; -webkit-text-size-adjust: 100%;
+ 
+   &[data-theme=dark] {
+     /* tokens:start */
+@@ -87,39 +88,41 @@
+     --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
+     --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
+     --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
+     --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
+     --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
+     --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
+     --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
+     --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
+     --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
+     --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
++    --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
+     color-scheme: dark;
+   }
+   @media (prefers-color-scheme: dark) {
+     &[data-theme=auto] {
+       /* tokens:start */
+       --ak-bg:#172333;--ak-panel:#1d2b3c;--ak-ink:#e3ecf5;--ak-muted:#a5b7c8;--ak-line:#354356;--ak-line-strong:#4d6078;
+       --ak-accent:#82b5ef;--ak-accent-soft:#82b5ef2e;--ak-hover:#293e55;--ak-danger:#ff9fb2;--ak-danger-bg:#3a1f2a;--ak-warn:#f0b04a;
+       --ak-shadow:0 8px 28px #0009;--ak-shadow-sm:0 1px 3px #0006;
+       /* tokens:end */
+       --ak-control-line:#6f849c;--ak-on-accent:#10203a;--ak-warn-bg:#3a2d14;--ak-scrim:#060b12a6;
+       --ak-base-a:#05e2b1;--ak-base-c:#1f8eff;--ak-base-g:#fbaf29;--ak-base-t:#fe4b4f;--ak-base-n:#8994a7;
+       --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
+       --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
+       --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
+       --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
+       --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
+       --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
+       --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
+       --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
++      --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
+       color-scheme: dark;
+     }
+   }
+   /* Container steps: under 560 px the label is a strip above its track; 560 to 767 px the label column is 120 px;
+      1280 px and wider the detail panel is 336 px. */
+   @container (max-width: 559.98px) { & > * { --ak-gutter: 0px; } }
+   @container (min-width: 560px) and (max-width: 767.98px) { & > * { --ak-gutter: 120px; } }
+   @container (min-width: 1280px) { & > * { --ak-detail: 336px; } }
+   /* size: 'large'. The coarse rule after it has the same specificity, so a coarse pointer still gets 44 px controls. */
+   /* :where keeps this at the specificity of .ak-browser, so a host rule after the stylesheet still overrides these tokens. */
+diff --git a/tests/browser-cytobands.test.ts b/tests/browser-cytobands.test.ts
+index 979afd6..560f915 100644
+--- a/tests/browser-cytobands.test.ts
++++ b/tests/browser-cytobands.test.ts
+@@ -77,20 +77,42 @@ describe('parseCytobands',()=>{
+ 
+ describe('cytoAt',()=>{
+   it('names the band under a 0-based position',()=>{
+     const c=parseCytobands(BAND,'cytoBand.txt',same).bands.get('chr1')!;
+     expect(cytoAt(c,20000)).toBe('q21.31');expect(cytoAt(c,1500)).toBe('p12');expect(cytoAt(c,14000)).toBe('q11');expect(cytoAt(c,13999)).toBe('p11.1');expect(cytoAt(c,0)).toBe('p12');expect(cytoAt(c,39999)).toBe('q23');
+     expect(cytoAt(c,40000)).toBeUndefined();expect(cytoAt(c,-1)).toBeUndefined();expect(cytoAt(undefined,5)).toBeUndefined();
+     const gap=parseCytobands('chr1\t0\t10\ta\tgneg\nchr1\t20\t30\tb\tgneg\n','c.txt',same).bands.get('chr1')!;expect(cytoAt(gap,15)).toBeUndefined();expect(cytoAt(gap,20)).toBe('b');
+   });
+ });
+ 
++describe('ideogram in the view and in exports',()=>{
++  /** The fill of every fillRect, per canvas context, as highlights do. */
++  const fills=()=>{const all:string[]=[];vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation((()=>{const x=ctx();return new Proxy(x,{get:(t,k:string)=>k==='fillRect'?()=>{all.push(String(t.fillStyle));}:Reflect.get(t,k),set:(t,k:string,v)=>Reflect.set(t,k,v)});}) as never);return all;};
++  const frame=()=>new Promise(r=>setTimeout(r,40));
++  it('paint draws the bands of the contig in view on the head canvas, and the plain bar without them',async()=>{
++    const f=fills(),a=await mk(H+'cytoBand.txt',{locus:'chr1:1-40000'});await frame();expect(a.errors).toEqual([]);
++    expect(f).toContain('#44566b');expect(f).toContain('#8b97a6');expect(f).not.toContain('#bfd0e0');
++    f.length=0;a.b.setLocus('chr2:1-12000');await frame();expect(f).not.toContain('#44566b');expect(f).not.toContain('#bfd0e0');
++    const g=fills();await mk(undefined,{locus:'chr1:1-40000'});await frame();expect(g).toContain('#bfd0e0');expect(g).not.toContain('#44566b');
++  });
++  it('exportSvg holds the body, the band rects and the 2 triangles before the closed lens path, inside the ruler group',async()=>{
++    const {b}=await mk(H+'cytoBand.txt',{locus:'chr1:10001-20000'});await frame();
++    const svg=b.exportSvg(),g=svg.slice(svg.indexOf('data-part="ruler"')),ruler=g.slice(0,g.indexOf('</g></g>'));
++    const body=ruler.indexOf('stroke="#bfd0e0"'),band=ruler.lastIndexOf('fill="#44566b"'),acen=ruler.lastIndexOf('fill="#b4566c"'),lens=ruler.indexOf('stroke="#2463a6" stroke-width="1.5"');
++    expect(body).toBeGreaterThan(0);expect(band).toBeGreaterThan(body);expect(acen).toBeGreaterThan(body);expect(lens).toBeGreaterThan(band);expect(lens).toBeGreaterThan(acen);
++    expect(ruler.match(/<rect[^>]*fill="#44566b"/g)).toHaveLength(3);expect(ruler).toContain('fill="#44566b" fill-opacity="0.5"');expect(ruler.match(/<path[^>]*fill="#b4566c"/g)).toHaveLength(2);expect(ruler.match(/<rect[^>]*height="3" fill="#8b97a6"/g)).toHaveLength(1);
++    // The lens has no fill and ends on its first point.
++    const d=/<path d="(M[^"]*)" fill="none" stroke="#2463a6" stroke-width="1.5"/.exec(ruler)![1],first=/^M([\d.]+ [\d.]+)L/.exec(d)![1];expect(d.endsWith('L'+first)).toBe(true);
++    expect(ruler).not.toContain('fill-opacity="0.35"');
++    const plain=(await mk(undefined,{locus:'chr1:10001-20000'})).b.exportSvg();expect(plain).toContain('fill-opacity="0.35"');expect(plain).not.toContain('#44566b');
++  });
++});
+ describe('assembly.cytobands',()=>{
+   it('has no bands without a file',async()=>{const {cyto,errors}=await mk(undefined);expect(cyto.size).toBe(0);expect(errors).toEqual([]);});
+   it('loads a cytoBand.txt URL and a gzip cytoBandIdeo.txt onto chr1, sorted by start',async()=>{
+     const a=await mk(H+'cytoBand.txt');expect(a.errors).toEqual([]);expect(a.cyto.get('chr1')!.name).toEqual(['p12','p11.2','p11.1','q11','q21.1','q21.31','q21.32','q22','q23']);expect(a.cyto.get('chr2')!.name).toEqual(['p1']);
+     const g=await mk(H+'cytoBandIdeo.txt.gz');expect(g.errors).toEqual([]);expect([...g.cyto.get('chr1')!.start]).toEqual([0,14000]);expect(g.cyto.has('chr2')).toBe(false);
+   });
+   it('maps a file naming 1 onto chr1 through the alias table and drops contigs the assembly lacks',async()=>{
+     files['num.txt']=te.encode('1\t0\t40000\tp1\tgpos50\nchrUn_x\t0\t500\tu1\tgneg\n');
+     const {cyto,errors}=await mk(H+'num.txt',{},{aliases:{chr1:['1']}});
+     expect(errors).toEqual([]);expect([...cyto.keys()]).toEqual(['chr1']);expect(cyto.get('chr1')!.name).toEqual(['p1']);
+diff --git a/tests/browser-draw.test.ts b/tests/browser-draw.test.ts
+index eebbd60..3533713 100644
+--- a/tests/browser-draw.test.ts
++++ b/tests/browser-draw.test.ts
+@@ -1,16 +1,18 @@
+ // @vitest-environment jsdom
+ import {describe,expect,it,vi} from 'vitest';
+ import {LIGHT as c,readColors} from '../src/browser/colors';
+ import {CanvasPainter,drawGlyph,drawTrack,SvgPainter,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
+ import {tickLabel} from '../src/synteny/axis';
+ import {drawRuler} from '../src/browser/draw/ruler';
++import {parseCytobands,type Cyto} from '../src/browser/cytobands';
++import {rrect} from '../src/browser/draw/util';
+ import type {AlignmentData,FeatureData,SequenceData,SignalData,TrackData,VariantData} from '../src/browser/data/types';
+ import type {BedRecord} from '../src/formats/bed';
+ import type {Feature} from '../src/formats/gff';
+ import type {VcfRecord} from '../src/formats/vcf';
+ vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
+ type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts};
+ class Rec implements Painter{
+   calls:Call[]=[];
+   rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
+   line(x1:number,y1:number,x2:number,y2:number,stroke:string,w?:number,dash?:number[]){this.calls.push({k:'line',x1,y1,x2,y2,stroke,w,dash});}
+@@ -309,20 +311,86 @@ describe('ruler',()=>{
+     // 5,200 sits 40 px left of the center: its label runs into the tag 5,251.
+     const v=win(4750,5750,800),a=new Rec(),b=new Rec();drawRuler(a,v,44,c,{contigLength:1e4});drawRuler(b,v,44,c,{contigLength:1e4,tag:'5,251'});
+     const half=b.measure('5,251')/2+10,clear=(t:{s:string;x:number})=>t.x>400+half||t.x+b.measure(t.s)<400-half,under=a.texts.filter(t=>!clear(t));
+     expect(under.map(t=>t.s)).toEqual(['5200 bp']);expect(b.texts.map(t=>t.s)).toEqual(a.texts.filter(clear).map(t=>t.s));expect(b.texts.length).toBeGreaterThan(2);
+   });
+   it('draws the extent bar of a selected feature',()=>{
+     const p=new Rec();drawRuler(p,win(0,1000,1000),44,c,{contigLength:5000,selected:[100,200]});
+     expect(p.rects.find(r=>r.fill===c.selection&&r.h===2)).toMatchObject({x:100,y:20,w:100});
+   });
+ });
++describe('ruler: ideogram',()=>{
++  // 984,000 bp on 984 px from x 8: 1,000 bp per px.
++  const L=984e3,v=win(1e5,1.5e5,1000),cy=(rows:string):Cyto=>parseCytobands(rows.split('\n').map(r=>'c\t'+r.split(' ').join('\t')).join('\n'),'f',n=>n).bands.get('c')!;
++  const full=cy('0 100000 p13 gneg\n100000 200000 p12 gpos50\n200000 300000 p11.2 gvar\n300000 350000 p11.1 acen\n350000 400000 q11 acen\n400000 500000 q12 stalk\n500000 600000 q21 gpos25\n600000 700000 q22 gpos100\n700000 984000 q23 gneg');
++  const go=(c0:Cyto|undefined,o:object={},len=L,w=v)=>{const p=new Rec();drawRuler(p,w,44,c,{contigLength:len,cyto:c0,...o});return p;};
++  /** The rects of the overview row, x and w to 6 decimals. */
++  const top=(p:Rec)=>p.rects.filter(r=>r.y<20).map(r=>({...r,x:+r.x.toFixed(6),w:+r.w.toFixed(6)})),ok=(p:Rec)=>{for(const q of p.calls)for(const n of q.k==='rect'?[q.x,q.y,q.w,q.h]:q.k==='path'?q.pts:[])expect(Number.isFinite(n)).toBe(true);for(const r of p.rects)expect(r.w).toBeGreaterThanOrEqual(0);};
++  it('draws the 0.7.0 calls without cyto',()=>{
++    const a=new Rec(),o={contigLength:L,highlights:[{start:2e5,end:3e5}],selected:[1.1e5,1.2e5] as [number,number],tag:'125,001'};drawRuler(a,v,44,c,o);
++    expect(go(undefined,o).calls).toEqual(a.calls);expect(a.rects.find(r=>r.fill===c.lineStrong&&r.h===5)).toMatchObject({x:8,y:6,w:984});expect(a.rects.some(r=>r.a===0.35)).toBe(true);
++  });
++  it('draws the body in 2 rounded arms that meet at the end of the last p acen row, and each stain',()=>{
++    const p=go(full),arms=p.paths.filter(q=>q.stroke===c.lineStrong);
++    expect(arms).toEqual([{k:'path',pts:rrect(8,5,350,7,3.5),stroke:c.lineStrong,fill:c.bg,a:1,w:1},{k:'path',pts:rrect(358,5,634,7,3.5),stroke:c.lineStrong,fill:c.bg,a:1,w:1}]);
++    // gneg is the bg of the arm: no rect. The plain bar is gone.
++    expect(top(p)).toEqual([{k:'rect',x:108,y:5,w:100,h:7,fill:c.band,a:0.5},{k:'rect',x:208,y:5,w:100,h:7,fill:c.bandVar,a:undefined},{k:'rect',x:408,y:7,w:100,h:3,fill:c.bandVar,a:undefined},{k:'rect',x:508,y:5,w:100,h:7,fill:c.band,a:0.25},{k:'rect',x:608,y:5,w:100,h:7,fill:c.band,a:1}]);
++    expect(p.paths.filter(q=>q.fill===c.bandAcen).map(q=>[q.pts,q.stroke])).toEqual([[[308,5,358,8.5,308,12],null],[[358,8.5,408,5,408,12],null]]);
++  });
++  it('gives every gpos shade its alpha',()=>{
++    const p=go(cy(['gpos25','gpos33','gpos50','gpos66','gpos75','gpos100','gpos'].map((t,i)=>`${i*1e5} ${(i+1)*1e5} q${i} ${t}`).join('\n')));
++    expect(top(p).map(r=>[r.fill,r.a])).toEqual([.25,.33,.5,.66,.75,1,1].map(a=>[c.band,a]));
++  });
++  it('draws one rounded body and an acen rect when the acen pair is missing',()=>{
++    for(const rows of ['0 300000 p1 gneg\n300000 350000 p11 acen\n350000 984000 q1 gneg','0 300000 a gneg\n300000 350000 b acen\n350000 400000 c acen\n400000 984000 d gneg']){
++      const p=go(cy(rows));expect(p.paths.filter(q=>q.stroke===c.lineStrong).map(q=>q.pts)).toEqual([rrect(8,5,984,7,3.5)]);
++      expect(p.paths.some(q=>q.fill===c.bandAcen)).toBe(false);expect(top(p).every(r=>r.fill===c.bandAcen&&r.y===5&&r.h===7)).toBe(true);expect(top(p).reduce((a,r)=>a+r.w,0)).toBe(rows.includes('c acen')?100:50);
++    }
++  });
++  it('merges 20,000 bands into at most 984 rects of the darker stain',()=>{
++    const st=['gneg','gpos25','gpos100','gpos50'],p=go(cy(Array.from({length:20000},(_,i)=>`${i*50} ${i*50+50} b${i} ${st[i%4]}`).join('\n')),{},1e6),r=top(p);
++    expect(r.length).toBeGreaterThan(900);expect(r.length).toBeLessThanOrEqual(984);expect(r.every(q=>q.fill===c.band&&q.a===1&&q.y===5&&q.h===7)).toBe(true);
++    expect(r.slice(0,-1).every(q=>q.w>=1)).toBe(true);expect(r[0].x).toBe(8);expect(r[r.length-1].x+r[r.length-1].w).toBeCloseTo(992,6);
++  });
++  it('merges by rank: gvar ties with gpos50 and the first of the 2 stays, stalk and acen stay apart',()=>{
++    // 0.4 px bands at 1,000 bp per px.
++    const run=(a:string,b:string,d='gneg')=>top(go(cy(`0 400 x ${a}\n400 800 y ${b}\n800 1200 z ${d}\n1200 984000 r gneg`))).map(r=>[r.fill,r.a,r.y,+r.w.toFixed(3)]);
++    expect(run('gpos25','gpos75')).toEqual([[c.band,0.75,5,1.2]]);expect(run('gvar','gpos33')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('gvar','gpos66')).toEqual([[c.band,0.66,5,1.2]]);
++    expect(run('gvar','gpos50')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('gpos50','gvar')).toEqual([[c.band,0.5,5,1.2]]);
++    expect(run('gpos100','stalk','stalk')).toEqual([[c.band,1,5,0.4],[c.bandVar,undefined,7,0.8]]);
++    // The rule as the plan gives it: a run still under 1 px takes the next band whole, here 982.8 px of gneg after 0.8 px of gpos.
++    expect(run('acen','gpos100','gpos75')).toEqual([[c.bandAcen,undefined,5,0.4],[c.band,1,5,983.6]]);
++    expect(top(go(cy('0 400 x gpos25\n400 984000 r gneg'))).map(r=>[r.a,r.w])).toEqual([[0.25,984]]);
++  });
++  it('a gap of 1 px ends a run',()=>{
++    expect(top(go(cy('0 400 x gpos100\n5000 5400 y gpos25\n5400 6400 z gpos25'))).map(r=>[r.x,+r.w.toFixed(3),r.a])).toEqual([[8,0.4,1],[13,1.4,0.25]]);
++  });
++  it('draws the body and bands first, then the highlight marks, then the lens as a closed outline with no fill',()=>{
++    const p=go(full,{highlights:[{start:1.2e5,end:1.3e5}],selected:[1.1e5,1.2e5]}),i=(f:(q:Call)=>boolean)=>p.calls.findIndex(f),last=(f:(q:Call)=>boolean)=>p.calls.length-1-[...p.calls].reverse().findIndex(f);
++    const band=last(q=>q.k==='rect'&&q.fill===c.band),acen=last(q=>q.k==='path'&&q.fill===c.bandAcen),mark=i(q=>q.k==='rect'&&q.fill===c.highlight),lens=i(q=>q.k==='path'&&q.stroke===c.selection&&q.w===1.5);
++    expect(i(q=>q.k==='path'&&q.stroke===c.lineStrong)).toBe(0);expect(band).toBeLessThan(mark);expect(acen).toBeLessThan(mark);expect(mark).toBeLessThan(lens);expect(p.calls[mark]).toMatchObject({y:2,h:13});
++    const ln=p.calls[lens] as Extract<Call,{k:'path'}>,z=rrect(8+100,3.5,50,10,2);expect(ln.fill).toBeNull();expect(ln.pts).toEqual([...z,z[0],z[1]]);
++    expect(p.paths.some(q=>q.fill===c.bg&&q.stroke===c.selection)).toBe(false);expect(p.rects.some(r=>r.a===0.35)).toBe(false);expect(p.rects.some(r=>r.fill===c.lineStrong&&r.h===5)).toBe(false);
++    // The lens lines, the soft trapezoid and the selected extent stay.
++    expect(p.paths.filter(q=>q.a===0.45)).toHaveLength(2);expect(p.paths.some(q=>q.fill===c.accentSoft)).toBe(true);expect(p.rects.find(r=>r.fill===c.selection&&r.h===2)).toMatchObject({y:20});
++  });
++  it('clamps a band past the contig end, skips empty and covered rows, and keeps every number finite',()=>{
++    const p=go(cy('0 500000 a gpos50\n100000 300000 b gpos100\n300000 300000 c gpos100\n400000 600000 d gpos25\n900000 999999999999999 e gpos75\n999999999999990 999999999999999 f stalk'));ok(p);
++    expect(top(p).map(r=>[r.x,r.w,r.a])).toEqual([[8,500,0.5],[508,100,0.25],[908,84,0.75]]);
++    // An acen pair at either end of the contig gives an arm of 0 px.
++    for(const rows of ['0 0 p acen\n0 50000 q acen\n50000 984000 r gpos50','0 900000 r gpos50\n900000 984000 p acen\n984000 990000 q acen','2000000 3000000 p acen\n3000000 4000000 q acen']){const q=go(cy(rows));ok(q);expect(q.paths.filter(x=>x.stroke===c.lineStrong)).toHaveLength(2);}
++    ok(go(full,{},L,win(0,10,3)));
++  });
++  it('draws the plain bar for a contig with no bands or no length',()=>{
++    expect(go(undefined).rects.some(r=>r.fill===c.lineStrong&&r.h===5)).toBe(true);const p=new Rec();drawRuler(p,v,44,c,{contigLength:0,cyto:full});expect(top(p)).toEqual([]);expect(p.paths).toEqual([]);
++  });
++});
+ describe('legend glyphs and colors',()=>{
+   it('drawGlyph draws every key',()=>{
+     for(const k of ['cds','utr','density','fwd','rev','seq','bases','insertion','deletion','softclip','signal-pos','signal-neg','snv','mnv','ins','del','sv','bnd'] as const){const p=new Rec();drawGlyph(p,k,0,8,c);expect(p.calls.length).toBeGreaterThan(0);}
+   });
+   it('readColors falls back to the light values',()=>{const e=document.createElement('div');document.body.append(e);expect(readColors(e)).toEqual(c);expect(readColors(e).base.A).toBe('#098474');});
+   it('readColors reads a host override',()=>{
+     const e=document.createElement('div');document.body.append(e);e.style.setProperty('--ak-base-a','#123456');e.style.setProperty('--ak-gene',' #abcdef ');
+     expect(readColors(e).base.A).toBe('#123456');expect(readColors(e).gene).toBe('#abcdef');expect(readColors(e).base.C).toBe(c.base.C);
+   });
+ });
+diff --git a/tests/browser-frames.test.ts b/tests/browser-frames.test.ts
+index 681d1f2..20a0a81 100644
+--- a/tests/browser-frames.test.ts
++++ b/tests/browser-frames.test.ts
+@@ -1,16 +1,16 @@
+ // @vitest-environment jsdom
+ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+ import {readFileSync} from 'node:fs';
+ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
+ import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
+-import {LIGHT as c} from '../src/browser/colors';
++import {LIGHT as c,readColors} from '../src/browser/colors';
+ import {checkConfig} from '../src/browser/config';
+ import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
+ import type {BrowserTrackError} from '../src/formats/errors';
+ vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
+ const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),te=new TextEncoder();
+ const H='https://h.test/';
+ let files:Record<string,string|Uint8Array>={},W=870,made:{b:GenomeBrowser;el:HTMLElement}[]=[];
+ const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+ const SYN=['##gff-version 3',
+   'synth1\tsynth\tmRNA\t1206501\t1221000\t.\t-\t.\tID=SYN4-201;Parent=gene:SYN4',
+@@ -152,20 +152,42 @@ describe('frames: tokens',()=>{
+   const css=readFileSync('src/browser/style.css','utf8');
+   it('ink on --ak-codon-start and --ak-codon-stop is at least 4.5:1 in light and dark',()=>{
+     const get=(name:string,from:number)=>new RegExp('--ak-'+name+':(#[0-9a-f]{3,6})').exec(css.slice(from))![1];
+     const dark=css.indexOf('data-theme=dark'),auto=css.indexOf('data-theme=auto');
+     for(const [from,ink] of [[0,'#243447'],[dark,'#e3ecf5'],[auto,'#e3ecf5']] as const)for(const t of ['codon-start','codon-stop'])expect(ratio(ink,get(t,from)),`${t} ${from}`).toBeGreaterThanOrEqual(4.5);
+     expect(c.codon.start).toBe(/--ak-codon-start:(#[0-9a-f]+)/.exec(css)![1]);expect(c.codon.stop).toBe(/--ak-codon-stop:(#[0-9a-f]+)/.exec(css)![1]);
+     expect(c.ink).toBe('#243447');
+   });
+ });
+ 
++describe('ideogram: tokens',()=>{
++  const lum=(hex:string)=>{const h=hex.length===4?'#'+[...hex.slice(1)].map(x=>x+x).join(''):hex,k=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return k[0]*.2126+k[1]*.7152+k[2]*.0722;};
++  const ratio=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
++  const css=readFileSync('src/browser/style.css','utf8'),dark=css.indexOf('data-theme=dark'),auto=css.indexOf('data-theme=auto'),T=['band','band-acen','band-var'];
++  const get=(name:string,from:number)=>new RegExp('--ak-'+name+':(#[0-9a-f]{3,6})').exec(css.slice(from))![1];
++  it('readColors falls back to the light values of the stylesheet',()=>{
++    const e=document.createElement('div');document.body.append(e);const k=readColors(e);
++    expect([k.band,k.bandAcen,k.bandVar]).toEqual(['#44566b','#b4566c','#8b97a6']);expect(T.map(t=>get(t,0))).toEqual(['#44566b','#b4566c','#8b97a6']);expect([c.band,c.bandAcen,c.bandVar]).toEqual(T.map(t=>get(t,0)));
++    e.style.setProperty('--ak-band','#111111');e.style.setProperty('--ak-band-acen','#222222');e.style.setProperty('--ak-band-var','#333333');const o=readColors(e);expect([o.band,o.bandAcen,o.bandVar]).toEqual(['#111111','#222222','#333333']);
++  });
++  it('the dark and auto groups hold the same 3 dark values, once each',()=>{
++    for(const from of [dark,auto])expect(T.map(t=>get(t,from))).toEqual(['#c3d2e2','#e0899c','#6b7a8c']);
++    expect(dark).toBeGreaterThan(0);expect(auto).toBeGreaterThan(dark);for(const t of T)expect(css.match(new RegExp('--ak-'+t+':','g'))).toHaveLength(3);
++  });
++  it('--ak-band and --ak-band-acen reach 3:1 on --ak-bg in light, dark and auto',()=>{
++    for(const [from,bg] of [[0,'#fff'],[dark,'#172333'],[auto,'#172333']] as const){
++      expect(get('bg',from)).toBe(bg);for(const t of ['band','band-acen'])expect(ratio(get(t,from),bg),`${t} ${from}`).toBeGreaterThanOrEqual(3);
++    }
++  });
++  it('src/tokens.json holds no band token',()=>{expect(readFileSync('src/tokens.json','utf8')).not.toContain('band');});
++});
++
+ describe('frames: a value that checkConfig reports is not applied',()=>{
+   for(const bad of ['3',4] as const)it(`assembly.sequence.frames ${JSON.stringify(bad)} gives the error, a 24 px track and no frames in the state`,async()=>{
+     const m=await mk({locus:'chr1:1-100',assembly:{sequence:{url:H+'ref.2bit',frames:bad as never}}});await new Promise(r=>setTimeout(r,0));
+     expect(m.errors.map(e=>e.message)).toEqual([`assembly.sequence.frames: ${JSON.stringify(bad)} is not 0, 3 or 6`]);
+     expect(m.track('Sequence').style.getPropertyValue('--h')).toBe('24px');expect(JSON.stringify(m.b.getState())).not.toContain('frames');
+   });
+   it('a track config with frames 4 draws no frames',async()=>{
+     const m=await mk({locus:'chr1:1-100',tracks:[{url:H+'genes.gff3.gz',name:'Genes',frames:4 as never}]});expect(m.b.getState().tracks.find(t=>t.id!==m.b.getState().tracks[0].id)).not.toHaveProperty('frames');
+   });
+ });
+diff --git a/tests/formats-fuzz.test.ts b/tests/formats-fuzz.test.ts
+index 2e96cf2..9df0d02 100644
+--- a/tests/formats-fuzz.test.ts
++++ b/tests/formats-fuzz.test.ts
+@@ -1,14 +1,17 @@
+ // @vitest-environment node
+ import {describe,expect,it} from 'vitest';
+ import {readFileSync} from 'node:fs';
+-import {parseCytobands} from '../src/browser/cytobands';
++import {LIGHT} from '../src/browser/colors';
++import {parseCytobands,type Cyto} from '../src/browser/cytobands';
++import {drawRuler} from '../src/browser/draw/ruler';
++import type {Painter} from '../src/browser/painter';
+ import {NameIndex} from '../src/browser/names';
+ import {writeNames} from '../src/browser-cli/names-write';
+ import {BamFile,BigBed,BigWig,BrowserTrackError,GffReader,IndexedFasta,TabixFile,TwoBit,VcfReader} from '../src/formats';
+ const fx='tests/fixtures/browser/',raw=(f:string)=>new Uint8Array(readFileSync(fx+f)),te=new TextEncoder();
+ const rng=(s:number)=>()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+ /** 64 KiB fields: a quadratic scan of one takes seconds, a linear one well under a millisecond. */
+ const LONG='a'.repeat(65536);
+ const gtfLong=()=>te.encode(`c\ts\texon\t1\t10\t.\t+\t.\t${LONG}\nc\ts\texon\t5\t20\t.\t+\t.\tgene_id "g"; transcript_id "${LONG}\nc\ts\tCDS\t5\t9\t.\t+\t0\tgene_id "g"; transcript_id "t"; tag ${LONG};\n`);
+ const vcfLong=()=>te.encode(`##fileformat=VCFv4.2\n##INFO=<${LONG}>\n##contig=<ID=c,Description="${LONG}>\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\nc\t5\t.\tN\t${'['.repeat(65536)}\t.\t.\t.\nc\t6\t.\tN\tN[${LONG}:${'7'.repeat(65536)}\t.\t.\t.\n`);
+ /** A name index of 6,000 names in several blocks, as `prep` writes it. */
+@@ -24,34 +27,46 @@ const cases:{name:string;files:string[];data?:()=>Uint8Array[];run:(a:Uint8Array
+   {name:'ref.fa.gz+fai+gzi',files:['ref.fa.gz','ref.fa.gz.fai','ref.fa.gz.gzi'],run:async([d,f,g])=>new IndexedFasta(d,f,g).seq('chr2',100,400)},
+   {name:'ref.fa+fai',files:['ref.fa','ref.fa.fai'],run:async([d,f])=>new IndexedFasta(d,f).seq('chr1',0,5000)},
+   {name:'variants.vcf.gz+tbi',files:['variants.vcf.gz','variants.vcf.gz.tbi'],run:async([d,i])=>{const v=new VcfReader(d,i);await v.contigs();return v.records('1',0,6000);}},
+   {name:'variants.vcf.gz+csi',files:['variants.vcf.gz','variants.vcf.gz.csi'],run:async([d,i])=>new VcfReader(d,i).records('1',0,6000)},
+   {name:'genes.gff3.gz+tbi',files:['genes.gff3.gz','genes.gff3.gz.tbi'],run:async([d,i])=>new GffReader(d,i).features('chr1',0,5000)},
+   {name:'blocks.bed.gz+tbi',files:['blocks.bed.gz','blocks.bed.gz.tbi'],run:async([d,i])=>{const t=new TabixFile(d,i);await t.names();return t.lines('chr1',0,8000);}},
+   {name:'plain gzip bedgraph',files:['signal.bedgraph.gz'],run:async([d])=>new TabixFile(d).lines('chr1',0,2000)},
+   {name:'long GTF attributes',files:['generated'],data:()=>[gtfLong()],run:async([d])=>new GffReader(d,undefined,{format:'gtf'}).features('c',0,100)},
+   {name:'long VCF header and BND fields',files:['generated'],data:()=>[vcfLong()],run:async([d])=>{const v=new VcfReader(d);await v.header();return v.records('c',0,100);}},
+   {name:'names.tsv.bgz+idx',files:['names.tsv.bgz','names.tsv.bgz.idx'],data:names,run:async([d,i])=>new NameIndex(d,i).search('gene',10)},
+-  {name:'cytoBand.txt',files:['cytoBand.txt'],run:async([d])=>parseCytobands(new TextDecoder().decode(d),'cytoBand.txt',n=>n).bands}
++  {name:'cytoBand.txt',files:['cytoBand.txt'],run:async([d])=>{const b=parseCytobands(new TextDecoder().decode(d),'cytoBand.txt',n=>n).bands;for(const cy of [...b.values(),undefined])ideogram(cy);return b;}}
+ ];
++/** The overview row at W 1,000 over a contig of 40,000 bp, through a recording painter: `bands` or `bar` by what drew. Throws for a number that is not finite and for a negative width. */
++const drawn={bands:0,bar:0};
++function ideogram(cy:Cyto|undefined):void{
++  const n:number[]=[],w:number[]=[];let bar=false;
++  const p:Painter={rect:(x,y,rw,h,fill)=>{n.push(x,y,rw,h);w.push(rw);if(fill===LIGHT.lineStrong&&h===5)bar=true;},line:(a,b,c,d)=>{n.push(a,b,c,d);},path:pts=>{n.push(...pts);},text:(_s,x,y)=>{n.push(x,y);},clip:(_x,_y,_w,_h,fn)=>fn(),measure:s=>s.length*5};
++  drawRuler(p,{contig:'c',start:1000,end:5000,width:1000},44,LIGHT,{contigLength:40000,cyto:cy});
++  if(!n.length||n.some(x=>!Number.isFinite(x))||w.some(x=>x<0))throw new Error(`ideogram drew ${n.length} numbers, some not finite or a negative width`);
++  if(bar===!!cy)throw new Error('the plain bar draws without bands only');
++  drawn[cy?'bands':'bar']++;
++}
+ /** Half of the positions fall in the first 256 bytes, where headers and counts sit. */
+ const at=(r:()=>number,n:number)=>Math.floor(r()*(r()<0.5?Math.min(n,256):n));
+ const mutate=(b:Uint8Array,r:()=>number,kind:number):Uint8Array=>{
+   if(kind===0){const o=b.slice(),n=1+Math.floor(r()*4);for(let i=0;i<n;i++)o[at(r,o.length)]^=1<<Math.floor(r()*8);return o;}
+   if(kind===1)return b.slice(0,Math.floor(r()*b.length));
+   const o=b.slice();o.set([255,255,255,255],Math.min(at(r,o.length),Math.max(0,o.length-4)));return o;
+ };
+ /** The run's outcome and its wall time. Synchronous parsing blocks a timer, so the wall time catches slow parsing; the 5 s timer reports a promise that never settles as 'hang' with its label. */
+ const timed=async(f:()=>Promise<unknown>)=>{const t=performance.now();let h:ReturnType<typeof setTimeout>|undefined;const out=await Promise.race([f().then(()=>'ok',e=>e),new Promise(r=>{h=setTimeout(()=>r('hang'),5000);})]);clearTimeout(h);return {out,ms:performance.now()-t};};
+ describe('fuzz',()=>{
+   for(const c of cases)it(`fuzz: every mutated input settles within 1 s and fails only with BrowserTrackError: ${c.name}`,async()=>{
+     const base=c.data?c.data():c.files.map(raw);let ok=0,fail=0,max=0;
+     for(let i=0;i<200;i++){
+       const r=rng(i*7919+c.name.length),which=Math.floor(r()*base.length),inputs=base.map((b,j)=>j===which?mutate(b,r,i%3):b),{out,ms}=await timed(()=>c.run(inputs));
+       max=Math.max(max,ms);expect(ms,`${c.name} mutation ${i} (file ${c.files[which]}, kind ${i%3}) took ${ms.toFixed(0)} ms`).toBeLessThan(1000);
+       expect(out,`${c.name} mutation ${i} (file ${c.files[which]}, kind ${i%3}) never settled`).not.toBe('hang');
+       if(out==='ok')ok++;else{fail++;expect(out,`${c.name} mutation ${i} (file ${c.files[which]}, kind ${i%3}): ${(out as Error)?.stack}`).toBeInstanceOf(BrowserTrackError);}
+     }
+     expect(ok+fail).toBe(200);
++    // Every cytoband mutation ends in a drawn ideogram for each contig with bands, and the plain bar for one without.
++    if(c.name==='cytoBand.txt'){expect(drawn.bar).toBe(200);expect(drawn.bands).toBeGreaterThan(200);}
+     if(process.env.FUZZ_STATS)process.stderr.write(`${c.name} ok ${ok} fail ${fail} slowest ${max.toFixed(1)} ms\n`);
+   },120000);
+ });

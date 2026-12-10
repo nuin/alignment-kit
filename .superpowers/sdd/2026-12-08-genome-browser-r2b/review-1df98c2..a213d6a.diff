@@ -1,0 +1,137 @@
+# Review package: 1df98c2513203e680f1a4c94e86ab24e34d30e09..a213d6a
+
+## Commits
+a213d6a Clip a column's message at its width and end its title in an ellipsis
+
+## Files changed
+ src/browser/track-view.ts     |  6 +++---
+ tests/browser-regions.test.ts |  5 ++++-
+ tests/genome-browser.spec.ts  | 26 ++++++++++++++++++++++++++
+ 3 files changed, 33 insertions(+), 4 deletions(-)
+
+## Diff
+diff --git a/src/browser/track-view.ts b/src/browser/track-view.ts
+index 94ea40f..9ff7286 100644
+--- a/src/browser/track-view.ts
++++ b/src/browser/track-view.ts
+@@ -147,25 +147,25 @@ export class TrackView{
+     if(!on){this.bar?.remove();this.bar=undefined;this.skel?.forEach(x=>x.remove());this.skel=undefined;return;}
+     if(!this.bar)this.body.append(this.bar=h('div','ak-bar gb:absolute gb:inset-x-0 gb:top-0',{role:'progressbar','aria-valuemin':0,'aria-valuemax':100,'aria-label':`${this.name} loading`},h('i','')));
+     const i=this.bar.firstElementChild as HTMLElement,pc=total>0?Math.round(Math.min(1,read/total)*100):-1;
+     if(pc<0){this.bar.removeAttribute('aria-valuenow');i.style.width='100%';i.style.opacity='0.4';}else{this.bar.setAttribute('aria-valuenow',String(pc));i.style.width=pc+'%';i.style.opacity='';}
+     const bare=!this.cells.some(c=>c.data)&&!this.msgs.some(x=>x);
+     if(bare&&!this.skel)this.body.append(...this.skel=[h('div','ak-skel gb:absolute gb:inset-x-0 gb:top-[10px] gb:bottom-[28px]'),
+       h('span','gb:absolute gb:left-1 gb:bottom-1 gb:bg-bg gb:bd gb:rounded-sm gb:px-1.5 gb:text-xs gb:text-muted gb:max-w-[calc(100%-8px)] gb:truncate',undefined,`Loading ${this.type?ITEMS[this.type]:'track'}`)]);
+     if(!bare&&this.skel){this.skel.forEach(x=>x.remove());this.skel=undefined;}
+     this.setSub();
+   }
+-  /** A message over the data area of column `i`: muted text alone, or a line in ink with a line of detail and a button. Muted text sits on a `bg` chip, so it reads over a highlight. Nothing removes it. `box` is the column, which the message of one of several takes; without it the message spans the data area. */
++  /** A message over the data area of column `i`: muted text alone, or a line in ink with a line of detail and a button. Muted text sits on a `bg` chip, so it reads over a highlight. Nothing removes it. `box` is the column, which the message of one of several takes: the node clips at the column's width and the line in ink ends in an ellipsis. Without it the message spans the data area. */
+   setMessage(text?:string,detail='',button?:[string,()=>void],i=0,box?:{left:number;width:number}):void{
+     const k=text===undefined?'':[text,detail,button?.[0],box?.left,box?.width].join('\0');if(k===(this.keys[i]??''))return;this.keys[i]=k;this.msgs[i]?.remove();this.msgs[i]=undefined;if(text===undefined)return;
+-    const m=this.msgs[i]=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span','gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,h('span','gb:bg-bg',undefined,detail)),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,h('span','gb:bg-bg',undefined,text));
+-    if(box){m.style.left=box.left+'px';m.style.width=box.width+'px';}
++    const m=this.msgs[i]=detail||button?h('div','ak-msg gb:text-muted',undefined,h('span',box?'gb:text-ink gb:truncate':'gb:text-ink gb:whitespace-nowrap',undefined,text),h('span','gb:truncate gb:flex-1 gb:@max-narrow:hidden',undefined,h('span','gb:bg-bg',undefined,detail)),...(button?[sm(...button)]:[])):h('div','ak-msg gb:text-muted',undefined,h('span','gb:bg-bg',undefined,text));
++    if(box){m.style.left=box.left+'px';m.style.width=box.width+'px';m.style.overflow='hidden';}
+     this.body.append(m);
+   }
+   /** The truncation note of column `i` for `n` records drawn; `zoomIn` runs from its button. With `box` it sits in that column. */
+   setTruncated(n?:number,zoomIn?:()=>void,i=0,box?:{left:number;width:number}):void{
+     this.notes[i]?.remove();this.notes[i]=undefined;if(n===undefined)return;
+     const t=this.notes[i]=h('div','gb:absolute gb:right-1 gb:top-1 gb:flex gb:items-center gb:gap-2 gb:bg-bg gb:bd gb:rounded-sm gb:pl-1 gb:pr-0.5 gb:py-0.5 gb:max-w-[calc(100%-8px)]',undefined,
+       h('span','ak-chip',{'data-tone':'warn'},'truncated'),h('span','gb:truncate gb:@max-narrow:hidden',undefined,`${num(n)} records drawn. One query stops at 1,000,000 records or 256 MiB.`),sm('Zoom in',zoomIn!));
+     if(box){t.style.right=`calc(100% - ${box.left+box.width-4}px)`;t.style.maxWidth=box.width-8+'px';}
+     this.body.append(t);
+   }
+diff --git a/tests/browser-regions.test.ts b/tests/browser-regions.test.ts
+index 581fbc0..279301c 100644
+--- a/tests/browser-regions.test.ts
++++ b/tests/browser-regions.test.ts
+@@ -107,20 +107,23 @@ describe('fetches per column',()=>{
+     // Its button zooms the column the line is for.
+     notes[0].querySelector('button')!.click();expect(b.getLoci()).toEqual([{contig:'chr1',start:1,end:4000},{contig:'chr1',start:21001,end:23000}]);
+   });
+   it('zooming one column past the reads window cancels its fetch alone',async()=>{
+     const {b,x,tv}=await mk({tracks:[bam],locus:'chr1:1-800'}),t=tv('Sample A');await until(()=>t.cells[0].held&&!t.loading);
+     const held=holdFetch(),cancel=vi.spyOn(BrowserWorker.prototype,'cancel');
+     b.setLoci(['chr1:10,001-10,800','chr1:20,001-20,800']);await until(()=>held.length===2);expect(held.map(h=>h.key)).toEqual(x.panes);expect(t.cells.map(c=>c.loading)).toEqual([true,true]);
+     b.setLoci(['chr1:1-40,000','chr1:20,001-20,800']);await frame();
+     expect(cancel.mock.calls).toEqual([[t.id,x.panes[0]]]);expect(t.cells.map(c=>c.loading)).toEqual([false,true]);expect(t.el.querySelector('.ak-msg')!.textContent).toContain('Zoom in to see reads');
+     held[1].go();await until(()=>t.cells[1].data&&!t.loading);expect(t.cells[1].held).toMatchObject({contig:'chr1'});expect(t.cells[1].last).toBe(t.cells[1].data);
++    // The message clips at its column and its title ends in an ellipsis; with 1 region it is the node of 0.7.0.
++    const m=()=>t.el.querySelector<HTMLElement>('.ak-msg')!;expect(m().style.overflow).toBe('hidden');expect(m().firstElementChild!.className).toBe('gb:text-ink gb:truncate');
++    b.setLoci(['chr1:1-40,000']);await frame();expect(m().getAttribute('style')).toBeNull();expect(m().firstElementChild!.className).toBe('gb:text-ink gb:whitespace-nowrap');
+   });
+   it('a track hidden during 2 fetches and shown again fetches both columns',async()=>{
+     const held=holdFetch(),{b,x,tv}=await mk({tracks:[genes],locus:A}),t=tv('Genes');
+     b.setLoci([A,B]);await until(()=>held.filter(h=>h.job.contig==='chr2').length===1);const n=held.length;expect(t.cells.map(c=>c.loading)).toEqual([true,true]);
+     x.toggle(t,false);expect(t.cells.map(c=>c.loading)).toEqual([false,false]);x.toggle(t,true);await until(()=>held.length===n+2);
+     expect(held.slice(n).map(h=>h.key)).toEqual(x.panes);held.at(-1)!.go();held.at(-2)!.go();await until(()=>t.cells.every(c=>c.data)&&!t.loading);
+   });
+   it('a mode change fetches both columns again, and a track added at 2 regions draws in both',async()=>{
+     const fetch=vi.spyOn(BrowserWorker.prototype,'fetch'),{b,x,tv,landed,cv}=await mk({tracks:[genes],locus:A});b.setLoci([A,B]);await landed('Genes');
+     fetch.mockClear();x.setOptions(tv('Genes'),{mode:'density'});await until(()=>tv('Genes').cells.every(c=>c.held?.density)&&!tv('Genes').loading);
+@@ -136,21 +139,21 @@ describe('drawing per column',()=>{
+     const c=cv('Genes'),t=tv('Genes');expect(c.style.width).toBe('870px');expect(moves(c)).toEqual([0,439]);expect(clips(c)).toEqual([431,431]);
+     for(const k of t.cells){expect(k.hits.length).toBeGreaterThan(0);expect(k.last).toBe(k.data);for(const q of k.hits)expect(q.x).toBeLessThan(431);}
+     // GENE1_4 starts at the left edge of the second column.
+     expect(Math.min(...t.cells[1].hits.map(q=>q.x))).toBeLessThan(5);
+     // With 1 region the canvas keeps its width and draws at 0.
+     b.setLoci(['chr1:1-4,000']);await frame();expect(t.cells).toHaveLength(1);expect(moves(c)).toEqual([0]);expect(clips(c)).toEqual([870]);
+   });
+   it('shows a message in the column it is for',async()=>{
+     const {b,tv,landed}=await mk({tracks:[genes]}),t=tv('Genes'),msgs=()=>[...t.el.querySelectorAll<HTMLElement>('.ak-msg')].sort((a,b)=>parseFloat(a.style.left)-parseFloat(b.style.left));
+     b.setLoci(['chr1:1-4,000','chr2:210-480']);await landed('Genes');await frame();
+-    expect(msgs()).toHaveLength(1);expect(msgs()[0].textContent).toBe('No features in chr2:210-480');expect(msgs()[0].style.left).toBe('439px');expect(msgs()[0].style.width).toBe('431px');
++    expect(msgs()).toHaveLength(1);expect(msgs()[0].textContent).toBe('No features in chr2:210-480');expect(msgs()[0].style.left).toBe('439px');expect(msgs()[0].style.width).toBe('431px');expect(msgs()[0].style.overflow).toBe('hidden');
+     b.setLoci(['chr1:38,001-39,000','chr2:210-480']);await landed('Genes');await until(()=>msgs().length===2);
+     // The first column's node is the node of 0.7.0, in its column.
+     expect(msgs()[0].className).toBe('ak-msg gb:text-muted');expect(msgs()[0].innerHTML).toBe('<span class="gb:bg-bg">No features in chr1:38,001-39,000</span>');expect(msgs()[0].style.left).toBe('0px');expect(msgs()[0].style.width).toBe('431px');
+     expect(msgs()[1].textContent).toBe('No features in chr2:210-480');
+     // With 1 region the node takes no box.
+     b.setLoci(['chr2:210-480']);await landed('Genes');await until(()=>msgs().length===1&&msgs()[0].textContent==='No features in chr2:210-480');expect(msgs()[0].getAttribute('style')).toBeNull();
+   });
+   it('shows the truncation line per column and the largest hidden row count',async()=>{
+     const {b,tv,landed}=await mk({tracks:[{...bam,height:40}]}),t=tv('Sample A'),notes=()=>[...t.el.querySelectorAll<HTMLElement>('.ak-body > div')].filter(x=>x.textContent!.includes('truncated'));
+     b.setLoci(['chr1:38,001-38,100','chr1:10,001-10,800']);await landed('Sample A');await frame();
+diff --git a/tests/genome-browser.spec.ts b/tests/genome-browser.spec.ts
+index 6d688ac..302b313 100644
+--- a/tests/genome-browser.spec.ts
++++ b/tests/genome-browser.spec.ts
+@@ -608,10 +608,36 @@ test.describe('content security policy',()=>{
+     await page.route('**/csp/index.html',r=>r.fulfill({contentType:'text/html',headers:{'content-security-policy':'worker-src blob:'},body:'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>csp</title></head><body><div id="b"></div><script src="/csp/global.js"></script><script>MsaBrowser.createBrowser(document.getElementById("b"),{assembly:{sequence:"/browser/ref.2bit"},tracks:["/browser/genes.gff3.bgz"],locus:"chr1:1-6000"}).then(function(b){window.gb=b},function(e){window.gbError=String(e)})</script></body></html>'}));
+     const w=page.waitForEvent('worker');
+     await page.goto('/csp/index.html');
+     const worker=await w;expect(worker.url()).toMatch(/^blob:/);
+     await page.waitForFunction(()=>(window as any).gb||(window as any).gbError);
+     expect(await page.evaluate(()=>(window as any).gbError)).toBeUndefined();
+     await expect(page.locator('.ak-track [data-sub]').last()).toContainText('GFF3');
+     expect(msgs).toEqual([]);
+   });
+ });
++
++test.describe('regions in columns',()=>{
++  // Every region spans chr1, wider than the 30 kb reads window, so Sample A shows `Zoom in to see reads` with its button in each column.
++  for(const [n,w] of [[4,870],[8,1180]])test(`at ${n} regions each message of Sample A stays inside its column`,async({page})=>{
++    await open(page,{w});
++    await page.evaluate(k=>window.browserDemo.browser!.setLoci(Array.from({length:k},()=>'chr1:1-40,000')),n);
++    const msgs=track(page,'Sample A').locator('.ak-msg');await expect(msgs).toHaveCount(n);await frames(page);
++    const got=await track(page,'Sample A').evaluate(t=>{
++      const body=t.querySelector('.ak-body')!.getBoundingClientRect();
++      const ms=[...t.querySelectorAll<HTMLElement>('.ak-msg')].sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
++      return {body:body.width,cols:ms.map((m,i)=>{
++        const r=m.getBoundingClientRect(),title=m.firstElementChild!.getBoundingClientRect(),next=ms[i+1]?.getBoundingClientRect(),y=r.top+r.height/2;
++        // The 8 px gap right of the column, and the first 4 px of the next column: a hit there must not belong to this message.
++        const over=next?[r.right+4,next.left+4].some(x=>m.contains(document.elementFromPoint(x,y))):false;
++        return {text:m.firstElementChild!.textContent,left:r.left-body.left,width:r.width,clip:getComputedStyle(m).overflow,title:title.right<=r.right+.5,over};
++      })};
++    });
++    const cw=(got.body-8*(n-1))/n;
++    expect(got.cols).toHaveLength(n);
++    got.cols.forEach((c,i)=>{
++      expect(c.text).toBe('Zoom in to see reads');
++      expect(c.left).toBeCloseTo(i*(cw+8),0);expect(c.width).toBeCloseTo(cw,0);
++      expect({title:c.title,over:c.over,clip:c.clip}).toEqual({title:true,over:false,clip:'hidden'});
++    });
++  });
++});

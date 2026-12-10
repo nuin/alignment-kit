@@ -1,0 +1,335 @@
+# Review package: 46b90c2e0190114340da3e034bbe99c94c3d7db0..c3a21466e013cab512e93f3942cea4ce59a1ab0f
+
+## Commits
+c3a2146 Center or zoom from the overview row and show the band under the pointer
+
+## Files changed
+ packages/genome-browser/size-budget.json |  8 ++---
+ src/browser/browser.ts                   | 57 +++++++++++++++++++-------------
+ src/browser/style.css                    |  2 ++
+ tests/browser-cytobands.test.ts          | 27 +++++++++++++++
+ tests/browser-view.test.ts               | 30 +++++++++++++++++
+ 5 files changed, 97 insertions(+), 27 deletions(-)
+
+## Diff
+diff --git a/packages/genome-browser/size-budget.json b/packages/genome-browser/size-budget.json
+index 3984df1..e896c48 100644
+--- a/packages/genome-browser/size-budget.json
++++ b/packages/genome-browser/size-budget.json
+@@ -1,13 +1,13 @@
+ {
+-  "index.js": 83968,
+-  "react.js": 84992,
+-  "svelte.js": 84992,
+-  "vue.js": 84992,
++  "index.js": 84992,
++  "react.js": 86016,
++  "svelte.js": 86016,
++  "vue.js": 86016,
+   "element.js": 86016,
+   "formats.js": 26624,
+   "jbrowse.js": 6144,
+   "cli.js": 26624,
+   "browser-worker.js": 39936,
+   "genome-browser.global.js": 204800,
+   "style.css": 14336
+ }
+diff --git a/src/browser/browser.ts b/src/browser/browser.ts
+index 85aad4e..53a70e3 100644
+--- a/src/browser/browser.ts
++++ b/src/browser/browser.ts
+@@ -1,14 +1,14 @@
+ import {prepareCanvas} from '../canvas';
+ import {BrowserTrackError,fileName,FIX,isAbort,startsWith} from '../formats/errors';
+ import {Assembly,loadCytobands,sequenceTrack} from './assembly';
+-import {parseCytobands} from './cytobands';
++import {cytoAt,parseCytobands} from './cytobands';
+ import {LIGHT,readColors,type Colors} from './colors';
+ import {checkConfig,fileOf,highlightOf,HL_MAX,leaf,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
+ import {insertRange,paired} from './data/pairs';
+ import type {AlignmentData,FeatureData,GroupKind,TrackData} from './data/types';
+ import type {Feature} from '../formats/gff';
+ import {frame,h,num} from './dom';
+ import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} from './export';
+ import {DetailPanel,type DetailFor} from './detail';
+ import {exportDialog,highlightPopover,highlightsPanel,sharePanel} from './dialogs';
+ import {changeAt,countsText,groupLabel,tagKey} from './draw/alignment';
+@@ -46,21 +46,21 @@ const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?
+ type OnProgress=(read:number,total:number)=>void;
+ /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
+ interface Opening{p:Promise<TrackInfo>;at?:[number,number];on?:OnProgress}
+ /** A highlight as the browser holds it: the locus on a contig of the assembly, and a custom color. */
+ interface Mark{l:Locus;color?:string}
+ /** What `createBrowser` loads before the view exists. `marks` is the highlight list to apply: that of the state when there is one, else that of the config. */
+ interface Boot{marks?:unknown;worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
+ type Fn=(v:never)=>void;
+ /** A linear genome browser in one element. Make it with `createBrowser`. */
+ export class GenomeBrowser{
+-  private root:HTMLElement;private lane:HTMLElement;private list:HTMLElement;private ruler:HTMLElement;private head:HTMLCanvasElement;
++  private root:HTMLElement;private lane:HTMLElement;private list:HTMLElement;private ruler:HTMLElement;private ov:HTMLElement;private head:HTMLCanvasElement;
+   private tb:Toolbar;private ft:Footer;private panels:Panels;private cursor?:[HTMLElement,HTMLElement,HTMLElement,HTMLElement];
+   private worker:BrowserWorker;private asm:Assembly;private taken:Set<string>;private tracks:TrackView[]=[];
+   /** The windows side by side, and the index of the one that keys, the toolbar and the chrome act on. */
+   private panes:Pane[];private active=0;private colors:Colors;private theme:Theme;private large:boolean;
+   private subs=new Map<string,Set<Fn>>();private early:BrowserTrackError[]|undefined=[];private queued=false;private dead=false;private off:(()=>void)[]=[];
+   private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private asmSeq?:string;private sel?:{tv:TrackView;it:Item};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number};
+   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
+   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
+   private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private ndown=false;
+   private hls:Mark[]=[];private hpanel?:{refresh():void};
+@@ -79,31 +79,32 @@ export class GenomeBrowser{
+     const root=this.root=h('div','ak-browser',{'data-theme':this.theme,'data-size':this.large?'large':'compact','data-pointer':media('(pointer:coarse)')?.matches?'coarse':'fine',tabindex:-1});
+     this.panels=new Panels(root);
+     // The name list of the locus field: the hooks exist while a name index does. A locus is not searched; a loaded name is.
+     const has=()=>!!this.nsrc,sg=(q:string)=>parseLocus(q,this.asm)?undefined:this.found(q,10).then(a=>{if(this.ndown)throw new Error('Name search unavailable');return a.map(x=>({...x.hit,label:this.tracks.find(t=>t.id===x.hit.track)?.name??x.file}));}),pk=(x:NameHit)=>this.goToHit(x).then(l=>!!l);
+     this.tb=toolbar(this.panels,{get suggest(){return has()?sg:undefined;},get pick(){return has()?pk:undefined;},go:(t,live)=>{
+       const l=parseLocus(t,this.asm,q=>this.named(q));if(l)this.setView(fromLocus(l));
+       // A locus or a loaded name answers at once; only a name index lookup waits.
+       return l||!this.nsrc||!t.trim()?!!l:this.byName(t).then(x=>x&&live()?this.goToHit(x):undefined).then(x=>!!x||(this.ndown?'Name search unavailable':false));
+     },zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else if(n==='highlights')this.marksPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
+     this.ft=footer();
+-    const name=h('span','gb:semibold gb:truncate'),len=h('span','gb:text-xs gb:text-muted gb:truncate');
++    const lc='gb:text-xs gb:text-muted gb:truncate',name=h('span','gb:semibold gb:truncate'),len=h('span',lc),bd=h('span',lc);
+     this.head=h('canvas','gb:absolute gb:left-0 gb:top-0 gb:pointer-events-none',{'aria-hidden':'true'}) as HTMLCanvasElement;
+     this.ruler=h('div','ak-ruler gb:relative gb:h-[24px] gb:bg-bg',undefined,p0.tag);
+-    const hd=h('div','gb:grid gb:bd-t gb:bg-panel',undefined,
+-      h('div','gb:bd-r gb:flex gb:flex-col gb:justify-center gb:gap-0.5 gb:pl-3 gb:pr-1 gb:min-w-0 gb:overflow-hidden gb:@max-narrow:hidden',{'data-contig':true},h('span','gb:flex gb:items-center gb:gap-1.5 gb:min-w-0',undefined,name),len),
+-      h('div','gb:relative gb:min-w-0 gb:@max-narrow:col-span-2',undefined,h('div','ak-ruler gb:relative gb:h-[20px]'),this.ruler,this.head));
++    this.ov=h('div','ak-ruler gb:relative gb:h-[20px]');
++    const cc=h('div','gb:bd-r gb:flex gb:flex-col gb:justify-center gb:gap-0.5 gb:pl-3 gb:pr-1 gb:min-w-0 gb:overflow-hidden gb:@max-narrow:hidden',{'data-contig':true},h('span','gb:flex gb:items-center gb:gap-1.5 gb:min-w-0',undefined,name),len);
++    const hd=h('div','gb:grid gb:bd-t gb:bg-panel',undefined,cc,h('div','gb:relative gb:min-w-0 gb:@max-narrow:col-span-2',undefined,this.ov,this.ruler,this.head));
+     hd.style.gridTemplateColumns='var(--ak-gutter) minmax(0,1fr)';this.list=h('div','gb:relative');
+     this.lane=h('div','gb:relative gb:flex-1 gb:min-w-0',undefined,hd,this.list,p0.center);
+     this.row=h('div','gb:flex gb:min-w-0',undefined,this.lane);this.sr=h('div','ak-sr',{'aria-live':'polite'});
+     root.append(this.tb.el,this.row,this.ft.el,this.sr);
+-    this.contigCell=()=>{const n=this.cur.view.contig,c=this.asm.contigs.find(x=>x.name===n);name.textContent=n;len.textContent=c?`${num(c.length)} bp`:'';};
++    // The third line, the band at the view center, is in the cell only while there is one.
++    this.contigCell=()=>{const v=this.cur.view,n=v.contig,c=this.asm.contigs.find(x=>x.name===n),t=cytoAt(this.asm.cyto.get(n),Math.floor((v.start+v.end)/2));name.textContent=n;len.textContent=c?`${num(c.length)} bp`:'';bd.textContent=t??'';cc.toggleAttribute('data-band',!!t);if(t)cc.append(bd);else bd.remove();};
+     el.append(root);this.colors=readColors(root);this.wire();
+     for(const x of boot.tracks){const tv=this.place(x.t,x.input);if(tv.t&&(tv.shown||x.open))void this.open(tv,x.open);}
+     p0.view=clampView(p0.view,this.length(p0),this.width(p0));this.chrome();this.refresh();
+     for(const e of boot.errors)this.emit('error',e);
+     // `config.locus` as a name from the index: it applies when no link, state or locus placed the view and the view has not moved since.
+     if(!placed&&config.locus&&this.nsrc){const v0=this.view;void this.byName(config.locus).then(x=>{if(x&&this.view===v0)void this.goToHit(x);});}
+     // Errors from before the caller could subscribe are emitted once it can.
+     setTimeout(()=>{const q=this.early!;this.early=undefined;for(const e of q)this.emit('error',e);},0);
+   }
+   private contigCell:()=>void;
+@@ -172,43 +173,53 @@ export class GenomeBrowser{
+       if(e.type==='pointerup'&&d&&n===1&&Math.abs(e.clientX-d.x)<4&&Math.abs(e.clientY-d.y)<4)this.click(d.tv,d.x,d.y);
+     };
+     this.listen(lane,'pointerup',up);this.listen(lane,'pointercancel',up);this.listen(lane,'pointerleave',()=>this.point());
+     this.listen(lane,'dblclick',(e:MouseEvent)=>{if((e.target as Element).closest('.ak-body')&&!(e.target as Element).closest('button,[role=alert]'))this.zoomBy(2,this.x(e)/this.width());});
+     this.listen(lane,'wheel',(e:WheelEvent)=>{
+       const W=this.width(),v=this.cur.view,s=v.end-v.start;
+       if(e.ctrlKey||e.metaKey){e.preventDefault();this.zoomBy(Math.exp(-e.deltaY*0.002),Math.max(0,Math.min(1,this.x(e)/W)));}
+       else if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&!(e.target as Element).closest('.ak-cmd')){e.preventDefault();this.setView(pan(v,e.deltaX*s/W,this.length(),W));}
+     },{passive:false});
+     // A drag on the ruler zooms to the region under it; with Shift held at the press it highlights that region. A press and release in place opens the popover of the highlight there.
+-    let from:number|undefined,sel:HTMLElement|undefined,mark=false;const end=()=>{from=undefined;sel?.remove();sel=undefined;};
+-    this.listen(ruler,'pointerdown',(e:PointerEvent)=>{if(e.button!==0)return;from=this.x(e);mark=e.shiftKey;try{ruler.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}e.preventDefault();});
+-    this.listen(ruler,'pointermove',(e:PointerEvent)=>{
+-      if(from===undefined)return;const W=this.width(),x=Math.max(0,Math.min(W,this.x(e)));
+-      if(!sel){ruler.append(sel=h('div','gb:absolute gb:inset-y-0 gb:bg-accent-soft gb:bd-l gb:bd-r',{'data-sel':true,'data-mark':mark}));if(mark)sel.style.background='var(--ak-highlight)';}
+-      sel.style.left=Math.min(from,x)+'px';sel.style.width=Math.abs(x-from)+'px';
+-    });
+-    this.listen(ruler,'pointerup',(e:PointerEvent)=>{
+-      if(from===undefined)return;const W=this.width(),x=Math.max(0,Math.min(W,this.x(e))),a=Math.min(from,x),z=Math.max(from,x),v=this.cur.view,k=(v.end-v.start)/W;end();
+-      const r={contig:v.contig,start:v.start+a*k,end:v.start+z*k};
+-      if(z-a<3)this.bandAt(x);else if(mark)this.mark(toLocus(r));else this.setView(r);
+-    });
+-    this.listen(ruler,'pointercancel',end);
++    // On the overview row a press and release in place centers the view on the contig position under the press, and a drag zooms to the contig range under it.
++    let from:number|undefined,sel:HTMLElement|undefined,mark=false,on=ruler;const end=()=>{from=undefined;sel?.remove();sel=undefined;};
++    for(const el of [ruler,this.ov]){
++      this.listen(el,'pointerdown',(e:PointerEvent)=>{if(e.button!==0)return;on=el;from=this.x(e,this.cur);mark=e.shiftKey&&el===ruler;try{el.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}e.preventDefault();});
++      this.listen(el,'pointermove',(e:PointerEvent)=>{
++        if(from===undefined)return;const W=this.width(),x=Math.max(0,Math.min(W,this.x(e,this.cur)));
++        if(!sel){on.append(sel=h('div','gb:absolute gb:inset-y-0 gb:bg-accent-soft gb:bd-l gb:bd-r',{'data-sel':true,'data-mark':mark}));if(mark)sel.style.background='var(--ak-highlight)';}
++        sel.style.left=Math.min(from,x)+'px';sel.style.width=Math.abs(x-from)+'px';
++      });
++      this.listen(el,'pointerup',(e:PointerEvent)=>{
++        if(from===undefined)return;const W=this.width(),f=from,x=Math.max(0,Math.min(W,this.x(e,this.cur))),a=Math.min(f,x),z=Math.max(f,x),v=this.cur.view,s=v.end-v.start,k=s/W,c=this.ovAt(f);end();
++        const r={contig:v.contig,start:v.start+a*k,end:v.start+z*k};
++        if(on!==ruler)this.setView(z-a<3?{...r,start:c-s/2,end:c+s/2}:{...r,start:this.ovAt(a),end:this.ovAt(z)});
++        else if(z-a<3)this.bandAt(x);else if(mark)this.mark(toLocus(r));else this.setView(r);
++      });
++      this.listen(el,'pointercancel',end);
++    }
+     // Files dropped anywhere on the browser become tracks.
+     this.listen(root,'dragover',(e:DragEvent)=>{if(isFiles(e.dataTransfer))e.preventDefault();});
+     this.listen(root,'drop',(e:DragEvent)=>{if(e.defaultPrevented||!isFiles(e.dataTransfer))return;const f=filesOf(e.dataTransfer);if(!f.length)return;e.preventDefault();void this.addFiles(f);});
+     this.listen(media('(prefers-color-scheme: dark)'),'change',()=>this.recolor());
+     if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(()=>{for(const p of this.panes)this.setView(p.view,p);this.refresh();});ro.observe(this.ruler);this.off.push(()=>ro.disconnect());}
+   }
+-  /** Moves the pointer line and its readout to the pointer, or removes them: without an event, with a touch pointer, with a coarse root, or outside the data area. */
++  /** The contig position, in bases from 0 to the contig length, under an x of a pane's overview row: the bar runs from x 8 to the width less 8. */
++  private ovAt(x:number,p=this.cur):number{return Math.max(0,Math.min(1,(x-8)/(this.width(p)-16)||0))*this.length(p);}
++  /** Moves the pointer line and its readout to the pointer, or removes them: without an event, with a touch pointer, with a coarse root, or outside the data area. Over the overview row there is no line, and the footer gives the contig position under the pointer and its band. */
+   private point(e?:PointerEvent):void{
+-    const W=this.width(),x=e?this.x(e):-1;
+-    if(!e||e.pointerType==='touch'||this.root.dataset.pointer==='coarse'||x<0||x>W||!(W>0)){this.cursor?.forEach(c=>c.remove());this.cursor=undefined;this.ft.pos('');return;}
++    const W=this.width(),x=e?this.x(e):-1,off=!e||e.pointerType==='touch'||this.root.dataset.pointer==='coarse'||!(W>0),o=e?.target===this.ov;
++    if(off||o||x<0||x>W){
++      this.cursor?.forEach(c=>c.remove());this.cursor=undefined;let t='';
++      if(o&&!off){const p=this.cur,n=p.view.contig,q=Math.min(Math.floor(this.ovAt(x,p)),this.length(p)-1),b=cytoAt(this.asm.cyto.get(n),q);t=`${n}:${num(q+1)}${b?' '+b:''}`;}
++      this.ft.pos(t);return;
++    }
+     if(!this.cursor){const b=h('b',''),n=h('span','gb:text-muted');this.cursor=[h('div','ak-cursor gb:@max-narrow:hidden'),h('div','ak-tip gb:@max-narrow:hidden',{role:'tooltip'},b,n),b,n];this.lane.append(this.cursor[0],this.cursor[1]);}
+     const at=String(x/W),v=this.cur.view,p0=Math.min(Math.floor(v.start+(v.end-v.start)*x/W),Math.ceil(v.end)-1),p=num(p0+1),[line,tip,b,n]=this.cursor;
+     line.style.setProperty('--ak-at',at);tip.style.setProperty('--ak-at',at);tip.style.top=e.clientY-this.lane.getBoundingClientRect().top+12+'px';b.textContent=p;this.ft.pos(`${v.contig}:${p}`);
+     // Over the coverage of an alignment track: the depth and the A, C, G, T, insertion and deletion counts of the column.
+     const tv=this.tracks.find(t=>t.el===(e.target as Element).closest?.('.ak-track')),d=tv&&this.reads(tv),c=tv?.cells[0].hits[0],j=d?p0-d.cov.start:-1;
+     n.textContent=d&&c?.key==='c'&&e.clientY-tv.body.getBoundingClientRect().top<=c.h&&j>=0&&j<d.cov.depth.length?countsText(d.cov,j):'';
+   }
+   /** The highlights of a list that this assembly can place, in order: of its first 100 entries, each with a locus in coordinates on a contig of the assembly, without exact duplicates. */
+   private marksOf(list:unknown):Mark[]{
+     const out:Mark[]=[],seen=new Set<string>();
+diff --git a/src/browser/style.css b/src/browser/style.css
+index 3d76a07..ad285f9 100644
+--- a/src/browser/style.css
++++ b/src/browser/style.css
+@@ -301,20 +301,22 @@
+     & tr:first-child > td { padding-top: 4px; }
+   }
+   .ak-msg { @apply gb:absolute gb:inset-0 gb:flex gb:items-center gb:gap-2 gb:px-2 gb:min-w-0; }
+   /* The legend wraps and shows one line, two in large mode and under 560 px, so an item that does not fit is left out whole. The height is fixed, so the footer keeps its height as items come and go. A group name sits inside its first item. */
+   .ak-legend { @apply gb:flex gb:flex-wrap gb:items-center gb:min-w-0 gb:flex-1 gb:text-xs gb:text-muted; gap: 0 12px; height: 16px; overflow: hidden; white-space: nowrap;
+     & > span { display: inline-flex; align-items: center; gap: 4px; flex: none; height: 16px; }
+     & b { font-weight: 400; color: var(--ak-ink); margin-right: 4px; }
+     & i { display: inline-block; width: 10px; height: 8px; border-radius: 1px; } }
+   /* The pointer position keeps the width of the longest position of the contig, in data-max, with and without text, so the legend beside it keeps its width. Numbers are tabular from the root. */
+   [data-pos]::after { content: attr(data-max); height: 0; overflow: hidden; visibility: hidden; }
++  /* With the band as a third line the contig cell stays 44 px: 18, 13 and 13 px at the large size. */
++  [data-contig][data-band] { gap: 0; & > :not(:first-child) { line-height: calc(var(--ak-text-xs) + 1px); } }
+   .ak-svg text { font: 400 11px var(--ak-font,"Alignment Sans","Source Sans 3",system-ui,sans-serif); fill: var(--ak-muted); font-variant-numeric: tabular-nums; }
+   .ak-svg text.ak-ink { fill: var(--ak-ink); }
+ 
+   &[data-size=large] .ak-legend { height: 32px; }
+   @container (max-width: 559.98px) { .ak-legend { height: 32px; } }
+ 
+   @media (prefers-reduced-motion: reduce) { &, & * { transition: none !important; animation: none !important; } }
+ 
+   @tailwind utilities source(none);
+ }
+diff --git a/tests/browser-cytobands.test.ts b/tests/browser-cytobands.test.ts
+index 560f915..32a3be5 100644
+--- a/tests/browser-cytobands.test.ts
++++ b/tests/browser-cytobands.test.ts
+@@ -99,20 +99,47 @@ describe('ideogram in the view and in exports',()=>{
+     const svg=b.exportSvg(),g=svg.slice(svg.indexOf('data-part="ruler"')),ruler=g.slice(0,g.indexOf('</g></g>'));
+     const body=ruler.indexOf('stroke="#bfd0e0"'),band=ruler.lastIndexOf('fill="#44566b"'),acen=ruler.lastIndexOf('fill="#b4566c"'),lens=ruler.indexOf('stroke="#2463a6" stroke-width="1.5"');
+     expect(body).toBeGreaterThan(0);expect(band).toBeGreaterThan(body);expect(acen).toBeGreaterThan(body);expect(lens).toBeGreaterThan(band);expect(lens).toBeGreaterThan(acen);
+     expect(ruler.match(/<rect[^>]*fill="#44566b"/g)).toHaveLength(3);expect(ruler).toContain('fill="#44566b" fill-opacity="0.5"');expect(ruler.match(/<path[^>]*fill="#b4566c"/g)).toHaveLength(2);expect(ruler.match(/<rect[^>]*height="3" fill="#8b97a6"/g)).toHaveLength(1);
+     // The lens has no fill and ends on its first point.
+     const d=/<path d="(M[^"]*)" fill="none" stroke="#2463a6" stroke-width="1.5"/.exec(ruler)![1],first=/^M([\d.]+ [\d.]+)L/.exec(d)![1];expect(d.endsWith('L'+first)).toBe(true);
+     expect(ruler).not.toContain('fill-opacity="0.35"');
+     const plain=(await mk(undefined,{locus:'chr1:10001-20000'})).b.exportSvg();expect(plain).toContain('fill-opacity="0.35"');expect(plain).not.toContain('#44566b');
+   });
+ });
++describe('overview row with cytobands',()=>{
++  const ptr=(el:Element,type:string,x=0)=>{const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x});Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'mouse'}});el.dispatchEvent(e);};
++  const parts=(el:HTMLElement)=>({ov:el.querySelectorAll<HTMLElement>('.ak-ruler')[0],pos:()=>el.querySelector('[data-pos]')!.textContent,cell:()=>[...el.querySelector('[data-contig]')!.children].map(c=>c.textContent)});
++  it('centers on a press and release and zooms on a drag, as without cytobands',async()=>{
++    const {b}=await mk(H+'cytoBand.txt',{locus:'chr1:1001-2000'}),{ov}=parts(made[0].el);
++    ptr(ov,'pointerdown',435);ptr(ov,'pointerup',435);expect(b.getLocus()).toEqual({contig:'chr1',start:19501,end:20500});
++    ptr(ov,'pointerdown',100);ptr(ov,'pointermove',300);ptr(ov,'pointerup',300);expect(b.getLocus()).toEqual({contig:'chr1',start:4310,end:13677});
++  });
++  it('the footer names the band under the pointer, and the position alone where no band lies',async()=>{
++    files['gap.txt']=te.encode('chr1\t0\t10000\tp1\tgneg\nchr1\t30000\t40000\tq1\tgpos50\n');
++    await mk(H+'cytoBand.txt',{locus:'chr1:1001-2000'});const a=parts(made[0].el);
++    ptr(a.ov,'pointermove',435);expect(a.pos()).toBe('chr1:20,001 q21.31');ptr(a.ov,'pointermove',8);expect(a.pos()).toBe('chr1:1 p12');ptr(a.ov,'pointermove',870);expect(a.pos()).toBe('chr1:40,000 q23');
++    ptr(a.ov,'pointerleave');expect(a.pos()).toBe('');
++    await mk(H+'gap.txt',{locus:'chr1:1001-2000'});const g=parts(made[1].el);ptr(g.ov,'pointermove',435);expect(g.pos()).toBe('chr1:20,001');
++    await mk(undefined,{locus:'chr1:1001-2000'});const n=parts(made[2].el);ptr(n.ov,'pointermove',435);expect(n.pos()).toBe('chr1:20,001');
++  });
++  it('the contig cell names the band at the view center on a third line, and has 2 lines where no band lies',async()=>{
++    const {b}=await mk(H+'cytoBandIdeo.txt.gz',{locus:'chr1:1001-2000'}),a=parts(made[0].el);expect(a.cell()).toEqual(['chr1','40,000 bp','p']);
++    b.setLocus('chr1:20001-21000');expect(a.cell()).toEqual(['chr1','40,000 bp','q']);
++    // data-band is on the cell while it has 3 lines: the stylesheet then keeps it 44 px tall.
++    const cc=made[0].el.querySelector('[data-contig]')!;expect(cc.hasAttribute('data-band')).toBe(true);
++    b.setLocus('chr2:1-1000');expect(a.cell()).toEqual(['chr2','12,000 bp']);expect(cc.hasAttribute('data-band')).toBe(false);
++    b.setLocus('chr1:1-100');expect(a.cell()).toEqual(['chr1','40,000 bp','p']);
++    await mk(H+'cytoBand.txt',{locus:'chr1:1001-2000'});expect(parts(made[1].el).cell()).toEqual(['chr1','40,000 bp','p12']);
++    await mk(undefined,{locus:'chr1:1001-2000'});expect(parts(made[2].el).cell()).toEqual(['chr1','40,000 bp']);
++  });
++});
+ describe('assembly.cytobands',()=>{
+   it('has no bands without a file',async()=>{const {cyto,errors}=await mk(undefined);expect(cyto.size).toBe(0);expect(errors).toEqual([]);});
+   it('loads a cytoBand.txt URL and a gzip cytoBandIdeo.txt onto chr1, sorted by start',async()=>{
+     const a=await mk(H+'cytoBand.txt');expect(a.errors).toEqual([]);expect(a.cyto.get('chr1')!.name).toEqual(['p12','p11.2','p11.1','q11','q21.1','q21.31','q21.32','q22','q23']);expect(a.cyto.get('chr2')!.name).toEqual(['p1']);
+     const g=await mk(H+'cytoBandIdeo.txt.gz');expect(g.errors).toEqual([]);expect([...g.cyto.get('chr1')!.start]).toEqual([0,14000]);expect(g.cyto.has('chr2')).toBe(false);
+   });
+   it('maps a file naming 1 onto chr1 through the alias table and drops contigs the assembly lacks',async()=>{
+     files['num.txt']=te.encode('1\t0\t40000\tp1\tgpos50\nchrUn_x\t0\t500\tu1\tgneg\n');
+     const {cyto,errors}=await mk(H+'num.txt',{},{aliases:{chr1:['1']}});
+     expect(errors).toEqual([]);expect([...cyto.keys()]).toEqual(['chr1']);expect(cyto.get('chr1')!.name).toEqual(['p1']);
+diff --git a/tests/browser-view.test.ts b/tests/browser-view.test.ts
+index 7a85ecc..4d8415f 100644
+--- a/tests/browser-view.test.ts
++++ b/tests/browser-view.test.ts
+@@ -502,20 +502,48 @@ describe('chrome',()=>{
+   it('the pointer line follows pointermove',async()=>{
+     const {$,$$,root}=await mk({tracks:[genes],locus:'chr1:10001-18700'}),body=$('.ak-body')!;
+     ptr(body,'pointermove',{x:348,y:30});const c=$('.ak-cursor')!,tip=$('.ak-tip')!;
+     expect(c.style.getPropertyValue('--ak-at')).toBe('0.4');expect(tip.style.getPropertyValue('--ak-at')).toBe('0.4');expect(tip.getAttribute('role')).toBe('tooltip');expect(tip.querySelector('b')!.textContent).toBe('13,481');expect($('[data-pos]')!.textContent).toBe('chr1:13,481');
+     ptr(body,'pointermove',{x:0,y:30});expect($$('.ak-cursor')).toHaveLength(1);expect($('.ak-tip b')!.textContent).toBe('10,001');
+     ptr(body,'pointerleave');expect($('.ak-cursor')).toBeNull();expect($('.ak-tip')).toBeNull();expect($('[data-pos]')!.textContent).toBe('');
+     ptr(body,'pointermove',{x:100});expect($('.ak-cursor')).toBeTruthy();ptr(body,'pointermove',{x:-40});expect($('.ak-cursor')).toBeNull();
+     ptr(body,'pointermove',{x:100});ptr(root,'pointerdown',{pt:'touch'});expect(root.dataset.pointer).toBe('coarse');expect($('.ak-cursor')).toBeNull();expect($('.ak-tip')).toBeNull();
+     ptr(body,'pointermove',{x:100,pt:'touch'});expect($('.ak-cursor')).toBeNull();
+   });
++  it('a press and release on the overview row centers the view on the contig position and keeps the span',async()=>{
++    const {b,$$}=await mk({locus:'chr1:1001-2000'}),ov=$$('.ak-ruler')[0];
++    // (435-8)/(870-16)*40,000 is 20,000.
++    const d=ptr(ov,'pointerdown',{x:435});expect(d.defaultPrevented).toBe(true);ptr(ov,'pointerup',{x:437});expect(b.getLocus()).toEqual({contig:'chr1',start:19501,end:20500});
++    ptr(ov,'pointerdown',{x:0});ptr(ov,'pointerup',{x:0});expect(b.getLocus()).toEqual({contig:'chr1',start:1,end:1000});
++    ptr(ov,'pointerdown',{x:435,button:2});ptr(ov,'pointerup',{x:435});expect(b.getLocus()).toEqual({contig:'chr1',start:1,end:1000});
++  });
++  it('a drag on the overview row zooms to the contig range under it, clamped to the contig',async()=>{
++    const {b,$$}=await mk({locus:'chr1:1001-2000'}),ov=$$('.ak-ruler')[0];
++    // 92/854*40,000 is 4,309.1 and 292/854*40,000 is 13,676.8.
++    ptr(ov,'pointerdown',{x:100,y:5});ptr(ov,'pointermove',{x:300});const sel=ov.querySelector<HTMLElement>('[data-sel]')!;expect(sel.style.left).toBe('100px');expect(sel.style.width).toBe('200px');expect(sel.style.background).toBe('');
++    ptr(ov,'pointerup',{x:300});expect(ov.querySelector('[data-sel]')).toBeNull();expect(b.getLocus()).toEqual({contig:'chr1',start:4310,end:13677});
++    // A drag from past the right end: 40,000 down to the 20,000 under x 435.
++    ptr(ov,'pointerdown',{x:900});ptr(ov,'pointerup',{x:435});expect(b.getLocus()).toEqual({contig:'chr1',start:20001,end:40000});
++    ptr(ov,'pointerdown',{x:100});ptr(ov,'pointercancel');ptr(ov,'pointerup',{x:300});expect(b.getLocus()).toEqual({contig:'chr1',start:20001,end:40000});
++  });
++  it('the pointer over the overview row gives the contig position in the footer, with no pointer line',async()=>{
++    const {$,$$,root}=await mk({tracks:[genes],locus:'chr1:1001-2000'}),ov=$$('.ak-ruler')[0],pos=()=>$('[data-pos]')!.textContent;
++    ptr(ov,'pointermove',{x:435});expect(pos()).toBe('chr1:20,001');expect($('.ak-cursor')).toBeNull();expect($('.ak-tip')).toBeNull();
++    ptr(ov,'pointermove',{x:0});expect(pos()).toBe('chr1:1');ptr(ov,'pointermove',{x:870});expect(pos()).toBe('chr1:40,000');
++    ptr($$('.ak-ruler')[1],'pointermove',{x:435});expect(pos()).toBe('chr1:1,501');expect($('.ak-cursor')).toBeTruthy();
++    ptr(ov,'pointermove',{x:435});expect(pos()).toBe('chr1:20,001');expect($('.ak-cursor')).toBeNull();
++    ptr(ov,'pointerleave');expect(pos()).toBe('');
++    ptr(ov,'pointermove',{x:435,pt:'touch'});expect(pos()).toBe('');ptr(root,'pointerdown',{pt:'touch'});ptr(ov,'pointermove',{x:435});expect(pos()).toBe('');
++  });
++  it('the contig cell has 2 lines without cytobands',async()=>{
++    const {$}=await mk({locus:'chr1:1001-2000'});expect([...$('[data-contig]')!.children].map(c=>c.textContent)).toEqual(['chr1','40,000 bp']);
++  });
+   it('the center line is one base wide at 7 px per base or more',async()=>{
+     W=1208;const {$,b}=await mk({tracks:[{...bam,sortBy:'base'}],locus:'chr1:1001-1080'}),c=$('.ak-center')!;
+     expect(c.hasAttribute('data-col')).toBe(true);expect(c.style.getPropertyValue('--ak-cols')).toBe('80');expect(c.style.getPropertyValue('--ak-at')).toBe('0.5');
+     expect($('.ak-tag')!.textContent).toBe('1,041, sorted by base');
+     b.setLocus('chr1:1001-1200');expect(c.hasAttribute('data-col')).toBe(false);expect(c.style.getPropertyValue('--ak-cols')).toBe('');expect(c.style.getPropertyValue('--ak-at')).toBe('');expect($('.ak-tag')!.textContent).toBe('1,101, sorted by base');
+     const d=await mk({tracks:[bam],locus:'chr1:1001-1200'});expect(d.$('.ak-tag')!.textContent).toBe('1,101');
+   });
+   it('the footer lists the fixed legend keys of each track type, in track order, then the scale',async()=>{
+     const {$,$$,b,track}=await mk({tracks:[genes,bam,bw,vcf],locus:'chr1:1001-25000'});
+     await until(()=>$$('.ak-legend [data-key]').length>=5&&!track('Sample A').querySelector('[role=progressbar]')&&!track('Variants').querySelector('[role=progressbar]'));
+@@ -577,13 +605,15 @@ describe('css',()=>{
+     for(const d of ['draw','data'])for(const f of readdirSync('src/browser/'+d))expect(readFileSync(`src/browser/${d}/${f}`,'utf8'),f).not.toContain('gb:');
+   });
+   it('the compiled CSS holds every class used, stays inside the root and under the budget',()=>{
+     const out=join(mkdtempSync(join(tmpdir(),'gbcss-')),'out.css');execFileSync('npx',['--no-install','@tailwindcss/cli','-i','src/browser/style.css','-o',out,'--minify'],{stdio:'ignore'});
+     const css=readFileSync(out,'utf8').replace(/^\/\*![^*]*\*\/\n?/,''),used=new Set<string>();
+     for(const s of src)for(const m of s.matchAll(/gb:[^\s'"`]+/g))used.add(m[0]);
+     const esc=(c:string)=>'.'+c.replace(/[^\w-]/g,x=>'\\'+x);
+     for(const c of used)expect(css.includes(esc(c)),c).toBe(true);
+     for(const bad of ['@property','@layer',':root','--tw-','color-mix','&'])expect(css.includes(bad),bad).toBe(false);
+     for(const m of src.join('\n').matchAll(/['" ]ak-([a-z]+)['" ]/g))expect(css.includes('.ak-'+m[1]),m[0]).toBe(true);
++    // The 3-line contig cell: no gap, and the 2 muted lines at the xs size plus 1 px.
++    expect(css).toContain('.ak-browser [data-contig][data-band]{gap:0}');expect(css).toContain('.ak-browser [data-contig][data-band]>:not(:first-child){line-height:calc(var(--ak-text-xs) + 1px)}');
+     expect(execFileSync('gzip',['-c',out]).length).toBeLessThanOrEqual(14336);
+   },60000);
+ });
