@@ -24,11 +24,12 @@ const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();if(!await f())th
 interface TV{name:string;cells:Cell[];held?:Cell['held'];data?:Cell['data'];hits:Cell['hits'];last?:Cell['last'];loading:boolean}
 describe('pane geometry',()=>{
   it('gives one column the whole width',()=>{expect(cols(870,1)).toEqual([{left:0,width:870}]);});
-  it('splits the width into equal columns with an 8 px gap',()=>{
-    const c=cols(870,3);expect(c).toHaveLength(3);
-    for(const x of c)expect(x.width).toBeCloseTo(854/3,9);
-    expect(c[0].left).toBe(0);expect(c[1].left).toBeCloseTo(854/3+8,9);expect(c[2].left).toBeCloseTo(2*(854/3+8),9);
-    expect(cols(250,3)[0].width).toBe(78);
+  it('puts columns on whole pixels, the last one taking the remainder',()=>{
+    const m=(W:number,n:number)=>cols(W,n).map(c=>[c.left,c.width]);
+    expect(m(870,3)).toEqual([[0,284],[292,284],[584,286]]);
+    expect(m(871,2)).toEqual([[0,431],[439,432]]);
+    expect(m(250,3)).toEqual([[0,78],[86,78],[172,78]]);
+    for(let W=200;W<=2000;W++)for(let n=1;n<=8;n++){const c=cols(W,n);for(const x of c)if(!Number.isInteger(x.left)||!Number.isInteger(x.width))throw new Error(W+','+n);expect(c[n-1].left+c[n-1].width).toBe(W);}
   });
   it('needs 100 px per column and 8 px per gap, for at most 8 columns',()=>{expect(need(1)).toBe(100);expect(need(3)).toBe(316);expect(need(8)).toBe(856);expect(PANES_MAX).toBe(8);});
   it('starts a cell idle and empty, with its own lists',()=>{

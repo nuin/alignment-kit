@@ -269,7 +269,7 @@ describe('region header row',()=>{
     expect(()=>a.x.openLoci(three)).toThrow('3 regions need 316 px');a.x.openLoci(three,true);expect(a.x.panes).toHaveLength(3);expect(a.b.getLoci()).toEqual(want);
     W=0;const z=await mk();z.x.openLoci(three,true);expect(z.x.panes).toHaveLength(3);expect(z.b.getLoci()).toEqual(want);await frame();
     W=870;for(const f of resize)f();await frame();
-    expect(z.b.getLoci()).toEqual(want);expect(z.x.head.style.height).toBe('64px');expect(clips(z.x.head).map(w=>Math.round(w as number))).toEqual([285,285,285]);
+    expect(z.b.getLoci()).toEqual(want);expect(z.x.head.style.height).toBe('64px');expect(clips(z.x.head).map(w=>Math.round(w as number))).toEqual([284,284,286]);
     expect(cells(z.$$).map(e=>e.textContent)).toEqual([A,B,C3]);
   });
 });

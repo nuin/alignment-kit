@@ -31,6 +31,6 @@ export const cell=():Cell=>({job:0,loading:false,progress:[0,0],forced:false,hit
 /** One window on the genome: its view, its center line and the tag of that line. `head` is its header cell and `name` the token it was opened from. */
 export interface Pane{view:View;center:HTMLElement;tag:HTMLElement;head?:HTMLElement;name?:string}
 /** The left edge and width in px of each of `n` columns in `W` px, 8 px apart. */
-export const cols=(W:number,n:number):{left:number;width:number}[]=>{const width=(W-GAP*(n-1))/n;return Array.from({length:n},(_,i)=>({left:i*(width+GAP),width}));};
+export const cols=(W:number,n:number):{left:number;width:number}[]=>{const w=(W-GAP*(n-1))/n|0;return Array.from({length:n},(_,i)=>({left:i*(w+GAP),width:i<n-1?w:W-i*(w+GAP)}));};
 /** The least width in px that holds `n` columns. */
 export const need=(n:number):number=>n*COL_MIN+(n-1)*GAP;
