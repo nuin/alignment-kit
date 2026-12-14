@@ -423,7 +423,7 @@ Several loci in one field open up to 8 regions in columns. Each column has its o
 }
 ```
 
-- Type `BRCA1 BRCA2 chr13:32,315,508-32,400,268` in the locus field, or give the same text to `config.locus`, `setLocus`, `goTo` or the `locus` prop of a wrapper. A name needs `names` or a loaded track that holds it. Put a name with spaces in double quotes: `"heat shock protein" BRCA2`.
+- Type `BRCA1 BRCA2 chr13:32,315,508-32,400,268` in the locus field, or give the same text to `config.locus` or `goTo`. `setLocus` and the `locus` prop of a wrapper take loci and names a loaded track holds, and never read the name index. A name needs `names` or a loaded track that holds it. Put a name with spaces in double quotes: `"heat shock protein" BRCA2`.
 - A text that is one locus or one name works as before. Only when that fails does the text split into tokens.
 - `browser.getLoci()` returns every region. `browser.setLoci(list)` shows a list of 1 to 8 entries. The `loci` event carries the list on every change, and `onLoci` (React, Svelte), `loci` (Vue) and `browser-loci` (`<msa-browser>`) pass it on. The `locus` event still fires only when the first region changes.
 - Press a header's text to keep only that region. Press its close button to remove it. `,` and `.` move the active region, and the live region says `Region 2 of 3, chr13:32,315,508-32,400,268`.

@@ -465,6 +465,13 @@ describe('selection column, Open beside and highlights per column',()=>{
     const calls=vi.mocked(drawRuler).mock.calls.slice(-3).map(c=>(c[4] as {selected?:[number,number]}).selected);
     expect(calls).toEqual([[it.start,it.end],undefined,[it.start,it.end]]);
   });
+  it('at 1 region the extent bar goes when the view moves to another contig',async()=>{
+    const {b,x,click}=await open(['chr1:1-1,000']);
+    click(0);const it=S(x)!.it;await frame();await frame();
+    expect((vi.mocked(drawRuler).mock.calls.at(-1)![4] as {selected?:[number,number]}).selected).toEqual([it.start,it.end]);
+    b.setLocus('chr2:1-5,000');await frame();await frame();
+    expect(vi.mocked(drawRuler).mock.calls.at(-1)![4]).not.toHaveProperty('selected');
+  });
   it('keeps the extent bar on the item contig when the selection pane moves to another contig',async()=>{
     const {x,click}=await open(['chr1:1-1,000','chr2:1-500','chr1:400-3,500']);
     click(0);const it=S(x)!.it;x.panes[0].view={...x.panes[0].view,contig:'chr2'};(x as unknown as {paint():void}).paint();

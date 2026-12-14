@@ -256,7 +256,7 @@ describe('genome browser release 2b docs',()=>{
   it('gives the UI spec the header row, the gap, the overview row and Open beside',()=>{
     for(const t of ['Region header','`aria-current="true"`','8 px gap','Open beside','Show only this region','Close region 2','`3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.`','`At most 8 regions; remove 1.`','`Open beside is off at 8 regions, the most the browser shows.`','20 px region header row'])expect(ui,t).toContain(t);
     expect(ui).toMatch(/Ruler head \|[^\n]*region header/i);
-    expect(ui).toMatch(/Export figure[\s\S]*64 px ruler head/);
+    expect(ui).toMatch(/Export figure[\s\S]*\(64 px with 2 or more regions/);
   });
   it('names the new browser modules in CLAUDE.md',()=>{
     const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts'])expect(md,t).toContain('`'+t+'`');
