@@ -39,7 +39,7 @@ export const formatLocus=(l:Locus):string=>{const f=(n:number)=>String(n).replac
 export const MAXTEXT=2400;
 /** `[start, end)` of each token of `t`, in one pass: a run without whitespace, or a double-quoted run with its quotes; an unclosed quote runs to the end. */
 const spans=(t:string):[number,number][]=>{
-  const o:[number,number][]=[],n=t.length,ws=(k:number)=>{const c=t.charCodeAt(k);return c<=32||c===160;};
+  const o:[number,number][]=[],n=t.length,ws=(k:number)=>/\s/.test(t[k]);
   for(let i=0;i<n;){
     if(ws(i)){i++;continue;}
     const s=i;

@@ -18,6 +18,8 @@ export interface BrowserState{v:1;locus:string;tracks:TrackState[];highlights?:H
  *
  * `size` is the first value of the root's `data-size`, default `compact`; any other value than `large` gives `compact`. `large` sets 12 to 19 px text, 32 px controls, a 184 px label column and default track heights 1.25 times the compact ones. It is not part of `BrowserState` or the session.
  *
+ * `locus` is a locus, a feature name a shown track holds, or a name from the name index; several of them separated by spaces open one region each, at most 8 and at most 2,400 characters. A text that places no token falls through to the first contig.
+ *
  * `names` is the gene-name index that `genome-browser prep` writes: `search` and `goTo` read it, and `locus` may then be a name from it.
  *
  * `highlights` are regions drawn under the data of every track: at most 100, each a locus in coordinates (`chr1:1,001-2,000`, `chr1:5000`, `chr1`) or `{locus, color}`. A `state`, or a link, that holds a `highlights` list replaces them.

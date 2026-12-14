@@ -223,8 +223,8 @@ describe('region header row',()=>{
     b.setLoci(['chr1:101-900','gene1_0']);expect(c[0].textContent).toBe('chr1:101-900');
     // Under 160 px the name gives way to the locus.
     W=300;for(const f of resize)f();expect(c[1].style.width).toBe('146px');expect(spans(c[1])).toEqual(['chr1:500-3,414','']);
-    // A list that keeps the views and drops the name shows the locus.
-    W=870;for(const f of resize)f();expect(spans(c[1])).toEqual(['gene1_0','chr1:500-3,414']);b.setLoci(['chr1:101-900','chr1:500-3,414']);expect(spans(c[1])).toEqual(['chr1:500-3,414','']);
+    // A list that keeps the views keeps the name; one that moves the region drops it.
+    W=870;for(const f of resize)f();expect(spans(c[1])).toEqual(['gene1_0','chr1:500-3,414']);b.setLoci(['chr1:101-900','chr1:500-3,414']);expect(spans(c[1])).toEqual(['gene1_0','chr1:500-3,414']);b.setLoci(['chr1:101-900','chr1:600-3,414']);expect(spans(c[1])).toEqual(['chr1:600-3,414','']);
   });
   it('close on region 1 leaves the others alone, numbers them again and removes the row at 1 region',async()=>{
     const {b,x,root,$$}=await mk(),loci:Locus[][]=[],locus:Locus[]=[];b.setLoci([A,B,C3]);await frame();
@@ -546,7 +546,7 @@ describe('one y range across columns of a track',()=>{
   });
   it('scales the density of 2 variant columns by the densest bin',async()=>{
     const m=await mk({tracks:[{url:H+'variants.vcf',name:'Variants'}],locus:'chr1:1-1,000'});await m.landed('Variants');m.b.setLoci(['chr1:1-1,000','chr1:1-2,000']);await m.landed('Variants');await frame();
-    const cs=m.tv('Variants').cells;cs[0].data={...cs[0].data,density:Float32Array.of(3,1)} as never;cs[1].data={...cs[1].data,density:Float32Array.of(12,2)} as never;
+    const cs=m.tv('Variants').cells;cs[0].data={...cs[0].data,records:[],density:Float32Array.of(3,1)} as never;cs[1].data={...cs[1].data,records:[],density:Float32Array.of(12,2)} as never;
     (m.b as unknown as {refresh():void}).refresh();await frame();await frame();
     expect(lastFrame(2).map(q=>q[4].densityMax)).toEqual([12,12]);
   });
