@@ -299,9 +299,9 @@ describe('dialogs',()=>{
     const {root,btn}=await mk({tracks:[genes]});btn('Share').click();key(dialog(root,'Share this view'),'Escape');
     expect(dialog(root,'Share this view')).toBeNull();expect(document.activeElement).toBe(btn('Share'));
   });
-  it('the shortcuts sheet lists 14 rows in 3 groups and closes on Esc',async()=>{
+  it('the shortcuts sheet lists 15 rows in 3 groups and closes on Esc',async()=>{
     const {root,btn}=await mk({tracks:[genes]});btn('Keyboard shortcuts').click();const d=dialog(root,'Keyboard shortcuts');
-    expect(d.getAttribute('aria-modal')).toBe('true');expect([...d.querySelectorAll('[role=heading][aria-level="3"]')].map(x=>x.textContent)).toEqual(['Move','Tracks','Panels']);expect(d.querySelectorAll('li')).toHaveLength(14);expect([...d.querySelectorAll('li')].map(x=>x.textContent)).toEqual(expect.arrayContaining(['Highlight the selected item, or the viewh','Highlight a regionShiftdrag on the ruler','Group reads at the nearest shared changeg']));
+    expect(d.getAttribute('aria-modal')).toBe('true');expect([...d.querySelectorAll('[role=heading][aria-level="3"]')].map(x=>x.textContent)).toEqual(['Move','Tracks','Panels']);expect(d.querySelectorAll('li')).toHaveLength(15);expect([...d.querySelectorAll('li')].map(x=>x.textContent)).toEqual(expect.arrayContaining(['Highlight the selected item, or the viewh','Highlight a regionShiftdrag on the ruler','Group reads at the nearest shared changeg']));
     expect([...d.querySelectorAll('[role=heading][aria-level="3"]')][1].parentElement!.textContent).toContain('Group reads at the nearest shared changeg');
     key(d,'Escape');expect(dialog(root,'Keyboard shortcuts')).toBeNull();
   });

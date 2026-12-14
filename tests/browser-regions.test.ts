@@ -8,6 +8,8 @@ import {drawRuler} from '../src/browser/draw/ruler';
 import type {Cyto} from '../src/browser/cytobands';
 import type {Cell,Pane} from '../src/browser/pane';
 import type {TrackConfig} from '../src/browser/types';
+import {fromLocus,pan,zoom} from '../src/browser/nav';
+import {formatLocus} from '../src/browser/locus';
 vi.mock('../src/browser/draw/ruler',async orig=>{const m=await orig<typeof import('../src/browser/draw/ruler')>();return {...m,drawRuler:vi.fn(m.drawRuler)};});
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',H='https://h.test/';
@@ -271,5 +273,89 @@ describe('region header row',()=>{
     W=870;for(const f of resize)f();await frame();
     expect(z.b.getLoci()).toEqual(want);expect(z.x.head.style.height).toBe('64px');expect(clips(z.x.head).map(w=>Math.round(w as number))).toEqual([284,284,286]);
     expect(cells(z.$$).map(e=>e.textContent)).toEqual([A,B,C3]);
+  });
+});
+
+describe('active region and routing',()=>{
+  const ptr=(el:Element,type:string,o:{x?:number;y?:number;id?:number;button?:number}={})=>{
+    const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:o.x??0,clientY:o.y??0,button:o.button??0});
+    Object.defineProperties(e,{pointerId:{value:o.id??1},pointerType:{value:'mouse'},isPrimary:{value:true}});el.dispatchEvent(e);return e;
+  };
+  const key=(el:Element,k:string,o:KeyboardEventInit={})=>{const e=new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...o});el.dispatchEvent(e);return e;};
+  const wheel=(el:Element,o:WheelEventInit)=>{const e=new WheelEvent('wheel',{bubbles:true,cancelable:true,...o});el.dispatchEvent(e);return e;};
+  const sr=(root:HTMLElement)=>root.querySelector('.ak-sr')!.textContent;
+  const G1='chr1:1-1,000',G2='chr2:1-4,310',V2={contig:'chr2',start:1,end:4310};
+  const two=async(config:BrowserConfig={})=>{const m=await mk({tracks:[genes],locus:'chr1:1-4,000',...config});await m.landed('Genes');m.b.setLoci([G1,G2]);await frame();return {...m,body:m.tv('Genes').el.querySelector<HTMLElement>('.ak-body')!,heads:m.x.panes.map(p=>p.head!)};};
+  const events=(b:GenomeBrowser)=>{const e={loci:[] as Locus[][],locus:[] as Locus[],state:[] as unknown[]};b.on('loci',l=>e.loci.push(l));b.on('locus',l=>e.locus.push(l));b.on('state',s=>e.state.push(s));return e;};
+  const settle=()=>new Promise(r=>setTimeout(r,200));
+  it('a press in column 2 makes region 2 active, and a drag there pans region 2 by its own span',async()=>{
+    const {b,x,body,heads}=await two(),e=events(b);
+    expect(x.active).toBe(0);expect(heads.map(h=>h.getAttribute('aria-current'))).toEqual(['true',null]);
+    ptr(body,'pointerdown',{x:600});expect(x.active).toBe(1);expect(heads.map(h=>h.getAttribute('aria-current'))).toEqual([null,'true']);
+    ptr(body,'pointermove',{x:550});ptr(body,'pointerup',{x:550});
+    const v=pan(fromLocus(V2),50*4310/431,12000,431);expect(b.getLoci()).toEqual([{contig:'chr1',start:1,end:1000},{contig:'chr2',start:Math.round(v.start)+1,end:Math.round(v.end)}]);
+    expect(e.loci).toHaveLength(1);expect(e.loci[0]).toEqual(b.getLoci());expect(e.locus).toEqual([]);
+    await settle();expect(e.state).toHaveLength(1);
+    // A pan of region 1 fires both.
+    ptr(body,'pointerdown',{x:300});ptr(body,'pointermove',{x:250});ptr(body,'pointerup',{x:250});expect(e.loci).toHaveLength(2);expect(e.locus).toHaveLength(1);
+  });
+  it('ctrl-wheel, a double click and a pinch in column 2 zoom region 2 at the fraction of column 2',async()=>{
+    const {b,x,body}=await two(),e=events(b),c1=b.getLoci()[0];
+    const w=wheel(body,{deltaY:-100,ctrlKey:true,clientX:439+107.75});expect(w.defaultPrevented).toBe(true);
+    const z=zoom(fromLocus(V2),Math.exp(0.2),0.25,12000,431);expect(b.getLoci()[1]).toEqual({contig:'chr2',start:Math.round(z.start)+1,end:Math.round(z.end)});expect(b.getLoci()[0]).toEqual(c1);expect(e.loci).toHaveLength(1);expect(e.locus).toEqual([]);
+    await settle();expect(e.state).toHaveLength(1);
+    const s1=b.getLoci()[1],span1=s1.end-s1.start+1;body.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,clientX:439+215.5}));
+    const s2=b.getLoci()[1];expect(s2.end-s2.start+1).toBeLessThan(span1);expect(b.getLoci()[0]).toEqual(c1);
+    ptr(body,'pointerdown',{x:600,id:1});ptr(body,'pointerdown',{x:700,id:2});ptr(body,'pointermove',{x:500,id:1});ptr(body,'pointermove',{x:800,id:2});ptr(body,'pointerup',{x:800,id:2});ptr(body,'pointerup',{x:500,id:1});
+    const s3=b.getLoci()[1];expect(s3.end-s3.start+1).toBeLessThan(s2.end-s2.start+1);expect(b.getLoci()[0]).toEqual(c1);expect(x.active).toBe(1);
+  });
+  it('the ruler drag and the overview click in column 2 act on region 2 with column-local x',async()=>{
+    const {b,$$}=await two(),[ov,ruler]=$$('.ak-ruler'),c1=b.getLoci()[0];
+    // Column 2 starts at 439: a drag from 539 to 639 is 100 to 200 px of the column.
+    ptr(ruler,'pointerdown',{x:539});ptr(ruler,'pointermove',{x:639});ptr(ruler,'pointerup',{x:639});
+    expect(b.getLoci()[1]).toEqual({contig:'chr2',start:Math.round(100*4310/431)+1,end:Math.round(200*4310/431)});expect(b.getLoci()[0]).toEqual(c1);
+    // The overview: x 8 is the contig start, so a click at 439+8 centers on base 0 of chr2.
+    ptr(ov,'pointerdown',{x:439+8+(431-16)/2});ptr(ov,'pointerup',{x:439+8+(431-16)/2});const l=b.getLoci()[1];expect(Math.round((l.start+l.end)/2)).toBeGreaterThan(5900);expect(Math.round((l.start+l.end)/2)).toBeLessThan(6100);expect(b.getLoci()[0]).toEqual(c1);
+  });
+  it('keys act on the active region only',async()=>{
+    const {b,x,root}=await two(),c1=b.getLoci()[0],e=events(b);
+    x.active=1;key(root,'ArrowRight');const r1=b.getLoci()[1];expect(r1.start).toBeGreaterThan(1);expect(b.getLoci()[0]).toEqual(c1);expect(e.loci).toHaveLength(1);expect(e.locus).toEqual([]);
+    key(root,'+');const r2=b.getLoci()[1];expect(r2.end-r2.start).toBeLessThan(r1.end-r1.start);key(root,'-');expect(b.getLoci()[0]).toEqual(c1);
+    key(root,'h');expect(b.getHighlights()).toEqual([expect.objectContaining({locus:formatLocus(b.getLoci()[1])})]);
+    await settle();expect(e.state.length).toBeGreaterThan(0);
+  });
+  it('the comma and period keys move the active region and say which, and leave 1 region alone',async()=>{
+    const {b,x,root,tv}=await two(),e=events(b);
+    const d=key(root,'.');expect(d.defaultPrevented).toBe(true);expect(x.active).toBe(1);expect(sr(root)).toBe('Region 2 of 2, chr2:1-4,310');
+    key(root,'.');expect(x.active).toBe(1);key(root,',');expect(x.active).toBe(0);expect(sr(root)).toBe('Region 1 of 2, chr1:1-1,000');expect(e.loci).toEqual([]);
+    // From a focused track the keys still move, and [ and ] still step items.
+    const t=tv('Genes').el;key(t,'.');expect(x.active).toBe(1);key(t,',');expect(x.active).toBe(0);key(t,']');expect(sr(root)).toMatch(/item 1 of/);
+    // Gated: the locus field, a modifier, a blocking panel.
+    const input=root.querySelector('input')!;key(input,'.');expect(x.active).toBe(0);key(root,'.',{ctrlKey:true});key(root,'.',{altKey:true});key(root,'.',{metaKey:true});expect(x.active).toBe(0);
+    key(root,'?');expect(root.querySelector('[role=dialog]')).not.toBeNull();key(root,'.');expect(x.active).toBe(0);
+  });
+  it('at 1 region the comma and period keys change nothing and are not prevented',async()=>{
+    const {b,x,root}=await mk({tracks:[genes],locus:'chr1:1-4,000'}),e=events(b);await frame();
+    const before=sr(root);for(const k of [',','.']){expect(key(root,k).defaultPrevented).toBe(false);}
+    expect(sr(root)).toBe(before);expect(x.active).toBe(0);expect(b.getLoci()).toEqual([{contig:'chr1',start:1,end:4000}]);expect(e.loci).toEqual([]);expect(e.locus).toEqual([]);
+  });
+  it('the span chip, the scale, the contig cell and the locus field follow the active region',async()=>{
+    const {x,root,$$}=await two();const field=root.querySelector('input')!,cc=$$('[data-contig]')[0];
+    expect(field.value).toBe('chr1:1-1,000 chr2:1-4,310');expect(cc.textContent).toContain('chr1');
+    const sc=()=>$$('[data-scale]')[0].textContent;const s0=sc();
+    key(root,'.');expect(cc.textContent).toContain('chr2');expect(field.value).toBe('chr1:1-1,000 chr2:1-4,310');expect(sc()).not.toBe(s0);expect(x.active).toBe(1);
+  });
+  it('the hover line and tip show only in the column under the pointer, with its contig in the footer',async()=>{
+    const {$$,body}=await two();
+    ptr(body,'pointermove',{x:600,y:5});expect($$('.ak-cursor')).toHaveLength(1);
+    expect($$('.ak-cursor')[0].style.getPropertyValue('--ak-at')).toBe(String(600/870));expect($$('[data-pos]')[0].textContent).toMatch(/^chr2:/);
+    ptr(body,'pointermove',{x:100,y:5});expect($$('[data-pos]')[0].textContent).toMatch(/^chr1:/);
+    // In the 8 px gap: no line.
+    ptr(body,'pointermove',{x:435,y:5});expect($$('.ak-cursor')).toHaveLength(0);
+  });
+  it('the shortcuts sheet lists 15 rows in 3 groups with the comma and period in Move',async()=>{
+    const {root,$$}=await mk({tracks:[genes]});$$('button').find(x=>x.getAttribute('aria-label')==='Keyboard shortcuts')!.click();
+    const d=root.querySelector('[role=dialog]')!;expect(d.querySelectorAll('li')).toHaveLength(15);
+    const move=[...d.querySelectorAll('[role=heading][aria-level="3"]')][0].parentElement!;expect(move.textContent).toContain('Previous or next region');expect([...move.querySelectorAll('kbd')].map(k=>k.textContent)).toEqual(expect.arrayContaining([',','.']));
   });
 });

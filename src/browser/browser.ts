@@ -73,7 +73,7 @@ export class GenomeBrowser{
   private gsay?:TrackView;
   /** Draws the insert note of the open track menu again. */
   private mnote?:()=>void;
-  private depth=new WeakMap<TrackData,number>();private ptrs=new Map<number,number>();private drag?:{x:number;v:View};private pinch?:{d:number;at:number;v:View};
+  private depth=new WeakMap<TrackData,number>();private ptrs=new Map<number,number>();private drag?:{x:number;v:View;p:Pane};private pinch?:{d:number;at:number;v:View;p:Pane};
   /** @internal Use `createBrowser`. */
   constructor(private el:HTMLElement,private config:BrowserConfig,boot:Boot){
     this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=this.asmSeq=boot.ref;this.locals=[...boot.locals];this.nsrc=boot.names;this.ncfg=boot.ncfg;this.hls=this.marksOf(boot.marks);this.theme=config.theme??'auto';this.large=config.size==='large';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
@@ -145,12 +145,26 @@ export class GenomeBrowser{
   }
   /** The x of a pointer in a pane's column, in px from its left edge: with 1 pane, that of the data area. */
   private x(e:{clientX:number},p?:Pane):number{return e.clientX-this.ruler.getBoundingClientRect().left-this.box(p).left;}
+  /** The pane whose column is nearest a clientX: that of a point in a gap or past an edge goes to the column beside it. */
+  private at(cx:number):Pane{
+    const px=cx-this.ruler.getBoundingClientRect().left,b=cols(this.ruler.clientWidth,this.panes.length);let k=0,m=Infinity;
+    b.forEach((c,i)=>{const d=px<c.left?c.left-px:px>c.left+c.width?px-c.left-c.width:0;if(d<m){m=d;k=i;}});
+    return this.panes[k];
+  }
+  /** Makes `p` the region the keys, the toolbar and the chrome act on; with `say`, the live region names it. */
+  private activate(p:Pane,say=false):void{
+    const i=this.panes.indexOf(p);if(i<0)return;
+    if(i!==this.active){this.active=i;this.chrome();this.refresh();}
+    if(say)this.sr.textContent=`Region ${i+1} of ${this.panes.length}, ${formatLocus(toLocus(p.view))}`;
+  }
   private wire():void{
     const root=this.root,lane=this.lane,ruler=this.ruler;
     this.listen(root,'pointerdown',(e:PointerEvent)=>{root.dataset.pointer=e.pointerType==='touch'?'coarse':'fine';if(e.pointerType==='touch')this.point();this.panels.outside(e.target);},true);
     this.listen(root,'keydown',(e:KeyboardEvent)=>{
       if(e.key==='Escape'){if(this.panels.close())e.preventDefault();else if(this.sel){this.sel=undefined;this.sr.textContent='';this.refresh();}else if((e.target as Element).tagName!=='INPUT'&&this.tracks.some(t=>t.options.group!==undefined)){for(const t of this.tracks)this.ungroup(t);this.sr.textContent='Grouping cleared';}return;}
-      const t=e.target as HTMLElement,k=KEYS[e.key],tv=t.classList?.contains('ak-track')?this.tracks.find(x=>x.el===t):undefined;
+      const t=e.target as HTMLElement,k=KEYS[e.key],tv=t.classList?.contains('ak-track')?this.tracks.find(x=>x.el===t):undefined,txt=t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable;
+      // `,` and `.` move the active region; at 1 region they are left alone.
+      if((e.key===','||e.key==='.')&&this.panes.length>1&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!this.panels.blocking()&&!txt){e.preventDefault();this.activate(this.panes[Math.max(0,Math.min(this.panes.length-1,this.active+(e.key==='.'?1:-1)))],true);return;}
       // On a focused track: Alt with Up or Down moves it; `]` and `[` step through its items and Enter opens the current one; `g` groups the reads of an alignment track.
       if(tv&&!e.ctrlKey&&!e.metaKey){
         if(e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();this.move(tv,e.key==='ArrowUp'?-1:1);tv.el.focus();return;}
@@ -158,7 +172,7 @@ export class GenomeBrowser{
         if(!e.altKey&&e.key==='Enter'){e.preventDefault();this.enter(tv);return;}
         if(!e.altKey&&e.key==='g'&&tv.type==='alignment'){e.preventDefault();this.groupKey(tv);return;}
       }
-      if(!k||e.ctrlKey||e.metaKey||e.altKey||this.panels.blocking()||t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable||(k==='left'||k==='right')&&t.closest('.ak-cmd'))return;
+      if(!k||e.ctrlKey||e.metaKey||e.altKey||this.panels.blocking()||txt||(k==='left'||k==='right')&&t.closest('.ak-cmd'))return;
       e.preventDefault();const v=this.cur.view,s=v.end-v.start;
       if(k==='left'||k==='right')this.setView(pan(v,(k==='left'?-0.1:0.1)*s,this.length(),this.width()));
       else if(k==='in'||k==='out')this.zoomBy(k==='in'?2:0.5);
@@ -170,15 +184,15 @@ export class GenomeBrowser{
     this.listen(lane,'pointerdown',(e:PointerEvent)=>{
       const t=e.target as Element;if(e.button!==0||!t.closest('.ak-body')||t.closest('button,a,input,code,[role=alert]'))return;
       this.ptrs.set(e.pointerId,e.clientX);try{lane.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}
-      const xs=[...this.ptrs.values()];this.point();
-      if(xs.length===1){this.drag={x:e.clientX,v:this.cur.view};const k=this.tracks.find(x=>x.el===t.closest('.ak-track'));this.down=k&&{tv:k,x:e.clientX,y:e.clientY};}
-      else if(xs.length===2){this.drag=this.down=undefined;this.pinch={d:Math.abs(xs[0]-xs[1])||1,at:this.x({clientX:(xs[0]+xs[1])/2})/this.width(),v:this.cur.view};}
+      const xs=[...this.ptrs.values()],mid=(xs[0]+xs[xs.length-1])/2,p=this.at(xs.length===2?mid:e.clientX);this.activate(p);this.point();
+      if(xs.length===1){this.drag={x:e.clientX,v:p.view,p};const k=this.tracks.find(x=>x.el===t.closest('.ak-track'));this.down=k&&{tv:k,x:e.clientX,y:e.clientY};}
+      else if(xs.length===2){this.drag=this.down=undefined;this.pinch={d:Math.abs(xs[0]-xs[1])||1,at:this.x({clientX:mid},p)/this.width(p),v:p.view,p};}
     });
     this.listen(lane,'pointermove',(e:PointerEvent)=>{
       if(!this.ptrs.has(e.pointerId)){if(!this.ptrs.size)this.point(e);return;}
-      this.ptrs.set(e.pointerId,e.clientX);const W=this.width(),xs=[...this.ptrs.values()];
-      if(this.pinch&&xs.length===2)this.setView(zoom(this.pinch.v,(Math.abs(xs[0]-xs[1])||1)/this.pinch.d,this.pinch.at,this.length(),W));
-      else if(this.drag){const v=this.drag.v;this.setView(pan(v,(this.drag.x-e.clientX)*(v.end-v.start)/W,this.length(),W));}
+      this.ptrs.set(e.pointerId,e.clientX);const xs=[...this.ptrs.values()],z=this.pinch,d=this.drag;
+      if(z&&xs.length===2)this.setView(zoom(z.v,(Math.abs(xs[0]-xs[1])||1)/z.d,z.at,this.length(z.p),this.width(z.p)),z.p);
+      else if(d){const W=this.width(d.p),v=d.v;this.setView(pan(v,(d.x-e.clientX)*(v.end-v.start)/W,this.length(d.p),W),d.p);}
     });
     const up=(e:PointerEvent)=>{
       const n=this.ptrs.size,d=this.down;this.ptrs.delete(e.pointerId);this.drag=this.pinch=this.down=undefined;
@@ -186,27 +200,27 @@ export class GenomeBrowser{
       if(e.type==='pointerup'&&d&&n===1&&Math.abs(e.clientX-d.x)<4&&Math.abs(e.clientY-d.y)<4)this.click(d.tv,d.x,d.y);
     };
     this.listen(lane,'pointerup',up);this.listen(lane,'pointercancel',up);this.listen(lane,'pointerleave',()=>this.point());
-    this.listen(lane,'dblclick',(e:MouseEvent)=>{if((e.target as Element).closest('.ak-body')&&!(e.target as Element).closest('button,[role=alert]'))this.zoomBy(2,this.x(e)/this.width());});
+    this.listen(lane,'dblclick',(e:MouseEvent)=>{if((e.target as Element).closest('.ak-body')&&!(e.target as Element).closest('button,[role=alert]')){const p=this.at(e.clientX);this.zoomBy(2,this.x(e,p)/this.width(p),p);}});
     this.listen(lane,'wheel',(e:WheelEvent)=>{
-      const W=this.width(),v=this.cur.view,s=v.end-v.start;
-      if(e.ctrlKey||e.metaKey){e.preventDefault();this.zoomBy(Math.exp(-e.deltaY*0.002),Math.max(0,Math.min(1,this.x(e)/W)));}
-      else if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&!(e.target as Element).closest('.ak-cmd')){e.preventDefault();this.setView(pan(v,e.deltaX*s/W,this.length(),W));}
+      const p=this.at(e.clientX),W=this.width(p),v=p.view,s=v.end-v.start;
+      if(e.ctrlKey||e.metaKey){e.preventDefault();this.zoomBy(Math.exp(-e.deltaY*0.002),Math.max(0,Math.min(1,this.x(e,p)/W)),p);}
+      else if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&!(e.target as Element).closest('.ak-cmd')){e.preventDefault();this.setView(pan(v,e.deltaX*s/W,this.length(p),W),p);}
     },{passive:false});
     // A drag on the ruler zooms to the region under it; with Shift held at the press it highlights that region. A press and release in place opens the popover of the highlight there.
     // On the overview row a press and release in place centers the view on the contig position under the press, and a drag zooms to the contig range under it.
-    let from:number|undefined,sel:HTMLElement|undefined,mark=false,on=ruler;const end=()=>{from=undefined;sel?.remove();sel=undefined;};
+    let from:number|undefined,sel:HTMLElement|undefined,mark=false,on=ruler,rp=this.cur;const end=()=>{from=undefined;sel?.remove();sel=undefined;};
     for(const el of [ruler,this.ov]){
-      this.listen(el,'pointerdown',(e:PointerEvent)=>{if(e.button!==0)return;on=el;from=this.x(e,this.cur);mark=e.shiftKey&&el===ruler;try{el.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}e.preventDefault();});
+      this.listen(el,'pointerdown',(e:PointerEvent)=>{if(e.button!==0)return;on=el;rp=this.at(e.clientX);this.activate(rp);from=this.x(e,rp);mark=e.shiftKey&&el===ruler;try{el.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}e.preventDefault();});
       this.listen(el,'pointermove',(e:PointerEvent)=>{
-        if(from===undefined)return;const W=this.width(),x=Math.max(0,Math.min(W,this.x(e,this.cur)));
+        if(from===undefined)return;const W=this.width(rp),x=Math.max(0,Math.min(W,this.x(e,rp))),l=this.box(rp).left;
         if(!sel){on.append(sel=h('div','gb:absolute gb:inset-y-0 gb:bg-accent-soft gb:bd-l gb:bd-r',{'data-sel':true,'data-mark':mark}));if(mark)sel.style.background='var(--ak-highlight)';}
-        sel.style.left=Math.min(from,x)+'px';sel.style.width=Math.abs(x-from)+'px';
+        sel.style.left=l+Math.min(from,x)+'px';sel.style.width=Math.abs(x-from)+'px';
       });
       this.listen(el,'pointerup',(e:PointerEvent)=>{
-        if(from===undefined)return;const W=this.width(),f=from,x=Math.max(0,Math.min(W,this.x(e,this.cur))),a=Math.min(f,x),z=Math.max(f,x),v=this.cur.view,s=v.end-v.start,k=s/W,c=this.ovAt(f);end();
+        if(from===undefined)return;const q=rp,W=this.width(q),f=from,x=Math.max(0,Math.min(W,this.x(e,q))),a=Math.min(f,x),z=Math.max(f,x),v=q.view,s=v.end-v.start,k=s/W,c=this.ovAt(f,q);end();
         const r={contig:v.contig,start:v.start+a*k,end:v.start+z*k};
-        if(on!==ruler)this.setView(z-a<3?{...r,start:c-s/2,end:c+s/2}:{...r,start:this.ovAt(a),end:this.ovAt(z)});
-        else if(z-a<3)this.bandAt(x);else if(mark)this.mark(toLocus(r));else this.setView(r);
+        if(on!==ruler)this.setView(z-a<3?{...r,start:c-s/2,end:c+s/2}:{...r,start:this.ovAt(a,q),end:this.ovAt(z,q)},q);
+        else if(z-a<3)this.bandAt(x,q);else if(mark)this.mark(toLocus(r));else this.setView(r,q);
       });
       this.listen(el,'pointercancel',end);
     }
@@ -222,17 +236,17 @@ export class GenomeBrowser{
   private ovAt(x:number,p=this.cur):number{return Math.max(0,Math.min(1,(x-8)/(this.width(p)-16)||0))*this.length(p);}
   /** Moves the pointer line and its readout to the pointer, or removes them: without an event, with a touch pointer, with a coarse root, or outside the data area. Over the overview row there is no line, and the footer gives the contig position under the pointer and its band. */
   private point(e?:PointerEvent):void{
-    const W=this.width(),x=e?this.x(e):-1,off=!e||e.pointerType==='touch'||this.root.dataset.pointer==='coarse'||!(W>0),o=e?.target===this.ov;
+    const q=e?this.at(e.clientX):this.cur,W=this.width(q),x=e?this.x(e,q):-1,off=!e||e.pointerType==='touch'||this.root.dataset.pointer==='coarse'||!(W>0),o=e?.target===this.ov;
     if(off||o||x<0||x>W){
       this.cursor?.forEach(c=>c.remove());this.cursor=undefined;let t='';
-      if(o&&!off){const p=this.cur,n=p.view.contig,q=Math.min(Math.floor(this.ovAt(x,p)),this.length(p)-1),b=cytoAt(this.asm.cyto.get(n),q);t=`${n}:${num(q+1)}${b?' '+b:''}`;}
+      if(o&&!off){const n=q.view.contig,r=Math.min(Math.floor(this.ovAt(x,q)),this.length(q)-1),b=cytoAt(this.asm.cyto.get(n),r);t=`${n}:${num(r+1)}${b?' '+b:''}`;}
       this.ft.pos(t);return;
     }
     if(!this.cursor){const b=h('b',''),n=h('span','gb:text-muted');this.cursor=[h('div','ak-cursor gb:@max-narrow:hidden'),h('div','ak-tip gb:@max-narrow:hidden',{role:'tooltip'},b,n),b,n];this.lane.append(this.cursor[0],this.cursor[1]);}
-    const at=String(x/W),v=this.cur.view,p0=Math.min(Math.floor(v.start+(v.end-v.start)*x/W),Math.ceil(v.end)-1),p=num(p0+1),[line,tip,b,n]=this.cursor;
+    const at=String((this.box(q).left+x)/this.ruler.clientWidth),v=q.view,p0=Math.min(Math.floor(v.start+(v.end-v.start)*x/W),Math.ceil(v.end)-1),p=num(p0+1),[line,tip,b,n]=this.cursor;
     line.style.setProperty('--ak-at',at);tip.style.setProperty('--ak-at',at);tip.style.top=e.clientY-this.lane.getBoundingClientRect().top+12+'px';b.textContent=p;this.ft.pos(`${v.contig}:${p}`);
     // Over the coverage of an alignment track: the depth and the A, C, G, T, insertion and deletion counts of the column.
-    const tv=this.tracks.find(t=>t.el===(e.target as Element).closest?.('.ak-track')),d=tv&&this.reads(tv),c=tv?.cells[0].hits[0],j=d?p0-d.cov.start:-1;
+    const tv=this.tracks.find(t=>t.el===(e.target as Element).closest?.('.ak-track')),d=tv&&this.reads(tv,q),c=tv?.cells[this.panes.indexOf(q)].hits[0],j=d?p0-d.cov.start:-1;
     n.textContent=d&&c?.key==='c'&&e.clientY-tv.body.getBoundingClientRect().top<=c.h&&j>=0&&j<d.cov.depth.length?countsText(d.cov,j):'';
   }
   /** The highlights of a list that this assembly can place, in order: of its first 100 entries, each with a locus in coordinates on a contig of the assembly, without exact duplicates. */
@@ -258,12 +272,12 @@ export class GenomeBrowser{
     this.hls.push({l});this.sr.textContent=`Highlighted ${t}`;this.marked();
   }
   /** A press and release at `x` px of the ruler: the popover of the highlight there, the last of the list when several overlap, with 2 px to spare at each side. */
-  private bandAt(x:number):void{
-    const v=this.cur.view,k=this.width()/(v.end-v.start),m=[...this.hls].reverse().find(q=>q.l.contig===v.contig&&x>=(q.l.start-1-v.start)*k-2&&x<=(q.l.end-v.start)*k+2);
+  private bandAt(x:number,p=this.cur):void{
+    const v=p.view,k=this.width(p)/(v.end-v.start),m=[...this.hls].reverse().find(q=>q.l.contig===v.contig&&x>=(q.l.start-1-v.start)*k-2&&x<=(q.l.end-v.start)*k+2);
     this.panels.close('highlight');if(!m)return;
     // The popover hangs from a mark at the press, so the ruler takes no `aria-expanded`.
-    const at=h('span','gb:absolute gb:inset-y-0',{'aria-hidden':'true'}),done=()=>{this.panels.close('highlight');};at.style.left=x+'px';this.ruler.append(at);
-    this.panels.show('highlight',highlightPopover(formatLocus(m.l),()=>{done();this.setView(fromLocus(m.l));},()=>{done();this.hls=this.hls.filter(q=>q!==m);this.marked();}),undefined,false,
+    const at=h('span','gb:absolute gb:inset-y-0',{'aria-hidden':'true'}),done=()=>{this.panels.close('highlight');};at.style.left=this.box(p).left+x+'px';this.ruler.append(at);
+    this.panels.show('highlight',highlightPopover(formatLocus(m.l),()=>{done();this.setView(fromLocus(m.l),p);},()=>{done();this.hls=this.hls.filter(q=>q!==m);this.marked();}),undefined,false,
       {anchor:true,at,onClose:()=>{at.remove();if(!this.root.contains(document.activeElement))this.root.focus();}});
   }
   private marksPanel(opener:HTMLElement):void{
@@ -286,7 +300,7 @@ export class GenomeBrowser{
     // `state` follows a moved view a moment after the last move, so a pan is one event.
     clearTimeout(this.moved);this.moved=setTimeout(()=>{this.moved=undefined;this.emit('state',this.getState());},150);
   }
-  private setView(v:View,p=this.cur):void{if(!this.dead&&this.put(v,p))this.went(p===this.panes[0]);}
+  private setView(v:View,p=this.cur):void{if(!this.dead&&this.panes.includes(p)&&this.put(v,p))this.went(p===this.panes[0]);}
   /** Makes `ps` the panes. Each track keeps the cell of a pane that stays and takes an empty one for a new pane; the fetches of a pane that left are cancelled, and its center line and tag go. Alignment tracks fetch again. */
   private setPanes(ps:Pane[]):void{
     const old=this.panes,a=this.cur;this.panes=ps;this.active=Math.max(0,ps.indexOf(a));
@@ -315,13 +329,13 @@ export class GenomeBrowser{
   /** The text around the canvases, which follows the view at once: locus field, span chip, contig cell, center line and tag, scale. */
   private chrome():void{
     const p=this.cur,v=p.view,W=this.width(p),s=v.end-v.start,T=this.ruler.clientWidth,n=this.panes.length,sort=this.tracks.find(t=>t.type==='alignment'&&t.options.sortBy)?.options.sortBy;
-    this.tb.locus(formatLocus(toLocus(v)),spanText(Math.round(s)));this.contigCell();
+    this.tb.locus(this.panes.map(q=>formatLocus(toLocus(q.view))).join(' '),spanText(Math.round(s)));this.contigCell();
     // Each pane's tag and center line sit at the middle of its column; with 1 pane they keep the places the stylesheet gives.
     for(const q of this.panes){
       const v=q.view,b=this.box(q),s=v.end-v.start,c=(v.start+v.end)/2,st=q.center.style,w=b.width,col=w>0&&w/s>=COL_PX;
       q.tag.textContent=num(Math.floor(c)+1)+(sort?`, sorted by ${sort}`:'');
       // The header cell: the locus, or from 160 px the name the region was opened from and then the locus.
-      if(n>1){const e=q.head!,[t,x]=e.children,[a,m]=t.children,l=formatLocus(toLocus(v)),nm=w<160?undefined:q.name;e.style.left=b.left+'px';e.style.width=w+'px';a.textContent=nm??l;m.textContent=nm?l:'';x.setAttribute('aria-label',`Close region ${this.panes.indexOf(q)+1}`);}
+      if(n>1){const e=q.head!,[t,x]=e.children,[a,m]=t.children,l=formatLocus(toLocus(v)),nm=w<160?undefined:q.name;e.style.left=b.left+'px';e.style.width=w+'px';if(q===p)e.setAttribute('aria-current','true');else e.removeAttribute('aria-current');a.textContent=nm??l;m.textContent=nm?l:'';x.setAttribute('aria-label',`Close region ${this.panes.indexOf(q)+1}`);}
       if(n>1)q.tag.style.setProperty('--ak-at',b.left+w/2+'px');else q.tag.removeAttribute('style');
       q.center.toggleAttribute('data-col',col);
       if(col)st.setProperty('--ak-cols',String(+(s*T/w).toFixed(3)));else st.removeProperty('--ak-cols');
@@ -593,7 +607,7 @@ export class GenomeBrowser{
     return undefined;
   }
   /** The alignment data a track holds for the contig in view. */
-  private reads(tv:TrackView):AlignmentData|undefined{const c=tv.cells[0],d=c.data;return c.held?.contig===this.view.contig&&d?.type==='alignment'&&!d.zoom?d:undefined;}
+  private reads(tv:TrackView,p=this.panes[0]):AlignmentData|undefined{const c=tv.cells[this.panes.indexOf(p)],d=c.data;return c.held?.contig===p.view.contig&&d?.type==='alignment'&&!d.zoom?d:undefined;}
   /** True while the position of a track's allele grouping is in the view of a pane. */
   private grouped(tv:TrackView,p:Pane):boolean{const g=tv.options.group,v=p.view;return tv.type==='alignment'&&g!==undefined&&g>v.start&&g-1<v.end;}
   private ungroup(tv:TrackView):void{if(tv.options.group!==undefined)this.setOptions(tv,{group:undefined,groupKind:undefined});}

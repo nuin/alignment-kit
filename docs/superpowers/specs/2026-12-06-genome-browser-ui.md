@@ -732,6 +732,7 @@ The root is often taller than the screen: 8 tracks on a phone are about 1,000 px
 |---|---|---|
 | Left, Right | pan by 10% of the width | plan Task 12 |
 | `+`, `-` | zoom 2x in, out | plan Task 12 |
+| `,`, `.` | with 2 or more regions, make the previous or next region the active one and say `Region 2 of 3, chr2:1-500` in the live region. They stop at the first and last region and do nothing at 1 region, in a text field, with a modifier or with a panel open | release 2b design |
 | `/` | focus the locus field and select its text | (my call) |
 | Enter in the locus field | go to the locus or feature | design spec |
 | Tab, Shift+Tab | toolbar controls, then each track (the track, then its menu button), then the detail panel | design spec: focusable tracks |

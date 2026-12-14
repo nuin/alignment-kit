@@ -614,6 +614,8 @@ describe('css',()=>{
     for(const m of src.join('\n').matchAll(/['" ]ak-([a-z]+)['" ]/g))expect(css.includes('.ak-'+m[1]),m[0]).toBe(true);
     // The 3-line contig cell: no gap, and the 2 muted lines at the xs size plus 1 px.
     expect(css).toContain('.ak-browser [data-contig][data-band]{gap:0}');expect(css).toContain('.ak-browser [data-contig][data-band]>:not(:first-child){line-height:calc(var(--ak-text-xs) + 1px)}');
+    // The active region header cell: a 2 px line of the accent color along its top.
+    expect(css).toMatch(/\.ak-browser \[data-regions\]>div\[aria-current=true\]:before\{[^}]*var\(--ak-accent\)[^}]*height:2px[^}]*inset:0 0 auto/);
     expect(execFileSync('gzip',['-c',out]).length).toBeLessThanOrEqual(14336);
   },60000);
 });
