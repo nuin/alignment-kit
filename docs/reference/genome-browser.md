@@ -34,9 +34,9 @@ The container needs a height. `createBrowser` resolves after the contig list loa
 
 | Key | Meaning |
 |---|---|
-| `assembly` | `{ name?, sequence?, chromSizes?, aliases? }`. Optional. See Assembly |
+| `assembly` | `{ name?, sequence?, chromSizes?, aliases?, cytobands? }`. Optional. See Assembly |
 | `tracks` | A URL string or a `TrackConfig`. A string is always a URL, resolved against the page URL, as are the relative URLs of a `browser.json`; the guide shows how to resolve them against a data folder. Inline text needs `{ text }` |
-| `locus` | Start view. Default: the whole first contig. With `names` set it may be a feature name; it resolves after the browser is ready, and without a match the default view stays |
+| `locus` | Start view. Default: the whole first contig. With `names` set it may be a feature name; it resolves after the browser is ready, and without a match the default view stays. Several loci or names separated by spaces open up to 8 regions side by side. See Regions side by side |
 | `names` | A gene-name index for search across tracks that are not loaded. See Name search |
 | `highlights` | Regions to mark on the ruler and under the data. See Highlights |
 | `theme` | `'auto'` (follows `prefers-color-scheme`), `'light'` or `'dark'`. Not part of the state |
@@ -53,8 +53,22 @@ Fetches use `redirect: 'manual'`. A redirect becomes the `redirect` error.
 - `assembly.sequence` gives contig names and lengths (from `.fai` or the 2bit index). `chromSizes` is accepted when there is no sequence.
 - Without `assembly`, the contig list comes from the first track that carries lengths: BAM `@SQ`, VCF `##contig` with `length`, the BigWig or BigBed chromosome tree. A lone BAM URL is a valid config. A FASTA or 2bit file dropped while no sequence is set becomes the assembly sequence. The assembly cannot change after that; a new assembly needs a new browser.
 - Without a sequence, or on a contig the sequence lacks, reads set no base marks: reads without a sequence still mark shared insertions and deletions and show `Load a sequence to mark shared base changes` in the legend. `g` still groups at a shared insertion.
+- `cytobands` is a URL or a `File` of a UCSC `cytoBand.txt` or `cytoBandIdeo.txt`, plain or gzip. With it, the overview row of each region draws the contig as an ideogram. See Ideogram.
 - `aliases` is a URL or an object. A file is tab separated: first column canonical, the other columns aliases. An object maps a canonical name to a list: `{ chr1: ['1', 'NC_000001.11'] }`.
 - Each track maps its file's contig names to the canonical names: exact match, then aliases, then the `chr` prefix rule. A track with no matching contig shows the `contig` error.
+
+### Ideogram
+
+`assembly.cytobands` is read whole on the main thread, as `chromSizes` is, and never holds start-up back: the bands draw when the file has loaded. The 4 UCSC columns after the contig are start (0-based), end, name and `gieStain`. The data follows the UCSC table schemas `cytoBand` and `cytoBandIdeo`. For hg38: `curl -O https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/cytoBand.txt.gz`.
+
+- Rows: 5 tab-separated columns. Lines that start with `#` are skipped. At most 1,000,000 rows are read, a name keeps 64 characters, and the file is capped at the plain-file cap of 64 MiB before and after inflating.
+- Contig names map through the assembly, so `1` and `chr1` both work with an alias table. Rows on a contig the assembly lacks are dropped without a message.
+- Stains: `gneg`, `gpos25`, `gpos33`, `gpos50`, `gpos66`, `gpos75`, `gpos100`, `gpos` (read as 100), `acen`, `gvar`, `stalk`. Any other stain draws as `gneg`. A `cytoBandIdeo` row with no name and the stain `gneg` marks a contig with no bands, which draws the plain bar.
+- A row whose start or end is not a whole number, or whose end is below its start, is skipped. The first one is reported once through `on('error')` as a `format` error with `trackId` `cytobands`, naming the file, the line and the column, with the count of skipped rows. The other rows load.
+- A file that cannot be read gives one `error` event with `trackId` `cytobands`, the message `Ideogram unavailable for <file>` and a fix. The browser then runs with the plain bar.
+- Drawing: the body spans x 8 to the width less 8 and y 5 to 12, with rounded ends. `gneg` is the background inside a 1 px outline, `gposN` draws `--ak-band` at alpha N/100, `gvar` draws `--ak-band-var`, `stalk` draws a 3 px bar in `--ak-band-var` and `acen` draws 2 triangles in `--ak-band-acen` that meet at the centromere. Bands narrower than 1 px merge into the neighbor with the darker stain. The view lens draws as a 1.5 px outline, so the bands under it stay visible.
+- The 3 tokens `--ak-band`, `--ak-band-acen` and `--ak-band-var` are set on `.ak-browser` in light, dark and auto. A `File` in `assembly.cytobands` is left out of `exportSession`; a URL is kept. SVG and PNG exports draw the ideogram.
+- Bands are cytogenetic coordinates as the file gives them. The browser adds no gene, disease or dosage layer.
 
 ## Tracks
 
@@ -172,23 +186,58 @@ Each reader checks counts against the file size before it allocates. Caps: page 
 
 ## Locus box and API
 
-The locus box takes `chr1:100-200`, `chr1:1,000-2,000`, `chr1:1.5M-1.6M`, `chr1:12345` (a 100 bp window around it), `chr1` (the whole contig), the name or ID of a feature that a shown track has loaded and, with `names` set, a gene name from the name index. Aliases apply. Loci are 1-based and inclusive. A locus past a contig edge is clamped to the contig.
+The locus box takes one locus or one name as below, or several of them separated by spaces, which open regions side by side (see Regions side by side). The one-locus forms are `chr1:100-200`, `chr1:1,000-2,000`, `chr1:1.5M-1.6M`, `chr1:12345` (a 100 bp window around it), `chr1` (the whole contig), the name or ID of a feature that a shown track has loaded and, with `names` set, a gene name from the name index. Aliases apply. Loci are 1-based and inclusive. A locus past a contig edge is clamped to the contig.
 
 | Method | Meaning |
 |---|---|
-| `setLocus(l)` | A locus string or `{ contig, start, end }`. A string also accepts the name or ID of a loaded feature. Throws for a name it cannot place |
-| `getLocus()` | The view as a 1-based inclusive locus |
+| `setLocus(l)` | A locus string or `{ contig, start, end }`. A string also accepts the name or ID of a loaded feature, and several of them separated by spaces. It never reads the name index. Throws for a name it cannot place, as `No contig or feature named BRCA3`, and for the refusals of Regions side by side |
+| `getLocus()` | The view of the first region as a 1-based inclusive locus |
+| `getLoci(): Locus[]` | The view of every region in order, each as a 1-based inclusive locus in whole bases. One entry at 1 region |
+| `setLoci(list: (string \| Locus)[]): void` | Shows 1 to 8 regions in order. An entry is what `setLocus` takes for one region. Throws and changes nothing for the refusals of Regions side by side. Emits `loci`, and `locus` when the first region changed |
 | `search(query: string, limit = 10): Promise<NameHit[]>` | Names of the name index that start with `query`, in any ASCII case, equal names first, at most `limit` (at most 100). Resolves `[]` without `names` and when the index cannot be read |
-| `goTo(text: string): Promise<Locus \| undefined>` | A locus, else a loaded feature, else the first exact name of the index on a contig of the assembly. Resolves with the new locus, or `undefined` when nothing matches |
+| `goTo(text: string): Promise<Locus \| undefined>` | A locus, else a loaded feature, else the first exact name of the index on a contig of the assembly. The text may hold several, separated by spaces. Resolves with the first region's locus, or `undefined` when nothing matches or any token fails, and then changes nothing |
 | `getHighlights(): Highlight[]` | Each highlight as `{ locus, color? }`, the locus as `chr1:1,001-2,000` |
 | `setHighlights(list: (string \| Highlight)[]): void` | Replaces every highlight. See Highlights |
 | `addTrack(t)`, `removeTrack(id)` | `addTrack` resolves with the track ID. `removeTrack` returns nothing |
-| `getState()`, `setState(s)` | `{ v: 1, locus, tracks: [{ id, visible, height, ...options }], highlights }`. No URL or file name. `getState` always writes `highlights`, an empty list included. `setState` replaces the whole view state, so a state without the `highlights` key clears the highlights |
+| `getState()`, `setState(s)` | `{ v: 1, locus, tracks: [{ id, visible, height, ...options }], highlights }`. `locus` holds every region as coordinates, separated by spaces. No URL or file name. `getState` always writes `highlights`, an empty list included. `setState` replaces the whole view state, so a state without the `highlights` key clears the highlights |
 | `exportSession()` | A `BrowserConfig` with the URLs, `names` and the state. See Session and sharing |
-| `exportSvg()`, `exportPng({ ratio })` | The view as drawn. SVG uses the same draw code as the screen. The figure uses the text sizes of the current size |
+| `exportSvg()`, `exportPng({ ratio })` | The view as drawn, every region with its header, overview and ruler. SVG uses the same draw code as the screen. The figure uses the text sizes of the current size |
 | `setSize(size)` | `'compact'` or `'large'`; any other value gives `'compact'`. Sets `data-size`, reads the palette and text sizes again and redraws every track. Track heights stay, except a sequence track with `frames` at the default height of the old size, which takes the default of the new size; a track added later takes the default height of the new size. Not part of the state |
-| `on(type, fn)` | Types `locus`, `select`, `error`, `state`. Returns an unsubscribe function |
+| `on(type, fn)` | Types `locus`, `loci`, `select`, `error`, `state`. `loci` carries `Locus[]` on every change of any region. `locus` fires only when the first region changes, so a listener written for one region sees what it saw before. Returns an unsubscribe function |
 | `destroy()` | Removes the DOM, listeners and the worker |
+
+## Regions side by side
+
+```ts
+createBrowser(el, { locus: 'BRCA1 BRCA2 chr13:32,315,508-32,400,268', names: 'https://data.example.org/names.tsv.bgz', tracks: [/* ... */] });
+```
+
+Up to 8 regions show in columns. Each column has its own header, overview row, ruler and zoom, and every visible track draws once in each column. At 1 region the browser looks and behaves as 0.7.0. The additions at 1 region are the ideogram when `assembly.cytobands` is set, the click and drag of the overview row, the `,` and `.` row of the shortcuts sheet (the keys do nothing at 1 region) and the `Open beside` button of the detail panel.
+
+- Entering regions: the whole text first resolves as one locus or one name, as in 0.7.0, so a feature name with a space still works. When that fails, the text splits on runs of whitespace into tokens, and a `"double-quoted run"` is one token. Each token resolves like `goTo` does: a locus, then a name a shown track holds, then an exact name in the name index. Regions open in token order. The same text works in `config.locus`, `setLocus`, `goTo`, the `locus` prop or attribute of every wrapper and the locus field.
+- Refusals: when a token resolves to nothing, nothing changes and the text stays in the field. The line under the field and the live region give the text, and `setLoci` throws `Error` with it. When no token resolves, the field shows the 0.7.0 line `No contig or feature named <text>`.
+
+| Case | Text |
+|---|---|
+| A token that resolves to nothing | `BRCA3 is not a contig or a name; 2 of 3 regions found.` |
+| More than 8 tokens or entries | `At most 8 regions; remove 1.` (12 tokens give `remove 4`) |
+| Text over 2,400 characters | `Locus text has 2,401 characters; the field takes at most 2,400.` |
+| Columns under 100 px | `3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.` |
+| `Open beside` at 8 regions | `Open beside is off at 8 regions, the most the browser shows.` |
+
+- `setLocus` throws the same text for more than 8 regions, a text over 2,400 characters and columns under 100 px. For a token it cannot place it keeps the 0.7.0 text `No contig or feature named BRCA3`. The checks run before any lookup, so a pasted list of 10,000 names makes no name-index request past the 9th token.
+- Width: a column is at least 100 px, and `n` columns need `n x 100 + (n - 1) x 8` px: 3 regions need 316 px. Columns split the data width equally with an 8 px gap. The 100 px check applies to the locus field, `goTo`, `setLocus`, `setLoci` and `Open beside`. The start-up locus (link, `config.state`, `config.locus`, session file) and `setState` skip it, and a resize never closes a region, so a column narrower than 100 px still draws.
+- Header row: with 2 or more regions, a 20 px row above the overview row of each column holds the region's name or locus and a close button. The head grows from 44 to 64 px. A region opened from a name shows that name, then the locus in muted text when the column is 160 px or wider. Pressing the text, `Show only this region`, makes that region the only one. The button `Close region 2` removes region 2. At 1 region the header row goes.
+- Active region: the last one pressed, touched or moved to. Its header has a 2 px accent line and `aria-current="true"`. Arrow keys, `+`, `-`, `h` with no selection and `g` act on it. `,` and `.` make the previous or next region active from anywhere in the browser, and the live region says `Region 2 of 3, chr13:32,315,508-32,400,268`. `[` and `]` keep their meaning on a focused track. Drag and wheel act on the region under the pointer and make it active. The span chip, the footer scale and the contig cell follow the active region. The locus field shows every region's locus, separated by spaces.
+- Typeahead: the name list completes the token at the caret. Picking a row replaces that token and applies the whole field. A picked name with a space goes in double quotes when the field holds other tokens.
+- Open beside: the detail panel of a feature, variant or read has `Open beside`, which adds a region on the item's extent to the right of the region the item sits in. At 8 regions the button is disabled and its title gives the reason.
+- Each column draws its own center line, its own messages and its own highlights. Shift+drag on a column's ruler adds a highlight there. A track has one height, shared by its columns. The `rows hidden` note shows the largest hidden count of its columns.
+- Y range: each track uses one range across its columns. A signal track's automatic range spans the lowest and highest value in view in all columns, an alignment track's coverage scale the deepest column and variant density the densest bin. `min` and `max` still fix the range.
+- Fetches: each track fetches once per column, and a pan or zoom refetches the column that moved. The query budget of an alignment track (256 MiB and 1,000,000 records) splits evenly across columns, so 8 regions hold no more reads than 1. A column at its share shows the truncation line. The worker keeps the read rows of at most 8 contigs per alignment track.
+- Selection: a click selects in the column clicked. `[`, `]` and Enter step through the items of the focused track in the column of the selection, else in the active column. The detail panel uses the selection's column. The selected item's extent bar draws on the ruler of every column on its contig.
+- Allele grouping: `g` groups at the active region's center line. The grouping keeps its contig as the track option `groupContig` (a contig name of 1 to 200 characters), so a position cannot match the same number on another contig. A state without `groupContig` means the first region's contig. The grouping ends when no region shows that contig.
+- State: `BrowserState` keeps `v: 1`. `locus` holds the regions as coordinates, separated by spaces, never as names, so a link opens without the name index. At 1 region the text is what 0.7.0 writes, and `groupContig` is not written. `cleanState` takes up to 2,400 characters of `locus`. A 0.7.0 build that opens a link with several regions keeps the tracks and highlights and opens at its configured locus. It ignores the whole link above 500 characters of `locus`, which takes 8 regions with contig names of about 38 characters or more.
+- Not included: regions joined into one strip, lines or arcs between regions, dragging to reorder, more than 8 regions, locking zoom between regions, and a gene-list panel. The order of the loci in the field sets the order of the columns.
 
 ## Name search
 
@@ -243,6 +292,9 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 | `/` | Focus the locus field and select its text |
 | Enter in the locus field | Go to the locus or feature. With a name row active, pick it. Enter while an input method editor composes text does nothing |
 | Down, Up in the locus field | Move the active row of the name list |
+| `,`, `.` | Make the previous or next region active, with 2 or more regions. They do nothing at 1 region, in a text field, with a modifier or with a panel open. The live region says `Region 2 of 3, chr13:32,315,508-32,400,268` |
+| Press and release on the overview row | Center the region on the contig position under the pointer, keeping its span |
+| Drag on the overview row | Zoom to the dragged range of the contig. A drag of 3 px or more counts. The footer shows the position under the pointer and its band, as `chr17:43,100,000 q21.31`, when `assembly.cytobands` is set |
 | `h` | Highlight the extent of the selected item, or the visible window when nothing is selected |
 | Shift+drag on the ruler | Highlight the dragged region. A drag of 3 px or more counts. A plain drag zooms |
 | `g` on a focused alignment track | Group reads by allele at the shared change nearest the center line. `g` again clears the grouping |
@@ -311,6 +363,8 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 
 The package takes its look from `--ak-*` custom properties on `.ak-browser`. `src/tokens.json` in the repository is the one source of the family tokens. `npm run sync:tokens` writes it into `src/style.css` and `src/browser/style.css`, and `--check` fails when either file differs. Every package therefore shows one design, and each installs alone: no package imports another at runtime, and shared code is bundled into each.
 
+The 3 band tokens `--ak-band`, `--ak-band-acen` and `--ak-band-var` belong to this package. They sit in the data-token groups of its stylesheet, beside `--ak-codon-start`, and are not in `src/tokens.json`.
+
 `--ak-font` is only read, never set, so a value on `.ak-browser` or on any ancestor such as `body` changes the interface font. The other properties are set on `.ak-browser` itself; override them there, in a rule after the package stylesheet.
 
 The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`, `large`) and `data-pointer` (`fine`, `coarse`). Controls are 28 px high, and 44 px when the pointer is coarse in either size. The smallest text is 11 px. Every CSS rule starts with `.ak-browser`, so the stylesheet does not restyle the host page.
@@ -359,9 +413,9 @@ Shared code is bundled into each package, so installing two packages duplicates 
 | Import | Content |
 |---|---|
 | `@nuin/genome-browser` | `createBrowser`, `GenomeBrowser`, config and event types |
-| `/react`, `/svelte`, `/vue` | `GenomeBrowser` component, the Svelte action `genomeBrowser` |
+| `/react`, `/svelte`, `/vue` | `GenomeBrowser` component, the Svelte action `genomeBrowser`. The `locus` prop takes the space-separated text. React and Svelte add the handler `onLoci` beside `onLocus`, and Vue the event `loci` |
 | `/svelte/GenomeBrowser.svelte` | Svelte component source |
-| `/element` | `<msa-browser>`: set `.config` and `.locus`; events `browser-ready`, `browser-locus`, `browser-select`, `browser-error`, `browser-state` |
+| `/element` | `<msa-browser>`: set `.config` and `.locus`; events `browser-ready`, `browser-locus`, `browser-loci`, `browser-select`, `browser-error`, `browser-state` |
 | `/formats` | The readers |
 | `/jbrowse` | `fromJBrowseConfig`, `orderConfig` and `SKIP`: turn a JBrowse 2 `config.json` into a browser config and list each part it skips. Uses no DOM or Node API |
 | `/browser-worker.js` | The module worker. The ESM build loads it from the package URL; set `worker` to give another source |
