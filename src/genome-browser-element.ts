@@ -11,6 +11,7 @@ export type MsaBrowserEvents={[K in keyof MsaBrowserEventMap]:CustomEvent<MsaBro
 const keys=['config','locus'] as const;
 /** `<msa-browser>`: a light-DOM host over mountBrowser. Set `config` and `locus` as properties; the page stylesheet styles the browser. */
 export class MsaBrowserElement extends ElementBase {
+  static observedAttributes=['locus'];
   private controller?:ReturnType<typeof mountBrowser>;
   private live?:GenomeBrowser;
   private held:{config?:BrowserConfig;locus?:string}={};
@@ -27,6 +28,7 @@ export class MsaBrowserElement extends ElementBase {
   set locus(value:string|undefined) {this.held.locus=value??undefined;this.controller?.update(this.props());}
   /** A property assigned before the element was defined is an own property that hides the accessor; move it through the setter. */
   private upgrade<K extends typeof keys[number]>(key:K):void {if(!Object.hasOwn(this,key))return;const value=this[key];Reflect.deleteProperty(this,key);this[key]=value;}
+  attributeChangedCallback(_:string,__:string|null,v:string|null):void {this.locus=v??undefined;}
   connectedCallback():void {
     if(this.controller)return;
     for(const key of keys)this.upgrade(key);

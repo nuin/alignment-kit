@@ -866,9 +866,9 @@ export class GenomeBrowser{
   /** What an export draws: the view and the tracks that show, as they are now, at the current size. */
   private figure():Figure{
     const p=this.panes[0],v=p.view,c=this.colors,danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843',ts=this.tracks.filter(t=>t.shown),many=this.panes.length>1;
-    const cols=many?this.panes.map((q,i)=>{const w=q.view,b=this.box(q);return {contig:w.contig,length:this.length(q),start:w.start,end:w.end,left:b.left,width:b.width,title:formatLocus(toLocus(w)),highlights:this.bands(q),cyto:this.asm.cyto.get(w.contig),data:ts.map(t=>t.err?undefined:t.cells[i].last)};}):undefined;
+    const cols=many?this.panes.map((q,i)=>{const w=q.view,b=this.box(q);return {contig:w.contig,length:this.length(q),start:w.start,end:w.end,left:b.left,width:b.width,title:(q.name?q.name+' ':'')+formatLocus(toLocus(w)),highlights:this.bands(q),cyto:this.asm.cyto.get(w.contig),data:ts.map(t=>t.err?undefined:t.cells[i].last),notes:ts.map(t=>t.title(i))};}):undefined;
     return {contig:v.contig,length:this.length(p),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:many?this.ruler.clientWidth:this.width(p),colors:c,danger,highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(cols&&{cols}),
-      tracks:ts.map((tv,k)=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.cells[0].last,opts:{...tv.options,insert:tv.range,...cols&&trackScale(tv,cols.map(x=>({d:x.data[k],v:{...x,len:x.length}})))},note:tv.title,err:!!tv.err}))};
+      tracks:ts.map((tv,k)=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.cells[0].last,opts:{...tv.options,insert:tv.range,...cols&&trackScale(tv,cols.map(x=>({d:x.data[k],v:{...x,len:x.length}})))},note:tv.title(),err:!!tv.err}))};
   }
   /** The ruler and the tracks that show, with the track names at the left, as an SVG document. Text stays text. */
   exportSvg():string{return figureSvg(this.figure());}

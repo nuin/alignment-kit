@@ -333,10 +333,16 @@ describe('ruler: ideogram',()=>{
   });
   it('draws the body in 2 rounded arms that meet at the end of the last p acen row, and each stain',()=>{
     const p=go(full),arms=p.paths.filter(q=>q.stroke===c.lineStrong);
-    expect(arms).toEqual([{k:'path',pts:rrect(8,5,350,7,3.5),stroke:c.lineStrong,fill:c.bg,a:1,w:1},{k:'path',pts:rrect(358,5,634,7,3.5),stroke:c.lineStrong,fill:c.bg,a:1,w:1}]);
+    expect(arms).toEqual([{k:'path',pts:rrect(8,5,350,7,3.5),stroke:c.lineStrong,fill:null,a:1,w:1},{k:'path',pts:rrect(358,5,634,7,3.5),stroke:c.lineStrong,fill:null,a:1,w:1}]);
     // gneg is the bg of the arm: no rect. The plain bar is gone.
     expect(top(p)).toEqual([{k:'rect',x:108,y:5,w:100,h:7,fill:c.band,a:0.5},{k:'rect',x:208,y:5,w:100,h:7,fill:c.bandVar,a:undefined},{k:'rect',x:408,y:7,w:100,h:3,fill:c.bandVar,a:undefined},{k:'rect',x:508,y:5,w:100,h:7,fill:c.band,a:0.25},{k:'rect',x:608,y:5,w:100,h:7,fill:c.band,a:1}]);
     expect(p.paths.filter(q=>q.fill===c.bandAcen).map(q=>[q.pts,q.stroke])).toEqual([[[308,5,358,8.5,308,12],null],[[358,8.5,408,5,408,12],null]]);
+  });
+  it('repaints the corners of the round ends in the row color, then strokes the arms again over an end band',()=>{
+    const p=go(cy('0 100000 p13 gvar\n100000 984000 p12 gpos50')),i=(f:(q:Call)=>boolean)=>p.calls.findIndex(f),w=p.paths.filter(q=>q.fill===c.panel);
+    expect(w.map(q=>q.pts.slice(0,2))).toEqual([[8,5],[8,12],[992,5],[992,12]]);expect(w[0].pts).toEqual([8,5,11.5,5,9.025,6.025,8,8.5]);
+    const o=i(q=>q.k==='path'&&q.stroke===c.lineStrong);expect(o).toBeGreaterThan(i(q=>q.k==='rect'&&q.fill===c.bandVar));expect(o).toBeGreaterThan(p.calls.indexOf(w[3]));
+    expect(p.paths.filter(q=>q.stroke===c.lineStrong).map(q=>q.pts)).toEqual([rrect(8,5,984,7,3.5)]);
   });
   it('gives every gpos shade its alpha',()=>{
     const p=go(cy(['gpos25','gpos33','gpos50','gpos66','gpos75','gpos100','gpos'].map((t,i)=>`${i*1e5} ${(i+1)*1e5} q${i} ${t}`).join('\n')));
@@ -410,7 +416,7 @@ describe('ruler: ideogram',()=>{
   it('draws the body and bands first, then the highlight marks, then the lens as a closed outline with no fill',()=>{
     const p=go(full,{highlights:[{start:1.2e5,end:1.3e5}],selected:[1.1e5,1.2e5]}),i=(f:(q:Call)=>boolean)=>p.calls.findIndex(f),last=(f:(q:Call)=>boolean)=>p.calls.length-1-[...p.calls].reverse().findIndex(f);
     const band=last(q=>q.k==='rect'&&q.fill===c.band),acen=last(q=>q.k==='path'&&q.fill===c.bandAcen),mark=i(q=>q.k==='rect'&&q.fill===c.highlight),lens=i(q=>q.k==='path'&&q.stroke===c.selection&&q.w===1.5);
-    expect(i(q=>q.k==='path'&&q.stroke===c.lineStrong)).toBe(0);expect(band).toBeLessThan(mark);expect(acen).toBeLessThan(mark);expect(mark).toBeLessThan(lens);expect(p.calls[mark]).toMatchObject({y:2,h:13});
+    expect(i(q=>q.k==='path'&&q.fill===c.bg&&q.stroke===null)).toBe(0);expect(i(q=>q.k==='path'&&q.stroke===c.lineStrong)).toBeGreaterThan(Math.max(band,acen));expect(band).toBeLessThan(mark);expect(acen).toBeLessThan(mark);expect(mark).toBeLessThan(lens);expect(p.calls[mark]).toMatchObject({y:2,h:13});
     const ln=p.calls[lens] as Extract<Call,{k:'path'}>,z=rrect(8+100,3.5,50,10,2);expect(ln.fill).toBeNull();expect(ln.pts).toEqual([...z,z[0],z[1]]);
     expect(p.paths.some(q=>q.fill===c.bg&&q.stroke===c.selection)).toBe(false);expect(p.rects.some(r=>r.a===0.35)).toBe(false);expect(p.rects.some(r=>r.fill===c.lineStrong&&r.h===5)).toBe(false);
     // The lens lines, the soft trapezoid and the selected extent stay.

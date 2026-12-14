@@ -62,7 +62,7 @@ export class DetailPanel{
   message(text:string):void{this.body.replaceChildren(h('p','gb:text-muted',undefined,text));}
   private begin(f:DetailFor):void{
     this.title.textContent=f.name;this.subtitle.textContent='';this.glyph.replaceChildren();this.status.textContent='';
-    this.sync();this.locus=`${f.contig}:${num(f.start+1)}-${num(f.end)}`;this.body.setAttribute('aria-label',`Fields of ${f.name}`);
+    this.side.hidden=f.what==='coverage'||f.what==='junction';this.sync();this.locus=`${f.contig}:${num(f.start+1)}-${num(f.end)}`;this.body.setAttribute('aria-label',`Fields of ${f.name}`);
     this.zoom.replaceChildren(icon('target',14),`Zoom to ${f.what==='coverage'?'position':f.what}`);this.el.setAttribute('aria-label',`${f.what[0].toUpperCase()+f.what.slice(1)} detail`);
   }
   /** The counts of column `j` of an alignment track's coverage, from the data in hand. */

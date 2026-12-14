@@ -5,6 +5,7 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser,type Locus} from '../src/genome-browser';
 import {BrowserWorker} from '../src/browser/worker-client';
 import {drawTrack} from '../src/browser/painter';
+import {DetailPanel} from '../src/browser/detail';
 import {writeNames,type NameRec} from '../src/browser-cli/names-write';
 import {tokens} from '../src/browser/locus';
 import type {Cell,Pane} from '../src/browser/pane';
@@ -143,4 +144,28 @@ describe('final review fixes: region state',()=>{
     expect(vi.mocked(drawTrack).mock.calls.slice(-2).map(q=>(q[4] as {densityMax?:number}).densityMax)).toEqual([5,5]);
   });
   it('input-9: tokens splits on any whitespace',()=>{expect(tokens('BRCA1　BRCA2')).toEqual(['BRCA1','BRCA2']);});
+  it('draw-1: each column draws its own message, and a message only column 2 holds shows once, in column 2',async()=>{
+    for(const [a,b,col] of [['chr1:1-4,000','chr2:210-480',1],['chr2:210-480','chr1:1-4,000',0]] as const){
+      const m=await mk({tracks:[genes],locus:a});await m.landed('Genes');m.b.setLoci([a,b]);await m.landed('Genes');await frame();
+      const d=new DOMParser().parseFromString(m.b.exportSvg(),'image/svg+xml'),hit=[...d.querySelectorAll('text')].filter(t=>t.textContent==='No features in chr2:210-480');
+      expect(hit).toHaveLength(1);const g=hit[0].closest('g[transform^="translate("]')!;expect(g.getAttribute('transform')).toBe(col?'translate(591 0)':'translate(152 0)');
+      m.b.destroy();
+    }
+  });
+  it('draw-4: a column ruler sits in a clip as wide as the column',async()=>{
+    W=208;files['chrom.sizes']=te.encode('chr1\t248956422\n');const m=await mk({tracks:[genes]});m.b.setLoci(['chr1:248,930,001-248,931,000','chr1:1-1,000']);await frame();
+    const d=new DOMParser().parseFromString(m.b.exportSvg(),'image/svg+xml');for(const r of d.querySelectorAll('g[data-part=ruler]'))expect(r.querySelector('clipPath rect[width="100"]')).not.toBeNull();
+  });
+  it('draw-4: a named region heads its column with the name before the locus',async()=>{
+    const m=await mk({tracks:[genes],locus:'chr1:1-4,000'});await m.landed('Genes');m.b.setLoci(['gene1_0','chr2:1-500']);await frame();
+    const d=new DOMParser().parseFromString(m.b.exportSvg(),'image/svg+xml');expect([...d.querySelectorAll('text')].some(t=>/^gene1_0 chr1:/.test(t.textContent!))).toBe(true);
+  });
+
+  it('L-W3B-OB: Open beside shows on feature details only, not on coverage or junction details',()=>{
+    const d=new DetailPanel({close(){},zoom(){},beside(){},off:()=>undefined} as never),side=()=>[...d.el.querySelectorAll('button')].find(b=>b.textContent==='Open beside')!;
+    const f=(what:string)=>({name:'x',what,kind:'k',contig:'c',file:'f',start:0,end:5,canonical:()=>undefined}) as never;
+    for(const w of ['coverage','junction'])d.loading(f(w)),expect(side().hidden,w).toBe(true);
+    for(const w of ['feature','variant','read'])d.loading(f(w)),expect(side().hidden,w).toBe(false);
+    expect(readFileSync('src/browser/style.css','utf8')).toMatch(/\.ak-btn \{[^]*&\[hidden\] \{ display: none; \}/);
+  });
 });

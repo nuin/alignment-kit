@@ -14,7 +14,8 @@ function ideo(p:Painter,cy:Cyto,L:number,W:number,c:Colors):void{
   const X=(q:number)=>Math.min(q,L)/L*(W-16)+8,n=cy.start.length,T=cy.stain,col=(t:number)=>t>7?c.bandVar:t>6?c.bandAcen:c.band,wd=(i:number)=>X(cy.end[i])-X(cy.start[i])>=1;let ce=-2,a=0,e=0,s=-1,z=8;
   for(let i=0;i+1<n;i++)if(T[i]===7&&T[i+1]===7&&cy.name[i][0]==='p')ce=i;
   const m=ce<0?8:X(cy.end[ce]),tri=ce>=0&&wd(ce)&&wd(ce+1),out=()=>{if(s>0){if(e-a<1)e=Math.min(a+1,W-8);p.rect(a,5,e-a,7,col(s),ALPHA[s]);z=Math.max(z,e);}s=-1;};
-  for(const [l,r] of ce<0?[[8,W-8]]:[[8,m],[m,W-8]])p.path(rrect(l,5,r-l,7,3.5),c.lineStrong,c.bg,1,1);
+  const arms=(ce<0?[[8,W-8]]:[[8,m],[m,W-8]]).map(([l,r])=>rrect(l,5,r-l,7,3.5));
+  for(const z of arms)p.path(z,null,c.bg);
   for(let i=0;i<n;i++){
     const t=T[i],x1=X(cy.end[i]),P=tri&&(i===ce||i===ce+1);let x0=Math.max(X(cy.start[i]),z);
     if(!P&&!(x1>x0))continue;
@@ -25,6 +26,9 @@ function ideo(p:Painter,cy:Cyto,L:number,W:number,c:Colors):void{
     else if(x1>x0){if(s<0){a=x0;s=t;}else if(RANK[t]>RANK[s])s=t;e=z=x1;if(e-a>=1)out();}
   }
   out();
+  // A stained end band squares the round end: the corners outside the arm repaint in the row color, then the outlines draw again.
+  for(const [x,y,u,v] of [[8,5,1,1],[8,12,1,-1],[W-8,5,-1,1],[W-8,12,-1,-1]])p.path([x,y,x+3.5*u,y,x+1.025*u,y+1.025*v,x,y+3.5*v],null,c.panel);
+  for(const z of arms)p.path(z,c.lineStrong,null,1,1);
 }
 /** The overview (top `h`-24 px) and the ruler (bottom 24 px). `h` is 44. Without `contigLength` the overview is left out. `selected` is a feature extent as 0-based positions. `tag` is the text of the center tag the view lays over the middle of the ruler; a tick label under it is left out. `highlights` are the highlighted regions of the contig: each draws first, as a mark on the overview and as a band on the ruler, and a tick label over a band is ink. With `cyto`, the bands of the contig, the ideogram replaces the contig bar and draws before the highlights, and the lens is its outline with no fill. */
 export function drawRuler(p:Painter,v:ViewWindow,h:number,c:Colors,o?:{contigLength:number;selected?:[number,number];tag?:string;highlights?:Band[];cyto?:Cyto}):void{

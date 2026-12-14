@@ -116,10 +116,10 @@ export class TrackView{
   get kind():string{return this.info?.index?`${this.format}, ${this.info.index}`:this.format;}
   /** The sub line as it shows. */
   get subText():string{return this.sub.textContent??'';}
-  /** The title line of the error or the message that shows in place of the data, for the export figure. */
-  get title():string|undefined{
+  /** The title line of the error, or of the message of column `i`, that shows in place of the data, for the export figure. */
+  title(i=0):string|undefined{
     if(this.err)return this.alert?.querySelector('[data-title]')?.textContent||undefined;
-    const m=this.msgs[0];return m?(m.firstElementChild??m).textContent||undefined:undefined;
+    const m=this.msgs[i];return m?(m.firstElementChild??m).textContent||undefined:undefined;
   }
   /** The color of the label stripe. */
   get swatch():string{return this.t?SWATCH[this.t.type]:'var(--ak-danger)';}

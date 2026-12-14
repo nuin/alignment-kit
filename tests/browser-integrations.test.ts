@@ -6,7 +6,7 @@ import {MsaBrowserElement} from '../src/genome-browser-element';
 import {GenomeBrowser as GenomeBrowserVue} from '../src/genome-browser-vue';
 import {genomeBrowser} from '../src/genome-browser-svelte';
 import {GenomeBrowser as GenomeBrowserReact} from '../src/genome-browser-react';
-import {createElement,act,StrictMode} from 'react';
+import {createElement,act,StrictMode,useState,startTransition} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createApp,nextTick,reactive as Vue_reactive,h as Vue_h} from 'vue';
 import {BrowserTrackError} from '../src/formats/errors';
@@ -164,4 +164,18 @@ it('a host that echoes onLocus into the locus prop keeps its 3 regions',async()=
   key('ArrowRight');expect(onLocus).toHaveBeenCalledTimes(1);expect(b.getLoci()).toHaveLength(3);expect(onError).not.toHaveBeenCalled();
   key('ArrowRight',12);expect(b.getLoci()).toHaveLength(3);
   key('.');onLocus.mockClear();key('ArrowRight');expect(onLocus).toHaveBeenCalledTimes(0);expect(onLoci).toHaveBeenCalled();expect(b.getLoci()).toHaveLength(3);expect(onError).not.toHaveBeenCalled();m.destroy();
+});
+it('the React wrapper applies the locus prop in the commit, so a key landing after it keeps 3 regions',async()=>{
+  const three='chr1:1-95 chr1:200-295 chr1:400-495',onReady=vi.fn(),el=host(),root=createRoot(el),config=cfg();
+  const App=()=>{const [locus,setLocus]=useState(three);return createElement(GenomeBrowserReact,{config,locus,onReady,className:locus.replace(/\W/g,'_'),onLocus:l=>startTransition(()=>setLocus(`${l.contig}:${l.start}-${l.end}`))});};
+  await act(async()=>{root.render(createElement(App));});await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());const b:real.GenomeBrowser=onReady.mock.calls[0][0];expect(b.getLoci()).toHaveLength(3);
+  const key=()=>el.querySelector('.ak-browser')!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+  let fired=0;const mo=new MutationObserver(()=>{if(fired++===0)key();});mo.observe(el,{subtree:true,attributes:true,attributeFilter:['class']});
+  const env=globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean};env.IS_REACT_ACT_ENVIRONMENT=false;key();await new Promise(r=>setTimeout(r,50));mo.disconnect();env.IS_REACT_ACT_ENVIRONMENT=true;
+  expect(fired).toBeGreaterThan(0);expect(b.getLoci()).toHaveLength(3);await act(async()=>{root.unmount();});
+});
+it('<msa-browser> follows its locus attribute',async()=>{
+  const el=document.createElement('msa-browser') as MsaBrowserElement,ready=vi.fn();el.addEventListener('browser-ready',ready);el.config=cfg({assembly:{chromSizes:'https://h.test/sizes.txt'}});el.setAttribute('locus','chr1:1-800 chr2:1-500');
+  vi.stubGlobal('fetch',async()=>new Response('chr1\t1000\nchr2\t1000\n',{status:200}));document.body.appendChild(el);await vi.waitFor(()=>expect(ready).toHaveBeenCalledTimes(1));
+  expect(el.browser!.getLoci()).toHaveLength(2);el.setAttribute('locus','chr1:1-100');expect(el.locus).toBe('chr1:1-100');await vi.waitFor(()=>expect(el.browser!.getLoci()).toHaveLength(1));el.remove();
 });

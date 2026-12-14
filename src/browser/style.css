@@ -162,6 +162,7 @@
     &[data-size=sm] { height: 24px; min-width: 24px; padding-inline: 6px; font-size: var(--ak-text-xs); }
     &[data-icon] { padding-inline: 0; }
     &:disabled { color: var(--ak-muted); cursor: default; }
+    &[hidden] { display: none; }
   }
   &[data-pointer=coarse] .ak-btn[data-size=sm] { height: 44px; min-width: 44px; }
   .ak-field {

@@ -245,6 +245,7 @@ describe('figure',()=>{
       expect(rulers.map(x=>[...x.querySelectorAll('text')].map(t=>t.textContent).filter(t=>/^chr1:/.test(t!)))).toEqual([[R[0]],[R[1]]]);
       expect(g.slice(2).map(x=>x.getAttribute('data-part'))).toEqual(['Sequence','Genes','ATAC']);
       expect(g.at(-1)!.querySelectorAll('clipPath rect[width="431"]')).toHaveLength(2);
+      expect(['translate(152 0)','translate(591 0)'].map(t=>g.at(-1)!.querySelectorAll(`g[transform="${t}"]`).length)).toEqual([1,1]);
       expect(rulers[0].querySelector(`[fill="${LIGHT.bandAcen}"]`)).not.toBeNull();expect(rulers[1].querySelector(`[fill="${LIGHT.bandAcen}"]`)).not.toBeNull();
     });
     it('at 1 region the figure is unchanged: 1 ruler group, no header locus and the 44 px head',async()=>{
