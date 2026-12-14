@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
@@ -7,9 +8,11 @@ import {LIGHT} from '../src/browser/colors';
 import {drawTrack,SvgPainter} from '../src/browser/painter';
 import {cleanState,readHash,stateText,STATE_KEYS,writeHash} from '../src/browser/session';
 import {Assembly} from '../src/browser/assembly';
-import {ALLOWED,checkConfig,HL_MAX,okColor,okFilter,okGroup,okInsert,okTag,READ_H} from '../src/browser/config';
-import {MAXTEXT,parseLocus} from '../src/browser/locus';
+import {ALLOWED,checkConfig,HL_MAX,READ_H} from '../src/browser/config';
 import {HEIGHT_MAX,HEIGHT_MIN} from '../src/browser/track-view';
+import {parseTagFilter} from '../src/formats/tags';
+import {MAXTEXT,parseLocus} from '../src/browser/locus';
+import {cols} from '../src/browser/pane';
 import type {FeatureData} from '../src/browser/data/types';
 import type {Feature} from '../src/formats/gff';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
@@ -179,7 +182,7 @@ describe('several regions in the state, the link and the session',()=>{
   it('a 0 px view opens 3 regions and draws them after a resize',async()=>{
     let cb=()=>{};vi.stubGlobal('ResizeObserver',class{constructor(f:()=>void){cb=f;}observe(){}disconnect(){}});
     W=0;const a=await mk({tracks:[genes],state:{v:1,locus:L3,tracks:[]}});expect(a.b.getLoci()).toHaveLength(3);
-    W=870;cb();await frame();expect(a.b.getLoci()).toHaveLength(3);expect(regs(a.root).map(x=>x.style.width)).not.toContain('0px');expect(regs(a.root).length).toBe(3);
+    W=870;cb();await frame();expect(a.b.getLoci()).toHaveLength(3);expect(regs(a.root).map(x=>x.style.width)).toEqual(cols(870,3).map(c=>c.width+'px'));expect(regs(a.root).length).toBe(3);
   });
   it('a pan of region 2 gives a state event 150 ms later with its new locus',async()=>{
     const {b}=await mk({tracks:[genes]});b.setLoci(L3.split(' ').slice(0,2));vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
@@ -218,6 +221,12 @@ describe('figure',()=>{
     expect(r.getAttribute('width')).toBe('666');expect(r.getAttribute('height')).toBe('391');expect(r.getAttribute('viewBox')).toBe('0 0 666 391');
     // 560 to 767 px: the column is 120 px.
     W=700;expect(svgOf(b.exportSvg()).documentElement.getAttribute('width')).toBe('820');W=900;expect(svgOf(b.exportSvg()).documentElement.getAttribute('width')).toBe('1052');
+  });
+  it('exportSvg of 1 region is byte for byte the 0.7.0 figure of the 5 tracks',async()=>{
+    // The sha1 and length were made by this fixture on the v0.7.0 merge commit (b23c1e4), with no cytobands set.
+    W=514;const {b}=await mk({...five}),tv=(b as unknown as {tracks:{loading:boolean}[]}).tracks;
+    await until(()=>tv.length===5&&!tv.some(t=>t.loading));await frame();await frame();
+    const s=b.exportSvg();expect(s).toContain('>-2.59 to 2.54</text>');expect(s).toHaveLength(29274);expect(createHash('sha1').update(s).digest('hex')).toBe('2ab996edff873a15ac773b29bbc07a2880168cde');
   });
   it('exportSvg escapes text',async()=>{
     W=514;const {b}=await mk({tracks:[{...genes,name:'A<b>&"x\''}]}),s=b.exportSvg(),d=svgOf(s);
@@ -389,19 +398,22 @@ describe('dialogs',()=>{
   });
 });
 
-/** `cleanState` as 0.7.0 ships it (`src/browser/session.ts` at the `v0.7.0` tag), pinned here so a 2b state is read the way an older build reads it. */
+/** `cleanState` as 0.7.0 ships it (`src/browser/session.ts` at the `v0.7.0` tag), pinned here so a 2b state is read the way an older build reads it. Every bound and predicate is a literal of that tag, so a later widening of the live ones cannot move this copy. */
 function clean070(x:any):BrowserState|undefined{
-  const ENUM:Record<string,readonly string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],...ALLOWED},FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips','quality','pairs'],NUM=['min','max','minMapq','visibilityWindow'];
+  const READ_H070=[10,4,1],HL_MAX070=100,H_MIN070=24,H_MAX070=1000;
+  const okGroup=(v:unknown):v is number=>Number.isInteger(v)&&(v as number)>0,okInsert=(v:unknown):v is number=>Number.isInteger(v)&&(v as number)>=0,okTag=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z][A-Za-z0-9]$/.test(v);
+  const okFilter=(v:unknown):v is string=>typeof v==='string'&&v.length<=200&&!!parseTagFilter(v),okColor=(c:unknown):c is string=>typeof c==='string'&&c.length<=64&&/^[\w#(),.%\s-]+$/.test(c)&&!/url\s*\(/i.test(c);
+  const ENUM:Record<string,readonly string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']},FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips','quality','pairs'],NUM=['min','max','minMapq','visibilityWindow'];
   const obj=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
   if(!obj(x)||x.v!==1||typeof x.locus!=='string'||x.locus.length>500||!Array.isArray(x.tracks)||x.tracks.length>1000)return undefined;
   const tracks:BrowserState['tracks']=[];
   for(const t of x.tracks){
     if(!obj(t)||typeof t.id!=='string'||!t.id||t.id.length>200||typeof t.visible!=='boolean'||typeof t.height!=='number'||!Number.isFinite(t.height))return undefined;
-    const o:BrowserState['tracks'][number]={id:t.id,visible:t.visible,height:Math.max(HEIGHT_MIN,Math.min(HEIGHT_MAX,Math.round(t.height)))};
+    const o:BrowserState['tracks'][number]={id:t.id,visible:t.visible,height:Math.max(H_MIN070,Math.min(H_MAX070,Math.round(t.height)))};
     for(const k in ENUM)if(typeof t[k]==='string'&&ENUM[k].includes(t[k] as string))o[k]=t[k];
     for(const k of BOOL)if(typeof t[k]==='boolean')o[k]=t[k];
     for(const k of NUM)if(typeof t[k]==='number'&&Number.isFinite(t[k]))o[k]=t[k];
-    if(typeof t.readHeight==='number'&&READ_H.includes(t.readHeight))o.readHeight=t.readHeight;
+    if(typeof t.readHeight==='number'&&READ_H070.includes(t.readHeight))o.readHeight=t.readHeight;
     if(typeof t.frames==='number'&&FRAMES.includes(t.frames))o.frames=t.frames;
     for(const k of ['insertMin','insertMax'])if(okInsert(t[k]))o[k]=t[k];
     if((o.insertMin as number)>(o.insertMax as number)){delete o.insertMin;delete o.insertMax;}
@@ -414,7 +426,7 @@ function clean070(x:any):BrowserState|undefined{
   }
   const hl:NonNullable<BrowserState['highlights']>=[];
   if(Array.isArray(x.highlights))for(const q of x.highlights){
-    if(hl.length>=HL_MAX)break;
+    if(hl.length>=HL_MAX070)break;
     if(obj(q)&&typeof q.locus==='string'&&q.locus&&q.locus.length<=500)hl.push({locus:q.locus,...(okColor(q.color)?{color:q.color}:{})});
   }
   return {v:1,locus:x.locus,tracks,...(Array.isArray(x.highlights)?{highlights:hl}:{})};
@@ -458,6 +470,10 @@ describe('2b state: locus cap and groupContig',()=>{
     expect(at(boot.locus)).toBeUndefined();expect(placed).toEqual({contig:'chr2',start:101,end:200});
     // The 2b build keeps the key of the same link.
     expect(cleanState(link)!.tracks[0]).toEqual(tracks[0]);
+    // Every value the 2b build accepts is one the pinned 0.7.0 reads the same way, so a later widening of a list or bound shows here.
+    const live=[...Object.entries(ALLOWED).flatMap(([k,vs])=>vs.map(v=>tr({id:`${k}-${v}`,[k]:v,...k==='groupKind'?{group:5}:{}}))),...READ_H.map(n=>tr({id:`rh${n}`,readHeight:n})),...[HEIGHT_MIN-1,HEIGHT_MAX+1].map(h=>tr({id:`h${h}`,height:h}))];
+    const wide={v:1,locus:'chr1:1-5',tracks:live,highlights:Array.from({length:HL_MAX+1},(_,i)=>({locus:`chr1:${i+1}-${i+2}`}))};
+    expect(cleanState(JSON.parse(JSON.stringify(wide)))).toEqual(clean070(JSON.parse(JSON.stringify(wide))));expect(clean070(wide)!.highlights).toHaveLength(100);
     // A link of 8 regions is past the 500 characters 0.7.0 reads, so that build opens with its own config.
     const long={...link,locus:Array.from({length:8},(_,i)=>`chr1:${i+1},000,001-${i+1},100,000`.padEnd(70,' ')).join(' ').trim()};
     expect(long.locus.length).toBeGreaterThan(500);expect(clean070(long)).toBeUndefined();expect(cleanState(long)!.tracks).toHaveLength(2);

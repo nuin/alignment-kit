@@ -97,7 +97,7 @@ await new Promise((res, rej) => server.once('error', rej).listen(port, '127.0.0.
 // In-page helpers, serialized into every page. `b.tracks` and the track fields are read straight off the built class.
 function lib() {
   const frame = () => new Promise(r => requestAnimationFrame(r));
-  const ready = t => !t.opening && t.cells.every(c => !c.loading && !!c.data && c.last === c.data);
+  const ready = t => !t.opening && t.cells.every(c => !c.loading && !!c.data && c.last === c.data) && t.cells.length > 0;
   const p95 = a => { a = [...a].sort((x, y) => x - y); return a[Math.floor(a.length * 0.95)] ?? 0; };
   async function settle(t0) {
     for (;;) {
@@ -108,9 +108,11 @@ function lib() {
     }
   }
   window.B = {
-    async open(cfg) {
+    async open(cfg, n) {
       const el = document.getElementById('host'); el.textContent = '';
-      const t0 = performance.now(); window.b = await window.MsaBrowser.createBrowser(el, cfg); await frame(); return settle(t0);
+      const t0 = performance.now(); window.b = await window.MsaBrowser.createBrowser(el, cfg); await frame();
+      if (n !== undefined && window.b.getLoci().length !== n) throw new Error(`opened ${window.b.getLoci().length} regions, expected ${n}`);
+      return settle(t0);
     },
     async go(locus) { const t0 = performance.now(); window.b.setLocus(locus); await frame(); return settle(t0); },
     async rest() { const d = []; let l = await frame(); for (let i = 0; i < 120; i++) { const n = await frame(); d.push(n - l); l = n; } d.sort((x, y) => x - y); return d[d.length >> 1]; },
@@ -188,12 +190,12 @@ async function scenarios(page) {
   }
   // 8 regions of 3 kb, each with a feature, a signal and a variant track; pan the active region
   const win = (n, w) => Array.from({ length: n }, (_, i) => `chr1:${i * w + 1}-${(i + 1) * w}`).join(' ');
-  cold = await page.evaluate(c => window.B.open(c), { assembly: asm, tracks: [{ url: D + 'genes.gff3.gz', name: 'Genes' }, { url: D + 'signal.bw', name: 'Signal' }, { url: D + 'variants.vcf.gz', name: 'Variants' }], locus: win(8, 3000) });
+  cold = await page.evaluate(([c, k]) => window.B.open(c, k), [{ assembly: asm, tracks: [{ url: D + 'genes.gff3.gz', name: 'Genes' }, { url: D + 'signal.bw', name: 'Signal' }, { url: D + 'variants.vcf.gz', name: 'Variants' }], locus: win(8, 3000) }, 8]);
   out.regions8 = { cold: { loadMs: cold }, regions: await page.evaluate(() => window.b.getLoci().length), tracks: await page.evaluate(() => window.b.tracks.length), pan: await pan(0, 30000) };
   await page.evaluate(() => window.B.destroy());
   // first draw of 4 regions on the 30x bench BAM against 1 region, 3 runs of each, medians
   const bam = { assembly: asm, tracks: [{ url: D + 'reads30.bam', name: 'Reads 30x' }] }, med = a => [...a].sort((x, y) => x - y)[a.length >> 1], one = [], four = [];
-  for (let i = 0; i < 3; i++) for (const [n, to] of [[1, one], [4, four]]) { to.push(await page.evaluate(c => window.B.open(c), { ...bam, locus: win(n, 7000) })); await page.evaluate(() => window.B.destroy()); }
+  for (let i = 0; i < 3; i++) for (const [n, to] of [[1, one], [4, four]]) { to.push(await page.evaluate(([c, k]) => window.B.open(c, k), [{ ...bam, locus: win(n, 7000) }, n])); await page.evaluate(() => window.B.destroy()); }
   out.regions4Reads = { oneMs: one, fourMs: four, oneMedianMs: med(one), fourMedianMs: med(four), ratio: med(four) / med(one) };
   // ideogram: whole-contig view of the densest contig of the seeded file, ruler only
   const dense = HG38.map(([c], i) => [c, CYTO_COUNT[i]]).sort((a, b) => b[1] - a[1])[0];
@@ -283,7 +285,7 @@ gate('names: second exact search requests', nameRes.exactAgain.requests, GATES.a
 gate('names: last keystroke to rows ms', nameRes.typeahead.ms, GATES.typeMs);
 gate('6 frames at 20 px/base pan p95 ms', H.frames6['20pxPerBase'].pan.p95FrameMs, Math.max(GATES.framesMs, 1.1 * H.refreshMs));
 gate('6 frames at 0.5 px/base pan p95 ms', H.frames6['0.5pxPerBase'].pan.p95FrameMs, Math.max(GATES.framesMs, 1.1 * H.refreshMs));
-gate('8 regions pan p95 ms', H.regions8.pan.p95FrameMs, lim);
+gate('8 regions pan p95 ms', H.regions8.pan.p95FrameMs, lim, H.regions8.regions === 8 && H.regions8.pan.p95FrameMs <= lim);
 gate('4 regions, 30x reads, first draw over 1 region', H.regions4Reads.ratio, GATES.regionsReads);
 gate(`ideogram draw ms per frame (mean of ${H.ideogram.withBands.n}, ${H.ideogram.contig}, ${H.ideogram.rows} rows)`, H.ideogram.withBands.meanMs, GATES.ideogramMs);
 gate('genome-browser.global.js gzip KB', gz / 1024, GATES.globalGzipKB);

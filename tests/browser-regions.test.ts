@@ -324,14 +324,15 @@ describe('active region and routing',()=>{
   it('keys act on the active region only',async()=>{
     const {b,x,root}=await two(),c1=b.getLoci()[0],e=events(b);
     x.active=1;key(root,'ArrowRight');const r1=b.getLoci()[1];expect(r1.start).toBeGreaterThan(1);expect(b.getLoci()[0]).toEqual(c1);expect(e.loci).toHaveLength(1);expect(e.locus).toEqual([]);
+    await settle();expect(e.state).toHaveLength(1);
     key(root,'+');const r2=b.getLoci()[1];expect(r2.end-r2.start).toBeLessThan(r1.end-r1.start);key(root,'-');expect(b.getLoci()[0]).toEqual(c1);
     key(root,'h');expect(b.getHighlights()).toEqual([expect.objectContaining({locus:formatLocus(b.getLoci()[1])})]);
-    await settle();expect(e.state.length).toBeGreaterThan(0);
+    await settle();expect(e.state).toHaveLength(2);
   });
   it('the comma and period keys move the active region and say which, and leave 1 region alone',async()=>{
-    const {b,x,root,tv}=await two(),e=events(b);
-    const d=key(root,'.');expect(d.defaultPrevented).toBe(true);expect(x.active).toBe(1);expect(sr(root)).toBe('Region 2 of 2, chr2:1-4,310');
-    key(root,'.');expect(x.active).toBe(1);key(root,',');expect(x.active).toBe(0);expect(sr(root)).toBe('Region 1 of 2, chr1:1-1,000');expect(e.loci).toEqual([]);
+    const {b,x,root,tv,heads}=await two(),e=events(b);
+    const d=key(root,'.');expect(d.defaultPrevented).toBe(true);expect(x.active).toBe(1);expect(sr(root)).toBe('Region 2 of 2, chr2:1-4,310');expect(heads.map(h=>h.getAttribute('aria-current'))).toEqual([null,'true']);
+    key(root,'.');expect(x.active).toBe(1);key(root,',');expect(x.active).toBe(0);expect(sr(root)).toBe('Region 1 of 2, chr1:1-1,000');expect(e.loci).toEqual([]);expect(heads.map(h=>h.getAttribute('aria-current'))).toEqual(['true',null]);
     // From a focused track the keys still move, and [ and ] still step items.
     const t=tv('Genes').el;key(t,'.');expect(x.active).toBe(1);key(t,',');expect(x.active).toBe(0);key(t,']');expect(sr(root)).toMatch(/item 1 of/);
     // Gated: the locus field, a modifier, a blocking panel.
@@ -473,19 +474,19 @@ describe('selection column, Open beside and highlights per column',()=>{
   it('a shift-drag on the ruler of column 2 highlights region 2, each column draws its own, and Zoom to moves the active region',async()=>{
     const {b,x,root,$$}=await open(['chr1:1-1,000','chr2:1-4,310']);const ruler=$$('.ak-ruler')[1];
     ptr(ruler,'pointerdown',{x:539,shift:true});ptr(ruler,'pointermove',{x:639});ptr(ruler,'pointerup',{x:639});
-    const hl=b.getHighlights();expect(hl).toHaveLength(1);expect(hl[0].locus).toMatch(/^chr2:/);expect(x.active).toBe(1);
+    const hl=b.getHighlights();expect(hl).toHaveLength(1);expect(hl[0].locus).toBe('chr2:1,001-2,000');expect(x.active).toBe(1);
     await frame();await frame();const bands=vi.mocked(drawRuler).mock.calls.slice(-2).map(c=>(c[4] as {highlights:unknown[]}).highlights.length);expect(bands).toEqual([0,1]);
     // A click on the mark opens its popover; Zoom to moves region 2 to the mark and leaves region 1.
     ptr(ruler,'pointerdown',{x:439+150});ptr(ruler,'pointerup',{x:439+150});expect(P(x).panels.has('highlight')).toBe(true);
     const z=[...root.querySelectorAll('button')].find(q=>/^Zoom to/.test(q.textContent??''))!;z.click();
-    expect(b.getLoci()[1]).toEqual(b.getHighlights()[0].locus&&{contig:'chr2',start:expect.any(Number),end:expect.any(Number)});expect(b.getLoci()[0]).toEqual({contig:'chr1',start:1,end:1000});
+    expect(formatLocus(b.getLoci()[1])).toBe(b.getHighlights()[0].locus);expect(P(x).panels.has('highlight')).toBe(false);expect(b.getLoci()[0]).toEqual({contig:'chr1',start:1,end:1000});
   });
   it('closing the region of the selection clears it and the detail panel; closing another keeps both',async()=>{
-    const {x,root,click,heads}=await open(['chr1:1-1,000','chr1:5,000-8,000']);
+    const {x,click,heads}=await open(['chr1:1-1,000','chr1:5,000-8,000']);
     click(0);expect(P(x).panels.has('detail')).toBe(true);heads[1].querySelector<HTMLElement>('button:last-child')!.click();
     expect(x.panes).toHaveLength(1);expect(S(x)?.pane).toBe(x.panes[0]);expect(P(x).panels.has('detail')).toBe(true);
     const m=await open(['chr1:1-1,000','chr1:5,000-8,000']);m.click(1);expect(S(m.x)).toBeTruthy();expect(P(m.x).panels.has('detail')).toBe(true);
-    m.heads[1].querySelector<HTMLElement>('button:last-child')!.click();expect(S(m.x)).toBeUndefined();expect(P(m.x).panels.has('detail')).toBe(false);expect(sr(m.root)).toBe('');expect(root).toBeTruthy();
+    m.heads[1].querySelector<HTMLElement>('button:last-child')!.click();expect(S(m.x)).toBeUndefined();expect(P(m.x).panels.has('detail')).toBe(false);expect(sr(m.root)).toBe('');
   });
   it('closing the region whose highlight popover is open closes it; closing another keeps it',async()=>{
     for(const [at,gone] of [[439+150,true],[150,false]] as const){
@@ -509,7 +510,8 @@ describe('one y range across columns of a track',()=>{
   });
   it('keeps a track min and max over the shared range',async()=>{
     const m=await mk({tracks:[{...bw,min:-5,max:7}],locus:'chr1:1-1,000'});await m.landed('ATAC');m.b.setLoci(['chr1:1-1,000','chr1:2,500-3,500']);await m.landed('ATAC');await frame();
-    for(const c of lastFrame(2)){expect(c[4]).toMatchObject({min:-5,max:7});}
+    expect(lastFrame(2)).toHaveLength(2);
+    expect([...m.b.exportSvg().matchAll(/>([^<>]* to [^<>]*)<\/text>/g)].map(x=>x[1])).toEqual(['-5 to 7','-5 to 7']);
   });
   it('leaves the range to the columns with data while one loads, and widens it when it arrives',async()=>{
     const held=holdFetch(),m=await mk({tracks:[bw],locus:'chr1:1-1,000'});await until(()=>held.length);held.splice(0).forEach(q=>q.go());await m.landed('ATAC');
@@ -571,7 +573,7 @@ describe('allele grouping across regions',()=>{
   it('the grouping stays while one region shows its contig, and ends with one state event when none does',async()=>{
     const m=await mk({tracks:[{...rd,group:3001,groupContig:'chr1'}],locus:R1});await m.landed('Reads');m.b.setLoci([R1,R2]);await frame();
     const ev:unknown[]=[];m.b.on('state',s=>ev.push(s));
-    m.b.setLoci([R1,'chr2:1-500']);expect(opts(m).group).toBe(3001);await until(()=>ev.length===1);
+    m.b.setLoci([R1,'chr1:1-500']);expect(opts(m)).toMatchObject({group:3001,groupContig:'chr1'});await until(()=>ev.length===1);
     m.b.setLoci(['chr2:1-500','chr2:1-400']);expect('group' in opts(m)||'groupContig' in opts(m)).toBe(false);
     await until(()=>ev.length===2);await new Promise(r=>setTimeout(r,200));expect(ev.length).toBe(2);expect(JSON.stringify(ev.at(-1))).not.toContain('group');
   });

@@ -162,7 +162,7 @@ it('a host that echoes onLocus into the locus prop keeps its 3 regions',async()=
   m=mountBrowser(el,props);await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());b=onReady.mock.calls[0][0];expect(b.getLoci()).toHaveLength(3);
   const key=(k:string,n=1)=>{for(let i=0;i<n;i++)el.querySelector('.ak-browser')!.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));};
   key('ArrowRight');expect(onLocus).toHaveBeenCalledTimes(1);expect(b.getLoci()).toHaveLength(3);expect(onError).not.toHaveBeenCalled();
-  key('ArrowRight',12);expect(b.getLoci()).toHaveLength(3);
+  key('ArrowRight',12);expect((b as unknown as {panes:{view:{start:number}}[]}).panes[0].view.start%1).not.toBe(0);expect(b.getLoci()).toHaveLength(3);
   key('.');onLocus.mockClear();key('ArrowRight');expect(onLocus).toHaveBeenCalledTimes(0);expect(onLoci).toHaveBeenCalled();expect(b.getLoci()).toHaveLength(3);expect(onError).not.toHaveBeenCalled();m.destroy();
 });
 it('the React wrapper applies the locus prop in the commit, so a key landing after it keeps 3 regions',async()=>{
