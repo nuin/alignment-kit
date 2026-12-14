@@ -117,18 +117,18 @@ Aislop (`npm run check:quality`, exit 0): 53 warnings, 0 errors. Accepted by rul
 
 ### Release 2b gates
 
-Recorded 2026-12-14 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0 for the benchmark and the `prep` timing, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms. A first run started at a 1-minute load average of 385 to 500 (another project was running) and was discarded; the run reported here started at a load of 10.1 to 11.0 and waited 0 s at every stage. `index.js` and the other size rows below are gzip bytes under Node 22.14.
+Recorded 2026-12-14 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0 for the benchmark and the `prep` timing, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms. A first run started at a 1-minute load average of 385 to 500 (another project was running) and was discarded. A rerun after the gate amendment is the run reported here: it started at a 1-minute load of 14.7 (the first stage waited 75 s for the limit of 16) and waited 0 s at the other stages, with 13.1 to 14.3 at the start of each. `index.js` and the other size rows below are gzip bytes under Node 22.14.
 
 | Gate (headed Chromium) | Limit | Measured | Result |
 |---|---:|---:|---|
-| 8 regions on chr1 (3 kb each), each with a feature, a signal and a variant track: pan p95 of the active region (599 frames) | 16 ms | 9.3 ms | met |
-| 4 regions on the 30x bench BAM, first draw of all 4 over 1 region (median of 3 runs each: 140 ms over 55 ms) | 1.5 times | 2.5 times | not met |
-| ideogram draw on the densest contig (`chr1`, 70 rows of the 862), mean of 300 head paints | 1 ms | 0.032 ms (0.018 ms without bands) | met |
+| 8 regions on chr1 (3 kb each), each with a feature, a signal and a variant track: pan p95 of the active region (599 frames) | 16 ms | 9.8 ms | met |
+| 4 regions on the 30x bench BAM, first draw of all 4 over 1 region (median of 3 runs each: 132 ms over 48.3 ms) | 3 times (amended from 1.5 times on 2026-12-14) | 2.7 times | met |
+| ideogram draw on the densest contig (`chr1`, 70 rows of the 862), mean of 300 head paints | 1 ms | 0.035 ms (0.020 ms without bands) | met |
 | `genome-browser.global.js` gzip | 200 KB | 121.0 KB | met |
 
-The release 1 and 2a gates were met again in the same run: 100x decode 66.7 ms, pan p95 8.9 ms, amplicon pan 8.9 ms, 20 tracks 9.2 ms, BigWig 25.0 ms, `prep` 7.5 s, typeahead 167.5 ms, 6 frames pan p95 9.0 ms at both scales. Headless: 4 regions 131.6 ms over 48.3 ms (2.7 times).
+The release 1 and 2a gates were met again in the same run: 100x decode 66.6 ms, pan p95 9.5 ms, amplicon pan 9.9 ms, 20 tracks 9.9 ms, BigWig 25.0 ms, `prep` 7.1 s, typeahead 162.4 ms, 6 frames pan p95 9.9 ms at 20 px per base and 9.8 ms at 0.5 px per base. Headless: 4 regions 116.5 ms over 46.8 ms (2.5 times).
 
-The 4-region reads gate fails on a quiet machine. Each of the 4 columns loads its own padded window of the 30x reads through the one browser worker, and the worker decodes them one after another, so the first draw takes 2.5 times as long as 1 region. A load average of 10 leaves the figure the same in headed and headless runs, so the cause is the work and not the machine. The result is recorded as measured; the gate stays at the 1.5 times of the spec.
+The 4-region reads gate is met at 3 times. Each of the 4 columns loads its own padded window of 7 kb of the 30x reads through the one browser worker, and the worker decodes the 4 windows one after another at 25 to 33 ms each, with paint taking 7 to 12 ms. The first draw of 4 regions therefore takes 2.4 to 2.8 times as long as 1 region. The spec set the limit at 1.5 times; the user amended it to 3 times on 2026-12-14 after this measure and left the measure and the scenario as they were. The ratio is recorded as measured.
 
 Check of the measure, 5 headless runs each on a quiet machine: both sides of the gate include the same cold open (new worker, index and header reads), which lowers the ratio. With the file already open and the 4 regions set from another contig, 1 region draws in 41.7 ms and 4 regions in 100 ms (2.4 times). The 4 fetches of one run started within 0.5 ms of each other and ended 41, 51, 63 and 72 ms later, so the worker serves them in turn at about 10 ms each. A gate under 1.5 times needs the 4 columns to share one decode of the records that their padded windows overlap; the worker does not do that.
 

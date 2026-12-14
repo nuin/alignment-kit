@@ -196,7 +196,7 @@ The 2 cytoband errors are `Msg`s in `src/browser/msg.ts`, listed in `msgs.ts`, w
 Measured by `npm run benchmark:genome-browser`, headed Chromium, results in `docs/genome-browser-benchmark-results.json`. Thresholds are my call.
 
 - 8 regions, each with a feature, a signal and a variant track: pan frames of one region p95 at most 16 ms.
-- 4 regions with an alignment track each at 30x coverage: first draw of all 4 at most 1.5 times the time of 1 region on the same data.
+- 4 regions with an alignment track each at 30x coverage: first draw of all 4 at most 3 times the time of 1 region on the same data (amended 2026-12-14 from 1.5 times: the one worker decodes the 4 windows in turn, measured 2.4 to 2.8 times).
 - Ideogram draw of a seeded synthetic file of 862 rows over hg38 contig lengths, the row count of UCSC hg38 `cytoBand.txt`, at most 1 ms per frame. The UCSC file is not in the repo (amended in planning).
 - Size rows within the approved caps; `genome-browser.global.js` at most 200 KB gzip.
 

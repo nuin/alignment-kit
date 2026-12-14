@@ -11,7 +11,7 @@ import os from 'node:os';
 const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = 4191;
 const env = { ...process.env, PATH: `${process.env.HOME}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` };
 const sh = (c, a, o = {}) => execFileSync(c, a, { env, encoding: 'utf8', maxBuffer: 1 << 28, ...o });
-const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 1.5, ideogramMs: 1 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
+const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
 
 // Timing gates need a quiet machine: wait until the 1-minute load average is at most LOAD_MAX, up to 10 minutes, and record it.
 const loads = [];
