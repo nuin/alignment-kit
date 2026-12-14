@@ -460,6 +460,12 @@ describe('selection column, Open beside and highlights per column',()=>{
     const calls=vi.mocked(drawRuler).mock.calls.slice(-3).map(c=>(c[4] as {selected?:[number,number]}).selected);
     expect(calls).toEqual([[it.start,it.end],undefined,[it.start,it.end]]);
   });
+  it('keeps the extent bar on the item contig when the selection pane moves to another contig',async()=>{
+    const {x,click}=await open(['chr1:1-1,000','chr2:1-500','chr1:400-3,500']);
+    click(0);const it=S(x)!.it;x.panes[0].view={...x.panes[0].view,contig:'chr2'};(x as unknown as {paint():void}).paint();
+    const calls=vi.mocked(drawRuler).mock.calls.slice(-3).map(c=>(c[4] as {selected?:[number,number]}).selected);
+    expect(calls).toEqual([undefined,undefined,[it.start,it.end]]);
+  });
   it('a shift-drag on the ruler of column 2 highlights region 2, each column draws its own, and Zoom to moves the active region',async()=>{
     const {b,x,root,$$}=await open(['chr1:1-1,000','chr2:1-4,310']);const ruler=$$('.ak-ruler')[1];
     ptr(ruler,'pointerdown',{x:539,shift:true});ptr(ruler,'pointermove',{x:639});ptr(ruler,'pointerup',{x:639});

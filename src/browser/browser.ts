@@ -68,7 +68,7 @@ export class GenomeBrowser{
   /** The windows side by side, and the index of the one that keys, the toolbar and the chrome act on. */
   private panes:Pane[];private active=0;private colors:Colors;private theme:Theme;private large:boolean;
   private subs=new Map<string,Set<Fn>>();private early:BrowserTrackError[]|undefined=[];private queued=false;private dead=false;private off:(()=>void)[]=[];
-  private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
+  private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
   private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private ndown=false;
@@ -358,7 +358,7 @@ export class GenomeBrowser{
   /** One frame: the ruler of each column on the one head canvas, 20 px lower under the region header row, then each track from the data it holds, with a fetch for each column whose data no longer covers its view. */
   private paint():void{
     const W=this.ruler.clientWidth;if(!(W>0))return;
-    const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,sc=this.sel?.pane.view.contig,y=this.panes.length>1?20:0,hp=new CanvasPainter(prepareCanvas(this.head,W,44+y));
+    const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,sc=this.sel?.contig,y=this.panes.length>1?20:0,hp=new CanvasPainter(prepareCanvas(this.head,W,44+y));
     this.panes.forEach(p=>{
       const v=p.view,b=this.box(p);
       shift(hp,b.left,y,()=>hp.clip(0,0,b.width,44,()=>drawRuler(hp,{...v,width:b.width},44,this.colors,{contigLength:this.length(p),tag:p.tag.textContent??'',highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(se&&v.contig===sc?{selected:[se.start,se.end] as [number,number]}:{})})));
@@ -574,7 +574,7 @@ export class GenomeBrowser{
   }
   private say(it:Item,i:number,n:number,p:Pane):void{this.sr.textContent=`${it.name}, ${it.kind}, ${p.view.contig}:${num(it.start+1)}-${num(it.end)}, item ${i+1} of ${n}`;}
   private same=(a:Item,b:Item)=>a.di.key===b.di.key&&a.start===b.start;
-  private pick(tv:TrackView,it:Item,i:number,n:number,p:Pane):void{this.sel={tv,it,pane:p};this.say(it,i,n,p);this.refresh();}
+  private pick(tv:TrackView,it:Item,i:number,n:number,p:Pane):void{this.sel={tv,it,pane:p,contig:p.view.contig};this.say(it,i,n,p);this.refresh();}
   /** The region a step or Enter on `tv` works in: that of its selection, else the active one. */
   private selAt(tv:TrackView):Pane{return this.sel?.tv===tv?this.sel.pane:this.cur;}
   /** `]` and `[`: the next or previous item in view becomes the current one; the first press takes the item nearest the center line. The view stays. */
@@ -608,7 +608,7 @@ export class GenomeBrowser{
   }
   /** The key the painter outlines in `tv` for the current item, if it is in `d`. A read is found again by name and flag, because its index belongs to one fetch. */
   private selKey(tv:TrackView,d:TrackData,p:Pane):string|undefined{
-    const s=this.sel;if(!s||s.tv!==tv||s.pane.view.contig!==p.view.contig)return undefined;
+    const s=this.sel;if(!s||s.tv!==tv||s.contig!==p.view.contig)return undefined;
     if(d.type!=='alignment')return s.it.key;
     const b=d.batch;for(let i=0;i<b.n;i++)if(b.start[i]===s.it.start&&readKey(b,i)===s.it.di.key)return String(i);
     return undefined;
