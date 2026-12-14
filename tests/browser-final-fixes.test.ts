@@ -136,6 +136,10 @@ describe('final review fixes: region state',()=>{
   it('input-8: an unreadable name index gives its own line, not a token refusal',async()=>{
     const m=await mk({names:NM});type(m.field,'chr1:1-100 BRCA2');await until(()=>m.note()==='Name search unavailable');expect(m.b.getLoci()).toHaveLength(1);
   });
+  it('input-8: at one region with no token placed the live region stays empty',async()=>{
+    const m=await mk({names:NM});type(m.field,'ga');await until(()=>m.note()==='Name search unavailable');
+    expect(m.root.querySelector('.ak-sr')!.textContent).toBe('');
+  });
   it('L-W3B-VD: the density scale counts only the variant columns that draw density',async()=>{
     const m=await mk({tracks:[{url:H+'variants.vcf',name:'Variants'}],locus:'chr1:1-1,000'});await m.landed('Variants');m.b.setLoci(['chr1:1-1,000','chr1:1-2,000']);await m.landed('Variants');await frame();
     const cs=m.tv('Variants').cells;expect((cs[0].data as unknown as {records:unknown[]}).records.length).toBeGreaterThan(0);

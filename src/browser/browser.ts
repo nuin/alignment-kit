@@ -731,7 +731,7 @@ export class GenomeBrowser{
         const hs=await Promise.all(toks.map((q,i)=>ls[i]?undefined:this.byName(q)));if(!live()||this.dead)return undefined;
         hs.forEach((h,i)=>{const l=h&&this.hitLocus(h);if(h&&l){ls[i]=l;hits.push(h);}});
       }
-      if(this.ndown&&toks.length<=PANES_MAX&&ls.includes(undefined))return 'Name search unavailable';
+      if(this.ndown&&toks.length<=PANES_MAX&&ls.includes(undefined)&&ls.some(x=>x))return 'Name search unavailable';
     }
     return this.form(p,hits);
   }
