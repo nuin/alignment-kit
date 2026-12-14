@@ -541,3 +541,40 @@ describe('one y range across columns of a track',()=>{
     expect(lastFrame(2).map(q=>q[4].densityMax)).toEqual([12,12]);
   });
 });
+
+describe('allele grouping across regions',()=>{
+  const rd={url:H+'reads/reads.bam',name:'Reads'},SEQ={assembly:{...SIZES.assembly,sequence:H+'ref.fa'}},R1='chr1:2,901-3,100',R2='chr2:2,901-3,100';
+  const opts=(m:{tv:(n:string)=>TV})=>(m.tv('Reads') as unknown as {options:TrackConfig}).options;
+  const st=(b:GenomeBrowser)=>b.getState().tracks.find(t=>t.group!==undefined||t.id.includes('reads'))! as unknown as Record<string,unknown>;
+  const grp=(h:ReturnType<typeof holdFetch>,c:string)=>h.filter(q=>q.job.contig===c).at(-1)!.job.options.group;
+  it('g groups at the active region center and records its contig',async()=>{
+    const m=await mk({...SEQ,tracks:[rd],locus:R1});await m.landed('Reads');m.b.setLoci([R1,R2]);await m.landed('Reads');
+    const t=m.$$('.ak-track').find(x=>x.getAttribute('aria-label')!.startsWith('Reads track'))!;t.focus();t.dispatchEvent(new KeyboardEvent('keydown',{key:'g',bubbles:true,cancelable:true}));
+    expect(opts(m)).toMatchObject({group:3001,groupContig:'chr1'});expect(st(m.b)).toMatchObject({group:3001,groupContig:'chr1'});
+  });
+  it('a grouping reaches the fetch of the column on its contig and no other',async()=>{
+    const h=holdFetch(),m=await mk({tracks:[{...rd,group:5001,groupContig:'chr1'}],locus:'chr1:4,901-5,100'});await until(()=>h.length);h.splice(0);
+    m.b.setLoci(['chr1:4,901-5,100','chr2:4,901-5,100']);await until(()=>h.some(q=>q.job.contig==='chr2'));
+    expect(grp(h,'chr2')).toBeUndefined();h.splice(0);m.b.setLoci(['chr2:4,901-5,100','chr1:4,901-5,100']);await until(()=>h.length>=1);
+    expect(h.filter(q=>q.job.contig==='chr1').every(q=>q.job.options.group===5001)).toBe(true);
+  });
+  it('the grouping stays while one region shows its contig, and ends with one state event when none does',async()=>{
+    const m=await mk({tracks:[{...rd,group:3001,groupContig:'chr1'}],locus:R1});await m.landed('Reads');m.b.setLoci([R1,R2]);await frame();
+    const ev:unknown[]=[];m.b.on('state',s=>ev.push(s));
+    m.b.setLoci([R1,'chr2:1-500']);expect(opts(m).group).toBe(3001);await until(()=>ev.length===1);
+    m.b.setLoci(['chr2:1-500','chr2:1-400']);expect('group' in opts(m)||'groupContig' in opts(m)).toBe(false);
+    await until(()=>ev.length===2);await new Promise(r=>setTimeout(r,200));expect(ev.length).toBe(2);expect(JSON.stringify(ev.at(-1))).not.toContain('group');
+  });
+  it('writes groupContig to getState and the session at 2 regions, at 1 region neither',async()=>{
+    const m=await mk({tracks:[{...rd,group:3001,groupContig:'chr1'}],locus:R1});await m.landed('Reads');
+    const ses=()=>m.b.exportSession().tracks!.find(t=>(t as TrackConfig).name==='Reads') as unknown as Record<string,unknown>;
+    expect('groupContig' in st(m.b)).toBe(false);expect('groupContig' in ses()).toBe(false);expect(ses().group).toBe(3001);
+    m.b.setLoci([R1,R2]);expect(st(m.b).groupContig).toBe('chr1');expect(ses().groupContig).toBe('chr1');
+  });
+  it('setState with a group and no groupContig reads the contig of pane 0',async()=>{
+    const m=await mk({tracks:[rd],locus:R1}),id=m.x.tracks[0].id;m.b.setLoci([R2,R1]);
+    m.b.setState({v:1,locus:`${R2} ${R1}`,tracks:[{id,visible:true,height:100,group:3001} as never],highlights:[]});
+    const h=holdFetch();m.b.setLoci([R2,R1]);m.b.setState({v:1,locus:`${R2} ${R1}`,tracks:[{id,visible:true,height:100,group:3001} as never],highlights:[]});
+    await until(()=>h.length>=2);expect(grp(h,'chr2')).toBe(3001);expect(grp(h,'chr1')).toBeUndefined();
+  });
+});

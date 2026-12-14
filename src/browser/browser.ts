@@ -305,17 +305,20 @@ export class GenomeBrowser{
   private put(v:View,p:Pane):boolean{
     const o=p.view,n=clampView(v,this.asm.contigs.find(c=>c.name===v.contig)?.length??0,this.width(p));
     if(n.contig===o.contig&&n.start===o.start&&n.end===o.end)return false;
-    // An allele grouping is a position on one contig: a move to another ends it, and the `state` event of the move tells. A state being applied carries its own.
-    if(n.contig!==o.contig&&!this.hold)for(const t of this.tracks){delete t.options.group;delete t.options.groupKind;delete t.options.groupContig;}
-    p.view=n;return true;
+    // An allele grouping is a position on one contig, which a move to another pins first (a grouping with none reads the contig of region 1).
+    if(n.contig!==o.contig)for(const t of this.tracks)if(t.options.group!==undefined)t.options.groupContig??=this.panes[0].view.contig;
+    p.view=n;
+    return true;
   }
+  /** Ends the allele grouping of a track when no region shows its contig; the `state` event of the move tells. A state being applied carries its own. */
+  private ends():void{if(!this.hold)for(const t of this.tracks){const q=t.options,c=q.groupContig??this.panes[0].view.contig;if(q.group!==undefined&&!this.panes.some(x=>x.view.contig===c)){delete q.group;delete q.groupKind;delete q.groupContig;}}}
   /** A view changed: the chrome, the events, the drawing and the link follow. `first` is true when the first region changed. */
   private went(first:boolean):void{
     this.chrome();if(first)this.emit('locus',toLocus(this.view));this.emit('loci',this.getLoci());this.refresh();this.link();
     // `state` follows a moved view a moment after the last move, so a pan is one event.
     clearTimeout(this.moved);this.moved=setTimeout(()=>{this.moved=undefined;this.emit('state',this.getState());},150);
   }
-  private setView(v:View,p=this.cur):void{if(!this.dead&&this.panes.includes(p)&&this.put(v,p))this.went(p===this.panes[0]);}
+  private setView(v:View,p=this.cur):void{if(!this.dead&&this.panes.includes(p)&&this.put(v,p)){this.ends();this.went(p===this.panes[0]);}}
   /** Makes `ps` the panes. Each track keeps the cell of a pane that stays and takes an empty one for a new pane; the fetches of a pane that left are cancelled, and its center line and tag go. Alignment tracks fetch again. */
   private setPanes(ps:Pane[]):void{
     const old=this.panes,a=this.cur;this.panes=ps;this.active=Math.max(0,ps.indexOf(a));
@@ -334,7 +337,7 @@ export class GenomeBrowser{
   }
   /** Leaves `ps` of the panes open, each refitted to its wider column, and puts the focus a removed button held on the root. */
   private keep(ps:Pane[]):void{
-    const f=ps[0]!==this.panes[0];this.setPanes(ps);const ch=ps.map(p=>this.put(p.view,p));this.went(f||ch[0]);
+    const f=ps[0]!==this.panes[0];this.setPanes(ps);const ch=ps.map(p=>this.put(p.view,p));this.ends();this.went(f||ch[0]);
     if(!this.root.contains(document.activeElement))this.root.focus();
   }
   private setTheme(t:Theme):Theme{this.theme=t;this.root.dataset.theme=t;this.tb.theme(t);this.recolor();return t;}
@@ -605,12 +608,12 @@ export class GenomeBrowser{
     const i=this.panes.indexOf(p);if(i<0)return;
     const r=tv.body.getBoundingClientRect(),px=x-r.left-this.box(p).left,py=y-r.top,hit=lastHit(tv.cells[i].hits,px,py);if(!hit)return;
     const d=this.reads(tv,p),at=/^@(\d+):(.)/.exec(hit.key);
-    if(d&&at){this.groupAt(tv,+at[1],at[2]==='i'?'ins':at[2]==='d'?'del':'base',true);return;}
+    if(d&&at){this.groupAt(tv,+at[1],at[2]==='i'?'ins':at[2]==='d'?'del':'base',true,p);return;}
     const jn=/^j(\d+)$/.exec(hit.key);if(d&&jn){this.junction(tv,d,+jn[1],p);return;}
     // The coverage area: a shared column groups there, any other opens its counts.
     if(d&&hit.key==='c'){
       const v=p.view,pos=Math.floor(v.start+px/this.width(p)*(v.end-v.start)),j=pos-d.cov.start,g=j>=0&&j<d.cov.depth.length?changeAt(d.cov,j):undefined;
-      if(g&&tv.options.mode!=='density')this.groupAt(tv,pos,g.kind,true);else if(j>=0&&j<d.cov.depth.length)this.coverage(tv,d,j,p);
+      if(g&&tv.options.mode!=='density')this.groupAt(tv,pos,g.kind,true,p);else if(j>=0&&j<d.cov.depth.length)this.coverage(tv,d,j,p);
       return;
     }
     const list=this.itemsFor(tv,p),k=list.findIndex(it=>it.key===hit.key);if(k<0)return;
@@ -633,22 +636,22 @@ export class GenomeBrowser{
   /** The alignment data a track holds for the contig in view. */
   private reads(tv:TrackView,p=this.panes[0]):AlignmentData|undefined{const c=tv.cells[this.panes.indexOf(p)],d=c.data;return c.held?.contig===p.view.contig&&d?.type==='alignment'&&!d.zoom?d:undefined;}
   /** True while the position of a track's allele grouping is in the view of a pane. */
-  private grouped(tv:TrackView,p:Pane):boolean{const g=tv.options.group,v=p.view;return tv.type==='alignment'&&g!==undefined&&g>v.start&&g-1<v.end;}
+  private grouped(tv:TrackView,p:Pane):boolean{const o=tv.options,g=o.group,v=p.view;return tv.type==='alignment'&&g!==undefined&&v.contig===(o.groupContig??this.panes[0].view.contig)&&g>v.start&&g-1<v.end;}
   private ungroup(tv:TrackView):void{if(tv.options.group!==undefined)this.setOptions(tv,{group:undefined,groupKind:undefined});}
   /** Groups the reads of a track by allele at the 0-based position `pos`; the live region says the groups and the counts of the column once they load, or `No reads at chr1:51` when no read is over it. With `toggle`, the same position and kind again ends the grouping. */
-  private groupAt(tv:TrackView,pos:number,kind:GroupKind,toggle:boolean):void{
-    const o=tv.options,k=kind==='base'?undefined:kind;
-    if(toggle&&o.group===pos+1&&o.groupKind===k){this.ungroup(tv);this.sr.textContent='Grouping cleared';return;}
-    this.gsay=tv;this.setOptions(tv,{group:pos+1,groupKind:k});
+  private groupAt(tv:TrackView,pos:number,kind:GroupKind,toggle:boolean,p=this.cur):void{
+    const o=tv.options,k=kind==='base'?undefined:kind,c=p.view.contig;
+    if(toggle&&o.group===pos+1&&o.groupKind===k&&(o.groupContig??this.panes[0].view.contig)===c){this.ungroup(tv);this.sr.textContent='Grouping cleared';return;}
+    this.gsay=tv;this.setOptions(tv,{group:pos+1,groupKind:k,groupContig:c});
   }
   /** `g` on a focused alignment track: groups at the shared change nearest the center line in view, or ends the grouping. */
   private groupKey(tv:TrackView):void{
     if(tv.options.group!==undefined){this.ungroup(tv);this.sr.textContent='Grouping cleared';return;}
-    const d=this.reads(tv),v=this.view,mid=(v.start+v.end)/2;let best:[number,GroupKind]|undefined,bd=Infinity;
+    const p=this.cur,d=this.reads(tv,p),v=p.view,mid=(v.start+v.end)/2;let best:[number,GroupKind]|undefined,bd=Infinity;
     if(d)for(let c=d.cov,j=Math.max(0,Math.floor(v.start)-c.start),z=Math.min(c.shared.length,Math.ceil(v.end)-c.start);j<z;j++){
       const g=changeAt(c,j),far=g?Math.abs(c.start+j+(g.kind==='ins'?0:0.5)-mid):Infinity;if(far<bd){bd=far;best=[c.start+j,g!.kind];}
     }
-    if(best)this.groupAt(tv,best[0],best[1],false);else this.sr.textContent='No shared change in view';
+    if(best)this.groupAt(tv,best[0],best[1],false,p);else this.sr.textContent='No shared change in view';
   }
   /** The detail panel, made on first use. */
   private panel():DetailPanel{
@@ -772,7 +775,7 @@ export class GenomeBrowser{
     if(bad>=0)throw new Error(`${nm(list[bad])} is not a contig or a name; ${found} of ${n} regions found.`);
     const old=this.panes;if(!wide&&n>old.length&&W<need(n))throw new Error(narrowText(n,W));
     const vs=(ls as Locus[]).map(fromLocus),ps=vs.map((v,i)=>old[i]??this.pane(v)),grew=n!==old.length;if(grew)this.setPanes(ps);
-    const ch=ps.map((p,i)=>{const l=list[i];p.name=names?names[i]:typeof l==='string'&&!parseLocus(l,this.asm)?l:undefined;return this.put(vs[i],p);});if(grew||ch.includes(true))this.went(ch[0]);else this.chrome();
+    const ch=ps.map((p,i)=>{const l=list[i];p.name=names?names[i]:typeof l==='string'&&!parseLocus(l,this.asm)?l:undefined;return this.put(vs[i],p);});this.ends();if(grew||ch.includes(true))this.went(ch[0]);else this.chrome();
   }
   /** The first hit of the name index whose name equals `text` in any ASCII case and whose contig the assembly has. */
   private async byName(text:string):Promise<NameHit|undefined>{const k=fold(text.trim());return k?(await this.search(k,NAMES.LIMIT)).find(x=>fold(x.name)===k&&!x.missing):undefined;}
@@ -850,7 +853,7 @@ export class GenomeBrowser{
   exportSession():BrowserConfig{
     const c=this.config,a=c.assembly,on=(tv:TrackView)=>({id:tv.id,visible:tv.shown,height:tv.height}),sv=this.tracks.find(t=>t.id===this.asmSeq),s=a?.sequence;
     const seq=s===undefined||!sv?undefined:{...(typeof s==='string'?{url:s}:s instanceof Blob?{local:(s as File).name}:portable(s)),...on(sv)};
-    const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...portable(tv.options),...on(tv),name:tv.name}));
+    const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...portable(tv.options),...on(tv),name:tv.name}));if(this.panes.length<2)for(const t of tracks)delete t.groupContig;
     const as=a&&{...a,...(seq?{sequence:seq}:{})};if(as&&typeof as.cytobands!=='string')delete as.cytobands;
     return {...(as?{assembly:as}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:formatLocus(toLocus(this.view)),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
   }
