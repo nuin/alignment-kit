@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-14T17:36:17.447Z",
+  "date": "2026-12-14T18:58:01.888Z",
   "environment": {
     "model": "Mac15,9",
     "cpu": "Apple M3 Max",
@@ -37,25 +37,25 @@
     "flags": "headed and headless Chromium with background throttling off"
   },
   "size": {
-    "globalBytes": 327827,
-    "globalGzipBytes": 123939
+    "globalBytes": 329150,
+    "globalGzipBytes": 124377
   },
   "headed": {
     "refreshMs": 8.300000000000011,
     "reads100x": {
       "cold": {
-        "loadMs": 184
+        "loadMs": 172.70000004768372
       },
-      "decodeLayoutMs": 66.60000002384186,
+      "decodeLayoutMs": 83.60000002384186,
       "reads": 20389,
       "coverage": {
         "positions": 30000,
         "mismatches": 0
       },
       "pan": {
-        "frames": 600,
-        "travelBp": 28040,
-        "p95FrameMs": 9.5,
+        "frames": 599,
+        "travelBp": 27994,
+        "p95FrameMs": 9.599999999999909,
         "medianFrameMs": 8.300000000000182,
         "maxFrameMs": 10.399999999999864,
         "p95InputMs": 0.30000007152557373
@@ -63,142 +63,9 @@
     },
     "amplicon10000x": {
       "cold": {
-        "loadMs": 590.5
+        "loadMs": 574.5
       },
-      "decodeLayoutMs": 458.1999999284744,
-      "reads": 133333,
-      "coverage": {
-        "positions": 2000,
-        "mismatches": 0
-      },
-      "pan": {
-        "frames": 599,
-        "travelBp": 1400,
-        "p95FrameMs": 9.900000000001455,
-        "medianFrameMs": 8.300000000001091,
-        "maxFrameMs": 10.300000000001091,
-        "p95InputMs": 0.30000007152557373
-      }
-    },
-    "tracks20": {
-      "cold": {
-        "loadMs": 180.60000002384186
-      },
-      "tracks": 20,
-      "pan": {
-        "frames": 599,
-        "travelBp": 27994,
-        "p95FrameMs": 9.899999999999636,
-        "medianFrameMs": 8.300000000001091,
-        "maxFrameMs": 10.399999999999636,
-        "p95InputMs": 0.30000007152557373
-      }
-    },
-    "bigwig250Mb": {
-      "cold": {
-        "firstDrawMs": 42.59999990463257
-      },
-      "firstDrawAfterZoomFetchMs": 25,
-      "values": 1286
-    },
-    "frames6": {
-      "20pxPerBase": {
-        "cold": {
-          "loadMs": 30.90000009536743
-        },
-        "pan": {
-          "frames": 599,
-          "travelBp": 1200,
-          "p95FrameMs": 9.900000000001455,
-          "medianFrameMs": 8.299999999999272,
-          "maxFrameMs": 10.299999999999272,
-          "p95InputMs": 0.30000007152557373
-        }
-      },
-      "0.5pxPerBase": {
-        "cold": {
-          "loadMs": 30.800000071525574
-        },
-        "pan": {
-          "frames": 600,
-          "travelBp": 7212,
-          "p95FrameMs": 9.799999999999272,
-          "medianFrameMs": 8.299999999999272,
-          "maxFrameMs": 10.30000000000291,
-          "p95InputMs": 0.30000007152557373
-        }
-      }
-    },
-    "regions8": {
-      "cold": {
-        "loadMs": 38
-      },
-      "regions": 8,
-      "tracks": 3,
-      "pan": {
-        "frames": 599,
-        "travelBp": 70588,
-        "p95FrameMs": 9.799999999999272,
-        "medianFrameMs": 8.299999999999272,
-        "maxFrameMs": 10.400000000001455,
-        "p95InputMs": 0.6000000238418579
-      }
-    },
-    "regions4Reads": {
-      "oneMs": [
-        46.10000002384186,
-        56.799999952316284,
-        48.299999952316284
-      ],
-      "fourMs": [
-        132.30000007152557,
-        106.60000002384186,
-        132
-      ],
-      "oneMedianMs": 48.299999952316284,
-      "fourMedianMs": 132,
-      "ratio": 2.732919257356434
-    },
-    "ideogram": {
-      "contig": "chr1",
-      "rows": 70,
-      "withBands": {
-        "n": 300,
-        "meanMs": 0.034666666587193806
-      },
-      "withoutBands": {
-        "n": 300,
-        "meanMs": 0.02
-      },
-      "addedMeanMs": 0.014666666587193806
-    }
-  },
-  "headless": {
-    "refreshMs": 8.300000000000068,
-    "reads100x": {
-      "cold": {
-        "loadMs": 183.70000004768372
-      },
-      "decodeLayoutMs": 77.30000007152557,
-      "reads": 20389,
-      "coverage": {
-        "positions": 30000,
-        "mismatches": 0
-      },
-      "pan": {
-        "frames": 600,
-        "travelBp": 28040,
-        "p95FrameMs": 9.700000000000045,
-        "medianFrameMs": 8.300000000000182,
-        "maxFrameMs": 10.300000000000182,
-        "p95InputMs": 0.2999999523162842
-      }
-    },
-    "amplicon10000x": {
-      "cold": {
-        "loadMs": 553.2000000476837
-      },
-      "decodeLayoutMs": 450.2999999523163,
+      "decodeLayoutMs": 450,
       "reads": 133333,
       "coverage": {
         "positions": 2000,
@@ -207,71 +74,204 @@
       "pan": {
         "frames": 600,
         "travelBp": 1402,
-        "p95FrameMs": 9.899999999999636,
+        "p95FrameMs": 9.300000000001091,
+        "medianFrameMs": 8.300000000001091,
+        "maxFrameMs": 10.300000000001091,
+        "p95InputMs": 0.30000007152557373
+      }
+    },
+    "tracks20": {
+      "cold": {
+        "loadMs": 180.19999992847443
+      },
+      "tracks": 20,
+      "pan": {
+        "frames": 599,
+        "travelBp": 27994,
+        "p95FrameMs": 9.600000000000364,
+        "medianFrameMs": 8.299999999999272,
+        "maxFrameMs": 10.300000000001091,
+        "p95InputMs": 0.30000007152557373
+      }
+    },
+    "bigwig250Mb": {
+      "cold": {
+        "firstDrawMs": 26.200000047683716
+      },
+      "firstDrawAfterZoomFetchMs": 25,
+      "values": 1286
+    },
+    "frames6": {
+      "20pxPerBase": {
+        "cold": {
+          "loadMs": 30.600000023841858
+        },
+        "pan": {
+          "frames": 599,
+          "travelBp": 1200,
+          "p95FrameMs": 9.599999999998545,
+          "medianFrameMs": 8.299999999999272,
+          "maxFrameMs": 10.299999999999272,
+          "p95InputMs": 0.30000007152557373
+        }
+      },
+      "0.5pxPerBase": {
+        "cold": {
+          "loadMs": 30.100000023841858
+        },
+        "pan": {
+          "frames": 599,
+          "travelBp": 7200,
+          "p95FrameMs": 9.599999999998545,
+          "medianFrameMs": 8.299999999999272,
+          "maxFrameMs": 10.299999999999272,
+          "p95InputMs": 0.30000007152557373
+        }
+      }
+    },
+    "regions8": {
+      "cold": {
+        "loadMs": 37.700000047683716
+      },
+      "regions": 8,
+      "tracks": 3,
+      "pan": {
+        "frames": 600,
+        "travelBp": 70706,
+        "p95FrameMs": 9.5,
+        "medianFrameMs": 8.299999999999272,
+        "maxFrameMs": 10.30000000000291,
+        "p95InputMs": 0.6000000238418579
+      }
+    },
+    "regions4Reads": {
+      "oneMs": [
+        46.5,
+        48.39999997615814,
+        48.199999928474426
+      ],
+      "fourMs": [
+        131.89999997615814,
+        131.5,
+        123.39999997615814
+      ],
+      "oneMedianMs": 48.199999928474426,
+      "fourMedianMs": 131.5,
+      "ratio": 2.7282157716833444
+    },
+    "ideogram": {
+      "contig": "chr1",
+      "rows": 70,
+      "withBands": {
+        "n": 300,
+        "meanMs": 0.035333333412806193
+      },
+      "withoutBands": {
+        "n": 300,
+        "meanMs": 0.02
+      },
+      "addedMeanMs": 0.015333333412806193
+    }
+  },
+  "headless": {
+    "refreshMs": 8.300000000000068,
+    "reads100x": {
+      "cold": {
+        "loadMs": 183.20000004768372
+      },
+      "decodeLayoutMs": 77.5,
+      "reads": 20389,
+      "coverage": {
+        "positions": 30000,
+        "mismatches": 0
+      },
+      "pan": {
+        "frames": 600,
+        "travelBp": 28040,
+        "p95FrameMs": 9.300000000000182,
         "medianFrameMs": 8.300000000000182,
+        "maxFrameMs": 10.300000000000182,
+        "p95InputMs": 0.2999999523162842
+      }
+    },
+    "amplicon10000x": {
+      "cold": {
+        "loadMs": 569.1000000238419
+      },
+      "decodeLayoutMs": 458.2999999523163,
+      "reads": 133333,
+      "coverage": {
+        "positions": 2000,
+        "mismatches": 0
+      },
+      "pan": {
+        "frames": 599,
+        "travelBp": 1400,
+        "p95FrameMs": 9.699999999998909,
+        "medianFrameMs": 8.300000000001091,
         "maxFrameMs": 10.399999999999636,
         "p95InputMs": 0.30000007152557373
       }
     },
     "tracks20": {
       "cold": {
-        "loadMs": 186.30000007152557
+        "loadMs": 186.09999990463257
       },
       "tracks": 20,
       "pan": {
-        "frames": 494,
-        "travelBp": 23095,
-        "p95FrameMs": 16.899999999999636,
-        "medianFrameMs": 8.399999999999636,
-        "maxFrameMs": 18.5,
+        "frames": 502,
+        "travelBp": 23468,
+        "p95FrameMs": 16.799999999999272,
+        "medianFrameMs": 8.399999999997817,
+        "maxFrameMs": 18.299999999999272,
         "p95InputMs": 0.2999999523162842
       }
     },
     "bigwig250Mb": {
       "cold": {
-        "firstDrawMs": 24.600000023841858
+        "firstDrawMs": 23.5
       },
-      "firstDrawAfterZoomFetchMs": 26.299999952316284,
+      "firstDrawAfterZoomFetchMs": 24.600000023841858,
       "values": 1286
     },
     "frames6": {
       "20pxPerBase": {
         "cold": {
-          "loadMs": 21.200000047683716
+          "loadMs": 23.300000071525574
         },
         "pan": {
           "frames": 599,
           "travelBp": 1200,
-          "p95FrameMs": 9.900000000001455,
+          "p95FrameMs": 9.80000000000291,
           "medianFrameMs": 8.299999999999272,
-          "maxFrameMs": 10.399999999997817,
-          "p95InputMs": 0.30000007152557373
+          "maxFrameMs": 10.400000000001455,
+          "p95InputMs": 0.2999999523162842
         }
       },
       "0.5pxPerBase": {
         "cold": {
-          "loadMs": 22.200000047683716
+          "loadMs": 31.200000047683716
         },
         "pan": {
-          "frames": 599,
-          "travelBp": 7200,
-          "p95FrameMs": 9.700000000000728,
+          "frames": 600,
+          "travelBp": 7212,
+          "p95FrameMs": 9.5,
           "medianFrameMs": 8.299999999999272,
-          "maxFrameMs": 10.30000000000291,
+          "maxFrameMs": 10.299999999999272,
           "p95InputMs": 0.2999999523162842
         }
       }
     },
     "regions8": {
       "cold": {
-        "loadMs": 37.800000071525574
+        "loadMs": 37.60000002384186
       },
       "regions": 8,
       "tracks": 3,
       "pan": {
         "frames": 599,
         "travelBp": 70588,
-        "p95FrameMs": 9.700000000000728,
+        "p95FrameMs": 9.700000000004366,
         "medianFrameMs": 8.299999999999272,
         "maxFrameMs": 10.30000000000291,
         "p95InputMs": 0.5
@@ -279,43 +279,43 @@
     },
     "regions4Reads": {
       "oneMs": [
-        46.799999952316284,
-        40.39999997615814,
-        47.60000002384186
+        45.799999952316284,
+        48.60000002384186,
+        48.60000002384186
       ],
       "fourMs": [
-        124,
-        106.89999997615814,
-        116.5
+        131.89999997615814,
+        123.5,
+        123.70000004768372
       ],
-      "oneMedianMs": 46.799999952316284,
-      "fourMedianMs": 116.5,
-      "ratio": 2.4893162418525607
+      "oneMedianMs": 48.60000002384186,
+      "fourMedianMs": 123.70000004768372,
+      "ratio": 2.5452674894444405
     },
     "ideogram": {
       "contig": "chr1",
       "rows": 70,
       "withBands": {
         "n": 300,
-        "meanMs": 0.03133333365122477
+        "meanMs": 0.035333333412806193
       },
       "withoutBands": {
         "n": 300,
-        "meanMs": 0.01899999976158142
+        "meanMs": 0.020666666825612388
       },
-      "addedMeanMs": 0.012333333889643354
+      "addedMeanMs": 0.014666666587193806
     }
   },
   "gates": [
     {
       "name": "BAM 100x decode and layout ms",
-      "value": 66.60000002384186,
+      "value": 83.60000002384186,
       "limit": 1000,
       "pass": true
     },
     {
       "name": "BAM 100x pan p95 ms",
-      "value": 9.5,
+      "value": 9.599999999999909,
       "limit": 16,
       "pass": true
     },
@@ -333,13 +333,13 @@
     },
     {
       "name": "Amplicon 10,000x pan p95 ms",
-      "value": 9.900000000001455,
+      "value": 9.300000000001091,
       "limit": 16,
       "pass": true
     },
     {
       "name": "20 tracks pan p95 ms",
-      "value": 9.899999999999636,
+      "value": 9.600000000000364,
       "limit": 16,
       "pass": true
     },
@@ -351,7 +351,7 @@
     },
     {
       "name": "prep 1,000,000-line GFF3 s",
-      "value": 7.051443958000004,
+      "value": 7.593679,
       "limit": 20,
       "pass": true
     },
@@ -399,43 +399,43 @@
     },
     {
       "name": "names: last keystroke to rows ms",
-      "value": 162.39999997615814,
+      "value": 164.19999992847443,
       "limit": 300,
       "pass": true
     },
     {
       "name": "6 frames at 20 px/base pan p95 ms",
-      "value": 9.900000000001455,
+      "value": 9.599999999998545,
       "limit": 16,
       "pass": true
     },
     {
       "name": "6 frames at 0.5 px/base pan p95 ms",
-      "value": 9.799999999999272,
+      "value": 9.599999999998545,
       "limit": 16,
       "pass": true
     },
     {
       "name": "8 regions pan p95 ms",
-      "value": 9.799999999999272,
+      "value": 9.5,
       "limit": 16,
       "pass": true
     },
     {
       "name": "4 regions, 30x reads, first draw over 1 region",
-      "value": 2.732919257356434,
+      "value": 2.7282157716833444,
       "limit": 3,
       "pass": true
     },
     {
       "name": "ideogram draw ms per frame (mean of 300, chr1, 70 rows)",
-      "value": 0.034666666587193806,
+      "value": 0.035333333412806193,
       "limit": 1,
       "pass": true
     },
     {
       "name": "genome-browser.global.js gzip KB",
-      "value": 121.0341796875,
+      "value": 121.4619140625,
       "limit": 200,
       "pass": true
     }
@@ -443,25 +443,25 @@
   "loadAverages": [
     {
       "before": "prep",
-      "load1": 14.7,
-      "waitedS": 75,
+      "load1": 14.92,
+      "waitedS": 0,
       "over": false
     },
     {
       "before": "headed",
-      "load1": 14.32,
+      "load1": 14.53,
       "waitedS": 0,
       "over": false
     },
     {
       "before": "names",
-      "load1": 13.08,
+      "load1": 12.56,
       "waitedS": 0,
       "over": false
     },
     {
       "before": "headless",
-      "load1": 13.08,
+      "load1": 12.56,
       "waitedS": 0,
       "over": false
     }
@@ -470,7 +470,7 @@
     "generator": "seeded, 1,000,000 gene lines on 20 contigs",
     "prep": {
       "lines": 1000001,
-      "seconds": 7.051443958000004,
+      "seconds": 7.593679,
       "node": "v22.14.0",
       "gzBytes": 13241466,
       "namesBytes": 15797253,
@@ -515,7 +515,7 @@
       "header": "#gb-names\t1\t1003\t1000000"
     },
     "typeahead": {
-      "ms": 162.39999997615814,
+      "ms": 164.19999992847443,
       "rows": 10,
       "requests": {
         "requests": 2,
