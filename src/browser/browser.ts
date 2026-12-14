@@ -68,8 +68,8 @@ export class GenomeBrowser{
   /** The windows side by side, and the index of the one that keys, the toolbar and the chrome act on. */
   private panes:Pane[];private active=0;private colors:Colors;private theme:Theme;private large:boolean;
   private subs=new Map<string,Set<Fn>>();private early:BrowserTrackError[]|undefined=[];private queued=false;private dead=false;private off:(()=>void)[]=[];
-  private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private asmSeq?:string;private sel?:{tv:TrackView;it:Item};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number};
-  private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
+  private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
+  private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
   private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private ndown=false;
   private hls:Mark[]=[];private hpanel?:{refresh():void};
@@ -183,7 +183,7 @@ export class GenomeBrowser{
       if(k==='left'||k==='right')this.setView(pan(v,(k==='left'?-0.1:0.1)*s,this.length(),this.width()));
       else if(k==='in'||k==='out')this.zoomBy(k==='in'?2:0.5);
       else if(k==='locus'){this.tb.input.focus();this.tb.input.select();}
-      else if(k==='mark'){const q=this.sel,it=q&&q.tv.cells[0].held?.contig===v.contig?q.it:undefined;this.mark(it?{contig:v.contig,start:it.start+1,end:Math.max(it.end,it.start+1)}:toLocus(v));}
+      else if(k==='mark'){const q=this.sel,it=q&&q.tv.cells[this.panes.indexOf(q.pane)].held?.contig===v.contig?q.it:undefined;this.mark(it?{contig:v.contig,start:it.start+1,end:Math.max(it.end,it.start+1)}:toLocus(v));}
       else this.tb.keys();
     });
     // Drag pans; two pointers zoom around their first midpoint.
@@ -191,7 +191,7 @@ export class GenomeBrowser{
       const t=e.target as Element;if(e.button!==0||!t.closest('.ak-body')||t.closest('button,a,input,code,[role=alert]'))return;
       this.ptrs.set(e.pointerId,e.clientX);try{lane.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}
       const xs=[...this.ptrs.values()],mid=(xs[0]+xs[xs.length-1])/2,p=this.at(xs.length===2?mid:e.clientX);this.activate(p);this.point();
-      if(xs.length===1){this.drag={x:e.clientX,v:p.view,p};const k=this.tracks.find(x=>x.el===t.closest('.ak-track'));this.down=k&&{tv:k,x:e.clientX,y:e.clientY};}
+      if(xs.length===1){this.drag={x:e.clientX,v:p.view,p};const k=this.tracks.find(x=>x.el===t.closest('.ak-track'));this.down=k&&{tv:k,x:e.clientX,y:e.clientY,p};}
       else if(xs.length===2){this.drag=this.down=undefined;this.pinch={d:Math.abs(xs[0]-xs[1])||1,at:this.x({clientX:mid},p)/this.width(p),v:p.view,p};}
     });
     this.listen(lane,'pointermove',(e:PointerEvent)=>{
@@ -203,7 +203,7 @@ export class GenomeBrowser{
     const up=(e:PointerEvent)=>{
       const n=this.ptrs.size,d=this.down;this.ptrs.delete(e.pointerId);this.drag=this.pinch=this.down=undefined;
       // A press and release in place on an item selects it.
-      if(e.type==='pointerup'&&d&&n===1&&Math.abs(e.clientX-d.x)<4&&Math.abs(e.clientY-d.y)<4)this.click(d.tv,d.x,d.y);
+      if(e.type==='pointerup'&&d&&n===1&&Math.abs(e.clientX-d.x)<4&&Math.abs(e.clientY-d.y)<4)this.click(d.tv,d.x,d.y,d.p);
     };
     this.listen(lane,'pointerup',up);this.listen(lane,'pointercancel',up);this.listen(lane,'pointerleave',()=>this.point());
     this.listen(lane,'dblclick',(e:MouseEvent)=>{if((e.target as Element).closest('.ak-body')&&!(e.target as Element).closest('button,[role=alert]')){const p=this.at(e.clientX);this.zoomBy(2,this.x(e,p)/this.width(p),p);}});
@@ -280,11 +280,11 @@ export class GenomeBrowser{
   /** A press and release at `x` px of the ruler: the popover of the highlight there, the last of the list when several overlap, with 2 px to spare at each side. */
   private bandAt(x:number,p=this.cur):void{
     const v=p.view,k=this.width(p)/(v.end-v.start),m=[...this.hls].reverse().find(q=>q.l.contig===v.contig&&x>=(q.l.start-1-v.start)*k-2&&x<=(q.l.end-v.start)*k+2);
-    this.panels.close('highlight');if(!m)return;
+    this.panels.close('highlight');if(!m)return;this.hp=p;
     // The popover hangs from a mark at the press, so the ruler takes no `aria-expanded`.
     const at=h('span','gb:absolute gb:inset-y-0',{'aria-hidden':'true'}),done=()=>{this.panels.close('highlight');};at.style.left=this.box(p).left+x+'px';this.ruler.append(at);
     this.panels.show('highlight',highlightPopover(formatLocus(m.l),()=>{done();this.setView(fromLocus(m.l),p);},()=>{done();this.hls=this.hls.filter(q=>q!==m);this.marked();}),undefined,false,
-      {anchor:true,at,onClose:()=>{at.remove();if(!this.root.contains(document.activeElement))this.root.focus();}});
+      {anchor:true,at,onClose:()=>{at.remove();this.hp=undefined;if(!this.root.contains(document.activeElement))this.root.focus();}});
   }
   private marksPanel(opener:HTMLElement):void{
     if(this.panels.has('highlights')){this.panels.close('highlights');return;}
@@ -313,6 +313,11 @@ export class GenomeBrowser{
     // The messages go by column index, so every column draws its own again.
     for(const tv of this.tracks){const m=new Map(old.map((p,i)=>[p,tv.cells[i]]));tv.clear();tv.cells=ps.map(p=>m.get(p)??cell());for(const p of old)if(!ps.includes(p))this.worker.cancel(tv.id,p);}
     for(const p of old)if(!ps.includes(p)){p.center.remove();p.tag.remove();}
+    // The selection, the detail panel and the highlight popover of a region that closed go with it.
+    if(this.sel&&!ps.includes(this.sel.pane)){this.sel=undefined;this.sr.textContent='';}
+    if(this.dctx&&!ps.includes(this.dctx.p))this.panels.close('detail');
+    if(this.hp&&!ps.includes(this.hp))this.panels.close('highlight');
+    this.detail?.sync();
     for(const p of ps)if(!old.includes(p)){this.lane.append(p.center);this.ruler.append(p.tag);}
     this.regs.replaceChildren(...ps.map(p=>p.head!));if(ps.length>1)this.ov.before(this.regs);else this.regs.remove();
     // An alignment job stops at its share of the budget, so the reads in hand load again under the new share.
@@ -353,10 +358,10 @@ export class GenomeBrowser{
   /** One frame: the ruler of each column on the one head canvas, 20 px lower under the region header row, then each track from the data it holds, with a fetch for each column whose data no longer covers its view. */
   private paint():void{
     const W=this.ruler.clientWidth;if(!(W>0))return;
-    const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,y=this.panes.length>1?20:0,hp=new CanvasPainter(prepareCanvas(this.head,W,44+y));
-    this.panes.forEach((p,i)=>{
+    const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,sc=this.sel?.pane.view.contig,y=this.panes.length>1?20:0,hp=new CanvasPainter(prepareCanvas(this.head,W,44+y));
+    this.panes.forEach(p=>{
       const v=p.view,b=this.box(p);
-      shift(hp,b.left,y,()=>hp.clip(0,0,b.width,44,()=>drawRuler(hp,{...v,width:b.width},44,this.colors,{contigLength:this.length(p),tag:p.tag.textContent??'',highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(se&&!i?{selected:[se.start,se.end] as [number,number]}:{})})));
+      shift(hp,b.left,y,()=>hp.clip(0,0,b.width,44,()=>drawRuler(hp,{...v,width:b.width},44,this.colors,{contigLength:this.length(p),tag:p.tag.textContent??'',highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(se&&v.contig===sc?{selected:[se.start,se.end] as [number,number]}:{})})));
     });
     const groups:LegendGroup[]=[];
     for(const t of this.tracks){if(!t.shown)continue;this.update(t);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
@@ -371,7 +376,7 @@ export class GenomeBrowser{
   }
   /** One track of a frame: its error or its opening, else every column drawn on its canvas. */
   private update(tv:TrackView):void{
-    const n=this.view.contig;
+    const n=this.cur.view.contig;
     if(tv.nomap&&tv.errFor!==n&&tv.t){
       const f=fileOf(tv.t);this.fail(tv,new BrowserTrackError('contig',startsWith(f,tv.info!.contigs),FIX.contig(n,f,typeof this.config.assembly?.aliases==='string'),tv.id));tv.errFor=n;
     }
@@ -410,7 +415,7 @@ export class GenomeBrowser{
     const dens=d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density,n=this.count(d,p),counted=type==='feature'||type==='variant'||type==='alignment';
     msg(counted&&!dens&&!n?`No ${what} in ${locus}`:undefined);
     cut(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p));
-    c.selected=this.selKey(tv,d);c.mate=this.mateKey(d,c.selected);
+    c.selected=this.selKey(tv,d,p);c.mate=this.mateKey(d,c.selected);
     let more:string|undefined;
     if(dens)more='density';
     else if(d.type==='feature')more=`${num(n)} in view`;
@@ -445,7 +450,7 @@ export class GenomeBrowser{
   }
   private fail(tv:TrackView,e:unknown):void{
     const err=e instanceof BrowserTrackError?e:new BrowserTrackError('format',(e as Error)?.message||String(e),FIX.format,tv.id);err.trackId??=tv.id;
-    tv.setError(err,this.view.contig,tv.t?fileOf(tv.t):tv.file??tv.name);this.emit('error',err);this.refresh();
+    tv.setError(err,this.cur.view.contig,tv.t?fileOf(tv.t):tv.file??tv.name);this.emit('error',err);this.refresh();
   }
   /** Makes the view of a track and lists it. A track that could not be placed shows its error in place; one with `visible: false` is kept without a view in the page. */
   private place(t:ResolvedTrack|BrowserTrackError,input?:TrackInput):TrackView{
@@ -563,44 +568,47 @@ export class GenomeBrowser{
     g.addEventListener('pointercancel',()=>{end();});
   }
   /** The items of a track in view that its last drawing can outline, in order: an item in a row under the track's height, or in a 1 px read row, is left out. */
-  private itemsFor(tv:TrackView):Item[]{
-    const v=this.view,c=tv.cells[0];if(c.held?.contig!==v.contig)return [];const drawn=new Set(c.hits.map(x=>x.key));
+  private itemsFor(tv:TrackView,p:Pane):Item[]{
+    const v=p.view,c=tv.cells[this.panes.indexOf(p)];if(c.held?.contig!==v.contig)return [];const drawn=new Set(c.hits.map(x=>x.key));
     return itemsOf(c.data,v.start,v.end,this.asm.fileName(tv.id,v.contig)).filter(x=>drawn.has(x.key));
   }
-  private say(it:Item,i:number,n:number):void{this.sr.textContent=`${it.name}, ${it.kind}, ${this.view.contig}:${num(it.start+1)}-${num(it.end)}, item ${i+1} of ${n}`;}
+  private say(it:Item,i:number,n:number,p:Pane):void{this.sr.textContent=`${it.name}, ${it.kind}, ${p.view.contig}:${num(it.start+1)}-${num(it.end)}, item ${i+1} of ${n}`;}
   private same=(a:Item,b:Item)=>a.di.key===b.di.key&&a.start===b.start;
-  private pick(tv:TrackView,it:Item,i:number,n:number):void{this.sel={tv,it};this.say(it,i,n);this.refresh();}
+  private pick(tv:TrackView,it:Item,i:number,n:number,p:Pane):void{this.sel={tv,it,pane:p};this.say(it,i,n,p);this.refresh();}
+  /** The region a step or Enter on `tv` works in: that of its selection, else the active one. */
+  private selAt(tv:TrackView):Pane{return this.sel?.tv===tv?this.sel.pane:this.cur;}
   /** `]` and `[`: the next or previous item in view becomes the current one; the first press takes the item nearest the center line. The view stays. */
   private step(tv:TrackView,d:1|-1):void{
-    const list=this.itemsFor(tv);if(!list.length){this.sr.textContent='';return;}
+    const p=this.selAt(tv),list=this.itemsFor(tv,p);if(!list.length){this.sr.textContent='';return;}
     let i=this.sel?.tv===tv?list.findIndex(x=>this.same(x,this.sel!.it)):-1;
-    i=i<0?nearest(list,(this.view.start+this.view.end)/2):Math.max(0,Math.min(list.length-1,i+d));
-    this.pick(tv,list[i],i,list.length);
+    i=i<0?nearest(list,(p.view.start+p.view.end)/2):Math.max(0,Math.min(list.length-1,i+d));
+    this.pick(tv,list[i],i,list.length,p);
   }
   /** Enter on a focused track: the detail of the current item, or of the first item in view. */
   private enter(tv:TrackView):void{
-    const list=this.itemsFor(tv);if(!list.length)return;
+    const p=this.selAt(tv),list=this.itemsFor(tv,p);if(!list.length)return;
     let i=this.sel?.tv===tv?list.findIndex(x=>this.same(x,this.sel!.it)):-1;if(i<0)i=0;
-    this.pick(tv,list[i],i,list.length);this.openDetail(tv,list[i],true);
+    this.pick(tv,list[i],i,list.length,p);this.openDetail(tv,list[i],true,p);
   }
   /** A press and release at one point of a track: the item under it becomes current and its detail opens. */
-  private click(tv:TrackView,x:number,y:number):void{
-    const r=tv.body.getBoundingClientRect(),px=x-r.left,py=y-r.top,hit=lastHit(tv.cells[0].hits,px,py);if(!hit)return;
-    const d=this.reads(tv),at=/^@(\d+):(.)/.exec(hit.key);
+  private click(tv:TrackView,x:number,y:number,p:Pane):void{
+    const i=this.panes.indexOf(p);if(i<0)return;
+    const r=tv.body.getBoundingClientRect(),px=x-r.left-this.box(p).left,py=y-r.top,hit=lastHit(tv.cells[i].hits,px,py);if(!hit)return;
+    const d=this.reads(tv,p),at=/^@(\d+):(.)/.exec(hit.key);
     if(d&&at){this.groupAt(tv,+at[1],at[2]==='i'?'ins':at[2]==='d'?'del':'base',true);return;}
-    const jn=/^j(\d+)$/.exec(hit.key);if(d&&jn){this.junction(tv,d,+jn[1]);return;}
+    const jn=/^j(\d+)$/.exec(hit.key);if(d&&jn){this.junction(tv,d,+jn[1],p);return;}
     // The coverage area: a shared column groups there, any other opens its counts.
     if(d&&hit.key==='c'){
-      const v=this.view,pos=Math.floor(v.start+px/this.width()*(v.end-v.start)),j=pos-d.cov.start,g=j>=0&&j<d.cov.depth.length?changeAt(d.cov,j):undefined;
-      if(g&&tv.options.mode!=='density')this.groupAt(tv,pos,g.kind,true);else if(j>=0&&j<d.cov.depth.length)this.coverage(tv,d,j);
+      const v=p.view,pos=Math.floor(v.start+px/this.width(p)*(v.end-v.start)),j=pos-d.cov.start,g=j>=0&&j<d.cov.depth.length?changeAt(d.cov,j):undefined;
+      if(g&&tv.options.mode!=='density')this.groupAt(tv,pos,g.kind,true);else if(j>=0&&j<d.cov.depth.length)this.coverage(tv,d,j,p);
       return;
     }
-    const list=this.itemsFor(tv),i=list.findIndex(it=>it.key===hit.key);if(i<0)return;
-    this.pick(tv,list[i],i,list.length);this.openDetail(tv,list[i],false);
+    const list=this.itemsFor(tv,p),k=list.findIndex(it=>it.key===hit.key);if(k<0)return;
+    this.pick(tv,list[k],k,list.length,p);this.openDetail(tv,list[k],false,p);
   }
   /** The key the painter outlines in `tv` for the current item, if it is in `d`. A read is found again by name and flag, because its index belongs to one fetch. */
-  private selKey(tv:TrackView,d:TrackData):string|undefined{
-    const s=this.sel;if(!s||s.tv!==tv)return undefined;
+  private selKey(tv:TrackView,d:TrackData,p:Pane):string|undefined{
+    const s=this.sel;if(!s||s.tv!==tv||s.pane.view.contig!==p.view.contig)return undefined;
     if(d.type!=='alignment')return s.it.key;
     const b=d.batch;for(let i=0;i<b.n;i++)if(b.start[i]===s.it.start&&readKey(b,i)===s.it.di.key)return String(i);
     return undefined;
@@ -636,8 +644,9 @@ export class GenomeBrowser{
   private panel():DetailPanel{
     return this.detail??=new DetailPanel({
       close:()=>{this.panels.close('detail');},
-      zoom:()=>{const c=this.dctx?.f;if(c)this.setView(fromLocus({contig:c.contig,start:c.start+1,end:Math.max(c.end,c.start+1)}));},
-      jump:(contig,pos)=>{const s=this.view.end-this.view.start;this.setView({contig,start:pos-0.5-s/2,end:pos-0.5+s/2});},
+      zoom:()=>{const c=this.dctx?.f;if(c)this.setView(fromLocus(this.extent(c)));},
+      beside:()=>this.beside(),off:()=>this.panes.length>=PANES_MAX?`Open beside is off at ${PANES_MAX} regions, the most the browser shows.`:undefined,
+      jump:(contig,pos)=>{const v=this.cur.view,s=v.end-v.start;this.setView({contig,start:pos-0.5-s/2,end:pos-0.5+s/2});},
       glyph:(cv,x)=>{
         const w=cv.parentElement?.clientWidth||272,data:FeatureData={type:'feature',start:x.start,end:x.end,truncated:false,mode:'expanded',count:1,features:[x] as Feature[],rows:Int32Array.of(0)};
         drawTrack(new CanvasPainter(prepareCanvas(cv,w,18)),data,{contig:this.dctx?.f.contig??'',start:x.start,end:x.end,width:w},18,{},this.colors);
@@ -646,27 +655,35 @@ export class GenomeBrowser{
     });
   }
   /** The shown alignment tracks whose data holds a read over the 1-based position `pos` of the contig of the open detail, while that contig is in view: a column whose depth plus deletions is above 0. */
-  private over(pos:number):TrackView[]{return this.dctx?.f.contig===this.view.contig?this.tracks.filter(t=>{const c=t.shown?this.reads(t)?.cov:undefined,j=c?pos-1-c.start:-1;return !!c&&c.depth[j]+c.del[j]>0;}):[];}
+  private over(pos:number):TrackView[]{const q=this.dctx?.p;return q&&this.dctx!.f.contig===q.view.contig?this.tracks.filter(t=>{const c=t.shown?this.reads(t,q)?.cov:undefined,j=c?pos-1-c.start:-1;return !!c&&c.depth[j]+c.del[j]>0;}):[];}
   /** Shows the detail panel for `f`, an item or a coverage column of `tv`. A fill that is still on its way is dropped. */
-  private showDetail(tv:TrackView,f:DetailFor,focus:boolean):[DetailPanel,number]{
-    const d=this.panel();this.dctx={tv,f};
+  private showDetail(tv:TrackView,f:DetailFor,focus:boolean,p:Pane):[DetailPanel,number]{
+    const d=this.panel();this.dctx={tv,f,p};
     if(!this.panels.has('detail'))this.panels.show('detail',d.el,undefined,false,{mount:this.row,sticky:true,quiet:!focus,onClose:()=>{this.dctx=undefined;this.dseq++;d.dispose();}});
     else if(focus)d.el.querySelector<HTMLElement>('button')?.focus();
     return [d,++this.dseq];
   }
   /** The counts of coverage column `j`, from the data in hand: no item becomes current and nothing is read. */
-  private coverage(tv:TrackView,d:AlignmentData,j:number):void{
-    const v=this.view,pos=d.cov.start+j,f:DetailFor={name:`Coverage ${v.contig}:${num(pos+1)}`,what:'coverage',kind:tv.name,contig:v.contig,file:'',start:pos,end:pos+1,canonical:n=>this.asm.canonical(n)};
-    this.showDetail(tv,f,false)[0].coverage(f,d.cov,j);
+  private coverage(tv:TrackView,d:AlignmentData,j:number,p:Pane):void{
+    const v=p.view,pos=d.cov.start+j,f:DetailFor={name:`Coverage ${v.contig}:${num(pos+1)}`,what:'coverage',kind:tv.name,contig:v.contig,file:'',start:pos,end:pos+1,canonical:n=>this.asm.canonical(n)};
+    this.showDetail(tv,f,false,p)[0].coverage(f,d.cov,j);
   }
   /** Junction `i` of the data in hand: no item becomes current and nothing is read. */
-  private junction(tv:TrackView,d:AlignmentData,i:number):void{
-    const v=this.view,J=d.junctions,s=J.start[i],e=J.end[i],f:DetailFor={name:`Junction ${v.contig}:${num(s+1)}-${num(e)}`,what:'junction',kind:tv.name,contig:v.contig,file:'',start:s,end:e,canonical:n=>this.asm.canonical(n)};
-    this.showDetail(tv,f,false)[0].junction(f,J.count[i],J.strand[i]);
+  private junction(tv:TrackView,d:AlignmentData,i:number,p:Pane):void{
+    const v=p.view,J=d.junctions,s=J.start[i],e=J.end[i],f:DetailFor={name:`Junction ${v.contig}:${num(s+1)}-${num(e)}`,what:'junction',kind:tv.name,contig:v.contig,file:'',start:s,end:e,canonical:n=>this.asm.canonical(n)};
+    this.showDetail(tv,f,false,p)[0].junction(f,J.count[i],J.strand[i]);
   }
-  private openDetail(tv:TrackView,it:Item,focus:boolean):void{
-    const v=this.view,f:DetailFor={name:it.name,what:tv.type==='feature'?'feature':tv.type==='variant'?'variant':'read',kind:it.kind,contig:v.contig,file:tv.t?fileOf(tv.t):tv.name,start:it.start,end:it.end,canonical:n=>this.asm.canonical(n)};
-    const [d,n]=this.showDetail(tv,f,focus);d.loading(f);
+  /** The 1-based locus of a detail's item. */
+  private extent(c:DetailFor):Locus{return {contig:c.contig,start:c.start+1,end:Math.max(c.end,c.start+1)};}
+  /** Open beside: a region on the item extent, right of the region the detail came from. A view too narrow for another column refuses and adds none. */
+  private beside():void{
+    const c=this.dctx,i=c?this.panes.indexOf(c.p):-1,n=this.panes.length+1,W=this.ruler.clientWidth;if(!c||i<0||n>PANES_MAX)return;
+    if(W<need(n)){this.refuse(narrowText(n,W));return;}
+    const ps=[...this.panes];ps.splice(i+1,0,this.pane(fromLocus(this.extent(c.f))));this.keep(ps);
+  }
+  private openDetail(tv:TrackView,it:Item,focus:boolean,p:Pane):void{
+    const v=p.view,f:DetailFor={name:it.name,what:tv.type==='feature'?'feature':tv.type==='variant'?'variant':'read',kind:it.kind,contig:v.contig,file:tv.t?fileOf(tv.t):tv.name,start:it.start,end:it.end,canonical:n=>this.asm.canonical(n)};
+    const [d,n]=this.showDetail(tv,f,focus,p);d.loading(f);
     this.worker.detail(tv.id,it.di).then(res=>{if(this.dead||n!==this.dseq)return;d.fill(f,res);this.emit('select',{trackId:tv.id,item:res});},e=>{if(this.dead||n!==this.dseq||isAbort(e))return;d.message((e as Error)?.message||String(e));});
   }
   /** Tells the page the state changed, and the track list. It waits while `setState` applies a state, which ends in one call. */

@@ -397,3 +397,91 @@ describe('locus text and the echo rule',()=>{
     expect(()=>b.setLoci([])).toThrow(new Error('No regions given; the list takes 1 to 8 entries.'));expect(()=>b.setLoci(['zz','yy'])).toThrow(new Error('No contig or feature named zz yy'));
   });
 });
+
+describe('selection column, Open beside and highlights per column',()=>{
+  const ptr=(el:Element,type:string,o:{x?:number;y?:number;shift?:boolean}={})=>{
+    const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:o.x??0,clientY:o.y??0,button:0,shiftKey:o.shift});
+    Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'mouse'},isPrimary:{value:true}});el.dispatchEvent(e);return e;
+  };
+  const key=(el:Element,k:string)=>{el.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));};
+  const sr=(root:HTMLElement)=>root.querySelector('.ak-sr')!.textContent;
+  interface Sel{tv:TV;it:{name:string;start:number;end:number};pane:Pane}
+  const S=(x:In)=>(x as unknown as {sel?:Sel}).sel,P=(x:In)=>x as unknown as {panels:{has(n:string):boolean}};
+  const OFF='Open beside is off at 8 regions, the most the browser shows.';
+  const open=async(loci:string[],config:BrowserConfig={})=>{
+    const m=await mk({tracks:[genes],locus:'chr1:1-4,000',...config});await m.landed('Genes');m.b.setLoci(loci);await frame();await until(()=>m.tv('Genes').cells.every(c=>c.held)&&!m.tv('Genes').loading);await frame();
+    const body=m.tv('Genes').el.querySelector<HTMLElement>('.ak-body')!,btn=()=>m.$$('button').find(q=>q.textContent==='Open beside') as HTMLButtonElement|undefined;
+    /** A press and release on an item of column `i` (the first, or the one of `key`), at the middle of its part inside the column. */
+    const click=(i:number,key?:string)=>{
+      const b=(m.b as unknown as {box(p:Pane):{left:number;width:number}}).box(m.x.panes[i]),h=m.tv('Genes').cells[i].hits.find(q=>key?q.key===key:q.w>2)!,x=b.left+h.x+Math.min(h.w,b.width-h.x)/2,y=h.y+h.h/2;
+      ptr(body,'pointerdown',{x,y});ptr(body,'pointerup',{x,y});return h;
+    };
+    return {...m,body,btn,click,heads:m.x.panes.map(p=>p.head!)};
+  };
+  it('a click in column 2 selects from column 2 hits, and [, ] and Enter step in the selection column',async()=>{
+    // Column 1 holds GENE1_0 at x 215 to 431; column 2 holds both genes, GENE1_1 at x 290 to 400, which column 1's hits would read as GENE1_0.
+    const {x,root,tv,click}=await open(['chr1:1-1,000','chr1:1-8,000']);
+    click(1,'chr1g1');const s=S(x)!;expect(s.pane).toBe(x.panes[1]);expect(s.it.name).toBe('GENE1_1');expect(x.active).toBe(1);expect(sr(root)).toBe('GENE1_1, gene, chr1:5,375-7,540, item 2 of 2');
+    // Active is column 1 again, the selection stays in column 2: column 1 has 1 item, column 2 has 2.
+    x.active=0;key(tv('Genes').el,'[');expect(S(x)!.pane).toBe(x.panes[1]);expect(sr(root)).toMatch(/^GENE1_0, gene, chr1:500-3,414, item 1 of 2$/);
+    key(tv('Genes').el,']');expect(S(x)!.it.name).toBe('GENE1_1');expect(S(x)!.pane).toBe(x.panes[1]);
+    key(tv('Genes').el,'Enter');expect(S(x)!.pane).toBe(x.panes[1]);expect(P(x).panels.has('detail')).toBe(true);
+  });
+  it('without a selection the keys step in the active column',async()=>{
+    const {x,root,tv}=await open(['chr1:1-1,000','chr1:5,000-8,000']);x.active=1;
+    key(tv('Genes').el,']');expect(S(x)!.pane).toBe(x.panes[1]);expect(sr(root)).toMatch(/^GENE1_1,.*chr1:5,375-7,540/);
+  });
+  it('Open beside adds a region right of the selection column on the item extent',async()=>{
+    const {b,x,btn,click}=await open(['chr1:1-1,000','chr1:5,000-8,000']);
+    click(1);expect(btn()!.disabled).toBe(false);btn()!.click();
+    expect(b.getLoci()).toEqual([{contig:'chr1',start:1,end:1000},{contig:'chr1',start:5000,end:8000},{contig:'chr1',start:5375,end:7540}]);expect(x.panes).toHaveLength(3);expect(x.active).toBe(1);
+    // From column 1 the new region lands second.
+    click(0);const it=S(x)!.it;btn()!.click();expect(b.getLoci()[1]).toEqual({contig:'chr1',start:it.start+1,end:it.end});expect(b.getLoci()).toHaveLength(4);
+  });
+  it('at 1 region the detail panel offers Open beside, and it opens region 2 on the item extent',async()=>{
+    const {b,x,tv,btn}=await open(['chr1:1-1,000']);
+    key(tv('Genes').el,'Enter');const it=S(x)!.it;expect(btn()).toBeTruthy();btn()!.click();
+    expect(x.panes).toHaveLength(2);expect(b.getLoci()[1]).toEqual({contig:'chr1',start:it.start+1,end:it.end});expect(b.getLoci()[0]).toEqual({contig:'chr1',start:1,end:1000});
+  });
+  it('disables Open beside at 8 regions with the reason, and enables it again at 7',async()=>{
+    const {b,x,tv,btn,heads}=await open(Array.from({length:8},()=>'chr1:1-1,000'));
+    key(tv('Genes').el,'Enter');expect(btn()!.disabled).toBe(true);expect(btn()!.title).toBe(OFF);
+    heads[7].querySelector<HTMLElement>('button:last-child')!.click();expect(x.panes).toHaveLength(7);expect(btn()!.disabled).toBe(false);expect(btn()!.title).toBe('');
+    expect(b.getLoci()).toHaveLength(7);
+  });
+  it('refuses Open beside in a view too narrow for another column, and adds no region',async()=>{
+    W=250;const {b,x,root,tv,btn}=await open(['chr1:1-1,000','chr1:5,000-8,000']);
+    key(tv('Genes').el,'Enter');btn()!.click();
+    expect(sr(root)).toBe('3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.');expect(x.panes).toHaveLength(2);expect(b.getLoci()).toHaveLength(2);
+  });
+  it('draws the selected extent bar on the ruler of every column on the item contig and no other',async()=>{
+    const {x,click}=await open(['chr1:1-1,000','chr2:1-500','chr1:400-3,500']);
+    click(0);const it=S(x)!.it;await frame();await frame();
+    const calls=vi.mocked(drawRuler).mock.calls.slice(-3).map(c=>(c[4] as {selected?:[number,number]}).selected);
+    expect(calls).toEqual([[it.start,it.end],undefined,[it.start,it.end]]);
+  });
+  it('a shift-drag on the ruler of column 2 highlights region 2, each column draws its own, and Zoom to moves the active region',async()=>{
+    const {b,x,root,$$}=await open(['chr1:1-1,000','chr2:1-4,310']);const ruler=$$('.ak-ruler')[1];
+    ptr(ruler,'pointerdown',{x:539,shift:true});ptr(ruler,'pointermove',{x:639});ptr(ruler,'pointerup',{x:639});
+    const hl=b.getHighlights();expect(hl).toHaveLength(1);expect(hl[0].locus).toMatch(/^chr2:/);expect(x.active).toBe(1);
+    await frame();await frame();const bands=vi.mocked(drawRuler).mock.calls.slice(-2).map(c=>(c[4] as {highlights:unknown[]}).highlights.length);expect(bands).toEqual([0,1]);
+    // A click on the mark opens its popover; Zoom to moves region 2 to the mark and leaves region 1.
+    ptr(ruler,'pointerdown',{x:439+150});ptr(ruler,'pointerup',{x:439+150});expect(P(x).panels.has('highlight')).toBe(true);
+    const z=[...root.querySelectorAll('button')].find(q=>/^Zoom to/.test(q.textContent??''))!;z.click();
+    expect(b.getLoci()[1]).toEqual(b.getHighlights()[0].locus&&{contig:'chr2',start:expect.any(Number),end:expect.any(Number)});expect(b.getLoci()[0]).toEqual({contig:'chr1',start:1,end:1000});
+  });
+  it('closing the region of the selection clears it and the detail panel; closing another keeps both',async()=>{
+    const {x,root,click,heads}=await open(['chr1:1-1,000','chr1:5,000-8,000']);
+    click(0);expect(P(x).panels.has('detail')).toBe(true);heads[1].querySelector<HTMLElement>('button:last-child')!.click();
+    expect(x.panes).toHaveLength(1);expect(S(x)?.pane).toBe(x.panes[0]);expect(P(x).panels.has('detail')).toBe(true);
+    const m=await open(['chr1:1-1,000','chr1:5,000-8,000']);m.click(1);expect(S(m.x)).toBeTruthy();expect(P(m.x).panels.has('detail')).toBe(true);
+    m.heads[1].querySelector<HTMLElement>('button:last-child')!.click();expect(S(m.x)).toBeUndefined();expect(P(m.x).panels.has('detail')).toBe(false);expect(sr(m.root)).toBe('');expect(root).toBeTruthy();
+  });
+  it('closing the region whose highlight popover is open closes it; closing another keeps it',async()=>{
+    for(const [at,gone] of [[439+150,true],[150,false]] as const){
+      const {b,x,$$,heads}=await open(['chr1:1-1,000','chr2:1-4,310']);b.setHighlights(['chr1:100-900','chr2:100-4,000']);await frame();
+      const ruler=$$('.ak-ruler')[1];ptr(ruler,'pointerdown',{x:at});ptr(ruler,'pointerup',{x:at});expect(P(x).panels.has('highlight')).toBe(true);
+      heads[1].querySelector<HTMLElement>('button:last-child')!.click();expect(P(x).panels.has('highlight')).toBe(!gone);
+    }
+  });
+});
