@@ -534,6 +534,16 @@ describe('one y range across columns of a track',()=>{
     (m.b as unknown as {refresh():void}).refresh();await frame();await frame();
     const f=lastFrame(2);expect(f.map(q=>q[4].junctions)).toEqual(['on','on']);expect(f[0][4].depthMax).toBe(f[1][4].depthMax);
   });
+  it('exports 2 signal columns on one range and draws the junction band in every column',async()=>{
+    const m=await mk({tracks:[bw],locus:'chr1:1-1,000'});await m.landed('ATAC');m.b.setLoci(['chr1:1-1,000','chr1:2,500-3,500']);await m.landed('ATAC');await frame();
+    const cs=m.tv('ATAC').cells,sg=(i:number,v:number)=>{const d=cs[i].data as SignalData;return {...d,values:new Float32Array(d.values.length).fill(v)};};
+    cs[0].last=sg(0,10);cs[1].last=sg(1,100);vi.mocked(drawTrack).mockClear();
+    const labels=(s:string)=>[...s.matchAll(/>([^<>]* to [^<>]*)<\/text>/g)].map(x=>x[1]);
+    expect(labels(m.b.exportSvg())).toEqual(['0 to 100','0 to 100']);
+    const q=await mk({tracks:[bam],locus:'chr1:1-1,000'});await q.landed('Sample A');q.b.setLoci(['chr1:1-1,000','chr1:1-2,000']);await q.landed('Sample A');await frame();
+    const ls=q.tv('Sample A').cells,a=ls[0].data as AlignmentData;ls[0].last={...a,junctions:{start:Int32Array.of(10),end:Int32Array.of(90),count:Uint32Array.of(5),strand:Uint8Array.of(1)}};ls[1].last=ls[1].data;
+    vi.mocked(drawTrack).mockClear();q.b.exportSvg();expect(lastFrame(2).map(c=>c[4].junctions)).toEqual(['on','on']);
+  });
   it('scales the density of 2 variant columns by the densest bin',async()=>{
     const m=await mk({tracks:[{url:H+'variants.vcf',name:'Variants'}],locus:'chr1:1-1,000'});await m.landed('Variants');m.b.setLoci(['chr1:1-1,000','chr1:1-2,000']);await m.landed('Variants');await frame();
     const cs=m.tv('Variants').cells;cs[0].data={...cs[0].data,density:Float32Array.of(3,1)} as never;cs[1].data={...cs[1].data,density:Float32Array.of(12,2)} as never;

@@ -19,7 +19,7 @@ let files:Record<string,string>={},W=870,made:{b:GenomeBrowser;el:HTMLElement}[]
 const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
 const reset=()=>history.replaceState(null,'',location.pathname+location.search);
 beforeEach(()=>{
-  files={'reads.bam':'reads.bam','reads.bam.bai':'reads.bam.bai','secret-NA12878.bam':'reads.bam','secret-NA12878.bam.bai':'reads.bam.bai','ref.2bit':'ref.2bit','genes.gff3.gz':'genes.gff3.gz','genes.gff3.gz.tbi':'genes.gff3.gz.tbi','signal.bw':'signal.bw','variants.vcf':'variants.vcf','bed3.bed':'bed3.bed'};W=870;reset();
+  files={'reads.bam':'reads.bam','reads.bam.bai':'reads.bam.bai','secret-NA12878.bam':'reads.bam','secret-NA12878.bam.bai':'reads.bam.bai','ref.2bit':'ref.2bit','genes.gff3.gz':'genes.gff3.gz','genes.gff3.gz.tbi':'genes.gff3.gz.tbi','signal.bw':'signal.bw','variants.vcf':'variants.vcf','bed3.bed':'bed3.bed','cytoBand.txt':'cytoBand.txt'};W=870;reset();
   vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
     const f=files[String(url).replace(H,'').replace(/\?.*$/,'')];if(f===undefined)return new Response('',{status:404});
     const b=raw(f),m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
@@ -233,6 +233,34 @@ describe('figure',()=>{
     expect((await b.exportPng({ratio:1})).type).toBe('image/png');await b.exportPng({ratio:2});await b.exportPng();
     expect(sizes).toEqual([[666,391],[1332,782],[1332,782]]);
     await expect(b.exportPng({ratio:0})).rejects.toThrow(/ratio/);await expect(b.exportPng({ratio:40})).rejects.toThrow(/too large/);
+  });
+  describe('regions',()=>{
+    const R=['chr1:1-1,000','chr1:2,500-3,500'],tvs=(b:GenomeBrowser)=>(b as unknown as {tracks:{loading:boolean;opening:boolean}[]}).tracks;
+    const settled=async(b:GenomeBrowser)=>{await until(()=>tvs(b).every(t=>!t.loading&&!t.opening));await frame();await frame();};
+    const two=async()=>{W=870;const m=await mk({tracks:[genes,bw],assembly:{...SEQ.assembly,cytobands:H+'cytoBand.txt'}});await settled(m.b);const one=svgOf(m.b.exportSvg()).documentElement;m.b.setLoci(R);await settled(m.b);return {...m,one};};
+    it('at 2 regions the SVG is 20 px taller and holds one ruler group per column, each header locus and each track twice in clips of 431 px',async()=>{
+      const {b,one}=await two(),d=svgOf(b.exportSvg()),r=d.documentElement,g=parts(d),rulers=g.filter(x=>x.getAttribute('data-part')==='ruler');
+      expect(r.getAttribute('width')).toBe('1022');expect(+r.getAttribute('height')!).toBe(+one.getAttribute('height')!+20);
+      expect(rulers).toHaveLength(2);expect(rulers.map(x=>x.querySelector(':scope > g')!.getAttribute('transform'))).toEqual(['translate(152 20)','translate(591 20)']);
+      expect(rulers.map(x=>[...x.querySelectorAll('text')].map(t=>t.textContent).filter(t=>/^chr1:/.test(t!)))).toEqual([[R[0]],[R[1]]]);
+      expect(g.slice(2).map(x=>x.getAttribute('data-part'))).toEqual(['Sequence','Genes','ATAC']);
+      expect(g.at(-1)!.querySelectorAll('clipPath rect[width="431"]')).toHaveLength(2);
+      expect(rulers[0].querySelector(`[fill="${LIGHT.bandAcen}"]`)).not.toBeNull();expect(rulers[1].querySelector(`[fill="${LIGHT.bandAcen}"]`)).not.toBeNull();
+    });
+    it('at 1 region the figure is unchanged: 1 ruler group, no header locus and the 44 px head',async()=>{
+      const {b,one}=await two();b.setLoci([R[0]]);await settled(b);const d=svgOf(b.exportSvg()),g=parts(d);
+      expect(g[0].getAttribute('data-part')).toBe('ruler');expect(g.filter(x=>x.getAttribute('data-part')==='ruler')).toHaveLength(1);expect(d.documentElement.getAttribute('height')).toBe(one.getAttribute('height'));
+      expect([...g[0].querySelectorAll('text')].map(t=>t.textContent)).toEqual(expect.arrayContaining(['chr1','40,000 bp']));
+    });
+    it('exportPng at 2 regions has the size of the SVG times the ratio',async()=>{
+      const {b}=await two(),sizes:number[][]=[];
+      vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(function(this:HTMLCanvasElement,cb){sizes.push([this.width,this.height]);cb(new Blob(['x'],{type:'image/png'}));});
+      const r=svgOf(b.exportSvg()).documentElement,w=+r.getAttribute('width')!,h=+r.getAttribute('height')!;await b.exportPng({ratio:1});await b.exportPng({ratio:2});expect(sizes).toEqual([[w,h],[2*w,2*h]]);
+    });
+    it('the export panel shows the joined loci and the size of the 2-region figure',async()=>{
+      const {b,root,btn}=await two();btn('Export').click();const d=root.querySelector<HTMLElement>('[role=dialog][aria-label="Export figure"]')!,r=svgOf(b.exportSvg()).documentElement;
+      expect(d.textContent).toContain(R.join(' '));expect(d.textContent).toContain(`1,022 x ${r.getAttribute('height')} px`);
+    });
   });
   it('feature labels do not overlap: two labels that would meet give one',()=>{
     const gf=(id:string,name:string,start:number,end:number):Feature=>({id,contig:'c',start,end,strand:1,type:'gene',name,attrs:{},parts:[[start,end]],children:[]});

@@ -6,17 +6,18 @@ import {drawRuler} from './draw/ruler';
 import {bands,type Band} from './draw/util';
 import {CanvasPainter,drawTrack,shift,SvgPainter,type DrawOpts,type Painter} from './painter';
 import type {Locus,TrackType} from './types';
-/** The height of the ruler head: the overview, then the ruler. */
+/** The height of the ruler head: the overview, then the ruler; 20 px more for the region headers at 2 or more regions. */
 const HEAD=44;
 /** The largest side of a PNG in px, and its largest area: browsers refuse a canvas above these. */
 const SIDE=16384,AREA=268_435_456;
-/** What an export draws: the view, the label column and the tracks that show, top to bottom. A track has its label, its height and what it drew; `note` is the title line of a message or an error. `danger` is the label stripe of a track that could not be placed. `highlights` are the highlighted regions of the contig, 0-based half-open: they draw on the ruler and under each track but an error row (`err`), as on screen. `cyto` are the bands of the contig, drawn as the ideogram. */
-export interface Figure{contig:string;length:number;start:number;end:number;label:number;width:number;tracks:{name:string;sub:string;type?:TrackType;h:number;data?:TrackData;opts:DrawOpts;note?:string;err?:boolean}[];colors:Colors;danger:string;highlights?:Band[];cyto?:Cyto}
+/** What an export draws: the view, the label column and the tracks that show, top to bottom. A track has its label, its height and what it drew; `note` is the title line of a message or an error. `danger` is the label stripe of a track that could not be placed. `highlights` are the highlighted regions of the contig, 0-based half-open: they draw on the ruler and under each track but an error row (`err`), as on screen. `cyto` are the bands of the contig, drawn as the ideogram. `cols` is set at 2 or more regions: each column with its contig, its box in the data area, its header `title`, and the data of each track in `tracks` order; `tracks[].data` and the fields of the first region are then not read. */
+export interface Figure{contig:string;length:number;start:number;end:number;label:number;width:number;tracks:{name:string;sub:string;type?:TrackType;h:number;data?:TrackData;opts:DrawOpts;note?:string;err?:boolean}[];colors:Colors;danger:string;highlights?:Band[];cyto?:Cyto;cols?:{contig:string;length:number;start:number;end:number;left:number;width:number;title:string;highlights?:Band[];cyto?:Cyto;data:(TrackData|undefined)[]}[]}
 type FigTrack=Figure['tracks'][number];
 /** The label column in px for a root of `w` px: the gutter of UI spec section 6, and 152 where the column is hidden. */
 export const labelWidth=(w:number):number=>w>=560&&w<768?120:152;
+const hd=(f:Figure):number=>HEAD+(f.cols?20:0);
 /** The figure in CSS px: the label column and the data area wide, the head and each track with its 1 px line high. */
-export const figureSize=(f:Figure):[number,number]=>[f.label+f.width,HEAD+f.tracks.reduce((a,t)=>a+t.h+1,0)];
+export const figureSize=(f:Figure):[number,number]=>[f.label+f.width,hd(f)+f.tracks.reduce((a,t)=>a+t.h+1,0)];
 /** `1,332 x 782 px`. */
 export const sizeText=(w:number,h:number):string=>`${num(w)} x ${num(h)} px`;
 const swatch=(t:FigTrack,c:Colors,danger:string)=>!t.type?danger:t.type==='sequence'?c.base.N:t.type==='feature'?c.gene:t.type==='alignment'?c.strand.fwdEdge:t.type==='signal'?c.signal.pos:c.variant.snv;
@@ -24,32 +25,38 @@ const swatch=(t:FigTrack,c:Colors,danger:string)=>!t.type?danger:t.type==='seque
 const fit=(p:Painter,s:string,font:string,w:number):string=>{
   if(p.measure(s,font)<=w)return s;let n=s.length;while(n>1&&p.measure(s.slice(0,n)+'…',font)>w)n--;return s.slice(0,n)+'…';
 };
-/** Draws the figure: background, the ruler head, then each track with its 1 px line and its label. Not drawn: toolbar, footer, legend, center and pointer lines, selection, pills and buttons. */
+/** Draws the figure: background, the ruler head of each column, then each track with its 1 px line and its label, once per column. Not drawn: toolbar, footer, legend, center and pointer lines, selection, pills and buttons. */
 function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
-  const c=f.colors,[W,H]=figureSize(f),L=f.label,win={contig:f.contig,start:f.start,end:f.end,width:f.width,len:f.length},bold=`600 13px ${c.font}`,name=`600 12px ${c.font}`,small=`11px ${c.font}`;
+  const c=f.colors,[W,H]=figureSize(f),L=f.label,T=hd(f),cs=f.cols??[{...f,left:0,title:'',data:f.tracks.map(t=>t.data)}],bold=`600 13px ${c.font}`,name=`600 12px ${c.font}`,small=`11px ${c.font}`;
+  const win=(x:(typeof cs)[number])=>({...x,len:x.length});
   p.rect(0,0,W,H,c.bg);
-  shift(p,0,0,()=>{
-    p.rect(0,0,W,HEAD,c.panel);p.rect(L,HEAD-24,f.width,24,c.bg);p.line(L-0.5,0,L-0.5,HEAD,c.line);
-    p.text(fit(p,f.contig,bold,L-16),12,20,{fill:c.ink,font:bold});p.text(`${num(f.length)} bp`,12,35,{fill:c.muted,font:small});
-    shift(p,L,0,()=>drawRuler(p,win,HEAD,c,{contigLength:f.length,highlights:f.highlights,cyto:f.cyto}));
-  },'ruler');
-  let y=HEAD;
-  for(const t of f.tracks){
+  cs.forEach((x,i)=>shift(p,0,0,()=>{
+    if(!i)p.rect(0,0,W,T,c.panel);
+    p.rect(L+x.left,T-24,x.width,24,c.bg);
+    if(!i){
+      p.line(L-0.5,0,L-0.5,T,c.line);
+      if(!f.cols){p.text(fit(p,f.contig,bold,L-16),12,20,{fill:c.ink,font:bold});p.text(`${num(f.length)} bp`,12,35,{fill:c.muted,font:small});}
+    }
+    if(f.cols)p.text(fit(p,x.title,bold,x.width-8),L+x.left+4,14,{fill:c.ink,font:bold});
+    shift(p,L+x.left,T-44,()=>drawRuler(p,win(x),44,c,{contigLength:x.length,highlights:x.highlights,cyto:x.cyto}));
+  },'ruler'));
+  let y=T;
+  f.tracks.forEach((t,k)=>{
     const y0=y;y+=t.h+1;
     shift(p,0,y0,()=>{
       p.rect(0,0,W,1,c.line);
       p.clip(0,1,W,t.h,()=>shift(p,0,1,()=>{
         p.rect(0,0,L,t.h,c.panel);p.rect(0,0,3,t.h,swatch(t,c,f.danger));p.line(L-0.5,0,L-0.5,t.h,c.line);
         p.text(fit(p,t.name,name,L-20),12,16,{fill:c.ink,font:name});p.text(fit(p,t.sub,small,L-20),12,31,{fill:c.muted,font:small});
-        shift(p,L,0,()=>{
-          if(t.data)drawTrack(p,t.data,win,t.h,{...t.opts,selected:undefined,highlights:f.highlights},c);else if(!t.err)bands(p,win,0,t.h,f.highlights,c);
+        for(const x of cs)shift(p,L+x.left,0,()=>{
+          if(x.data[k])drawTrack(p,x.data[k]!,win(x),t.h,{...t.opts,selected:undefined,highlights:x.highlights},c);else if(!t.err)bands(p,win(x),0,t.h,x.highlights,c);
           // Muted text keeps a `bg` plate over a highlight.
-          if(t.note&&f.highlights?.length&&!t.err)p.rect(4,7,Math.ceil(p.measure(t.note,small))+8,15,c.bg);
+          if(t.note&&x.highlights?.length&&!t.err)p.rect(4,7,Math.ceil(p.measure(t.note,small))+8,15,c.bg);
           if(t.note)p.text(t.note,8,18,{fill:c.muted,font:small});
         });
       }));
     },t.name);
-  }
+  });
 }
 /** The figure as an SVG document: text stays text, colors and the font family are resolved values. */
 export function figureSvg(f:Figure):string{const [w,h]=figureSize(f),p=new SvgPainter(w,h);paintFigure(p,f);return p.toString();}
