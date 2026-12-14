@@ -147,6 +147,55 @@ describe('session file',()=>{
   });
 });
 
+describe('several regions in the state, the link and the session',()=>{
+  const L3='chr1:101-600 chr1:1,001-1,500 chr2:1-300',regs=(r:HTMLElement)=>[...r.querySelectorAll<HTMLElement>('[data-regions]>*')];
+  it('3 regions round-trip through the hash and setState, and one region keeps the 0.7.0 locus text',async()=>{
+    const a=await mk({tracks:[genes],locus:'chr1:101-600'});expect(a.b.getState().locus).toBe('chr1:101-600');
+    a.b.setLoci(L3.split(' '));const s=a.b.getState();expect(s.locus).toBe(L3);
+    const r=readHash(writeHash(s,''))!,c=await mk({tracks:[genes]});c.b.setState(r);
+    expect(c.b.getLoci().map(l=>`${l.contig}:${l.start}-${l.end}`)).toEqual(['chr1:101-600','chr1:1001-1500','chr2:1-300']);expect(c.b.getState().locus).toBe(L3);
+    c.b.setState({...r,locus:'chr1:5-50'});expect(c.b.getLoci()).toHaveLength(1);expect(c.b.getState().locus).toBe('chr1:5-50');
+  });
+  it('a link with 3 loci opens 3 regions, and a second locus on a missing contig falls through to config.state, then config.locus',async()=>{
+    const a=await mk({tracks:[genes]}),s=a.b.getState();
+    history.replaceState(null,'',writeHash({...s,locus:L3},''));
+    const c=await mk({hash:true,tracks:[genes],locus:'chr1:7-70'});expect(c.b.getLoci()).toHaveLength(3);expect(c.b.getState().locus).toBe(L3);
+    history.replaceState(null,'',writeHash({...s,locus:'chr1:101-600 chrZ:1-9'},''));
+    const d=await mk({hash:true,tracks:[genes],state:{...s,locus:'chr1:3001-3500 chr1:4001-4500'},locus:'chr1:7-70'});expect(d.b.getState().locus).toBe('chr1:3,001-3,500 chr1:4,001-4,500');
+    const e=await mk({hash:true,tracks:[genes],state:{...s,locus:'chr1:1-9 chrZ:1-9'},locus:'chr1:7-70'});expect(e.b.getState().locus).toBe('chr1:7-70');
+  });
+  it('createBrowser(el,exportSession()) restores 3 regions',async()=>{
+    const a=await mk({tracks:[genes]});a.b.setLoci(L3.split(' '));const ses=a.b.exportSession();expect(ses.locus).toBe(L3);
+    const c=await mk(ses);expect(c.b.getState().locus).toBe(L3);
+  });
+  it('setState with a spaced locus emits one state event and one loci event',async()=>{
+    const {b}=await mk({tracks:[genes]}),s=b.getState(),n={state:0,loci:0};b.on('state',()=>n.state++);b.on('loci',()=>n.loci++);
+    b.setState({...s,locus:L3});expect(n).toEqual({state:1,loci:1});
+  });
+  it('a narrow view keeps every region of a state, and setState keeps them too',async()=>{
+    W=250;const a=await mk({tracks:[genes],state:{v:1,locus:L3,tracks:[]}});expect(a.b.getLoci()).toHaveLength(3);
+    a.b.setState({v:1,locus:'chr1:1-90 chr1:101-190 chr1:201-290 chr2:1-90',tracks:[]});expect(a.b.getLoci()).toHaveLength(4);
+  });
+  it('a 0 px view opens 3 regions and draws them after a resize',async()=>{
+    let cb=()=>{};vi.stubGlobal('ResizeObserver',class{constructor(f:()=>void){cb=f;}observe(){}disconnect(){}});
+    W=0;const a=await mk({tracks:[genes],state:{v:1,locus:L3,tracks:[]}});expect(a.b.getLoci()).toHaveLength(3);
+    W=870;cb();await frame();expect(a.b.getLoci()).toHaveLength(3);expect(regs(a.root).map(x=>x.style.width)).not.toContain('0px');expect(regs(a.root).length).toBe(3);
+  });
+  it('a pan of region 2 gives a state event 150 ms later with its new locus',async()=>{
+    const {b}=await mk({tracks:[genes]});b.setLoci(L3.split(' ').slice(0,2));vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+    const seen:string[]=[];b.on('state',s=>seen.push(s.locus));
+    (b as any).setView({contig:'chr1',start:2001,end:2500},(b as any).panes[1]);expect(seen).toEqual([]);await vi.advanceTimersByTimeAsync(150);
+    expect(seen).toHaveLength(1);expect(seen[0]).toMatch(/^chr1:101-600 chr1:2,00\d-2,500$/);
+  });
+  it('goTo with 2 names leaves coordinates only in the state, the hash and the session, and a browser made from it opens both regions',async()=>{
+    const a=await mk({tracks:[genes],hash:true});await until(()=>a.b.getLoci().length&&a.$$('.ak-track').length>1);await frame();await frame();
+    expect(await a.b.goTo('GENE1_0 GENE1_1')).toBeDefined();expect(a.b.getLoci()).toHaveLength(2);
+    const t=a.b.getState().locus;expect(t).toMatch(/^chr1:[\d,]+-[\d,]+ chr1:[\d,]+-[\d,]+$/);expect(t).not.toMatch(/GENE/);
+    expect(a.b.exportSession().locus).toBe(t);expect(a.b.exportSession().state!.locus).toBe(t);expect(decodeURIComponent(location.hash)).not.toMatch(/GENE/);
+    const c=await mk({tracks:[genes],state:a.b.getState()});expect(c.b.getLoci()).toHaveLength(2);
+  });
+});
+
 describe('figure',()=>{
   it('exportSvg parses as SVG and has one group per visible track and the ruler',async()=>{
     W=514;const {b}=await mk({...five});

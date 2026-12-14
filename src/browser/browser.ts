@@ -821,11 +821,13 @@ export class GenomeBrowser{
   getHighlights():Highlight[]{return this.hls.map(x=>({locus:formatLocus(x.l),...(x.color?{color:x.color}:{})}));}
   /** Replaces every highlight. An entry is a locus in coordinates or `{locus, color}`; the first 100 entries count. Left out: an entry that is not a locus, one on a contig the assembly lacks, and an exact duplicate (same locus and color). A color that breaks the track color rule gives the token color. Emits `state`. */
   setHighlights(list:(string|Highlight)[]):void{if(this.dead)return;this.hls=this.marksOf(list);this.marked();}
+  /** Every region as coordinates, joined by spaces: the 0.7.0 text at 1 region, and never a name. */
+  private locText():string{return this.getLoci().map(formatLocus).join(' ');}
   /** The view as a 1-based inclusive locus in whole bases. */
   getLocus():Locus{return toLocus(this.view);}
   /** The locus, every track in order with its ID, visibility, height and display options and the highlights, an empty list included. Hidden tracks are in; no URL or file name is. `groupContig` is in only with 2 or more regions. */
   getState():BrowserState{
-    return {v:1,locus:formatLocus(toLocus(this.view)),tracks:this.tracks.map(tv=>{
+    return {v:1,locus:this.locText(),tracks:this.tracks.map(tv=>{
       const o:Record<string,unknown>={};for(const k of STATE_KEYS)if(tv.options[k]!==undefined&&(k!=='groupContig'||this.panes.length>1))o[k]=tv.options[k];
       return {id:tv.id,visible:tv.shown,height:tv.height,...o} as TrackState;
     }),highlights:this.getHighlights()};
@@ -844,7 +846,7 @@ export class GenomeBrowser{
         if(Object.keys(p).length)this.setOptions(tv,p as Partial<TrackConfig>);
         this.toggle(tv,e.visible);
       }
-      this.sync();const l=parseLocus(st.locus,this.asm);if(l)this.setView(fromLocus(l));
+      this.sync();const w=parseLocus(st.locus,this.asm),ls=w?[w]:tokens(st.locus)!.map(t=>parseLocus(t,this.asm));if(ls.length<=PANES_MAX&&ls.every(x=>x))this.openLoci(ls as Locus[],true);
       this.hls=this.marksOf(st.highlights);this.hpanel?.refresh();this.refresh();
     }finally{this.hold=false;}
     this.ends();this.state();
@@ -855,7 +857,7 @@ export class GenomeBrowser{
     const seq=s===undefined||!sv?undefined:{...(typeof s==='string'?{url:s}:s instanceof Blob?{local:(s as File).name}:portable(s)),...on(sv)};
     const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...portable(tv.options),...on(tv),name:tv.name}));if(this.panes.length<2)for(const t of tracks)delete t.groupContig;
     const as=a&&{...a,...(seq?{sequence:seq}:{})};if(as&&typeof as.cytobands!=='string')delete as.cytobands;
-    return {...(as?{assembly:as}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:formatLocus(toLocus(this.view)),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
+    return {...(as?{assembly:as}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:this.locText(),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
   }
   /** What an export draws: the view and the tracks that show, as they are now, at the current size. */
   private figure():Figure{
