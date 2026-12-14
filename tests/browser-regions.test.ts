@@ -359,3 +359,41 @@ describe('active region and routing',()=>{
     const move=[...d.querySelectorAll('[role=heading][aria-level="3"]')][0].parentElement!;expect(move.textContent).toContain('Previous or next region');expect([...move.querySelectorAll('kbd')].map(k=>k.textContent)).toEqual(expect.arrayContaining([',','.']));
   });
 });
+
+describe('locus text and the echo rule',()=>{
+  const C='chr1:1-100',T3=`${A} ${B} ${C}`;
+  const field=(root:HTMLElement)=>root.querySelector<HTMLInputElement>('input[aria-label="Locus or feature name"]')!;
+  const type=(i:HTMLInputElement,t:string)=>{i.focus();i.value=t;i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));};
+  const note=(i:HTMLInputElement)=>document.getElementById(i.getAttribute('aria-describedby')!)!.textContent;
+  it('refuses 3 regions at 250 px in the field, setLocus and goTo, and changes nothing',async()=>{
+    W=250;const {b,root}=await mk(),i=field(root),text=`${A} ${B} ${C}`,msg='3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.',before=b.getLoci();
+    type(i,text);expect(note(i)).toBe(msg);expect(i.value).toBe(text);expect(b.getLoci()).toEqual(before);
+    expect(()=>b.setLocus(text)).toThrow(new Error(msg));expect(await b.goTo(text)).toBeUndefined();expect(b.getLoci()).toEqual(before);
+  });
+  it('opens the loci of the field, setLocus and goTo in token order',async()=>{
+    const {b,root}=await mk(),i=field(root);
+    type(i,T3);expect(b.getLoci()).toEqual([L1,L2,{contig:'chr1',start:1,end:100}]);expect(i.getAttribute('aria-invalid')).toBeNull();
+    b.setLocus(`${B} ${A}`);expect(b.getLoci()).toEqual([L2,L1]);
+    expect(await b.goTo(T3)).toEqual(L1);expect(b.getLoci()).toHaveLength(3);
+    type(i,'chr1:1-100 zz');expect(note(i)).toBe('zz is not a contig or a name; 1 of 2 regions found.');expect(b.getLoci()).toHaveLength(3);
+  });
+  it('keeps the regions when the first locus is set again, also at fractional bases, and collapses for another locus',async()=>{
+    const {b,x}=await mk();b.setLoci([A,B,'chr1:5-700']);const n=()=>b.getLoci().length,seen:unknown[]=[];b.on('loci',l=>seen.push(l));
+    x.panes[0].view={...x.panes[0].view,start:9.4,end:808.6};
+    const t=formatLocus(b.getLocus());
+    b.setLocus(t);expect(n()).toBe(3);expect(await b.goTo(t)).toEqual(b.getLocus());expect(n()).toBe(3);expect(seen).toEqual([]);
+    b.setLocus({...b.getLocus()});expect(n()).toBe(3);
+    b.setLocus('chr2:1-300');expect(b.getLoci()).toEqual([{contig:'chr2',start:1,end:300}]);
+    b.setLoci([A,B]);expect(await b.goTo('chr1:1-400')).toEqual({contig:'chr1',start:1,end:400});expect(n()).toBe(1);
+  });
+  it('opens the regions of config.locus at any width, and of a link-like state',async()=>{
+    W=250;const a=await mk({locus:'chr1:1-1,000 chr2:1-500 chr1:1-100'});
+    expect(a.b.getLoci()).toEqual([{contig:'chr1',start:1,end:1000},L2,{contig:'chr1',start:1,end:100}]);expect(a.x.panes).toHaveLength(3);
+    W=870;const s=await mk({state:{v:1,locus:'chr2:1-500 chr1:1-800',tracks:[],highlights:[]}});expect(s.b.getLoci()).toEqual([L2,L1]);
+    const z=await mk({locus:'chr1:1-100 nothing'});expect(z.b.getLoci()).toEqual([{contig:'chr1',start:1,end:40000}]);
+  });
+  it('shows the line of 0 placed tokens as 0.7.0 does',async()=>{
+    const {b,root}=await mk(),i=field(root);type(i,'nothing here');expect(note(i)).toBe('No contig or feature named nothing here');
+    expect(()=>b.setLoci([])).toThrow(new Error('No regions given; the list takes 1 to 8 entries.'));expect(()=>b.setLoci(['zz','yy'])).toThrow(new Error('No contig or feature named zz yy'));
+  });
+});

@@ -78,7 +78,7 @@ export class Panels{
 export interface NameRow extends NameHit{label:string}
 export interface ToolbarHooks{
   /** Go to a locus or a feature name; false when the text names neither, and a string is the error line to show. A promise is a name index lookup: the field waits for it with `aria-busy`, and `live` turns false once typing or a second Enter has passed it, so it must not move the view. */
-  go(text:string,live:()=>boolean):boolean|Promise<boolean|string>;
+  go(text:string,live:()=>boolean):boolean|string|Promise<boolean|string>;
   /** The names for the list under the locus field; `undefined` for a locus, which is not searched. Absent without a name index. */
   suggest?:(q:string)=>Promise<NameRow[]>|undefined;
   /** Go to a row of the list; false when the view did not move. Absent without a name index. */

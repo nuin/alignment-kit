@@ -50,6 +50,15 @@ it('mountBrowser applies a locus that changed while the browser was loading',asy
   const f=fake();let done!:(b:never)=>void;spy().mockReturnValue(new Promise(r=>{done=r;}) as never);const config=cfg(),m=mountBrowser(host(),{config,locus:'a:1-9'});
   m.update({config,locus:'a:2-8'});expect(f.b.setLocus).not.toHaveBeenCalled();done(f.b as never);await vi.waitFor(()=>expect(f.b.setLocus).toHaveBeenCalledWith('a:2-8'));m.destroy();
 });
+it('mountBrowser gives each refusal of a locus its own fix line',async()=>{
+  const fixes=new Set<string>();
+  for(const m of ['No contig or feature named zz','At most 8 regions; remove 1.','Locus text has 2,401 characters; the field takes at most 2,400.','3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.']){
+    const f=fake();f.b.setLocus.mockImplementation(()=>{throw new Error(m);});spy().mockResolvedValue(f.b as never);
+    const onError=vi.fn(),onReady=vi.fn(),config=cfg(),h=mountBrowser(host(),{config,onReady,onError});await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());
+    h.update({config,locus:'x',onReady,onError});expect(onError.mock.calls[0][0].message).toBe(m);fixes.add(onError.mock.calls[0][0].fix);h.destroy();
+  }
+  expect(fixes.size).toBe(4);
+});
 it('mountBrowser sends a locus the browser refuses to onError',async()=>{
   const f=fake();f.b.setLocus.mockImplementation(()=>{throw new Error('No contig or feature named zz');});spy().mockResolvedValue(f.b as never);
   const onError=vi.fn(),onReady=vi.fn(),config=cfg(),m=mountBrowser(host(),{config,onReady,onError});await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());

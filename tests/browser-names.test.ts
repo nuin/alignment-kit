@@ -311,3 +311,59 @@ describe('NameIndex',()=>{
     const {n}=ix([rec('GA')]),c=new AbortController();c.abort();const e=await fail(n.search('ga',5,c.signal));expect((e as Error).name).toBe('AbortError');expect(await n.search('ga',5)).toHaveLength(1);
   });
 });
+
+describe('several regions from one text',()=>{
+  const recs=()=>[rec('GENE1','chr1',100,200),rec('GENE2','chr2',300,400),rec('heat shock protein','chrX',500,900)];
+  const type=(input:HTMLInputElement,t:string)=>{input.focus();input.value=t;key(input,'Enter');};
+  const spyNames=()=>vi.spyOn(BrowserWorker.prototype,'names');
+  it('opens 3 regions in token order from the field and from goTo, with names by index',async()=>{
+    serve(recs());const {b,input}=await mk(),T='GENE1 GENE2 chr1:1-1,000';
+    type(input,T);await until(()=>b.getLoci().length===3);
+    expect(b.getLoci()).toEqual([{contig:'chr1',start:100,end:200},{contig:'chr2',start:300,end:400},{contig:'chr1',start:1,end:1000}]);
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    b.setLoci(['chr2']);expect(b.getLoci()).toHaveLength(1);
+    expect(await b.goTo(T)).toEqual({contig:'chr1',start:100,end:200});expect(b.getLoci()).toHaveLength(3);expect(b.getLoci()[1]).toEqual({contig:'chr2',start:300,end:400});
+  });
+  it('reads a name with spaces from the whole text, and a quoted run as one token',async()=>{
+    serve(recs());const {b,input}=await mk();
+    type(input,'heat shock protein');await until(()=>b.getLocus().contig==='chrX');expect(b.getLoci()).toEqual([{contig:'chrX',start:500,end:900}]);
+    type(input,'"heat shock protein" GENE2');await until(()=>b.getLoci().length===2);
+    expect(b.getLoci()).toEqual([{contig:'chrX',start:500,end:900},{contig:'chr2',start:300,end:400}]);
+  });
+  it('changes nothing for a token that places nowhere, and says which',async()=>{
+    serve(recs());const {b,input,note}=await mk(),T='GENE1 BRCA3 chr1:1-100',before=b.getLoci();
+    type(input,T);await until(()=>input.getAttribute('aria-invalid')==='true');
+    expect(note()).toBe('BRCA3 is not a contig or a name; 2 of 3 regions found.');expect(input.value).toBe(T);expect(b.getLoci()).toEqual(before);
+    expect(await b.goTo(T)).toBeUndefined();expect(b.getLoci()).toEqual(before);
+    type(input,'zz yy');await until(()=>note()==='No contig or feature named zz yy');expect(b.getLoci()).toEqual(before);
+  });
+  it('refuses a 9th token before any per-token lookup',async()=>{
+    serve(recs());const {b,input,note}=await mk(),s=spyNames();
+    for(const [n,rest] of [[9,1],[12,4]] as const){
+      s.mockClear();const T=Array.from({length:n},(_,i)=>'GENE'+(i+1)).join(' ');
+      type(input,T);await until(()=>note()===`At most 8 regions; remove ${rest}.`);
+      expect(s.mock.calls.length).toBeLessThanOrEqual(1);expect(s.mock.calls.every(c=>c[0]===T.toLowerCase())).toBe(true);expect(await b.goTo(T)).toBeUndefined();expect(b.getLoci()).toHaveLength(1);
+    }
+  });
+  it('refuses a text over 2,400 characters before any lookup',async()=>{
+    serve(recs());const {b,input,note}=await mk(),s=spyNames(),T=Array(10000).fill('ABCD').join(' ');
+    expect(T).toHaveLength(49999);type(input,T);expect(note()).toBe('Locus text has 49,999 characters; the field takes at most 2,400.');
+    expect(await b.goTo(T)).toBeUndefined();expect(()=>b.setLocus(T)).toThrow('Locus text has 49,999 characters; the field takes at most 2,400.');expect(s).not.toHaveBeenCalled();
+  });
+  it('setLocus places by contig and shown names only and never reads the index',async()=>{
+    serve(recs());const {b}=await mk(),s=spyNames();
+    expect(()=>b.setLocus('chr1:1-100 zz')).toThrow(new Error('No contig or feature named zz'));expect(b.getLoci()).toEqual([{contig:'chr1',start:1,end:40000}]);
+    expect(()=>b.setLocus('GENE1 GENE2')).toThrow(new Error('No contig or feature named GENE1 GENE2'));
+    b.setLocus('chr1:1-100 chr2:5-50');expect(b.getLoci()).toEqual([{contig:'chr1',start:1,end:100},{contig:'chr2',start:5,end:50}]);expect(s).not.toHaveBeenCalled();
+    expect(()=>b.setLocus(Array(9).fill('chr1').join(' '))).toThrow('At most 8 regions; remove 1.');
+  });
+  it('opens the regions of config.locus once the index answers, at any width',async()=>{
+    serve(recs());const {b}=await mk({locus:'GENE1 GENE2'});await until(()=>b.getLoci().length===2);
+    expect(b.getLoci()).toEqual([{contig:'chr1',start:100,end:200},{contig:'chr2',start:300,end:400}]);
+  });
+  it('goToHit moves the active region and leaves the other',async()=>{
+    serve(recs());const {b}=await mk();b.setLoci(['chr1:1-1,000','chr2:1-1,000']);
+    await b.goToHit({name:'GENE2',type:'gene',contig:'chrX',start:10,end:90});
+    expect(b.getLoci()).toEqual([{contig:'chrX',start:10,end:90},{contig:'chr2',start:1,end:1000}]);
+  });
+});
