@@ -224,8 +224,8 @@ describe('figure',()=>{
   });
   it('exportSvg of 1 region is byte for byte the 0.7.0 figure of the 5 tracks',async()=>{
     // The sha1 and length were made by this fixture on the v0.7.0 merge commit (b23c1e4), with no cytobands set.
-    W=514;const {b}=await mk({...five}),tv=(b as unknown as {tracks:{loading:boolean}[]}).tracks;
-    await until(()=>tv.length===5&&!tv.some(t=>t.loading));await frame();await frame();
+    W=514;const {b}=await mk({...five}),tv=(b as unknown as {tracks:{name:string;loading:boolean;opening?:boolean;cells:{last?:unknown}[]}[]}).tracks;
+    await until(()=>tv.length===5&&tv.every(t=>!t.loading&&!t.opening)&&['Genes','ATAC','Variants'].every(n=>tv.find(t=>t.name===n)!.cells[0].last));await frame();await frame();
     const s=b.exportSvg();expect(s).toContain('>-2.59 to 2.54</text>');expect(s).toHaveLength(29274);expect(createHash('sha1').update(s).digest('hex')).toBe('2ab996edff873a15ac773b29bbc07a2880168cde');
   });
   it('exportSvg escapes text',async()=>{

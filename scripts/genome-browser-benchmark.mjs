@@ -111,7 +111,10 @@ function lib() {
     async open(cfg, n) {
       const el = document.getElementById('host'); el.textContent = '';
       const t0 = performance.now(); window.b = await window.MsaBrowser.createBrowser(el, cfg); await frame();
-      if (n !== undefined && window.b.getLoci().length !== n) throw new Error(`opened ${window.b.getLoci().length} regions, expected ${n}`);
+      if (n !== undefined) {
+        const got = window.b.getLoci().map(l => `${l.contig}:${l.start}-${l.end}`), want = cfg.locus.split(' ');
+        if (got.length !== n || got.some((g, i) => g !== want[i])) throw new Error(`opened ${got.join(' ')}, expected ${want.join(' ')}`);
+      }
       return settle(t0);
     },
     async go(locus) { const t0 = performance.now(); window.b.setLocus(locus); await frame(); return settle(t0); },
