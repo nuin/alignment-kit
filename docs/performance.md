@@ -117,7 +117,7 @@ Aislop (`npm run check:quality`, exit 0): 53 warnings, 0 errors. Accepted by rul
 
 ### Release 2b gates
 
-Recorded 2026-12-14 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0 for the benchmark and the `prep` timing, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms. A first run started at a 1-minute load average of 385 to 500 (another project was running) and waited 864 s and 1,401 s before `prep` and the headed stage; the run reported here started at a load of 10.1 to 11.0 and waited 0 s at every stage. `index.js` and the other size rows below are gzip bytes under Node 22.14.
+Recorded 2026-12-14 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0 for the benchmark and the `prep` timing, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms. A first run started at a 1-minute load average of 385 to 500 (another project was running) and was discarded; the run reported here started at a load of 10.1 to 11.0 and waited 0 s at every stage. `index.js` and the other size rows below are gzip bytes under Node 22.14.
 
 | Gate (headed Chromium) | Limit | Measured | Result |
 |---|---:|---:|---|
@@ -128,7 +128,9 @@ Recorded 2026-12-14 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, N
 
 The release 1 and 2a gates were met again in the same run: 100x decode 66.7 ms, pan p95 8.9 ms, amplicon pan 8.9 ms, 20 tracks 9.2 ms, BigWig 25.0 ms, `prep` 7.5 s, typeahead 167.5 ms, 6 frames pan p95 9.0 ms at both scales. Headless: 4 regions 131.6 ms over 48.3 ms (2.7 times).
 
-The 4-region reads gate fails on a quiet machine. Each of the 4 columns loads its own 7 kb window of the 30x reads through the one browser worker, so the work is 4 times that of 1 region and the first draw takes 2.5 times as long. A load average of 10 leaves the figure the same in headed and headless runs, so the cause is the work and not the machine. The result is recorded as measured.
+The 4-region reads gate fails on a quiet machine. Each of the 4 columns loads its own padded window of the 30x reads through the one browser worker, and the worker decodes them one after another, so the first draw takes 2.5 times as long as 1 region. A load average of 10 leaves the figure the same in headed and headless runs, so the cause is the work and not the machine. The result is recorded as measured; the gate stays at the 1.5 times of the spec.
+
+Check of the measure, 5 headless runs each on a quiet machine: both sides of the gate include the same cold open (new worker, index and header reads), which lowers the ratio. With the file already open and the 4 regions set from another contig, 1 region draws in 41.7 ms and 4 regions in 100 ms (2.4 times). The 4 fetches of one run started within 0.5 ms of each other and ended 41, 51, 63 and 72 ms later, so the worker serves them in turn at about 10 ms each. A gate under 1.5 times needs the 4 columns to share one decode of the records that their padded windows overlap; the worker does not do that.
 
 Method and limits:
 
@@ -137,29 +139,30 @@ Method and limits:
 - The 30x BAM is the 100x bench BAM with a seeded 30 percent of its read names kept (`samtools view -s 7.3`), so pairs stay whole. The 4 regions are 7 kb windows side by side on `chr1`; the 1 region is the first of them. Each run opens a new browser and waits until every column holds and has drawn its data.
 - The 8-region pan sends one `wheel` event per animation frame on the lane, as the other pans do; it moves the active region, and the other 7 columns redraw with it.
 
-Size rows, gzip bytes under Node 22.14, `index.js` and `element.js` (`browser-worker.js` and the other rows follow in the next paragraph). Each pair is the figure before and after the task, read from its report; where a report gave only one side the other is the figure of the task before it.
+Size rows, gzip bytes under Node 22.14, before and after each task, read from its report. A figure marked with a dagger is not in that task's report: it is the figure the task before it left. Tasks 6, 7 and 8 ran in parallel worktrees, each from the base of its own lane, so their bases differ from the row above; merge-wave 2 gives the merged total (`index.js` 84,475). Task 5 added to `cli.js` and `jbrowse.js` only (`cli.js` 26,574 to 26,679, `jbrowse.js` 5,532 to 5,637). The wrapper rows `react.js`, `svelte.js` and `vue.js` grew within 2 bytes of `element.js` in every task whose report lists them (1, 2, 11, 12, 17); their final rows follow the table.
 
-| Task | `index.js` | `element.js` |
-|---|---:|---:|
-| 1 pane extraction | 81,711 to 82,200 | 83,218 to 83,710 |
-| 2 cytoband loading | 82,200 to 83,116 | 83,710 to 84,622 |
-| 3 ideogram drawing | 83,122 to 83,738 | 84,629 to 85,242 |
-| 4 overview click and drag | 83,738 to 84,278 | 85,242 to 85,785 |
-| 6 locus tokenizer | 82,200 to 82,200 | 83,710 to 83,710 |
-| 7 session caps | 83,122 to 83,251 | 84,629 to 84,759 |
-| 8 worker fetch | 82,200 to 82,264 | 83,710 to 83,773 |
-| 9 per-column fetch and draw | 84,761 to 86,683 | 86,269 to 88,191 |
-| 10 header row and layout | 86,743 to 87,570 | 88,252 to 89,078 |
-| 11 active region and keys | 87,585 to 88,175 | 89,092 to 89,682 |
-| 12 locus field and tokens | 88,175 to 89,470 | 89,682 to 91,120 |
-| 13 typeahead | 89,470 to 89,735 | 91,120 to 91,384 |
-| 14 selection and `Open beside` | 89,735 to 90,282 | 91,384 to 91,932 |
-| 15 shared y range | 90,283 to 90,670 | 91,932 to 92,321 |
-| 16 allele grouping | 90,665 to 90,870 | 92,313 to 92,518 |
-| 17 state and links | 90,877 to 90,972 | 92,528 to 92,623 |
-| 18 export | 90,972 to 91,275 | 92,623 to 92,925 |
-| 19 wrappers | 91,275 to 91,275 | 92,925 to 92,946 |
-| 20 and 21 docs and demo | 91,275 to 91,275 | 92,946 to 92,946 |
+| Task | `index.js` | `element.js` | `browser-worker.js` |
+|---|---:|---:|---:|
+| 1 pane extraction | 81,711 to 82,200 | 83,218 to 83,710 | 39,076 to 39,076 |
+| 2 cytoband loading | 82,200 to 83,116 | 83,710 to 84,622 | 39,076 to 39,076 |
+| 3 ideogram drawing | 83,122 to 83,738 | 84,629 to 85,242 | 39,076 to 39,076 |
+| 4 overview click and drag | 83,738 to 84,278 | 85,242 to 85,785 | 39,076 to 39,076 |
+| 5 JBrowse import | 83,122 to 83,122 | 84,629 to 84,629 | 39,076 to 39,076 |
+| 6 locus tokenizer | 82,200 to 82,200 | 83,710 to 83,710 | 39,076 to 39,076 |
+| 7 session caps | 83,122 to 83,251 | 84,629 to 84,759 | 39,076 to 39,076 |
+| 8 worker fetch | 82,200 to 82,264 | 83,710 to 83,773 | 39,076 to 39,221 |
+| 9 per-column fetch and draw | 84,761 to 86,683 | 86,269 to 88,191 | 39,221† to 39,221 |
+| 10 header row and layout | 86,743 to 87,570 | 88,252 to 89,078 | 39,221 to 39,221 |
+| 11 active region and keys | 87,585 to 88,175 | 89,092 to 89,682 | 39,221 to 39,221 |
+| 12 locus field and tokens | 88,175 to 89,470 | 89,682 to 91,120 | 39,221 to 39,221 |
+| 13 typeahead | 89,470 to 89,735 | 91,120 to 91,384 | 39,221† to 39,221† |
+| 14 selection and `Open beside` | 89,735† to 90,282 | 91,384 to 91,932 | 39,221 to 39,221 |
+| 15 shared y range | 90,283 to 90,670 | 91,932 to 92,321 | 39,221† to 39,221† |
+| 16 allele grouping | 90,665† to 90,870 | 92,313† to 92,518 | 39,221 to 39,221 |
+| 17 state and links | 90,877 to 90,972 | 92,528 to 92,623 | 39,221† to 39,221† |
+| 18 export | 90,972† to 91,275 | 92,623† to 92,925 | 39,221† to 39,221† |
+| 19 wrappers | 91,275† to 91,275† | 92,925† to 92,946† | 39,221† to 39,221† |
+| 20 and 21 docs and demo | 91,275† to 91,275 | 92,946† to 92,946 | 39,221† to 39,221 |
 
 Final rows at the head of the release: `index.js` 91,275, `react.js` 92,494, `svelte.js` 92,307, `vue.js` 92,698, `element.js` 92,946, `formats.js` 25,879, `jbrowse.js` 5,643, `cli.js` 26,687, `browser-worker.js` 39,221, `genome-browser.global.js` 123,939, `style.css` 6,182. The user caps hold: the five entries at most 92,946 of 94,208, `browser-worker.js` 39,221 of 41,984, `style.css` 6,182 of 14,336. The rows in `size-budget.json` (`index.js` 92,160, the 4 wrappers 93,184, `browser-worker.js` 39,936) were raised by the tasks that grew them, each to the next KiB above its Node 22 size, and Task 22 raised none.
 
