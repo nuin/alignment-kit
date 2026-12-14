@@ -6,7 +6,7 @@ import {MsaBrowserElement} from '../src/genome-browser-element';
 import {GenomeBrowser as GenomeBrowserVue} from '../src/genome-browser-vue';
 import {genomeBrowser} from '../src/genome-browser-svelte';
 import {GenomeBrowser as GenomeBrowserReact} from '../src/genome-browser-react';
-import {createElement,act,StrictMode} from 'react';
+import {createElement,act,StrictMode,useState,startTransition} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createApp,nextTick,reactive as Vue_reactive,h as Vue_h} from 'vue';
 import {BrowserTrackError} from '../src/formats/errors';
@@ -49,6 +49,15 @@ it('mountBrowser passes the locus prop into the config and calls setLocus on a n
 it('mountBrowser applies a locus that changed while the browser was loading',async()=>{
   const f=fake();let done!:(b:never)=>void;spy().mockReturnValue(new Promise(r=>{done=r;}) as never);const config=cfg(),m=mountBrowser(host(),{config,locus:'a:1-9'});
   m.update({config,locus:'a:2-8'});expect(f.b.setLocus).not.toHaveBeenCalled();done(f.b as never);await vi.waitFor(()=>expect(f.b.setLocus).toHaveBeenCalledWith('a:2-8'));m.destroy();
+});
+it('mountBrowser gives each refusal of a locus its own fix line',async()=>{
+  const fixes=new Set<string>();
+  for(const m of ['No contig or feature named zz','At most 8 regions; remove 1.','Locus text has 2,401 characters; the field takes at most 2,400.','3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.']){
+    const f=fake();f.b.setLocus.mockImplementation(()=>{throw new Error(m);});spy().mockResolvedValue(f.b as never);
+    const onError=vi.fn(),onReady=vi.fn(),config=cfg(),h=mountBrowser(host(),{config,onReady,onError});await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());
+    h.update({config,locus:'x',onReady,onError});expect(onError.mock.calls[0][0].message).toBe(m);fixes.add(onError.mock.calls[0][0].fix);h.destroy();
+  }
+  expect(fixes.size).toBe(4);
 });
 it('mountBrowser sends a locus the browser refuses to onError',async()=>{
   const f=fake();f.b.setLocus.mockImplementation(()=>{throw new Error('No contig or feature named zz');});spy().mockResolvedValue(f.b as never);
@@ -127,4 +136,46 @@ it('the React component mounts and unmounts, also under StrictMode',async()=>{
   await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());expect(el.querySelector('#b.c .ak-browser')).not.toBeNull();expect(el.querySelectorAll('.ak-browser')).toHaveLength(1);
   await act(async()=>{root.render(createElement(StrictMode,null,createElement(GenomeBrowserReact,{config:cfg(),onReady,className:'c',id:'b'})));});
   await act(async()=>{root.unmount();});expect(el.querySelector('.ak-browser')).toBeNull();
+});
+it('mountBrowser forwards loci to the latest onLoci and removes it on destroy',async()=>{
+  const f=fake();spy().mockResolvedValue(f.b as never);const a=vi.fn(),b=vi.fn(),config=cfg(),m=mountBrowser(host(),{config,onLoci:a});await vi.waitFor(()=>expect(f.subs.loci).toHaveLength(1));
+  m.update({config,onLoci:b});const l=[{contig:'c',start:1,end:2},{contig:'d',start:3,end:4}];f.subs.loci[0](l);
+  expect(a).not.toHaveBeenCalled();expect(b).toHaveBeenCalledWith(l);m.destroy();expect(f.subs.loci).toHaveLength(0);
+});
+it('the element dispatches browser-loci with the Locus list',async()=>{
+  const f=fake();spy().mockResolvedValue(f.b as never);const el=document.createElement('msa-browser') as MsaBrowserElement,seen=vi.fn();
+  el.addEventListener('browser-loci',e=>seen((e as CustomEvent).detail));el.config=cfg();document.body.appendChild(el);await vi.waitFor(()=>expect(f.subs.loci).toHaveLength(1));
+  const l=[{contig:'c',start:1,end:2},{contig:'d',start:3,end:4}];f.subs.loci[0](l);expect(seen).toHaveBeenCalledWith(l);el.remove();
+});
+it('the Vue component emits loci',async()=>{
+  const f=fake();spy().mockResolvedValue(f.b as never);const el=host(),loci=vi.fn(),app=createApp(GenomeBrowserVue,{config:cfg(),onLoci:loci});app.mount(el);
+  await vi.waitFor(()=>expect(f.subs.loci).toHaveLength(1));const l=[{contig:'c',start:1,end:2}];f.subs.loci[0](l);expect(loci).toHaveBeenCalledWith(l);app.unmount();
+});
+it('the React component passes onLoci and the Svelte action passes it too',async()=>{
+  const f=fake();spy().mockResolvedValue(f.b as never);const l=[{contig:'c',start:1,end:2}],onLoci=vi.fn(),root=createRoot(host());
+  await act(async()=>{root.render(createElement(GenomeBrowserReact,{config:cfg(),onLoci}));});await vi.waitFor(()=>expect(f.subs.loci).toHaveLength(1));f.subs.loci[0](l);expect(onLoci).toHaveBeenCalledWith(l);await act(async()=>{root.unmount();});
+  const g=fake();spy().mockResolvedValue(g.b as never);const s=vi.fn(),a=genomeBrowser(host(),{config:cfg(),onLoci:s})!;await vi.waitFor(()=>expect(g.subs.loci).toHaveLength(1));g.subs.loci[0](l);expect(s).toHaveBeenCalledWith(l);(a as {destroy:()=>void}).destroy();
+});
+it('a host that echoes onLocus into the locus prop keeps its 3 regions',async()=>{
+  const three='chr1:1-95 chr1:200-295 chr1:400-495',el=host(),onLocus=vi.fn(),onLoci=vi.fn(),onError=vi.fn(),onReady=vi.fn();let b!:real.GenomeBrowser,m!:ReturnType<typeof mountBrowser>;
+  const config=cfg(),props={config,locus:three,onReady,onError,onLoci,onLocus:(l:{contig:string;start:number;end:number})=>{onLocus(l);m.update({...props,locus:`${l.contig}:${l.start}-${l.end}`});}};
+  m=mountBrowser(el,props);await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());b=onReady.mock.calls[0][0];expect(b.getLoci()).toHaveLength(3);
+  const key=(k:string,n=1)=>{for(let i=0;i<n;i++)el.querySelector('.ak-browser')!.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));};
+  key('ArrowRight');expect(onLocus).toHaveBeenCalledTimes(1);expect(b.getLoci()).toHaveLength(3);expect(onError).not.toHaveBeenCalled();
+  key('ArrowRight',12);expect((b as unknown as {panes:{view:{start:number}}[]}).panes[0].view.start%1).not.toBe(0);expect(b.getLoci()).toHaveLength(3);
+  key('.');onLocus.mockClear();key('ArrowRight');expect(onLocus).toHaveBeenCalledTimes(0);expect(onLoci).toHaveBeenCalled();expect(b.getLoci()).toHaveLength(3);expect(onError).not.toHaveBeenCalled();m.destroy();
+});
+it('the React wrapper applies the locus prop in the commit, so a key landing after it keeps 3 regions',async()=>{
+  const three='chr1:1-95 chr1:200-295 chr1:400-495',onReady=vi.fn(),el=host(),root=createRoot(el),config=cfg();
+  const App=()=>{const [locus,setLocus]=useState(three);return createElement(GenomeBrowserReact,{config,locus,onReady,className:locus.replace(/\W/g,'_'),onLocus:l=>startTransition(()=>setLocus(`${l.contig}:${l.start}-${l.end}`))});};
+  await act(async()=>{root.render(createElement(App));});await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());const b:real.GenomeBrowser=onReady.mock.calls[0][0];expect(b.getLoci()).toHaveLength(3);
+  const key=()=>el.querySelector('.ak-browser')!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+  let fired=0;const mo=new MutationObserver(()=>{if(fired++===0)key();});mo.observe(el,{subtree:true,attributes:true,attributeFilter:['class']});
+  const env=globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean};env.IS_REACT_ACT_ENVIRONMENT=false;key();await new Promise(r=>setTimeout(r,50));mo.disconnect();env.IS_REACT_ACT_ENVIRONMENT=true;
+  expect(fired).toBeGreaterThan(0);expect(b.getLoci()).toHaveLength(3);await act(async()=>{root.unmount();});
+});
+it('<msa-browser> follows its locus attribute',async()=>{
+  const el=document.createElement('msa-browser') as MsaBrowserElement,ready=vi.fn();el.addEventListener('browser-ready',ready);el.config=cfg({assembly:{chromSizes:'https://h.test/sizes.txt'}});el.setAttribute('locus','chr1:1-800 chr2:1-500');
+  vi.stubGlobal('fetch',async()=>new Response('chr1\t1000\nchr2\t1000\n',{status:200}));document.body.appendChild(el);await vi.waitFor(()=>expect(ready).toHaveBeenCalledTimes(1));
+  expect(el.browser!.getLoci()).toHaveLength(2);el.setAttribute('locus','chr1:1-100');expect(el.locus).toBe('chr1:1-100');await vi.waitFor(()=>expect(el.browser!.getLoci()).toHaveLength(1));el.remove();
 });

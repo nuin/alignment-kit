@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
 import {LIGHT} from '../src/browser/colors';
 import {drawTrack,SvgPainter} from '../src/browser/painter';
-import {cleanState,readHash,stateText,writeHash} from '../src/browser/session';
+import {cleanState,readHash,stateText,STATE_KEYS,writeHash} from '../src/browser/session';
+import {Assembly} from '../src/browser/assembly';
+import {ALLOWED,checkConfig,HL_MAX,READ_H} from '../src/browser/config';
+import {HEIGHT_MAX,HEIGHT_MIN} from '../src/browser/track-view';
+import {parseTagFilter} from '../src/formats/tags';
+import {MAXTEXT,parseLocus} from '../src/browser/locus';
+import {cols} from '../src/browser/pane';
 import type {FeatureData} from '../src/browser/data/types';
 import type {Feature} from '../src/formats/gff';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
@@ -15,7 +22,7 @@ let files:Record<string,string>={},W=870,made:{b:GenomeBrowser;el:HTMLElement}[]
 const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
 const reset=()=>history.replaceState(null,'',location.pathname+location.search);
 beforeEach(()=>{
-  files={'reads.bam':'reads.bam','reads.bam.bai':'reads.bam.bai','secret-NA12878.bam':'reads.bam','secret-NA12878.bam.bai':'reads.bam.bai','ref.2bit':'ref.2bit','genes.gff3.gz':'genes.gff3.gz','genes.gff3.gz.tbi':'genes.gff3.gz.tbi','signal.bw':'signal.bw','variants.vcf':'variants.vcf','bed3.bed':'bed3.bed'};W=870;reset();
+  files={'reads.bam':'reads.bam','reads.bam.bai':'reads.bam.bai','secret-NA12878.bam':'reads.bam','secret-NA12878.bam.bai':'reads.bam.bai','ref.2bit':'ref.2bit','genes.gff3.gz':'genes.gff3.gz','genes.gff3.gz.tbi':'genes.gff3.gz.tbi','signal.bw':'signal.bw','variants.vcf':'variants.vcf','bed3.bed':'bed3.bed','cytoBand.txt':'cytoBand.txt'};W=870;reset();
   vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
     const f=files[String(url).replace(H,'').replace(/\?.*$/,'')];if(f===undefined)return new Response('',{status:404});
     const b=raw(f),m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
@@ -143,6 +150,55 @@ describe('session file',()=>{
   });
 });
 
+describe('several regions in the state, the link and the session',()=>{
+  const L3='chr1:101-600 chr1:1,001-1,500 chr2:1-300',regs=(r:HTMLElement)=>[...r.querySelectorAll<HTMLElement>('[data-regions]>*')];
+  it('3 regions round-trip through the hash and setState, and one region keeps the 0.7.0 locus text',async()=>{
+    const a=await mk({tracks:[genes],locus:'chr1:101-600'});expect(a.b.getState().locus).toBe('chr1:101-600');
+    a.b.setLoci(L3.split(' '));const s=a.b.getState();expect(s.locus).toBe(L3);
+    const r=readHash(writeHash(s,''))!,c=await mk({tracks:[genes]});c.b.setState(r);
+    expect(c.b.getLoci().map(l=>`${l.contig}:${l.start}-${l.end}`)).toEqual(['chr1:101-600','chr1:1001-1500','chr2:1-300']);expect(c.b.getState().locus).toBe(L3);
+    c.b.setState({...r,locus:'chr1:5-50'});expect(c.b.getLoci()).toHaveLength(1);expect(c.b.getState().locus).toBe('chr1:5-50');
+  });
+  it('a link with 3 loci opens 3 regions, and a second locus on a missing contig falls through to config.state, then config.locus',async()=>{
+    const a=await mk({tracks:[genes]}),s=a.b.getState();
+    history.replaceState(null,'',writeHash({...s,locus:L3},''));
+    const c=await mk({hash:true,tracks:[genes],locus:'chr1:7-70'});expect(c.b.getLoci()).toHaveLength(3);expect(c.b.getState().locus).toBe(L3);
+    history.replaceState(null,'',writeHash({...s,locus:'chr1:101-600 chrZ:1-9'},''));
+    const d=await mk({hash:true,tracks:[genes],state:{...s,locus:'chr1:3001-3500 chr1:4001-4500'},locus:'chr1:7-70'});expect(d.b.getState().locus).toBe('chr1:3,001-3,500 chr1:4,001-4,500');
+    const e=await mk({hash:true,tracks:[genes],state:{...s,locus:'chr1:1-9 chrZ:1-9'},locus:'chr1:7-70'});expect(e.b.getState().locus).toBe('chr1:7-70');
+  });
+  it('createBrowser(el,exportSession()) restores 3 regions',async()=>{
+    const a=await mk({tracks:[genes]});a.b.setLoci(L3.split(' '));const ses=a.b.exportSession();expect(ses.locus).toBe(L3);
+    const c=await mk(ses);expect(c.b.getState().locus).toBe(L3);
+  });
+  it('setState with a spaced locus emits one state event and one loci event',async()=>{
+    const {b}=await mk({tracks:[genes]}),s=b.getState(),n={state:0,loci:0};b.on('state',()=>n.state++);b.on('loci',()=>n.loci++);
+    b.setState({...s,locus:L3});expect(n).toEqual({state:1,loci:1});
+  });
+  it('a narrow view keeps every region of a state, and setState keeps them too',async()=>{
+    W=250;const a=await mk({tracks:[genes],state:{v:1,locus:L3,tracks:[]}});expect(a.b.getLoci()).toHaveLength(3);
+    a.b.setState({v:1,locus:'chr1:1-90 chr1:101-190 chr1:201-290 chr2:1-90',tracks:[]});expect(a.b.getLoci()).toHaveLength(4);
+  });
+  it('a 0 px view opens 3 regions and draws them after a resize',async()=>{
+    let cb=()=>{};vi.stubGlobal('ResizeObserver',class{constructor(f:()=>void){cb=f;}observe(){}disconnect(){}});
+    W=0;const a=await mk({tracks:[genes],state:{v:1,locus:L3,tracks:[]}});expect(a.b.getLoci()).toHaveLength(3);
+    W=870;cb();await frame();expect(a.b.getLoci()).toHaveLength(3);expect(regs(a.root).map(x=>x.style.width)).toEqual(cols(870,3).map(c=>c.width+'px'));expect(regs(a.root).length).toBe(3);
+  });
+  it('a pan of region 2 gives a state event 150 ms later with its new locus',async()=>{
+    const {b}=await mk({tracks:[genes]});b.setLoci(L3.split(' ').slice(0,2));vi.useFakeTimers({toFake:['setTimeout','clearTimeout']});
+    const seen:string[]=[];b.on('state',s=>seen.push(s.locus));
+    (b as any).setView({contig:'chr1',start:2001,end:2500},(b as any).panes[1]);expect(seen).toEqual([]);await vi.advanceTimersByTimeAsync(150);
+    expect(seen).toHaveLength(1);expect(seen[0]).toMatch(/^chr1:101-600 chr1:2,00\d-2,500$/);
+  });
+  it('goTo with 2 names leaves coordinates only in the state, the hash and the session, and a browser made from it opens both regions',async()=>{
+    const a=await mk({tracks:[genes],hash:true});await until(()=>a.b.getLoci().length&&a.$$('.ak-track').length>1);await frame();await frame();
+    expect(await a.b.goTo('GENE1_0 GENE1_1')).toBeDefined();expect(a.b.getLoci()).toHaveLength(2);
+    const t=a.b.getState().locus;expect(t).toMatch(/^chr1:[\d,]+-[\d,]+ chr1:[\d,]+-[\d,]+$/);expect(t).not.toMatch(/GENE/);
+    expect(a.b.exportSession().locus).toBe(t);expect(a.b.exportSession().state!.locus).toBe(t);expect(decodeURIComponent(location.hash)).not.toMatch(/GENE/);
+    const c=await mk({tracks:[genes],state:a.b.getState()});expect(c.b.getLoci()).toHaveLength(2);
+  });
+});
+
 describe('figure',()=>{
   it('exportSvg parses as SVG and has one group per visible track and the ruler',async()=>{
     W=514;const {b}=await mk({...five});
@@ -166,6 +222,12 @@ describe('figure',()=>{
     // 560 to 767 px: the column is 120 px.
     W=700;expect(svgOf(b.exportSvg()).documentElement.getAttribute('width')).toBe('820');W=900;expect(svgOf(b.exportSvg()).documentElement.getAttribute('width')).toBe('1052');
   });
+  it('exportSvg of 1 region is byte for byte the 0.7.0 figure of the 5 tracks',async()=>{
+    // The sha1 and length were made by this fixture on the v0.7.0 merge commit (b23c1e4), with no cytobands set.
+    W=514;const {b}=await mk({...five}),tv=(b as unknown as {tracks:{name:string;loading:boolean;opening?:boolean;cells:{last?:unknown}[]}[]}).tracks;
+    await until(()=>tv.length===5&&tv.every(t=>!t.loading&&!t.opening)&&['Genes','ATAC','Variants'].every(n=>tv.find(t=>t.name===n)!.cells[0].last));await frame();await frame();
+    const s=b.exportSvg();expect(s).toContain('>-2.59 to 2.54</text>');expect(s).toHaveLength(29274);expect(createHash('sha1').update(s).digest('hex')).toBe('2ab996edff873a15ac773b29bbc07a2880168cde');
+  });
   it('exportSvg escapes text',async()=>{
     W=514;const {b}=await mk({tracks:[{...genes,name:'A<b>&"x\''}]}),s=b.exportSvg(),d=svgOf(s);
     expect(d.querySelector('parsererror')).toBeNull();expect(s).not.toContain('<b>');expect([...d.querySelectorAll('text')].some(t=>t.textContent==='A<b>&"x\'')).toBe(true);
@@ -180,6 +242,35 @@ describe('figure',()=>{
     expect((await b.exportPng({ratio:1})).type).toBe('image/png');await b.exportPng({ratio:2});await b.exportPng();
     expect(sizes).toEqual([[666,391],[1332,782],[1332,782]]);
     await expect(b.exportPng({ratio:0})).rejects.toThrow(/ratio/);await expect(b.exportPng({ratio:40})).rejects.toThrow(/too large/);
+  });
+  describe('regions',()=>{
+    const R=['chr1:1-1,000','chr1:2,500-3,500'],tvs=(b:GenomeBrowser)=>(b as unknown as {tracks:{loading:boolean;opening:boolean}[]}).tracks;
+    const settled=async(b:GenomeBrowser)=>{await until(()=>tvs(b).every(t=>!t.loading&&!t.opening));await frame();await frame();};
+    const two=async()=>{W=870;const m=await mk({tracks:[genes,bw],assembly:{...SEQ.assembly,cytobands:H+'cytoBand.txt'}});await settled(m.b);const one=svgOf(m.b.exportSvg()).documentElement;m.b.setLoci(R);await settled(m.b);return {...m,one};};
+    it('at 2 regions the SVG is 20 px taller and holds one ruler group per column, each header locus and each track twice in clips of 431 px',async()=>{
+      const {b,one}=await two(),d=svgOf(b.exportSvg()),r=d.documentElement,g=parts(d),rulers=g.filter(x=>x.getAttribute('data-part')==='ruler');
+      expect(r.getAttribute('width')).toBe('1022');expect(+r.getAttribute('height')!).toBe(+one.getAttribute('height')!+20);
+      expect(rulers).toHaveLength(2);expect(rulers.map(x=>x.querySelector(':scope > g')!.getAttribute('transform'))).toEqual(['translate(152 20)','translate(591 20)']);
+      expect(rulers.map(x=>[...x.querySelectorAll('text')].map(t=>t.textContent).filter(t=>/^chr1:/.test(t!)))).toEqual([[R[0]],[R[1]]]);
+      expect(g.slice(2).map(x=>x.getAttribute('data-part'))).toEqual(['Sequence','Genes','ATAC']);
+      expect(g.at(-1)!.querySelectorAll('clipPath rect[width="431"]')).toHaveLength(2);
+      expect(['translate(152 0)','translate(591 0)'].map(t=>g.at(-1)!.querySelectorAll(`g[transform="${t}"]`).length)).toEqual([1,1]);
+      expect(rulers[0].querySelector(`[fill="${LIGHT.bandAcen}"]`)).not.toBeNull();expect(rulers[1].querySelector(`[fill="${LIGHT.bandAcen}"]`)).not.toBeNull();
+    });
+    it('at 1 region the figure is unchanged: 1 ruler group, no header locus and the 44 px head',async()=>{
+      const {b,one}=await two();b.setLoci([R[0]]);await settled(b);const d=svgOf(b.exportSvg()),g=parts(d);
+      expect(g[0].getAttribute('data-part')).toBe('ruler');expect(g.filter(x=>x.getAttribute('data-part')==='ruler')).toHaveLength(1);expect(d.documentElement.getAttribute('height')).toBe(one.getAttribute('height'));
+      expect([...g[0].querySelectorAll('text')].map(t=>t.textContent)).toEqual(expect.arrayContaining(['chr1','40,000 bp']));
+    });
+    it('exportPng at 2 regions has the size of the SVG times the ratio',async()=>{
+      const {b}=await two(),sizes:number[][]=[];
+      vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(function(this:HTMLCanvasElement,cb){sizes.push([this.width,this.height]);cb(new Blob(['x'],{type:'image/png'}));});
+      const r=svgOf(b.exportSvg()).documentElement,w=+r.getAttribute('width')!,h=+r.getAttribute('height')!;await b.exportPng({ratio:1});await b.exportPng({ratio:2});expect(sizes).toEqual([[w,h],[2*w,2*h]]);
+    });
+    it('the export panel shows the joined loci and the size of the 2-region figure',async()=>{
+      const {b,root,btn}=await two();btn('Export').click();const d=root.querySelector<HTMLElement>('[role=dialog][aria-label="Export figure"]')!,r=svgOf(b.exportSvg()).documentElement;
+      expect(d.textContent).toContain(R.join(' '));expect(d.textContent).toContain(`1,022 x ${r.getAttribute('height')} px`);
+    });
   });
   it('feature labels do not overlap: two labels that would meet give one',()=>{
     const gf=(id:string,name:string,start:number,end:number):Feature=>({id,contig:'c',start,end,strand:1,type:'gene',name,attrs:{},parts:[[start,end]],children:[]});
@@ -295,14 +386,120 @@ describe('dialogs',()=>{
     const {root,btn}=await mk({tracks:[genes]});btn('Share').click();key(dialog(root,'Share this view'),'Escape');
     expect(dialog(root,'Share this view')).toBeNull();expect(document.activeElement).toBe(btn('Share'));
   });
-  it('the shortcuts sheet lists 14 rows in 3 groups and closes on Esc',async()=>{
+  it('the shortcuts sheet lists 15 rows in 3 groups and closes on Esc',async()=>{
     const {root,btn}=await mk({tracks:[genes]});btn('Keyboard shortcuts').click();const d=dialog(root,'Keyboard shortcuts');
-    expect(d.getAttribute('aria-modal')).toBe('true');expect([...d.querySelectorAll('[role=heading][aria-level="3"]')].map(x=>x.textContent)).toEqual(['Move','Tracks','Panels']);expect(d.querySelectorAll('li')).toHaveLength(14);expect([...d.querySelectorAll('li')].map(x=>x.textContent)).toEqual(expect.arrayContaining(['Highlight the selected item, or the viewh','Highlight a regionShiftdrag on the ruler','Group reads at the nearest shared changeg']));
+    expect(d.getAttribute('aria-modal')).toBe('true');expect([...d.querySelectorAll('[role=heading][aria-level="3"]')].map(x=>x.textContent)).toEqual(['Move','Tracks','Panels']);expect(d.querySelectorAll('li')).toHaveLength(15);expect([...d.querySelectorAll('li')].map(x=>x.textContent)).toEqual(expect.arrayContaining(['Highlight the selected item, or the viewh','Highlight a regionShiftdrag on the ruler','Group reads at the nearest shared changeg']));
     expect([...d.querySelectorAll('[role=heading][aria-level="3"]')][1].parentElement!.textContent).toContain('Group reads at the nearest shared changeg');
     key(d,'Escape');expect(dialog(root,'Keyboard shortcuts')).toBeNull();
   });
   it('Export and Share open from the More menu under 560 px',async()=>{
     W=400;const {root,btn,$$}=await mk({tracks:[genes]});btn('More: export, share, highlights, theme, shortcuts').click();
     $$('[role=menuitem]').find(x=>x.textContent==='Export')!.click();expect(dialog(root,'Export figure')).not.toBeNull();expect(dialog(root,'Export figure').textContent).toContain('552 x');
+  });
+});
+
+/** `cleanState` as 0.7.0 ships it (`src/browser/session.ts` at the `v0.7.0` tag), pinned here so a 2b state is read the way an older build reads it. Every bound and predicate is a literal of that tag, so a later widening of the live ones cannot move this copy. */
+function clean070(x:any):BrowserState|undefined{
+  const READ_H070=[10,4,1],HL_MAX070=100,H_MIN070=24,H_MAX070=1000;
+  const okGroup=(v:unknown):v is number=>Number.isInteger(v)&&(v as number)>0,okInsert=(v:unknown):v is number=>Number.isInteger(v)&&(v as number)>=0,okTag=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z][A-Za-z0-9]$/.test(v);
+  const okFilter=(v:unknown):v is string=>typeof v==='string'&&v.length<=200&&!!parseTagFilter(v),okColor=(c:unknown):c is string=>typeof c==='string'&&c.length<=64&&/^[\w#(),.%\s-]+$/.test(c)&&!/url\s*\(/i.test(c);
+  const ENUM:Record<string,readonly string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']},FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips','quality','pairs'],NUM=['min','max','minMapq','visibilityWindow'];
+  const obj=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
+  if(!obj(x)||x.v!==1||typeof x.locus!=='string'||x.locus.length>500||!Array.isArray(x.tracks)||x.tracks.length>1000)return undefined;
+  const tracks:BrowserState['tracks']=[];
+  for(const t of x.tracks){
+    if(!obj(t)||typeof t.id!=='string'||!t.id||t.id.length>200||typeof t.visible!=='boolean'||typeof t.height!=='number'||!Number.isFinite(t.height))return undefined;
+    const o:BrowserState['tracks'][number]={id:t.id,visible:t.visible,height:Math.max(H_MIN070,Math.min(H_MAX070,Math.round(t.height)))};
+    for(const k in ENUM)if(typeof t[k]==='string'&&ENUM[k].includes(t[k] as string))o[k]=t[k];
+    for(const k of BOOL)if(typeof t[k]==='boolean')o[k]=t[k];
+    for(const k of NUM)if(typeof t[k]==='number'&&Number.isFinite(t[k]))o[k]=t[k];
+    if(typeof t.readHeight==='number'&&READ_H070.includes(t.readHeight))o.readHeight=t.readHeight;
+    if(typeof t.frames==='number'&&FRAMES.includes(t.frames))o.frames=t.frames;
+    for(const k of ['insertMin','insertMax'])if(okInsert(t[k]))o[k]=t[k];
+    if((o.insertMin as number)>(o.insertMax as number)){delete o.insertMin;delete o.insertMax;}
+    if(okGroup(t.group))o.group=t.group;else delete o.groupKind;
+    for(const k of ['colorTag','groupTag'])if(okTag(t[k]))o[k]=t[k];
+    if(okFilter(t.filterTag))o.filterTag=t.filterTag;
+    if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else delete o.groupTag;
+    if(okColor(t.color))o.color=t.color;
+    tracks.push(o);
+  }
+  const hl:NonNullable<BrowserState['highlights']>=[];
+  if(Array.isArray(x.highlights))for(const q of x.highlights){
+    if(hl.length>=HL_MAX070)break;
+    if(obj(q)&&typeof q.locus==='string'&&q.locus&&q.locus.length<=500)hl.push({locus:q.locus,...(okColor(q.color)?{color:q.color}:{})});
+  }
+  return {v:1,locus:x.locus,tracks,...(Array.isArray(x.highlights)?{highlights:hl}:{})};
+}
+describe('2b state: locus cap and groupContig',()=>{
+  const tr=(o:object)=>({id:'a',visible:true,height:150,...o}),one=(o:object)=>cleanState({v:1,locus:'chr1:1-5',tracks:[tr(o)]})!.tracks[0];
+  it('cleanState accepts a locus of 2,400 characters and rejects 2,401',()=>{
+    expect(MAXTEXT).toBe(2400);
+    for(const n of [501,2400])expect(cleanState({v:1,locus:'a'.repeat(n),tracks:[]})).toEqual({v:1,locus:'a'.repeat(n),tracks:[]});
+    expect(cleanState({v:1,locus:'a'.repeat(2401),tracks:[]})).toBeUndefined();
+    // A highlight locus keeps its 500 cap.
+    expect(cleanState({v:1,locus:'chr1',tracks:[],highlights:[{locus:'a'.repeat(501)},{locus:'a'.repeat(500)}]})!.highlights).toEqual([{locus:'a'.repeat(500)}]);
+  });
+  it('groupContig stays as a string of 1 to 200 characters beside a kept group, and drops otherwise',()=>{
+    expect(STATE_KEYS).toContain('groupContig');
+    expect(one({group:5,groupContig:'chr2'})).toEqual(tr({group:5,groupContig:'chr2'}));
+    expect(one({group:5,groupKind:'ins',groupContig:'c'.repeat(200)})).toEqual(tr({group:5,groupKind:'ins',groupContig:'c'.repeat(200)}));
+    for(const g of ['','c'.repeat(201),5,null,['chr2'],{}])expect(one({group:5,groupContig:g})).toEqual(tr({group:5}));
+    // Without a kept group: no group, a group that is no position, and a tag grouping, which takes the place of group.
+    expect(one({groupContig:'chr2'})).toEqual(tr({}));expect(one({group:0,groupContig:'chr2'})).toEqual(tr({}));
+    expect(one({groupBy:'tag',groupTag:'HP',group:5,groupContig:'chr2'})).toEqual(tr({groupBy:'tag',groupTag:'HP'}));
+    const s:BrowserState={v:1,locus:'chr1:1-5 chr2:1-9',tracks:[tr({group:5,groupContig:'chr2'})]};expect(readHash(writeHash(s,''))).toEqual(s);expect(JSON.parse(stateText(s))).toEqual(s);
+  });
+  it('every 0.7.0 state deep-equals its cleanState output, with no new key',async()=>{
+    const {b}=await mk({tracks:[genes,{...bam,group:120,groupKind:'del',colorBy:'pairs',insertMin:100,insertMax:900,readHeight:4,pairs:true,softClips:true,minMapq:20,filterTag:'HP:1,2'},{...bam,id:'t',groupBy:'tag',groupTag:'HP',colorBy:'tag',colorTag:'RG',junctions:'on'},{...bw,summary:'max',style:'line',min:0,max:9,color:'#c33'},vcf],locus:'chr1:101-600',highlights:['chr1:100-200',{locus:'chr1:300-400',color:'#c33'}]}),s=b.getState();
+    const {highlights:_h,...bare}=s,states=[s,bare,{v:1,locus:'a'.repeat(500),tracks:[]},{v:1,locus:'chr1',tracks:[tr({mode:'collapsed',frames:3,sortBy:'base',visibilityWindow:5000,hideSecondary:true,hideSupplementary:false,quality:true})],highlights:[]}];
+    for(const x of states){
+      const c=cleanState(JSON.parse(JSON.stringify(x)));expect(c).toEqual(x);expect(c).toEqual(clean070(JSON.parse(JSON.stringify(x))));
+      expect(JSON.stringify(c)).not.toContain('groupContig');
+    }
+    expect(s.tracks[2]).toMatchObject({group:120,groupKind:'del'});
+  });
+  it('a 0.7.0 build reads a 2b link: it keeps the tracks and highlights, and start-up falls to config.locus',async()=>{
+    const a=await Assembly.load(undefined,[{contigs:async()=>[{name:'chr1',length:10000},{name:'chr2',length:5000}]}]);
+    const tracks=[tr({group:5,groupKind:'ins',groupContig:'chr2',minMapq:20}),{id:'b',visible:false,height:40}],highlights=[{locus:'chr1:100-200'},{locus:'chr2:1-50',color:'#c33'}];
+    const link={v:1,locus:'chr1:1-1,000 chr2:1-500 chr1:5,001-6,000',tracks,highlights},boot=clean070(JSON.parse(JSON.stringify(link)))!;
+    // 0.7.0 drops `groupContig` as an unknown key and keeps the rest.
+    expect(boot).toEqual({v:1,locus:link.locus,tracks:[tr({group:5,groupKind:'ins',minMapq:20}),tracks[1]],highlights});
+    // The start-up locus path of 0.7.0 (`browser.ts`): the link, then `config.state`, then `config.locus`.
+    const config:BrowserConfig={locus:'chr2:101-200'},at=(t?:string)=>t?parseLocus(t,a):undefined,placed=at(boot.locus)??at(config.state?.locus)??at(config.locus);
+    expect(at(boot.locus)).toBeUndefined();expect(placed).toEqual({contig:'chr2',start:101,end:200});
+    // The 2b build keeps the key of the same link.
+    expect(cleanState(link)!.tracks[0]).toEqual(tracks[0]);
+    // Every value the 2b build accepts is one the pinned 0.7.0 reads the same way, so a later widening of a list or bound shows here.
+    const live=[...Object.entries(ALLOWED).flatMap(([k,vs])=>vs.map(v=>tr({id:`${k}-${v}`,[k]:v,...k==='groupKind'?{group:5}:{}}))),...READ_H.map(n=>tr({id:`rh${n}`,readHeight:n})),...[HEIGHT_MIN-1,HEIGHT_MAX+1].map(h=>tr({id:`h${h}`,height:h}))];
+    const wide={v:1,locus:'chr1:1-5',tracks:live,highlights:Array.from({length:HL_MAX+1},(_,i)=>({locus:`chr1:${i+1}-${i+2}`}))};
+    expect(cleanState(JSON.parse(JSON.stringify(wide)))).toEqual(clean070(JSON.parse(JSON.stringify(wide))));expect(clean070(wide)!.highlights).toHaveLength(100);
+    // A link of 8 regions is past the 500 characters 0.7.0 reads, so that build opens with its own config.
+    const long={...link,locus:Array.from({length:8},(_,i)=>`chr1:${i+1},000,001-${i+1},100,000`.padEnd(70,' ')).join(' ').trim()};
+    expect(long.locus.length).toBeGreaterThan(500);expect(clean070(long)).toBeUndefined();expect(cleanState(long)!.tracks).toHaveLength(2);
+  });
+  it('a track drops a groupContig that is no contig name, and one beside no group',async()=>{
+    const {b}=await mk({tracks:[{...bam,group:120,groupContig:5 as never},{...bam,id:'t',groupContig:'chr1'},{...bam,id:'u',group:0,groupContig:'chr1'},{...bam,id:'w',groupBy:'tag',groupTag:'HP',group:120,groupContig:'chr1'},{...bam,id:'x',group:120,groupKind:'del',groupContig:'chr1'}],locus:'chr1:101-600'});
+    const o=(b as unknown as {tracks:{type:string;options:Record<string,unknown>}[]}).tracks.filter(t=>t.type==='alignment').map(t=>t.options);
+    expect(o[0].group).toBe(120);for(const i of [0,1,2,3])expect('groupContig' in o[i],String(i)).toBe(false);
+    expect(o[4]).toMatchObject({group:120,groupKind:'del',groupContig:'chr1'});
+  });
+  it('with 1 region getState leaves groupContig out, and the end of the grouping clears it',async()=>{
+    const {b}=await mk({tracks:[{...bam,group:120,groupKind:'del',groupContig:'chr1'},{...bam,id:'t',group:130,groupContig:'chr1'},{...bam,id:'u',group:140,groupContig:'chr1'},{...bam,id:'w',group:150,groupContig:'chr1'}],locus:'chr1:101-600'});
+    const I=b as unknown as {tracks:{type:string;options:Record<string,unknown>}[];ungroup(t:unknown):void;setOptions(t:unknown,p:object):void},T=I.tracks.filter(t=>t.type==='alignment'),o=T.map(t=>t.options);
+    expect(o[0].groupContig).toBe('chr1');
+    const s=b.getState();expect(s.tracks.find(t=>t.group===120)).toMatchObject({group:120,groupKind:'del'});expect(JSON.stringify(s)).not.toContain('groupContig');expect(JSON.stringify(b.exportSession().state)).not.toContain('groupContig');
+    // Each way a grouping ends: cleared, replaced by a tag grouping or by a sort, and a move to another contig.
+    I.ungroup(T[0]);expect('group' in o[0]||'groupKind' in o[0]||'groupContig' in o[0]).toBe(false);
+    I.setOptions(T[1],{groupBy:'tag',groupTag:'HP'});expect('group' in o[1]||'groupContig' in o[1]).toBe(false);
+    I.setOptions(T[2],{sortBy:'base'});expect('group' in o[2]||'groupContig' in o[2]).toBe(false);
+    expect(o[3].groupContig).toBe('chr1');b.setLocus('chr2:1-500');expect('group' in o[3]||'groupContig' in o[3]).toBe(false);
+  });
+  it('checkConfig reports a groupContig that is no contig name, with an example',()=>{
+    const [e,...rest]=checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:5 as never}]});
+    expect(rest).toEqual([]);expect(e).toMatchObject({code:'format',trackId:'config'});expect(e.message).toBe('tracks[0].groupContig: 5 is not a contig name of 1 to 200 characters');
+    expect(e.fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', group: 3001, groupContig: 'chr17' }]");
+    for(const g of ['','c'.repeat(201)])expect(checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:g}]})).toHaveLength(1);
+    expect(checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:'chr17'},{url:H+'reads.bam',group:5}]})).toEqual([]);
   });
 });

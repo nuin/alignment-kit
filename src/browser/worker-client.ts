@@ -24,7 +24,7 @@ function plainPolicy(p:FetchPolicy={}):FetchPolicy{
 }
 type Kind='open'|'fetch'|'detail'|'names';
 type OnProgress=(read:number,total:number)=>void;
-interface Pending{kind:Kind;track:string;resolve:(v:any)=>void;reject:(e:unknown)=>void;stop:()=>void;progress?:OnProgress}
+interface Pending{kind:Kind;track:string;key?:object;resolve:(v:any)=>void;reject:(e:unknown)=>void;stop:()=>void;progress?:OnProgress}
 interface WireError{name:string;message:string;code?:ErrorCode;fix?:string;trackId?:string}
 /** Track options without the data inputs. The worker gets the data through `ResolvedTrack.data`, `index` and `gzi`, so a text track is not cloned twice on open and never on fetch. */
 const lean=(o:TrackConfig):TrackConfig=>{const {url:_u,file:_f,text:_t,index:_i,gzi:_g,...r}=o;return r;};
@@ -32,7 +32,7 @@ const fromWire=(e:WireError):Error=>e.name==='AbortError'?abortError():e.code?ne
 /**
  * One worker for the browser's life; it holds the open files, the caches and the parsed indexes. With `enabled` false, or where `Worker` is missing, the same `TrackHost` runs on the main thread.
  *
- * A new `fetch` for a track rejects that track's previous `fetch` with an AbortError and aborts its reads; `detail` does the same among detail requests, and `open` among all three. A reply reaches its caller only while its job ID is pending, so a cancelled job whose reads finish later delivers nothing.
+ * A new `fetch` for a track rejects that track's previous `fetch` with the same `key` with an AbortError and aborts its reads, so each region of a track fetches under a key of its own; `detail` does the same among detail requests, and `open` among all three whatever their key. A reply reaches its caller only while its job ID is pending, so a cancelled job whose reads finish later delivers nothing.
  */
 export class BrowserWorker{
   private worker?:Worker;private host?:TrackHost;private hp?:Promise<TrackHost>;
@@ -41,15 +41,15 @@ export class BrowserWorker{
   /** The main-thread host, loaded on first use so a bundle that runs the worker never carries it. Settings sent before it loads are applied when it does. */
   private mkHost():Promise<TrackHost>{if(this.hp)return this.hp;const p:Promise<TrackHost>=this.hp=import('./host').then(({TrackHost:T})=>{const h=new T();if(this.hp===p){this.host=h;if(this.asm)h.assembly(this.asm);if(this.nm)h.names(this.nm,this.policy);}return h;},e=>{if(this.hp===p)this.hp=undefined;throw e;});return p;}
   private drop(match:(p:Pending)=>boolean):void{for(const [id,p] of [...this.pending])if(match(p)){this.pending.delete(id);p.stop();p.reject(abortError());}}
-  private job<T>(kind:Kind,track:string,payload:Record<string,unknown>,local:(h:TrackHost,s:AbortSignal,progress?:OnProgress)=>Promise<T>,progress?:OnProgress):Promise<T>{
-    this.drop(p=>p.track===track&&(kind==='open'||p.kind===kind));
+  private job<T>(kind:Kind,track:string,payload:Record<string,unknown>,local:(h:TrackHost,s:AbortSignal,progress?:OnProgress)=>Promise<T>,progress?:OnProgress,key?:object):Promise<T>{
+    this.drop(p=>p.track===track&&(kind==='open'||p.kind===kind&&p.key===key));
     return new Promise<T>((resolve,reject)=>{
       const id=++this.next,done=(f:()=>void)=>{if(this.pending.delete(id))f();};
       if(!this.enabled||typeof Worker==='undefined'){
-        const c=new AbortController();this.pending.set(id,{kind,track,resolve,reject,stop:()=>c.abort()});
+        const c=new AbortController();this.pending.set(id,{kind,track,key,resolve,reject,stop:()=>c.abort()});
         this.mkHost().then(h=>c.signal.aborted?Promise.reject(abortError()):local(h,c.signal,progress&&((r,n)=>{if(this.pending.has(id))progress(r,n);}))).then(r=>done(()=>resolve(r)),e=>done(()=>reject(e)));return;
       }
-      this.pending.set(id,{kind,track,resolve,reject,progress,stop:()=>this.worker?.postMessage({kind:'cancel',id})});
+      this.pending.set(id,{kind,track,key,resolve,reject,progress,stop:()=>this.worker?.postMessage({kind:'cancel',id})});
       try{
         if(!this.worker){
           const w=this.worker=spawnBrowserWorker(this.source);
@@ -63,8 +63,8 @@ export class BrowserWorker{
   }
   /** `progress` gets the bytes read and the file size while a text file without an index loads whole. */
   open(t:ResolvedTrack,progress?:OnProgress):Promise<TrackInfo>{return this.job('open',t.id,{track:{...t,options:lean(t.options)},progress:!!progress},(h,_s,p)=>h.open(t,this.policy,p),progress);}
-  /** `j` is 0-based half-open and already padded (`padWindow`). `progress` gets the bytes read and the bytes planned (0 while unknown) until the job settles or is cancelled; see `TrackHost.fetch`. */
-  fetch(j:FetchJob,progress?:OnProgress):Promise<TrackData>{return this.job('fetch',j.track,{job:{...j,options:lean(j.options)},progress:!!progress},(h,s,p)=>h.fetch(j,s,p),progress);}
+  /** `j` is 0-based half-open and already padded (`padWindow`). `progress` gets the bytes read and the bytes planned (0 while unknown) until the job settles or is cancelled; see `TrackHost.fetch`. `key` names the region the fetch is for. */
+  fetch(j:FetchJob,progress?:OnProgress,key?:object):Promise<TrackData>{return this.job('fetch',j.track,{job:{...j,options:lean(j.options)},progress:!!progress},(h,s,p)=>h.fetch(j,s,p),progress,key);}
   detail(track:string,item:DetailItem):Promise<Record<string,unknown>>{return this.job('detail',track,{track,item},(h,s)=>h.detail(track,item,s));}
   /** Sets the name index that `names` searches, or clears it. Kept, and sent again to a worker that starts later. */
   nameIndex(n?:NameSource):void{this.nm=n;this.host?.names(n,this.policy);this.worker?.postMessage({kind:'index',names:n});}
@@ -72,8 +72,8 @@ export class BrowserWorker{
   names(q:string,limit:number):Promise<NameLine[]>{return this.job('names',`\0names${this.next}`,{q,limit},(h,s)=>h.search(q,limit,s));}
   /** Names the reference track (an open FASTA or 2bit, the assembly sequence) and the alias rows for later fetches. Kept, and sent again to a worker that starts later. */
   assembly(a:HostAssembly):void{this.asm={...(a.ref!==undefined?{ref:a.ref}:{}),aliases:(a.aliases??[]).map(r=>[...r])};this.host?.assembly(this.asm);this.worker?.postMessage({kind:'assembly',assembly:this.asm});}
-  /** Rejects the track's pending jobs with an AbortError; their late replies are dropped. */
-  cancel(track:string):void{this.drop(p=>p.track===track);}
+  /** Rejects the track's pending jobs with an AbortError; their late replies are dropped. With `key`, only the fetches under that key. */
+  cancel(track:string,key?:object):void{this.drop(p=>p.track===track&&(!key||p.key===key));}
   /** Cancels the track's jobs and frees its reader. */
   close(track:string):void{this.cancel(track);this.host?.close(track);this.worker?.postMessage({kind:'close',track});}
   destroy():void{this.drop(()=>true);this.worker?.terminate();this.worker=this.host=this.hp=undefined;}

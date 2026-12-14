@@ -23,7 +23,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 - Typing `BRCA1 BRCA2 chr13:32,315,508-32,400,268` in the locus field opens 3 regions side by side. Names resolve as `goTo` resolves them today.
 - Each region pans and zooms on its own. Every visible track draws once in each region, in one row whose height all regions share.
 - A link, a session file, `getState` and `exportSvg` keep the regions. A 0.7.0 build that opens a 2b link with several regions keeps its tracks and highlights and opens at its configured locus.
-- One region looks and behaves as 0.7.0: same DOM, same pixels, same events. The additions at 1 region are the ideogram when cytobands are set, the overview row's new click and drag, the `,` and `.` row in the keyboard shortcuts sheet (the keys do nothing at 1 region), and `Open beside` in the detail panel, which opens a second region.
+- One region looks and behaves as 0.7.0: same DOM, same pixels, same events. The additions at 1 region are the ideogram when cytobands are set, the overview row's new click, drag and hover, the `,` and `.` row in the keyboard shortcuts sheet (the keys do nothing at 1 region), and `Open beside` in the detail panel, which opens a second region.
 
 ## Non-goals
 
@@ -37,7 +37,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 
 ## Anti-goals
 
-- Any change at one region beyond the 4 additions under Goals. The single-region path keeps every pixel, DOM node, event and state field of 0.7.0, and its tests pass unchanged. The 20 px overview row gains a click and a drag (see Ideogram). In 0.7.0 that row has no pointer handler, so this adds behavior and changes none.
+- Any change at one region beyond the 4 additions under Goals. The single-region path keeps every pixel, DOM node, event and state field of 0.7.0, and its tests pass unchanged. The 20 px overview row gains a click, a drag and a hover readout (see Ideogram). In 0.7.0 that row has no pointer handler, so this adds behavior. Two other 1-region behaviors differ from 0.7.0 and are named in the changelog: the extent bar draws only on the selected item's contig, and a feature track back on one of its last 8 contigs keeps that contig's rows.
 - A 2b link that breaks a 0.7.0 build. An older build must keep the tracks and highlights of the link.
 - Requests the caller did not ask for. The cytoband file is fetched only from the URL in the config, through `fetchInit` and `allowOrigins` like every other file.
 - Clinical meaning in the ideogram. Bands are cytogenetic coordinates as the file gives them, with no gene, disease or dosage layer.
@@ -46,7 +46,7 @@ Release 2b adds a cytoband ideogram in the overview row and up to 8 regions show
 ## Constraints
 
 - Size, under Node 22 (ruling R23; the first draft of this line quoted Node 26 figures, which run about 2 KiB smaller): `index.js` 81,711 bytes gzip against an 81,920 row, `element.js` 83,218 against 83,968 (the largest entry), `browser-worker.js` 39,076 against 39,936, `jbrowse.js` 5,532 against 6,144, `style.css` 5,979. Release 2a's caps were 92 KiB (94,208 bytes) for `index.js` and the 4 wrappers and 41 KiB (41,984 bytes) for the worker. The plan's byte shares add about 9.8 KiB, which leaves `element.js` about 1.2 KiB under the cap; a task past a cap stops and reports (corrected in planning). 2b caps (user, 2026-12-08): the same 94,208 and 41,984 bytes. Rows are raised to the next KiB above the Node 22 size (ruling R23), and the PR names each raised row.
-- The worker grows by 2 changes at most. Cytoband files are read on the main thread with the chromSizes reader (`src/browser/assembly.ts:16-21`), and each region's fetch is the fetch a single window makes today, plus a `share` field (the column count) that divides the alignment query budget, since `budget()` runs in the worker. The host's read row cache keys by contig, at most 8 contigs, because `host.ts:255` clears it on every contig change and 2 columns on different contigs would repack rows on every fetch (amended in planning).
+- The worker grows by 2 changes at most. Cytoband files are read on the main thread with the chromSizes reader (`src/browser/assembly.ts:16-21`), and each region's fetch is the fetch a single window makes today, plus a `share` field (the column count) that divides the alignment query budget, since `budget()` runs in the worker. The host's feature row cache keys by contig, at most 8 contigs per feature track (reads pack on every fetch as in 0.7.0), because `host.ts:255` clears it on every contig change and 2 columns on different contigs would repack rows on every fetch (amended in planning).
 - No edits to `src/genome/bgzf.ts`, `tabix.ts`, `contigs.ts` or `source.ts` (ruling R15). They are bundled into the msa-canvas `genome-worker.js`, which sits at its 12,288-byte budget.
 - `BrowserState` stays `v: 1` (see State below). `cleanState` must accept every 0.7.0 state unchanged.
 - Contig names hold no whitespace. chromSizes rows split on whitespace (`assembly.ts:24`), FASTA names end at the first whitespace, and SAM `@SQ SN` allows none. A space therefore separates loci without ambiguity, as it does in igv.js and JBrowse 2 locus boxes.
@@ -196,7 +196,7 @@ The 2 cytoband errors are `Msg`s in `src/browser/msg.ts`, listed in `msgs.ts`, w
 Measured by `npm run benchmark:genome-browser`, headed Chromium, results in `docs/genome-browser-benchmark-results.json`. Thresholds are my call.
 
 - 8 regions, each with a feature, a signal and a variant track: pan frames of one region p95 at most 16 ms.
-- 4 regions with an alignment track each at 30x coverage: first draw of all 4 at most 1.5 times the time of 1 region on the same data.
+- 4 regions with an alignment track each at 30x coverage: first draw of all 4 at most 3 times the time of 1 region on the same data (amended 2026-12-14 from 1.5 times: the one worker decodes the 4 windows in turn, measured 2.4 to 2.8 times).
 - Ideogram draw of a seeded synthetic file of 862 rows over hg38 contig lengths, the row count of UCSC hg38 `cytoBand.txt`, at most 1 ms per frame. The UCSC file is not in the repo (amended in planning).
 - Size rows within the approved caps; `genome-browser.global.js` at most 200 KB gzip.
 

@@ -113,7 +113,58 @@ The tile letter fix (ruling C29) adds 343 bytes to `index.js`: the contrast meas
 
 Rows raised after the tile letter fix, each to the next KiB above its Node 22.14 size (R23): `cli.js` from 25,600 to 26,624 (size 26,574), `svelte.js` from 81,920 to 82,944 (size 82,614), and `vue.js` and `element.js` from 82,944 to 83,968 (sizes 82,994 and 83,247). The `style.css` row is 14,336, the cap on compiled CSS, for a measured size of 5,979. `browser-worker.js` is 39,076 of its 41,984 user cap.
 
-Aislop (`npm run check:quality`, exit 0): 53 warnings, 0 errors. Accepted by ruling C20: `band()` in `src/browser/draw/util.ts` and `drawSequence` in `src/browser/draw/sequence.ts` take 7 parameters (`complexity/too-many-params`). Added by Tasks 18 to 22: `layoutReads` in `src/browser/data/alignment.ts:132` (too many parameters), `drawAlignment` in `src/browser/draw/alignment.ts:75` (too long and too many parameters), and `ai-slop/hardcoded-url` at the example URLs in `src/browser/config.ts` lines 74, 122 and 123. The other browser-area warnings come from earlier tasks: 3 `too-many-params` in `draw/feature.ts`, `draw/signal.ts` and `draw/variant.ts`, `file-too-large` for `browser.ts`, an unused `LIGHT` import in `browser.ts`, 3 `no-useless-spread` and 3 string-method suggestions.
+Aislop (`npm run check:quality`, exit 0): 54 warnings, 0 errors. Accepted by ruling C20: `band()` in `src/browser/draw/util.ts` and `drawSequence` in `src/browser/draw/sequence.ts` take 7 parameters (`complexity/too-many-params`). Added by Tasks 18 to 22: `layoutReads` in `src/browser/data/alignment.ts:132` (too many parameters), `drawAlignment` in `src/browser/draw/alignment.ts:75` (too long and too many parameters), and `ai-slop/hardcoded-url` at the example URLs in `src/browser/config.ts` lines 74, 122 and 123. The other browser-area warnings come from earlier tasks: 3 `too-many-params` in `draw/feature.ts`, `draw/signal.ts` and `draw/variant.ts`, `file-too-large` for `browser.ts`, an unused `LIGHT` import in `browser.ts`, 3 `no-useless-spread` and 3 string-method suggestions.
+
+### Release 2b gates
+
+Recorded 2026-12-14 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0 for the benchmark and the `prep` timing, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms. A first run started at a 1-minute load average of 385 to 500 (another project was running) and was discarded. A rerun after the gate amendment and the final review fixes is the run reported here (results file dated 2026-12-14 18:58 UTC): no stage waited, and the 1-minute load was 14.9 (prep), 14.5 (headed) and 12.6 (names and headless) at the start of each. `index.js` and the other size rows below are gzip bytes under Node 22.14.
+
+| Gate (headed Chromium) | Limit | Measured | Result |
+|---|---:|---:|---|
+| 8 regions on chr1 (3 kb each), each with a feature, a signal and a variant track: pan p95 of the active region (600 frames) | 16 ms | 9.5 ms | met |
+| 4 regions on the 30x bench BAM, first draw of all 4 over 1 region (median of 3 runs each: 131.5 ms over 48.2 ms) | 3 times (amended from 1.5 times on 2026-12-14) | 2.7 times | met |
+| ideogram draw on the densest contig (`chr1`, 70 rows of the 862), mean of 300 head paints | 1 ms | 0.035 ms (0.020 ms without bands) | met |
+| `genome-browser.global.js` gzip | 200 KB | 121.5 KB | met |
+
+The release 1 and 2a gates were met again in the same run: 100x decode 83.6 ms, pan p95 9.6 ms, amplicon pan 9.3 ms, 20 tracks 9.6 ms, BigWig 25.0 ms, `prep` 7.6 s, typeahead 164.2 ms, 6 frames pan p95 9.6 ms at 20 px per base and at 0.5 px per base. Headless: 4 regions 123.7 ms over 48.6 ms (2.5 times).
+
+The 4-region reads gate is met at 3 times. Each of the 4 columns loads its own padded window of 7 kb of the 30x reads through the one browser worker, and the worker decodes the 4 windows one after another at 25 to 33 ms each, with paint taking 7 to 12 ms. The first draw of 4 regions therefore takes 2.4 to 2.8 times as long as 1 region. The spec set the limit at 1.5 times; the user amended it to 3 times on 2026-12-14 after this measure and left the measure and the scenario as they were. The ratio is recorded as measured.
+
+Check of the measure, 5 headless runs each on a quiet machine: both sides of the gate include the same cold open (new worker, index and header reads), which lowers the ratio. With the file already open and the 4 regions set from another contig, 1 region draws in 41.7 ms and 4 regions in 100 ms (2.4 times). The 4 fetches of one run started within 0.5 ms of each other and ended 41, 51, 63 and 72 ms later, so the worker serves them in turn, 10 ms apart in this check, and at 25 to 33 ms each in the gate run. A gate under 1.5 times needs the 4 columns to share one decode of the records that their padded windows overlap; the worker does not do that.
+
+Method and limits:
+
+- The ideogram file is synthetic: a seeded cytoBand file (seed 20261214) of 862 rows, the row count of UCSC hg38 `cytoBand.txt`, over the 24 hg38 contigs at their hg38 lengths, with stains drawn from the 7 non-acen stains and 2 `acen` rows at each centromere. The UCSC file is not in the repo, so the gate times this file in its place. The densest contig is `chr1` with 70 rows.
+- The ideogram figure is the mean time of 300 calls to the browser's head paint on a browser with no tracks, one region and the whole of `chr1` in view. `performance.now` moves in 0.1 ms steps, so the 300 calls are timed as one. The figure covers the canvas commands and not the raster work that follows.
+- The 30x BAM is the 100x bench BAM with a seeded 30 percent of its read names kept (`samtools view -s 7.3`), so pairs stay whole. The 4 regions are 7 kb windows side by side on `chr1`; the 1 region is the first of them. Each run opens a new browser and waits until every column holds and has drawn its data.
+- The 8-region pan sends one `wheel` event per animation frame on the lane, as the other pans do; it moves the active region, and the other 7 columns redraw with it.
+
+Size rows, gzip bytes under Node 22.14, before and after each task, read from its report. A figure marked with a dagger is not in that task's report: it is the figure the task before it left. Tasks 6, 7 and 8 ran in parallel worktrees, each from the base of its own lane, so their bases differ from the row above; merge-wave 2 gives the merged total (`index.js` 84,475). Task 5 added to `cli.js` and `jbrowse.js` only (`cli.js` 26,574 to 26,679, `jbrowse.js` 5,532 to 5,637). The wrapper rows `react.js`, `svelte.js` and `vue.js` grew within 2 bytes of `element.js` in every task whose report lists them (1, 2, 11, 12, 17); their final rows follow the table.
+
+| Task | `index.js` | `element.js` | `browser-worker.js` |
+|---|---:|---:|---:|
+| 1 pane extraction | 81,711 to 82,200 | 83,218 to 83,710 | 39,076 to 39,076 |
+| 2 cytoband loading | 82,200 to 83,116 | 83,710 to 84,622 | 39,076 to 39,076 |
+| 3 ideogram drawing | 83,122 to 83,738 | 84,629 to 85,242 | 39,076 to 39,076 |
+| 4 overview click and drag | 83,738 to 84,278 | 85,242 to 85,785 | 39,076 to 39,076 |
+| 5 JBrowse import | 83,122 to 83,122 | 84,629 to 84,629 | 39,076 to 39,076 |
+| 6 locus tokenizer | 82,200 to 82,200 | 83,710 to 83,710 | 39,076 to 39,076 |
+| 7 session caps | 83,122 to 83,251 | 84,629 to 84,759 | 39,076 to 39,076 |
+| 8 worker fetch | 82,200 to 82,264 | 83,710 to 83,773 | 39,076 to 39,221 |
+| 9 per-column fetch and draw | 84,761 to 86,683 | 86,269 to 88,191 | 39,221† to 39,221 |
+| 10 header row and layout | 86,743 to 87,570 | 88,252 to 89,078 | 39,221 to 39,221 |
+| 11 active region and keys | 87,585 to 88,175 | 89,092 to 89,682 | 39,221 to 39,221 |
+| 12 locus field and tokens | 88,175 to 89,470 | 89,682 to 91,120 | 39,221 to 39,221 |
+| 13 typeahead | 89,470 to 89,735 | 91,120 to 91,384 | 39,221† to 39,221† |
+| 14 selection and `Open beside` | 89,735† to 90,282 | 91,384 to 91,932 | 39,221 to 39,221 |
+| 15 shared y range | 90,283 to 90,670 | 91,932 to 92,321 | 39,221† to 39,221† |
+| 16 allele grouping | 90,665† to 90,870 | 92,313† to 92,518 | 39,221 to 39,221 |
+| 17 state and links | 90,877 to 90,972 | 92,528 to 92,623 | 39,221† to 39,221† |
+| 18 export | 90,972† to 91,275 | 92,623† to 92,925 | 39,221† to 39,221† |
+| 19 wrappers | 91,275† to 91,275† | 92,925† to 92,946† | 39,221† to 39,221† |
+| 20 and 21 docs and demo | 91,275† to 91,275 | 92,946† to 92,946 | 39,221† to 39,221 |
+
+Final rows at the head of the release: `index.js` 91,967, `react.js` 93,228, `svelte.js` 92,999, `vue.js` 93,392, `element.js` 93,687, `formats.js` 25,879, `jbrowse.js` 5,643, `cli.js` 26,696, `browser-worker.js` 39,221, `genome-browser.global.js` 124,377, `style.css` 6,193. The user caps hold: the five entries at most 93,687 of 94,208, `browser-worker.js` 39,221 of 41,984, `style.css` 6,193 of 14,336. Rows raised in `size-budget.json`, each to the next KiB above its Node 22 size: `index.js` 92,160, `react.js` 94,208, `svelte.js` 93,184, `vue.js` 94,208, `element.js` 94,208 and `cli.js` 27,648. Task 1 raised `index.js` to 82,944 and `react.js` and `svelte.js` to 83,968. The `browser-worker.js` row stayed at 39,936, and `formats.js`, `jbrowse.js` and `genome-browser.global.js` keep their rows.
 
 ## Synteny atlas
 

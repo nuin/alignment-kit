@@ -47,7 +47,7 @@ React, Svelte and Vue are optional peer dependencies. The worker `browser-worker
 
 ## Framework wrappers
 
-Every wrapper takes `config` (a `BrowserConfig`), `locus` and the callbacks `onReady`, `onLocus`, `onSelect`, `onError` and `onState`. A new `config` object recreates the browser. A new `locus` calls `setLocus`. `hash` is off unless the config sets `hash: true`.
+Every wrapper takes `config` (a `BrowserConfig`), `locus` and the callbacks `onReady`, `onLocus`, `onLoci`, `onSelect`, `onError` and `onState`. `assembly.cytobands` (a UCSC `cytoBand.txt`, URL or `File`) draws an ideogram in the overview row. A locus of several loci or names, such as `BRCA1 BRCA2 chr13:32,315,508-32,400,268`, shows up to 8 regions side by side. A new `config` object recreates the browser. A new `locus` calls `setLocus`. `hash` is off unless the config sets `hash: true`.
 
 ```tsx
 import { GenomeBrowser } from '@nuin/genome-browser/react';
@@ -65,8 +65,8 @@ export const View = ({ config }) => <div style={{ height: 640 }}><GenomeBrowser 
 ```
 
 ```ts
-import { GenomeBrowser } from '@nuin/genome-browser/vue';   // Vue 3 component; events ready, locus, select, error, state
-import '@nuin/genome-browser/element';                      // defines <msa-browser>; set .config and .locus, listen for browser-ready, browser-locus, browser-select, browser-error, browser-state
+import { GenomeBrowser } from '@nuin/genome-browser/vue';   // Vue 3 component; events ready, locus, loci, select, error, state
+import '@nuin/genome-browser/element';                      // defines <msa-browser>; set .config and .locus, listen for browser-ready, browser-locus, browser-loci, browser-select, browser-error, browser-state
 ```
 
 Reference: [genome browser](https://github.com/nuin/alignment-kit/blob/master/docs/reference/genome-browser.md): setup, file type inference, display options, the error table with fixes, CSP, keyboard, and the session and hash rules.

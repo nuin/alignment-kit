@@ -3,7 +3,7 @@ import type {Input} from '../formats/source';
 import type {Assembly} from './assembly';
 import {isLocus,parseLocus} from './locus';
 import {parseTagFilter} from '../formats/tags';
-import {badKey,badLocus,err,manyHighlights,namesAlone,unknownLocus} from './msg';
+import {badKey,badLocus,CYTO,err,manyHighlights,namesAlone,unknownLocus} from './msg';
 import {idxUrl,type NamesConfig} from './names';
 import type {BrowserConfig,Format,Highlight,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
 const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
@@ -89,6 +89,8 @@ export const READ_H:readonly number[]=[10,4,1];
 export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']} as const satisfies Record<string,readonly string[]>;
 /** True for the `group` of an alignment track: a whole number of 1 or more. */
 export const okGroup=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>0;
+/** True for the `groupContig` of an alignment track: a contig name of 1 to 200 characters. */
+export const okContig=(x:unknown):x is string=>typeof x==='string'&&!!x&&x.length<=200;
 /** True for the `insertMin` or `insertMax` of an alignment track: a whole number of 0 or more. */
 export const okInsert=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>=0;
 /** True for the `colorTag` or `groupTag` of an alignment track: a letter and a letter or digit. */
@@ -109,6 +111,7 @@ const EXH="highlights: ['chr1:1,000-2,000']",EXC="highlights: [{ locus: 'chr1:1,
 export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
   const out:BrowserTrackError[]=[],b=c.names===undefined?undefined:namesOf(c.names).bad,hl:unknown=c.highlights,no=(...k:Bad)=>out.push(err('format',badKey(...k),'config'));
   if(b)no(...b);
+  const cy:unknown=c.assembly?.cytobands;if(cy!==undefined&&typeof cy!=='string'&&!(cy instanceof File))no('assembly.cytobands',cy,'a URL or a File',CYTO);
   if(hl!==undefined&&!Array.isArray(hl))no('highlights',hl,'a list of loci',EXH);
   else if(hl){
     if(hl.length>HL_MAX)out.push(err('format',manyHighlights(hl.length),'config'));
@@ -125,6 +128,7 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
   if(Array.isArray(c.tracks))c.tracks.forEach((t,i)=>{
     if(typeof t!=='object'||t===null)return;const p=`tracks[${i}].`;fr(t.frames,p+'frames');
     if(t.group!==undefined&&!okGroup(t.group))no(p+'group',t.group,'a whole number of 1 or more',B+'group: 3001 }]');
+    if(t.groupContig!==undefined&&!okContig(t.groupContig))no(p+'groupContig',t.groupContig,'a contig name of 1 to 200 characters',B+"group: 3001, groupContig: 'chr17' }]");
     en(t.groupKind,p+'groupKind',ALLOWED.groupKind,"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',ALLOWED.colorBy,"colorBy: 'strand'");if(t.readHeight!==undefined&&t.readHeight!=='auto'&&!READ_H.includes(t.readHeight as number))no(p+'readHeight',t.readHeight,"'auto', 10, 4 or 1",B+"readHeight: 4 }]");en(t.junctions,p+'junctions',ALLOWED.junctions,"junctions: 'on'");en(t.groupBy,p+'groupBy',ALLOWED.groupBy,"groupBy: 'tag', groupTag: 'HP'");
     // A grouping takes the place of the one after it: tag grouping, then allele grouping, then Sort at center.
     const tg=t.groupBy==='tag',GT=" which takes the place of ";

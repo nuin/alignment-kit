@@ -57,9 +57,9 @@ function insertNote(tv:TrackView):string{
   return a!==undefined&&z!==undefined?`Expected insert ${num(a)} to ${num(z)} bp, from insertMin and insertMax`:a!==undefined?`Expected insert ${num(a)} bp or more, from insertMin`:z!==undefined?`Expected insert ${num(z)} bp or less, from insertMax`
     :r?`Expected insert ${num(r.min)} to ${num(r.max)} bp, from ${num(r.n)} pairs`:'Insert size needs 1,000 proper pairs in view, or insertMin and insertMax';
 }
-/** The upper limit of a fixed signal scale to start from: the largest value in view, to 3 digits, else 1. */
+/** The upper limit of a fixed signal scale to start from: the largest value in any column, to 3 digits, else 1. */
 function top(tv:TrackView):number{
-  const d=tv.data;if(d?.type!=='signal')return 1;let m=0;for(const v of d.values)if(v>m)m=v;return m>0?+m.toPrecision(3):1;
+  let m=0;for(const{data:d}of tv.cells)if(d?.type==='signal')for(const v of d.values)if(v>m)m=v;return m>0?+m.toPrecision(3):1;
 }
 const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pairs:'Insert size and orientation',tag:'Tag'},SORT={base:'Base',strand:'Strand',mapq:'MAPQ'};
 /**

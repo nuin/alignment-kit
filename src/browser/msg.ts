@@ -17,4 +17,8 @@ export const namesAlone=(file:string):Msg=>({what:file,cause:'a name index is no
 export const badKey=(path:string,value:unknown,accepted:string,example:string):Msg=>({what:path,cause:`${show(value)} is not ${accepted}`,fix:`Set ${path.replace(/[.[].*$/,'')} like this:\n${example}`});
 export const badLocus=(path:string,value:unknown):Msg=>({what:path,cause:`${show(value)} is not a locus`,fix:"Write each locus as contig:start-end, like this:\nhighlights: ['chr1:1,000-2,000']"});
 export const unknownLocus=(path:string,value:unknown):Msg=>({what:path,cause:`${show(value)} names no contig of this assembly`,fix:"Start the locus with a contig of the assembly, like this:\nhighlights: ['chr1:1,000-2,000']"});
+/** The config line that both cytoband messages and the config check show. */
+export const CYTO="assembly: { cytobands: 'https://data.example.org/cytoBand.txt.gz' }";
+export const cytobandRow=(file:string,line:number,col:number,cause:string):Msg=>({what:`${file} line ${line} column ${col}`,cause,fix:`Give a UCSC cytoBand.txt or cytoBandIdeo.txt, plain or gzip:\n${CYTO}`});
+export const cytobandRead=(file:string,cause:string):Msg=>({what:`Ideogram unavailable for ${file}`,cause,fix:`Give a UCSC cytoBand.txt or cytoBandIdeo.txt, plain or gzip:\n${CYTO}`});
 export const manyHighlights=(n:number):Msg=>({what:'highlights',cause:`the list has ${n} entries and at most 100 are kept`,fix:"Remove entries until the list holds at most 100:\nhighlights: ['chr1:1,000-2,000', ...]"});

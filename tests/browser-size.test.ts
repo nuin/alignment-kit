@@ -203,7 +203,7 @@ describe('the footer legend',()=>{
     const drawn:string[][]=[];
     for(const l of ['chr1:1601-2400','chr1:1101-1900','chr1:20001-20800','chr1:1601-2400']){
       draw.mockClear();b.setLocus(l);await until(()=>!busy(root)&&draw.mock.instances.some(t=>(t as TrackView).name==='Variants'));await frame();
-      const i=draw.mock.instances.map(t=>(t as TrackView).name).lastIndexOf('Variants'),[d,v,c]=draw.mock.calls[i],tv=draw.mock.instances[i] as TrackView;
+      const i=draw.mock.instances.map(t=>(t as TrackView).name).lastIndexOf('Variants'),[[{d,v}],c]=draw.mock.calls[i],tv=draw.mock.instances[i] as TrackView;
       drawn.push(d?drawTrack(none,d,v,tv.height,{},c).legend:[]);
       expect(nodes(root)).toHaveLength(n0.length);nodes(root).forEach((x,j)=>expect(x,l).toBe(n0[j]));
     }

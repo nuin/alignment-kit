@@ -48,8 +48,8 @@ beforeAll(async()=>{
   add('/g.fa',TXT);add('/names.tsv.bgz',BG);add('/p.bed',TXT);add('/tiny.bed.gz',new Uint8Array(1000).fill(1),{},[]);
   add('/thing.xyz',TXT);add('/a.bw',Uint8Array.of(0x26,0xfc,0x8f,0x88,0,0,0,0));add('/a.bb',Uint8Array.of(0xeb,0xf2,0x89,0x87,0,0));add('/a.2bit',Uint8Array.of(0x43,0x27,0x41,0x1a,0,0));
   add('/bad.bw',TXT);
-  add('/h/genome.fa',TXT,{},['.fai']);add('/h/sizes.txt',TXT);add('/h/aliases.txt',TXT);add('/h/names.tsv.bgz',BG,{},['.idx']);add('/h/t.bed.gz',BG,{},['.tbi']);
-  R.set('/h/browser.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:'genome.fa',chromSizes:'sizes.txt',aliases:'aliases.txt'},names:'names.tsv.bgz',tracks:['t.bed.gz']})),{}));
+  add('/h/genome.fa',TXT,{},['.fai']);add('/h/sizes.txt',TXT);add('/h/aliases.txt',TXT);add('/h/cyto.txt',TXT);add('/h/names.tsv.bgz',BG,{},['.idx']);add('/h/t.bed.gz',BG,{},['.tbi']);
+  R.set('/h/browser.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:'genome.fa',chromSizes:'sizes.txt',aliases:'aliases.txt',cytobands:'cyto.txt'},names:'names.tsv.bgz',tracks:['t.bed.gz']})),{}));
   add('/err500.bed.gz',BG,{status:500});
   R.set('/off.bed.gz',(q,s)=>{s.writeHead(206,{...CORS,'Content-Range':'bytes 10-19/100','Content-Length':10});s.end(Buffer.alloc(10));});
   R.set('/chunk.bed.gz',(q,s)=>{s.writeHead(200,CORS);s.write(Buffer.alloc(100000));});
@@ -139,7 +139,7 @@ describe('check',()=>{
   it('--config checks every URL of a browser config',async()=>{
     const t=io();expect(await check(['--config',U('/h/browser.json'),'--base',`${base}/h/`,'--json'],t.io)).toBe(0);
     const r=JSON.parse(t.o.join('')) as CheckResult[],u=r.map(x=>x.url);
-    expect(u).toEqual(['genome.fa','sizes.txt','aliases.txt','names.tsv.bgz','t.bed.gz'].map(x=>`${base}/h/${x}`));
+    expect(u).toEqual(['genome.fa','sizes.txt','aliases.txt','cyto.txt','names.tsv.bgz','t.bed.gz'].map(x=>`${base}/h/${x}`));
     for(const x of r)expect(x.checks.every(c=>c.status!=='fail'),x.url).toBe(true);
   });
   it('--config names the status of a config URL that answers 404 in words the message audit accepts',async()=>{

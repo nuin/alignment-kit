@@ -62,6 +62,10 @@ export function changeAt(cov:Coverage,j:number):{kind:GroupKind;base:number;n:nu
   if(m&15){let base=0,n=0;for(let b=1;b<5;b++)if(m>>b-1&1&&cov.counts[4*j+b-1]>n){n=cov.counts[4*j+b-1];base=b;}return {kind:'base',base,n,of:cov.depth[j]+cov.del[j]};}
   const k=j?j-1:0;return m&16?{kind:'ins',base:0,n:cov.ins[j],of:cov.depth[k]+cov.del[k]}:{kind:'del',base:0,n:cov.del[j],of:cov.depth[j]+cov.del[j]};
 }
+/** The deepest coverage of `d` in the window, at least 1. */
+export function maxDepth(d:AlignmentData,v:ViewWindow):number{
+  const c=d.cov;let m=1;for(let i=Math.max(0,Math.floor(v.start-c.start)),z=Math.min(c.depth.length,Math.ceil(v.end-c.start));i<z;i++)if(c.depth[i]>m)m=c.depth[i];return m;
+}
 /**
  * Coverage over reads. Rows follow `readHeight`: Auto fills the track, and the fixed 10, 4 and 1 keep pitches of 12, 5 and 1 px.
  *
@@ -81,8 +85,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
   const jb=bandOn(o,d)?JB:0,rt=TOP+jb;
   const hue=(kind:GroupKind,base:number)=>kind==='base'?c.base[BASES[base] as 'A']:kind==='ins'?c.insertion:c.deletion,shAt=(pos:number)=>{const j=pos-cov.start;return j>=0&&j<n?cov.shared[j]:0;};
   if(n){
-    let mx=1;const i0=Math.max(0,Math.floor(v.start-cov.start)),i1=Math.min(n,Math.ceil(v.end-cov.start));
-    for(let i=i0;i<i1;i++)if(cov.depth[i]>mx)mx=cov.depth[i];
+    const mx=o.depthMax??maxDepth(d,v),i0=Math.max(0,Math.floor(v.start-cov.start)),i1=Math.min(n,Math.ceil(v.end-cov.start));
     const cols=s>=1?(i1-i0):Math.ceil(W),top:number[]=[];
     for(let k=0;k<cols;k++){
       let dep=0,xl:number,xr:number;

@@ -1,12 +1,12 @@
 {
-  "index.js": 81920,
-  "react.js": 82944,
-  "svelte.js": 82944,
-  "vue.js": 83968,
-  "element.js": 83968,
+  "index.js": 92160,
+  "react.js": 94208,
+  "svelte.js": 93184,
+  "vue.js": 94208,
+  "element.js": 94208,
   "formats.js": 26624,
   "jbrowse.js": 6144,
-  "cli.js": 26624,
+  "cli.js": 27648,
   "browser-worker.js": 39936,
   "genome-browser.global.js": 204800,
   "style.css": 14336

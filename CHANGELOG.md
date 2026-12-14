@@ -25,6 +25,25 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 `removeRows()` gives the alignment a new ID, so a state saved before the removal no longer applies.
 
+## Unreleased
+
+### Added: `@nuin/genome-browser`
+
+- Ideogram: `assembly.cytobands` takes a UCSC `cytoBand.txt` or `cytoBandIdeo.txt` (URL or `File`, plain or gzip). The overview row draws the contig's bands, the centromere as a pinch and the view lens as an outline over them. The 3 tokens `--ak-band`, `--ak-band-acen` and `--ak-band-var` are in the browser stylesheet only. Rows on a contig the assembly lacks are dropped, the first bad row is reported once, and a file that cannot be read gives an `error` event with `trackId` `cytobands`. `fromJBrowseConfig` maps a `CytobandAdapter` with a file location to the option.
+- Overview row: a press and release centers the region on the contig position, a drag of 3 px or more zooms to that range, and the footer shows the position and band under the pointer, such as `chr17:43,100,000 q21.31`. The pointer over this row draws no hover line, and the footer gives the contig position under the pointer.
+- Regions side by side: up to 8 columns, each with its own header, overview row, ruler and zoom. `BRCA1 BRCA2 chr13:32,315,508-32,400,268` in the locus field, `config.locus`, `goTo` or the `locus` prop of a wrapper opens 3 regions. `setLocus` and the `locus` prop take loci and names a shown track holds; `goTo`, the field and `config.locus` also read the name index. A name with spaces goes in double quotes.
+- API: `getLoci()`, `setLoci(list)` and the `loci` event. The wrappers add `onLoci` (React, Svelte), the `loci` event (Vue) and `browser-loci` (`<msa-browser>`). `getLocus()` and the `locus` event follow the first region, so a listener written for one region sees what it saw before.
+- Active region, `,` and `.` to move it, `Open beside` in the detail panel, close and `Show only this region` in each header, one value range per track across its columns, and one query budget split across the columns of an alignment track.
+- Limits: at most 8 regions, 100 px per column and 2,400 characters of locus text. Refusals are plain text lines such as `3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.`
+- State and links keep `v: 1`. `locus` holds every region as coordinates, and the new track option `groupContig` keeps the contig of an allele grouping. A state with 1 region is what 0.7.0 writes. A 0.7.0 build that opens a link with several regions keeps its tracks and highlights when the locus text is at most 500 characters.
+- With 1 region the browser looks and behaves as 0.7.0, except for the ideogram when cytobands are set, the click, drag and hover of the overview row, the `,` and `.` row of the shortcuts sheet and `Open beside`.
+- A feature track keeps the packed rows of each of its last 8 contigs in the worker, so a track back on one of them keeps that contig's rows. 0.7.0 repacked on every contig change. Reads still pack on every fetch.
+- SVG and PNG exports draw every region with its header, overview row and ruler.
+
+### Fixed: `@nuin/genome-browser`
+
+- The selected item's extent bar draws only on the ruler of the item's contig. 0.7.0 drew it at that item's coordinates on any contig.
+
 ## 0.7.0 (2026-12-08)
 
 ### Changes that can affect existing code

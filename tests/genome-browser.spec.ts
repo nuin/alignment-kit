@@ -55,8 +55,8 @@ test.describe('the demo page',()=>{
     const drawn=await page.evaluate(()=>{const c=document.querySelector<HTMLCanvasElement>('.ak-track[aria-label="Genes track"] canvas')!;const d=c.getContext('2d')!.getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=4)if(d[i])return true;return false;});
     expect(drawn).toBe(true);
     await expect(page.getByText('Synthetic data.')).toBeVisible();
-    for(const f of ['ref.2bit','genes.gff3.bgz','variants.vcf.bgz','names.tsv.bgz','reads.bam','sample-b.bam','signal.bw'])await expect(page.locator('.files li').filter({has:page.locator('code',{hasText:f})})).toContainText('synthetic');
-    await expect(page.locator('.files li')).toHaveCount(7);
+    for(const f of ['ref.2bit','genes.gff3.bgz','variants.vcf.bgz','names.tsv.bgz','reads.bam','sample-b.bam','signal.bw','cytobands.txt'])await expect(page.locator('.files li').filter({has:page.locator('code',{hasText:f})})).toContainText('synthetic');
+    await expect(page.locator('.files li')).toHaveCount(8);
   });
 
   test('locus entry goes to a locus, a feature and rejects a bad name',async({page})=>{
@@ -527,6 +527,49 @@ test.describe('the full-window demo',()=>{
   });
 });
 
+test.describe('regions side by side and the ideogram',()=>{
+  const heads=(page:Page)=>page.locator('[data-regions] > *');
+  const svgOf=(page:Page)=>page.evaluate(()=>window.browserDemo.browser!.exportSvg());
+  const three=async(page:Page)=>{await open(page);const f=page.getByLabel('Locus or feature name');await f.fill('chr1:1-6,000 chr2:1-6,000 chr1:50,001-56,000');await f.press('Enter');await expect(heads(page)).toHaveCount(3);await settle(page);await frames(page);};
+  test('3 loci in the locus field give 3 header cells',async({page})=>{
+    await three(page);
+    expect((await page.evaluate(()=>window.browserDemo.browser!.getLoci())).map(l=>l.contig)).toEqual(['chr1','chr2','chr1']);
+  });
+  test('a drag in column 2 moves only region 2, and closing it leaves 2 cells',async({page})=>{
+    await three(page);
+    const before=await page.evaluate(()=>window.browserDemo.browser!.getLoci());
+    const cv=await box(track(page,'Genes').locator('canvas').first());
+    const x=cv.x+cv.width/2;
+    await page.mouse.move(x,cv.y+cv.height/2);await page.mouse.down();await page.mouse.move(x-120,cv.y+cv.height/2,{steps:8});await page.mouse.up();await frames(page);
+    const after=await page.evaluate(()=>window.browserDemo.browser!.getLoci());
+    expect(after[0]).toEqual(before[0]);expect(after[2]).toEqual(before[2]);expect(after[1].start).not.toBe(before[1].start);
+    await page.getByRole('button',{name:'Close region 2',exact:true}).click();
+    await expect(heads(page)).toHaveCount(2);
+    expect((await page.evaluate(()=>window.browserDemo.browser!.getLoci())).map(l=>l.contig)).toEqual(['chr1','chr1']);
+  });
+  test('the Two regions link opens 2 regions',async({page})=>{
+    await open(page);await page.getByRole('link',{name:'Two regions'}).click();
+    await expect(heads(page)).toHaveCount(2);
+    expect((await page.evaluate(()=>window.browserDemo.browser!.getLoci())).map(l=>l.contig)).toEqual(['chr1','chr2']);
+  });
+  test('the SVG export has 1 ruler group per region and the ideogram bands',async({page})=>{
+    await three(page);await page.getByRole('button',{name:'Close region 3',exact:true}).click();await expect(heads(page)).toHaveCount(2);await settle(page);
+    const svg=await svgOf(page);
+    expect((svg.match(/data-part="ruler"/g)??[]).length).toBe(2);
+    const rects=svg.match(/<rect [^>]*fill="#44566b"[^>]*>/g)??[];
+    expect(rects.length).toBeGreaterThan(4);
+  });
+  test('the ideogram draws in the overview of 1 region',async({page})=>{
+    await open(page);
+    const svg=await svgOf(page);
+    expect((svg.match(/data-part="ruler"/g)??[]).length).toBe(1);
+    expect((svg.match(/<rect [^>]*fill="#44566b"[^>]*>/g)??[]).length).toBeGreaterThanOrEqual(4);
+  });
+  test('axe finds no violation with the header row shown',async({page})=>{
+    await three(page);await audit(page);
+  });
+});
+
 test.describe('a touch context',()=>{
   test.use({hasTouch:true});
   test('gets 44 px controls, hides the edges and opens the track menu on a tap',async({page})=>{
@@ -613,5 +656,33 @@ test.describe('content security policy',()=>{
     expect(await page.evaluate(()=>(window as any).gbError)).toBeUndefined();
     await expect(page.locator('.ak-track [data-sub]').last()).toContainText('GFF3');
     expect(msgs).toEqual([]);
+  });
+});
+
+test.describe('regions in columns',()=>{
+  // Every region spans chr1, wider than the 30 kb reads window, so Sample A shows `Zoom in to see reads` with its button in each column.
+  for(const [n,w] of [[4,870],[8,1180]])test(`at ${n} regions each message of Sample A stays inside its column`,async({page})=>{
+    await open(page,{w});
+    await page.evaluate(k=>window.browserDemo.browser!.setLoci(Array.from({length:k},()=>'chr1:1-40,000')),n);
+    const msgs=track(page,'Sample A').locator('.ak-msg');await expect(msgs).toHaveCount(n);await frames(page);
+    const got=await track(page,'Sample A').evaluate(t=>{
+      const body=t.querySelector('.ak-body')!.getBoundingClientRect();
+      const ms=[...t.querySelectorAll<HTMLElement>('.ak-msg')].sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left);
+      return {body:body.width,cols:ms.map((m,i)=>{
+        const r=m.getBoundingClientRect(),title=m.firstElementChild!.getBoundingClientRect(),next=ms[i+1]?.getBoundingClientRect(),y=r.top+r.height/2;
+        // The 8 px gap right of the column, and the first 4 px of the next column: a hit there must not belong to this message.
+        const over=next?[r.right+4,next.left+4].some(x=>m.contains(document.elementFromPoint(x,y))):false;
+        return {text:m.firstElementChild!.textContent,left:r.left-body.left,width:r.width,clip:getComputedStyle(m).overflow,title:title.right<=r.right+.5,over};
+      })};
+    });
+    // Whole pixels: W is the ruler's clientWidth (an integer), every column is cw wide but the last, which takes the rest.
+    const W=Math.round(got.body),cw=Math.floor((W-8*(n-1))/n);
+    expect(got.cols).toHaveLength(n);
+    got.cols.forEach((c,i)=>{
+      expect(c.text).toBe('Zoom in to see reads');
+      const left=i*(cw+8);
+      expect(Math.abs(c.left-left)).toBeLessThanOrEqual(.5);expect(Math.abs(c.width-(i===n-1?W-left:cw))).toBeLessThanOrEqual(.5);
+      expect({title:c.title,over:c.over,clip:c.clip}).toEqual({title:true,over:false,clip:'hidden'});
+    });
   });
 });

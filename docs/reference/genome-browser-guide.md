@@ -337,9 +337,37 @@ The browser infers each track type from the file suffix and looks for the index 
 - `name`, `color`, `height` (24 to 1,000 px) and `visible`.
 - `mode`: `'expanded'`, `'collapsed'` or `'density'` for feature and variant tracks.
 - `aliases`: a tab-separated file or an object that maps a canonical contig name to others. It fixes a `contig` error when a file calls chr1 `1`.
-- `locus`: the start view. It takes `chr1:1,000-2,000`, `chr1:12345`, `chr1` or, with `names`, a gene name.
+- `locus`: the start view. It takes `chr1:1,000-2,000`, `chr1:12345`, `chr1` or, with `names`, a gene name. Several, separated by spaces, open regions side by side; see Regions side by side.
+- `assembly.cytobands`: a UCSC cytoband file for the ideogram, below.
 
 The page also sets `theme` (`'auto'`, `'light'` or `'dark'`), `size` (`'compact'` or `'large'`) and `hash`. The full tables are in [Genome browser](genome-browser.md).
+
+### Ideogram
+
+With `assembly.cytobands`, the overview row above the ruler draws the contig as an ideogram: the bands in gray shades, the centromere as a pinch, and the view as an outline over them. Without it the row draws a plain bar. The file is a UCSC `cytoBand.txt` or `cytoBandIdeo.txt`, plain or gzip. Download the one for hg38:
+
+```sh
+curl -O https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/cytoBand.txt.gz
+```
+
+Host it with the other files and give its URL:
+
+```json config
+{
+  assembly: {
+    name: 'hg38',
+    sequence: 'https://data.example.org/hg38/ref.2bit',
+    cytobands: 'https://data.example.org/cytoBand.txt'
+  },
+  tracks: ['https://data.example.org/hg38/genes.gff3.gz']
+}
+```
+
+- The file is fetched from that URL only, through `fetchInit` and `allowOrigins` like every other file.
+- Rows on a contig the assembly lacks are dropped. Aliases map `1` to `chr1`.
+- A row with a bad start or end is skipped and reported once with its line and column. A file that cannot be read gives one `error` event with `trackId` `cytobands`, and the plain bar stays.
+- Click the overview row to center the view there. Drag on it to zoom to that range of the contig. The footer shows the position and band under the pointer, such as `chr17:43,100,000 q21.31`.
+- A JBrowse 2 config with a `CytobandAdapter` that has a file location maps to this option in `import`.
 
 A config value with the wrong type is reported once through `on('error')`, with the key path and the accepted values. The rest of the config still loads. For example `frames: 4` gives `tracks[0].frames: 4 is not 0, 3 or 6` and a fix with the config line to copy.
 
@@ -382,6 +410,32 @@ A highlight marks a region on the ruler and under the data.
 - `browser.setHighlights(list)` replaces the whole list and `browser.getHighlights()` returns it. The state and the shared link hold the loci and colors.
 
 A locus that names no contig of the assembly is reported at start-up, for example `highlights[1]: "chr9:1-100" names no contig of this assembly`.
+
+## Regions side by side
+
+Several loci in one field open up to 8 regions in columns. Each column has its own header, overview row, ruler and zoom, and every track draws once in each column.
+
+```json config
+{
+  assembly: { name: 'hg38', sequence: 'https://data.example.org/hg38/ref.2bit' },
+  tracks: ['https://data.example.org/hg38/genes.gff3.gz'],
+  locus: 'chr1:500-3,414 chr1:5,375-7,540 chr2:1-5,000'
+}
+```
+
+- Type `BRCA1 BRCA2 chr13:32,315,508-32,400,268` in the locus field, or give the same text to `config.locus` or `goTo`. `setLocus` and the `locus` prop of a wrapper take loci and names a loaded track holds, and never read the name index. A name needs `names` or a loaded track that holds it. Put a name with spaces in double quotes: `"heat shock protein" BRCA2`.
+- A text that is one locus or one name works as before. Only when that fails does the text split into tokens.
+- `browser.getLoci()` returns every region. `browser.setLoci(list)` shows a list of 1 to 8 entries. The `loci` event carries the list on every change, and `onLoci` (React, Svelte), `loci` (Vue) and `browser-loci` (`<msa-browser>`) pass it on. The `locus` event still fires only when the first region changes.
+- Press a header's text to keep only that region. Press its close button to remove it. `,` and `.` move the active region, and the live region says `Region 2 of 3, chr13:32,315,508-32,400,268`.
+- Each region pans and zooms on its own. Drag and wheel act on the region under the pointer. Arrow keys, `+` and `-` act on the active one.
+- In the detail panel of an item, `Open beside` adds a region on the item's extent to the right of its region. It is off at 8 regions.
+- Each track uses one value range in all its columns, so equal heights mean equal values.
+- A column needs 100 px: 3 regions need 316 px, and the field refuses a list that does not fit. The refusal reads `3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.` A resize never closes a region.
+- The field refuses more than 8 regions with `At most 8 regions; remove 1.`
+- It refuses a token that finds nothing with `BRCA3 is not a contig or a name; 2 of 3 regions found.`
+- It refuses text over 2,400 characters. After any refusal nothing changes.
+- The state and the shared link hold every region as coordinates, so a link opens without the name index. A read grouping keeps its contig in `groupContig`, so it follows the region on that contig.
+- An alignment track splits its read budget across the columns, so 8 regions hold no more reads in memory than 1.
 
 ## Translation
 
@@ -448,7 +502,7 @@ Config values that conflict are reported with a fix. `group` beside `groupBy: 't
 
 There are 3 ways to share, and they differ in what they contain.
 
-- `hash: true` writes the view to the page address under the `gb` key: the locus, the highlights and, for each track, its ID, visibility, height and display options. Without `hash` the address is never read or written.
+- `hash: true` writes the view to the page address under the `gb` key: every region's locus, the highlights and, for each track, its ID, visibility, height and display options. Without `hash` the address is never read or written.
 - `browser.getState()` returns the same data as an object, and `browser.setState(state)` restores it. Pass it as `state` in the config to start from it.
 - `browser.exportSession()` returns a config with the URLs, `names` and the state. Treat the file like the URLs it lists, because a signed URL carries its signature.
 
@@ -487,6 +541,7 @@ The JSON has 2-space indent and one key order, so a diff of 2 imports is readabl
 What maps:
 
 - Assembly sequence adapters (`IndexedFastaAdapter`, `BgzipFastaAdapter`, `TwoBitAdapter`) become `assembly.sequence`, with `index` and `gzi`. `refNameAliases` becomes `assembly.aliases`.
+- The assembly `cytobands` entry (`CytobandAdapter` with `cytobandLocation`) becomes `assembly.cytobands`, the file of the ideogram.
 - `BamAdapter` becomes an alignment track, `VcfTabixAdapter` and `VcfAdapter` a variant track.
 - `Gff3`, `Gtf`, `Bed` and `BigBed` adapters become feature tracks. `BigWig` and `BedGraph` adapters become signal tracks.
 - A `defaultSession` with a `LinearGenomeView` gives `locus` and hides the tracks that the view does not list.
@@ -503,7 +558,6 @@ skipped connections: track hubs are not read; add the files of the hub as tracks
 skipped internetAccounts: logins are not supported; use public URLs or set fetchInit in the browser config
 skipped configuration: JBrowse theme and settings do not map; set theme and size in the browser config
 skipped aggregateTextSearchAdapters: names are searched through an index file; run genome-browser prep -o out genes.gff3
-skipped cytobands: the ideogram comes in release 2b; keep the cytoband view in JBrowse 2 until then
 skipped geneticCodes: translation uses the standard code, NCBI table 1; open the contig in JBrowse 2 and pick the genetic code in its track menu
 skipped track cram (CramAdapter): CRAM needs the reference sequence to decode and comes in release 3; convert it to BAM with samtools view -b -T ref.fa -o reads.bam reads.cram
 skipped track local (LocalPathLocation): a local path, a drive letter or a non-http scheme cannot load in a page; upload the file and use its URL
@@ -521,7 +575,7 @@ skipped category of track cat: the browser has no track folders; name the tracks
 skipped displays of track cat: display settings do not map; set color, height and mode on each track of the browser config
 skipped displayDefaults of track cat: display settings do not map; set color, height and mode on each track of the browser config
 skipped textSearching of track cat: names are searched through an index file; run genome-browser prep -o out genes.gff3
-wrote skipped.json (2 tracks, 23 skipped parts)
+wrote skipped.json (2 tracks, 22 skipped parts)
 ```
 
 Skipped parts include CRAM tracks, local paths, blob and login locations, other track types such as Hi-C and GWAS, unknown adapters, plugins and connections. The reasons come from the same table that `@nuin/genome-browser/jbrowse` exports as `SKIP`.

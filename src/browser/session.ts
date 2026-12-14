@@ -1,19 +1,20 @@
 import {BrowserTrackError} from '../formats/errors';
-import {ALLOWED,fnv8,formatOf,HL_MAX,indexCandidates,okColor,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
+import {ALLOWED,fnv8,formatOf,HL_MAX,indexCandidates,okColor,okContig,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
+import {MAXTEXT} from './locus';
 import type {LocalFile} from './selector';
 import {HEIGHT_MAX,HEIGHT_MIN} from './track-view';
 import type {NamesConfig} from './names';
 import type {BrowserState,Highlight,ResolvedTrack,TrackConfig,TrackState} from './types';
 /** The options of a track that `getState` keeps. */
-export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','colorTag','groupBy','groupTag','filterTag','sortBy','group','groupKind','softClips','quality','pairs','junctions','readHeight','insertMin','insertMax','frames'] as const;
+export const STATE_KEYS=['mode','color','visibilityWindow','summary','style','min','max','hideSecondary','hideSupplementary','minMapq','colorBy','colorTag','groupBy','groupTag','filterTag','sortBy','group','groupKind','groupContig','softClips','quality','pairs','junctions','readHeight','insertMin','insertMax','frames'] as const;
 /** The hash key of the state, and the longest hash `readHash` decodes. */
 const KEY='gb',MAX=65536;
 const ENUM:Record<string,readonly string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],...ALLOWED};
 const FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips','quality','pairs'],NUM=['min','max','minMapq','visibilityWindow'];
 const obj=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
-/** A state from untrusted input (a link, a page's `state`): only the known keys with the right types stay, a height is clamped to 24 to 1,000 px, and anything else is dropped; an `insertMin` above `insertMax` drops both. Of `highlights`, when it is a list, the first 100 entries with a locus of 1 to 500 characters stay, each without a color that breaks the color rule; whether a locus lies on the assembly is for the browser to check. Undefined when it is not a state of version 1. */
+/** A state from untrusted input (a link, a page's `state`): only the known keys with the right types stay, a height is clamped to 24 to 1,000 px, and anything else is dropped; `locus` holds at most 2,400 characters, the regions split by spaces; `groupContig` is a contig name of 1 to 200 characters and stays only beside a `group`; an `insertMin` above `insertMax` drops both. Of `highlights`, when it is a list, the first 100 entries with a locus of 1 to 500 characters stay, each without a color that breaks the color rule; whether a locus lies on the assembly is for the browser to check. Undefined when it is not a state of version 1. */
 export function cleanState(x:unknown):BrowserState|undefined{
-  if(!obj(x)||x.v!==1||typeof x.locus!=='string'||x.locus.length>500||!Array.isArray(x.tracks)||x.tracks.length>1000)return undefined;
+  if(!obj(x)||x.v!==1||typeof x.locus!=='string'||x.locus.length>MAXTEXT||!Array.isArray(x.tracks)||x.tracks.length>1000)return undefined;
   const tracks:TrackState[]=[];
   for(const t of x.tracks){
     if(!obj(t)||typeof t.id!=='string'||!t.id||t.id.length>200||typeof t.visible!=='boolean'||typeof t.height!=='number'||!Number.isFinite(t.height))return undefined;
@@ -32,6 +33,8 @@ export function cleanState(x:unknown):BrowserState|undefined{
     for(const k of ['colorTag','groupTag'])if(okTag(t[k]))o[k]=t[k];
     if(okFilter(t.filterTag))o.filterTag=t.filterTag;
     if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else delete o.groupTag;
+    // The contig of an allele grouping says nothing without the position.
+    if(o.group!==undefined&&okContig(t.groupContig))o.groupContig=t.groupContig;
     if(okColor(t.color))o.color=t.color;
     tracks.push(o);
   }

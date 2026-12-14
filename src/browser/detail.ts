@@ -14,6 +14,10 @@ export interface DetailHooks{
   zoom():void;
   /** Move the view to a position of a contig of the assembly. */
   jump(contig:string,pos:number):void;
+  /** Open a region beside the one the item came from, on the item's extent. */
+  beside():void;
+  /** The reason Open beside is off, or `undefined` while it is on. */
+  off():string|undefined;
   /** Draw the whole feature into a canvas of the glyph row. */
   glyph(canvas:HTMLCanvasElement,f:Fe):void;
   /** True when a shown alignment track holds a read over the 1-based position `pos` of the item's contig: depth plus deletions above 0 there. */
@@ -36,16 +40,18 @@ export class DetailPanel{
   readonly el:HTMLElement;
   private title=h('div','gb:semibold gb:text-lg gb:truncate',{role:'heading','aria-level':2});private subtitle=h('p','gb:text-muted');
   private glyph=h('div','gb:relative gb:h-[18px]');private body=h('div','gb:px-3 gb:py-2.5 gb:overflow-auto gb:min-h-0 gb:flex gb:flex-col gb:gap-3',{tabindex:0,role:'group'});
-  private zoom=h('button','ak-btn',{type:'button','data-variant':'outline'});private copy=h('button','ak-btn',{type:'button','data-variant':'outline'},icon('copy',14),'Copy location');
+  private zoom=h('button','ak-btn',{type:'button','data-variant':'outline'});private copy=h('button','ak-btn',{type:'button','data-variant':'outline'},icon('copy',14),'Copy location');private side=h('button','ak-btn',{type:'button','data-variant':'outline'},'Open beside') as HTMLButtonElement;
   private status=h('p','gb:text-xs gb:text-muted',{role:'status'});private locus='';private cp=copier(this.status,on=>{this.status.textContent=on?'Copied':'';});
   constructor(private hk:DetailHooks){
     const x=h('button','ak-btn gb:-mr-1',{type:'button','data-icon':true,'aria-label':'Close detail'},icon('x',14));x.addEventListener('click',()=>hk.close());
-    this.zoom.addEventListener('click',()=>hk.zoom());this.copy.addEventListener('click',()=>this.cp.copy(this.locus));
+    this.zoom.addEventListener('click',()=>hk.zoom());this.side.addEventListener('click',()=>hk.beside());this.copy.addEventListener('click',()=>this.cp.copy(this.locus));
     this.el=h('aside','ak-detail',{'aria-label':'Detail'},h('span','ak-grab'),
       h('div','gb:flex gb:flex-col gb:gap-2 gb:px-3 gb:pt-2.5 gb:pb-3 gb:bd-b',undefined,
         h('div','gb:flex gb:items-start gb:gap-2',undefined,h('div','gb:flex-1 gb:min-w-0',undefined,this.title,this.subtitle),x),this.glyph,
-        h('div','gb:flex gb:gap-1.5',undefined,this.zoom,this.copy),this.status),this.body);
+        h('div','gb:flex gb:gap-1.5',undefined,this.zoom,this.copy,this.side),this.status),this.body);
   }
+  /** Disables Open beside, with the reason as its title, while no region can open. */
+  sync():void{const t=this.hk.off();this.side.disabled=!!t;this.side.title=t??'';}
   /** Stops the timer of Copy location. */
   dispose():void{this.cp.dispose();}
   /** Shows the name of the item at once and clears the rest, until the file text arrives. */
@@ -56,7 +62,7 @@ export class DetailPanel{
   message(text:string):void{this.body.replaceChildren(h('p','gb:text-muted',undefined,text));}
   private begin(f:DetailFor):void{
     this.title.textContent=f.name;this.subtitle.textContent='';this.glyph.replaceChildren();this.status.textContent='';
-    this.locus=`${f.contig}:${num(f.start+1)}-${num(f.end)}`;this.body.setAttribute('aria-label',`Fields of ${f.name}`);
+    this.side.hidden=f.what==='coverage'||f.what==='junction';this.sync();this.locus=`${f.contig}:${num(f.start+1)}-${num(f.end)}`;this.body.setAttribute('aria-label',`Fields of ${f.name}`);
     this.zoom.replaceChildren(icon('target',14),`Zoom to ${f.what==='coverage'?'position':f.what}`);this.el.setAttribute('aria-label',`${f.what[0].toUpperCase()+f.what.slice(1)} detail`);
   }
   /** The counts of column `j` of an alignment track's coverage, from the data in hand. */

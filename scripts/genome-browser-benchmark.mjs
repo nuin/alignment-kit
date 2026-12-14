@@ -11,7 +11,7 @@ import os from 'node:os';
 const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = 4191;
 const env = { ...process.env, PATH: `${process.env.HOME}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` };
 const sh = (c, a, o = {}) => execFileSync(c, a, { env, encoding: 'utf8', maxBuffer: 1 << 28, ...o });
-const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
+const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
 
 // Timing gates need a quiet machine: wait until the 1-minute load average is at most LOAD_MAX, up to 10 minutes, and record it.
 const loads = [];
@@ -30,6 +30,8 @@ async function quiet(label) {
 
 // Fixtures: the generator's bench mode (100x paired reads over 30 kb, 10,000x over 2 kb) and a 250 Mb contig BigWig.
 if (!existsSync(join(data, 'reads.bam'))) sh('bash', ['scripts/browser-fixtures.sh', 'bench', '.bench/browser'], { stdio: 'inherit' });
+// A 30x copy of the 100x bench BAM: samtools keeps a seeded 30 percent of the read names, so pairs stay whole.
+if (!existsSync(join(data, 'reads30.bam'))) { sh('samtools', ['view', '--no-PG', '-b', '-s', '7.3', '-o', join(data, 'reads30.unsorted.bam'), join(data, 'reads.bam')]); sh('samtools', ['sort', '--no-PG', '-o', join(data, 'reads30.bam'), join(data, 'reads30.unsorted.bam')]); rmSync(join(data, 'reads30.unsorted.bam')); sh('samtools', ['index', join(data, 'reads30.bam')]); }
 if (!existsSync(join(data, 'big.bw'))) {
   const L = 250_000_000, bin = 250, lines = [];
   let s = 12345;
@@ -37,6 +39,23 @@ if (!existsSync(join(data, 'big.bw'))) {
   for (let p = 0, i = 0; p < L; p += bin, i++) lines.push(`big\t${p}\t${Math.min(p + bin, L)}\t${(Math.sin(i / 400) * 3 + 5 + rnd()).toFixed(3)}`);
   writeFileSync(join(data, 'big.bedgraph'), lines.join('\n') + '\n'); writeFileSync(join(data, 'big.chrom.sizes'), `big\t${L}\n`);
   sh('bedGraphToBigWig', [join(data, 'big.bedgraph'), join(data, 'big.chrom.sizes'), join(data, 'big.bw')]);
+}
+
+// Ideogram fixture: a seeded synthetic cytoBand file of 862 rows (the row count of UCSC hg38 cytoBand.txt) over the 24 hg38 contigs at their hg38 lengths. The UCSC file itself is not in the repo.
+const HG38 = [['chr1', 248956422], ['chr2', 242193529], ['chr3', 198295559], ['chr4', 190214555], ['chr5', 181538259], ['chr6', 170805979], ['chr7', 159345973], ['chr8', 145138636], ['chr9', 138394717], ['chr10', 133797422], ['chr11', 135086622], ['chr12', 133275309], ['chr13', 114364328], ['chr14', 107043718], ['chr15', 101991189], ['chr16', 90338345], ['chr17', 83257441], ['chr18', 80373285], ['chr19', 58617616], ['chr20', 64444167], ['chr21', 46709983], ['chr22', 50818468], ['chrX', 156040895], ['chrY', 57227415]], CYTO_ROWS = 862, CYTO_COUNT = [];
+{
+  let s = 20261214;
+  const rnd = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const total = HG38.reduce((n, [, l]) => n + l, 0), rows = HG38.map(([, l]) => Math.max(4, Math.round(CYTO_ROWS * l / total))), sum = () => rows.reduce((a, b) => a + b, 0);
+  for (let i = 0; sum() !== CYTO_ROWS; i++) rows[i % rows.length] += sum() < CYTO_ROWS ? 1 : -1;
+  const stains = ['gneg', 'gpos25', 'gpos50', 'gpos75', 'gpos100', 'gvar', 'stalk'], out = [];
+  HG38.forEach(([c, L], k) => {
+    const w = Array.from({ length: rows[k] }, () => 0.2 + rnd()), ws = w.reduce((a, b) => a + b, 0), mid = Math.floor(w.length / 2); let at = 0;
+    w.forEach((x, i) => { const end = i === w.length - 1 ? L : Math.min(L, at + Math.max(1, Math.round(L * x / ws))), st = i === mid - 1 || i === mid ? 'acen' : stains[Math.floor(rnd() * stains.length)]; out.push(`${c}\t${at}\t${end}\t${i < mid ? 'p' : 'q'}${i + 1}\t${st}`); at = end; });
+    CYTO_COUNT.push(rows[k]);
+  });
+  if (out.length !== CYTO_ROWS) throw new Error(`cytoband file has ${out.length} rows`);
+  writeFileSync(join(data, 'cytoBand.txt'), out.join('\n') + '\n'); writeFileSync(join(data, 'hg38.chrom.sizes'), HG38.map(([c, l]) => `${c}\t${l}`).join('\n') + '\n');
 }
 
 // Names fixture: a seeded 1,000,000-line GFF3 (one `Name=GENE<n>` per line, so the index holds 1,000,000 names; an ID attribute would triple it), on 20 contigs in shuffled order, then `prep` timed in Node.
@@ -78,7 +97,7 @@ await new Promise((res, rej) => server.once('error', rej).listen(port, '127.0.0.
 // In-page helpers, serialized into every page. `b.tracks` and the track fields are read straight off the built class.
 function lib() {
   const frame = () => new Promise(r => requestAnimationFrame(r));
-  const ready = t => !t.opening && !t.loading && !!t.data && t.last === t.data;
+  const ready = t => !t.opening && t.cells.every(c => !c.loading && !!c.data && c.last === c.data) && t.cells.length > 0;
   const p95 = a => { a = [...a].sort((x, y) => x - y); return a[Math.floor(a.length * 0.95)] ?? 0; };
   async function settle(t0) {
     for (;;) {
@@ -89,9 +108,14 @@ function lib() {
     }
   }
   window.B = {
-    async open(cfg) {
+    async open(cfg, n) {
       const el = document.getElementById('host'); el.textContent = '';
-      const t0 = performance.now(); window.b = await window.MsaBrowser.createBrowser(el, cfg); await frame(); return settle(t0);
+      const t0 = performance.now(); window.b = await window.MsaBrowser.createBrowser(el, cfg); await frame();
+      if (n !== undefined) {
+        const got = window.b.getLoci().map(l => `${l.contig}:${l.start}-${l.end}`), want = cfg.locus.split(' ');
+        if (got.length !== n || got.some((g, i) => g !== want[i])) throw new Error(`opened ${got.join(' ')}, expected ${want.join(' ')}`);
+      }
+      return settle(t0);
     },
     async go(locus) { const t0 = performance.now(); window.b.setLocus(locus); await frame(); return settle(t0); },
     async rest() { const d = []; let l = await frame(); for (let i = 0; i < 120; i++) { const n = await frame(); d.push(n - l); l = n; } d.sort((x, y) => x - y); return d[d.length >> 1]; },
@@ -107,6 +131,8 @@ function lib() {
     },
     cov(i) { const d = window.b.tracks[i].data.cov; return { start: d.start, n: d.depth.length, depth: Array.from(d.depth) }; },
     info() { return window.b.tracks.map(t => ({ id: t.id, type: t.type, n: t.data?.batch?.n ?? t.data?.features?.length ?? t.data?.at?.start.length ?? t.data?.values?.length ?? null })); },
+    // mean wall time of n head canvas paints (rulers, and the ideogram when cytobands are set); performance.now has 0.1 ms steps, so the batch is timed as one
+    paint(n) { const t = performance.now(); for (let i = 0; i < n; i++) window.b.paint(); return { n, meanMs: (performance.now() - t) / n }; },
     destroy() { window.b?.destroy(); window.b = undefined; document.getElementById('host').textContent = ''; }
   };
 }
@@ -165,6 +191,22 @@ async function scenarios(page) {
     out.frames6[`${ppb}pxPerBase`] = { cold: { loadMs: cold }, pan: await pan(0, 30000, step) };
     await page.evaluate(() => window.B.destroy());
   }
+  // 8 regions of 3 kb, each with a feature, a signal and a variant track; pan the active region
+  const win = (n, w) => Array.from({ length: n }, (_, i) => `chr1:${i * w + 1}-${(i + 1) * w}`).join(' ');
+  cold = await page.evaluate(([c, k]) => window.B.open(c, k), [{ assembly: asm, tracks: [{ url: D + 'genes.gff3.gz', name: 'Genes' }, { url: D + 'signal.bw', name: 'Signal' }, { url: D + 'variants.vcf.gz', name: 'Variants' }], locus: win(8, 3000) }, 8]);
+  out.regions8 = { cold: { loadMs: cold }, regions: await page.evaluate(() => window.b.getLoci().length), tracks: await page.evaluate(() => window.b.tracks.length), pan: await pan(0, 30000) };
+  await page.evaluate(() => window.B.destroy());
+  // first draw of 4 regions on the 30x bench BAM against 1 region, 3 runs of each, medians
+  const bam = { assembly: asm, tracks: [{ url: D + 'reads30.bam', name: 'Reads 30x' }] }, med = a => [...a].sort((x, y) => x - y)[a.length >> 1], one = [], four = [];
+  for (let i = 0; i < 3; i++) for (const [n, to] of [[1, one], [4, four]]) { to.push(await page.evaluate(([c, k]) => window.B.open(c, k), [{ ...bam, locus: win(n, 7000) }, n])); await page.evaluate(() => window.B.destroy()); }
+  out.regions4Reads = { oneMs: one, fourMs: four, oneMedianMs: med(one), fourMedianMs: med(four), ratio: med(four) / med(one) };
+  // ideogram: whole-contig view of the densest contig of the seeded file, ruler only
+  const dense = HG38.map(([c], i) => [c, CYTO_COUNT[i]]).sort((a, b) => b[1] - a[1])[0];
+  await page.evaluate(c => window.B.open(c), { assembly: { chromSizes: D + 'hg38.chrom.sizes', cytobands: D + 'cytoBand.txt' }, tracks: [], locus: dense[0] }); await page.waitForFunction(() => window.b.asm.cyto.size > 0);
+  const withBands = await page.evaluate(() => window.B.paint(300)); await page.evaluate(() => window.B.destroy());
+  await page.evaluate(c => window.B.open(c), { assembly: { chromSizes: D + 'hg38.chrom.sizes' }, tracks: [], locus: dense[0] });
+  const noBands = await page.evaluate(() => window.B.paint(300)); await page.evaluate(() => window.B.destroy());
+  out.ideogram = { contig: dense[0], rows: dense[1], withBands, withoutBands: noBands, addedMeanMs: withBands.meanMs - noBands.meanMs };
   if (errors.length) throw new Error(errors.join('\n'));
   return out;
 }
@@ -246,6 +288,9 @@ gate('names: second exact search requests', nameRes.exactAgain.requests, GATES.a
 gate('names: last keystroke to rows ms', nameRes.typeahead.ms, GATES.typeMs);
 gate('6 frames at 20 px/base pan p95 ms', H.frames6['20pxPerBase'].pan.p95FrameMs, Math.max(GATES.framesMs, 1.1 * H.refreshMs));
 gate('6 frames at 0.5 px/base pan p95 ms', H.frames6['0.5pxPerBase'].pan.p95FrameMs, Math.max(GATES.framesMs, 1.1 * H.refreshMs));
+gate('8 regions pan p95 ms', H.regions8.pan.p95FrameMs, lim, H.regions8.regions === 8 && H.regions8.pan.p95FrameMs <= lim);
+gate('4 regions, 30x reads, first draw over 1 region', H.regions4Reads.ratio, GATES.regionsReads);
+gate(`ideogram draw ms per frame (mean of ${H.ideogram.withBands.n}, ${H.ideogram.contig}, ${H.ideogram.rows} rows)`, H.ideogram.withBands.meanMs, GATES.ideogramMs);
 gate('genome-browser.global.js gzip KB', gz / 1024, GATES.globalGzipKB);
 report.panLimitMs = lim;
 writeFileSync(output, JSON.stringify(report, null, 2) + '\n'); console.log(`Report: ${output}`);

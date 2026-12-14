@@ -14,7 +14,7 @@ import {run} from '../src/browser-cli/main';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const root=process.cwd()+'/',FX=root+'tests/fixtures/browser/',read=(p:string)=>readFileSync(root+p,'utf8');
 const guide=read('docs/reference/genome-browser-guide.md');
-const SECTIONS=['What you need','Install','Prepare files with prep','Host the files','Check the host with check','Write the config','Gene-name search','Highlights','Translation','Read display options','Share a view','Move from JBrowse 2 with import','Troubleshooting'];
+const SECTIONS=['What you need','Install','Prepare files with prep','Host the files','Check the host with check','Write the config','Gene-name search','Highlights','Regions side by side','Translation','Read display options','Share a view','Move from JBrowse 2 with import','Troubleshooting'];
 interface Fence{info:string;body:string;end:number;at:number}
 const fences=(t:string):Fence[]=>[...t.matchAll(/^```([^\n]*)\n([\s\S]*?)^```[ \t]*$/gm)].map(m=>({info:m[1].trim(),body:m[2],at:m.index!,end:m.index!+m[0].length}));
 const FS=fences(guide),h2=[...guide.matchAll(/^## (.+)$/gm)];
@@ -49,7 +49,7 @@ beforeAll(async()=>{
 afterAll(()=>{srv?.close();if(dir)rmSync(dir,{recursive:true,force:true});});
 
 describe('genome browser guide',()=>{
-  it('has the 13 sections in order',()=>{
+  it('has the 14 sections in order',()=>{
     expect(guide.startsWith('# From files to a shared browser\n')).toBe(true);
     expect(h2.map(m=>m[1])).toEqual(SECTIONS);
   });
@@ -65,7 +65,7 @@ describe('genome browser guide',()=>{
     expect(demo.indexOf('npm run build:packages')).toBeLessThan(demo.indexOf('genome-browser.mjs'));
   });
   it('quotes the benchmark numbers of the results file in the changelog',()=>{
-    const j=JSON.parse(read('docs/genome-browser-benchmark-results.json')),line=read('CHANGELOG.md').split('\n').find(l=>l.includes('Release 2a gates'))!;
+    const j=JSON.parse(read('docs/genome-browser-benchmark-results-0.7.0.json')),line=read('CHANGELOG.md').split('\n').find(l=>l.includes('Release 2a gates'))!;
     const g=(n:string)=>j.gates.find((x:{name:string})=>x.name===n).value as number;
     expect(line).toContain(`(${g('prep 1,000,000-line GFF3 s').toFixed(1)} s,`);
     expect(line).toContain(`rows ${j.names.typeahead.ms.toFixed(1)} ms`);
@@ -75,10 +75,10 @@ describe('genome browser guide',()=>{
   });
   it('names every check and import flag',()=>{
     for(const k of Object.keys(CHECK))expect(section(4),k).toContain('`--'+k);
-    for(const k of Object.keys(IMPORT))expect(section(11),k).toContain('`--'+k);
+    for(const k of Object.keys(IMPORT))expect(section(12),k).toContain('`--'+k);
   });
   it('shows a read display config',()=>{
-    const s=section(9),b=fences(s).find(f=>f.info==='json config')?.body??'';
+    const s=section(10),b=fences(s).find(f=>f.info==='json config')?.body??'';
     for(const t of ['sample-b.bam',"colorBy: 'tag'","colorTag: 'HP'",'pairs: true','quality: false',"junctions: 'on'","filterTag: 'RG:sample1'"])expect(b,t).toContain(t);
     for(const t of ['click','`g`','Lower','Height in px','Taller','Display','Color by','Group by','Sort at center','View as pairs','Shade by base quality','Show junctions','Hide secondary reads','Hide supplementary reads','Show soft clips','Minimum MAPQ'])expect(s,t).toContain(t);
     const rows=s.slice(s.indexOf('The menu of an alignment track holds these rows')).split('\n\n')[1]??'';
@@ -86,8 +86,15 @@ describe('genome browser guide',()=>{
     expect(rows).toMatch(/^- Tag: the tag filter/m);
     expect(s).toContain('Grouping cleared');
   });
+  it('shows the ideogram and the regions config, and the hg38 download command',()=>{
+    const s=section(5),r=section(8),cy=fences(s).find(f=>f.body.includes("cytobands: 'https://data.example.org/cytoBand.txt'"));
+    expect(cy?.info).toBe('json config');expect(s).toContain('curl -O https://hgdownload.soe.ucsc.edu/goldenPath/hg38/database/cytoBand.txt.gz');
+    const b=fences(r).find(f=>f.info==='json config')?.body??'';const loc=/locus: '([^']+)'/.exec(b)?.[1]??'';
+    expect(loc.split(' ')).toHaveLength(3);
+    for(const t of ['`browser.getLoci()`','`browser.setLoci(list)`','`loci`','`onLoci`','`browser-loci`','`,` and `.`','`Open beside`','100 px','8 regions','`groupContig`'])expect(r,t).toContain(t);
+  });
   it('troubleshoots every code',()=>{
-    const s=section(12),at=s.indexOf('### '),mid=s.indexOf('### ',at+4);
+    const s=section(13),at=s.indexOf('### '),mid=s.indexOf('### ',at+4);
     expect(at).toBeGreaterThan(-1);expect(mid).toBeGreaterThan(at);
     const pages=s.slice(at,mid),checks=s.slice(mid);
     const codes=/export type ErrorCode=([^;]+);/.exec(read('src/formats/errors.ts'))![1].split('|').map(x=>x.trim().replace(/'/g,'')),names=/export type CheckName=([^;]+);/.exec(read('src/browser-cli/check.ts'))![1].split('|').map(x=>x.trim().replace(/'/g,''));

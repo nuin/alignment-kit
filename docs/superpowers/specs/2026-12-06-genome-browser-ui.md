@@ -72,6 +72,9 @@ All values are custom properties on `.ak-browser`. The first row group has the s
 | `--ak-highlight` | `#ffe9a8` | `#5a4a14` | Fill of a highlighted region, under the data. Text over it is ink. Muted text keeps a bg chip | n/a | n/a |
 | `--ak-codon-start` | `#b9e0f2` | `#1d5a78` | Start codon block (`ATG`) of a translation row. The amino acid letter on it is ink | 9.06 for ink on it | 6.31 for ink on it |
 | `--ak-codon-stop` | `#f5cf8f` | `#7a5614` | Stop codon block (`*`) of a translation row. The letter on it is ink | 8.57 for ink on it | 5.55 for ink on it |
+| `--ak-band` | `#44566b` | `#c3d2e2` | Ideogram band of a `gpos` stain, at alpha 0.25 to 1 by the stain; `gpos100` is alpha 1 | 7.53 on bg | 10.30 on bg |
+| `--ak-band-acen` | `#b4566c` | `#e0899c` | Ideogram centromere (`acen`): 2 triangles that meet at the centromere point | 4.68 on bg | 6.21 on bg |
+| `--ak-band-var` | `#8b97a6` | `#6b7a8c` | Ideogram `gvar` band, and the 3 px bar of a `stalk` band | 2.97 on bg | 3.61 on bg |
 | `--ak-shadow` | `0 8px 28px #17273733` | `0 8px 28px #0009` | Popovers, menus, sheets | n/a | n/a |
 | `--ak-shadow-sm` | `0 1px 3px #17273714` | `0 1px 3px #0006` | Pointer readout | n/a | n/a |
 | `--ak-font` | `"Alignment Sans","Source Sans 3",system-ui,sans-serif` | `same` | UI text and coordinates (tabular figures) | n/a | n/a |
@@ -269,6 +272,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
   --ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;
   --ak-gene:#a63d59;--ak-cds:#a63d59;--ak-utr:#c27489;--ak-selection:#2463a6;--ak-highlight:#ffe9a8;
   --ak-codon-start:#b9e0f2;--ak-codon-stop:#f5cf8f;
+  --ak-band:#44566b;--ak-band-acen:#b4566c;--ak-band-var:#8b97a6;
   /* Type, shape and size. */
   --ak-font:"Alignment Sans","Source Sans 3",system-ui,sans-serif;
   --ak-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
@@ -294,6 +298,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
     --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
     --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
     --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
+    --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -311,6 +316,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
       --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
       --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
       --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
+      --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
       color-scheme: dark;
     }
   }
@@ -536,7 +542,8 @@ Sizes are CSS px. "Coarse" means `data-pointer="coarse"` on the root.
 | Scrim | `div` with `gb:absolute gb:inset-0 gb:z-20 gb:bg-scrim gb:rounded-lg` | under the modal dialogs (Export, Keyboard shortcuts) at every width, and under the track menu and selector when they are bottom sheets. None under Share or the detail panel |
 | Menu row | `button.ak-item` | rest, hover, focus, `data-tone=danger` (Remove track). A plain button: the track menu is a dialog, so no `menuitem` role |
 | Command block | `div.ak-cmd > code[tabindex=0] + button`; each word of the command is a `span` | Copy sits at the top right of the box; `Copied` for 2 s after a click. At every width it wraps between words only, so no command is cut; a word wider than the box scrolls sideways. Copy writes the command string, never the DOM text |
-| Ruler head | grid: contig cell (name, length), overview row `.ak-ruler` 20 px, ruler row `.ak-ruler` 24 px | overview lens with 2 lines to the ruler ends; selected feature extent as a 2 px accent bar at the top of the ruler; center tag `.ak-tag`. Contig cell hides under 560 |
+| Ruler head | grid: contig cell (name, length, and the band at the view center as a third line with `assembly.cytobands`), overview row `.ak-ruler` 20 px, ruler row `.ak-ruler` 24 px; with 2 or more regions a region header row sits above the overview row, and the head is 64 px | overview row: the plain bar, or with `assembly.cytobands` the ideogram (bands in `--ak-band` at the alpha of the stain, `acen` as 2 triangles in `--ak-band-acen`, `gvar` and `stalk` in `--ak-band-var`), under the lens, which then draws as a 1.5 px `--ak-selection` outline. A press and release under 3 px on the overview row centers the region on that contig position; a drag of 3 px or more zooms to the dragged range of the contig. The footer shows the position under the pointer and its band, as `chr17:43,100,000 q21.31`. Selected feature extent as a 2 px accent bar at the top of the ruler; center tag `.ak-tag`. Contig cell hides under 560 |
+| Region header | `div` of `[data-regions]`, a 20 px region header row above the overview row of each column, with 2 or more regions only: a button with the name or locus (`chr17:43,044,295-43,125,483`; a name opened from the field first, then the locus in muted text from 160 px; under 160 px the header shows the locus) and a close button `button.ak-btn[data-icon]` with `aria-label` `Close region 2` | rest (`--ak-panel`); hover on the text button (`--ak-hover`); focus (2 px ring, inset by 2 px); active region: a 2 px `--ak-accent` top line and `aria-current="true"`. The text button has the title `Show only this region` and keeps that region alone; the close button removes its region. Columns split the data width equally with an 8 px gap, 100 px at least; the refusals are plain text lines under the locus field and in the live region: `At most 8 regions; remove 1.`, `BRCA3 is not a contig or a name; 2 of 3 regions found.`, `Locus text has 2,401 characters; the field takes at most 2,400.`, `3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.` and `Open beside is off at 8 regions, the most the browser shows.` |
 | Track | `div.ak-track[role=group][tabindex=0][aria-label="<name> track"]` with `.ak-label`, `.ak-body`, `.ak-edge` | rest; focus (ring inside the edge); `data-drag` (shadow, 2 px accent outline inside the edge, grip shown, moved by `--ak-dy`, full opacity); loading; empty; zoom message; truncated; rows hidden; error |
 | Track label | `.ak-label` with `--ak-swatch`, grip `.ak-grip`, name (600), sub line (11 px muted), menu button `.ak-more` | hover or focus-within shows the grip; under 560 a 24 px strip above the body (32 px coarse) and the whole strip opens the menu; coarse at any width: the whole label opens the menu, grip hidden |
 | Resize edge | `.ak-edge[role=separator][aria-orientation=horizontal]`, 7 px target | hover or drag: 2 px accent line and a tag `<n> px`. Hidden when coarse and under 560; Height in the menu replaces it. Height range 24 to 1,000 px, menu step 10 px (my call) |
@@ -575,7 +582,7 @@ All menus start with the name and `file name, index type`, then Height (minus, f
 
 ### Detail panel content
 
-- Header: name (17 px, 600), subtitle, a glyph of the whole feature (18 px high, same draw code as the track), `Zoom to feature`, `Copy location`, close button.
+- Header: name (17 px, 600), subtitle, a glyph of the whole feature (18 px high, same draw code as the track), `Zoom to feature`, `Copy location`, `Open beside`, close button. `Open beside` adds a region on the item's extent to the right of the region the item sits in; at 8 regions it is disabled and its title is `Open beside is off at 8 regions, the most the browser shows.`; in a view too narrow for another 100 px column it shows the `3 regions need 316 px` refusal and adds none.
 - Feature: subtitle `<type> of gene <parent name>, <plus or minus> strand`. Rows Location, Length, CDS. Table `Children, all N` with Type, Start, End, bp, one row per child, 1-based inclusive. Then `Attributes, as given in <file>` with every attribute, keys and values in monospace.
 - Variant: subtitle `<class>, <REF> to <ALT>`. Rows Location, ID, QUAL, FILTER as given. Table of every INFO key with its `##INFO` description. A BND mate is a link that moves the view. Sample columns as text.
 - Read: subtitle `<length> bp read, <strand> strand`. Rows Position, MAPQ, CIGAR, Flag (decoded to words), Mate (link). Tags as given.
@@ -592,7 +599,7 @@ All menus start with the name and `file name, index type`, then Height (minus, f
 
 ### Export figure
 
-- The figure is the label column plus the data area, by the 44 px ruler head plus each visible track at its height with its 1 px top line. The toolbar, the footer with the legend, the detail panel and the root border are left out.
+- The figure is the label column plus the data area, by the 44 px ruler head (64 px with 2 or more regions: every region's header, overview and ruler in the columns of the screen with the 8 px gap), plus each visible track at its height with its 1 px top line. The toolbar, the footer with the legend, the detail panel and the root border are left out.
 - Width is `--ak-gutter` plus the data width. Under 560 px, where the column is 0, the figure uses a 152 px column (my call).
 - Each track draws its name (600) and sub line (11 px, muted) in the label column, with the label stripe. The contig name and length fill the head cell.
 - Not drawn: the legend, the center line, the pointer line and readout, the selection outline, pills and buttons. A track with a message or an error draws its title line in muted text (my call).
@@ -647,7 +654,7 @@ interface Colors{
   base:Record<'A'|'C'|'G'|'T'|'N',string>;
   strand:{fwd:string;rev:string;fwdEdge:string;revEdge:string};
   read:{fwd:string;rev:string};pair:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;pairBody:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;
-  tag:string[];tagOther:string;codon:{start:string;stop:string};
+  tag:string[];tagOther:string;codon:{start:string;stop:string};band:string;bandAcen:string;bandVar:string;
   coverage:string;allele:string;mismatch:string;insertion:string;deletion:string;softclip:string;
   signal:{pos:string;neg:string};
   variant:Record<'snv'|'mnv'|'ins'|'del'|'sv'|'bnd',string>;
@@ -665,6 +672,7 @@ interface Colors{
 | `pair`, `pairBody` | `--ak-pair-short` to `--ak-pair-other` | `pair`: the cap and the pair line of a read of that class. `pairBody` is derived: each `pair` color mixed 25% into `bg`, the body of that class |
 | `tag`, `tagOther` | `--ak-tag-1` to `--ak-tag-8` | the body of a read by the rank of its tag value. `tagOther` is `coverage` mixed 25% into `bg`: the body of a value past the 8th |
 | `codon.start`, `codon.stop` | `--ak-codon-start`, `--ak-codon-stop` | the start and stop blocks of a translation row |
+| `band`, `bandAcen`, `bandVar` | `--ak-band`, `--ak-band-acen`, `--ak-band-var` | the ideogram in the overview row, with `assembly.cytobands`: a `gpos` band in `band` at the alpha of its stain (0.25, 0.33, 0.5, 0.66, 0.75, 1), the 2 centromere triangles in `bandAcen`, a `gvar` band and the 3 px `stalk` bar in `bandVar`. A `gneg` band is the `bg` of the body, inside a 1 px `lineStrong` outline |
 | `coverage` | `--ak-coverage` | histogram fill at alpha 0.3 and a 1.25 px top line at alpha 1. Allele bars in base colors are 3:1 or more against that fill |
 | `allele` | `--ak-allele` | the part of a coverage bar that belongs to an indel allele |
 | `mismatch` | `--ak-mismatch` | no reads mark: a pixel of one read row under 1 px per base that holds 2 or more different mismatch bases draws in the base color of the lowest of them (A, C, G, T, N), so the legend has no mismatch key |
@@ -723,21 +731,24 @@ The root is often taller than the screen: 8 tracks on a phone are about 1,000 px
 
 | Key | Action | Source |
 |---|---|---|
-| Left, Right | pan by 10% of the width | plan Task 12 |
-| `+`, `-` | zoom 2x in, out | plan Task 12 |
+| Left, Right | pan the active region by 10% of its width | plan Task 12 |
+| `+`, `-` | zoom the active region 2x in, out | plan Task 12 |
+| `,`, `.` | with 2 or more regions, make the previous or next region the active one and say `Region 2 of 3, chr2:1-500` in the live region. They stop at the first and last region and do nothing at 1 region, in a text field, with a modifier or with a panel other than the detail panel open | release 2b design |
 | `/` | focus the locus field and select its text | (my call) |
 | Enter in the locus field | go to the locus or feature | design spec |
 | Tab, Shift+Tab | toolbar controls, then each track (the track, then its menu button), then the detail panel | design spec: focusable tracks |
-| `]`, `[` on a focused track | make the next or previous item in view the current item: features, variants or reads, ordered by start, then row. The first press takes the item nearest the center line. The view does not move, and the keys stop at the ends | (my call), WCAG 2.1.1 |
-| Enter on a focused track | open the detail panel for the current item and move focus to it. With no current item, take the first item in view | (my call) |
+| `]`, `[` on a focused track | in the column of the selection, else the active column, make the next or previous item in view the current item: features, variants or reads, ordered by start, then row. The first press takes the item nearest the center line. The view does not move, and the keys stop at the ends | (my call), WCAG 2.1.1 |
+| Enter on a focused track | open the detail panel for the current item and move focus to it. With no current item, take the first item in view of the column of the selection, else of the active column | (my call) |
 | Enter or Space on a track's menu button | open its menu | native button |
 | Alt+Up, Alt+Down on a focused track | move the track | design spec |
 | Tab in the track menu; Left, Right in a segmented control | Tab moves through the controls of the menu; a segmented control is one Tab stop and a segment is selected as it gets focus | WAI-ARIA dialog and radiogroup |
 | Esc | close the top menu, panel or dialog and return focus to the control that opened it | (my call) |
 | `?` | open the shortcuts sheet | (my call) |
-| `h` | highlight the extent of the selected item, or the visible window when nothing is selected. Says `Highlighted chr1:1,001-2,000` in the live region | release 2a design |
+| `h` | highlight the extent of the selected item, or the visible window of the active region when nothing is selected. Says `Highlighted chr1:1,001-2,000` in the live region | release 2a design |
+| Press and release on the overview row | center the region on the contig position under the pointer, keeping its span | release 2b design |
+| Drag on the overview row | zoom to the dragged range of the contig; a drag of 3 px or more counts, and the drag handlers of the 24 px ruler row stay as they are | release 2b design |
 | Shift+drag on the ruler | highlight the dragged region; a drag of 3 px or more counts, and a plain drag zooms. The modifier is read at the press | release 2a design |
-| `g` on a focused alignment track | group the reads by allele at the shared change nearest the center line, or clear the grouping. The live region says the groups and the counts of the column (`Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0`), `No shared change in view`, `No reads at chr1:51` or, for a tag grouping, `Grouped by HP: N groups`. Esc says `Grouping cleared` | reads design |
+| `g` on a focused alignment track | group the reads by allele at the shared change nearest the center line of the active region, or clear the grouping. The live region says the groups and the counts of the column (`Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0`), `No shared change in view`, `No reads at chr1:51` or, for a tag grouping, `Grouped by HP: N groups`. Esc says `Grouping cleared` | reads design |
 | Down, Up, Enter, Esc, Tab in the locus field | move the active name row, pick it (Enter runs `goTo` when no row is active, and does nothing while an input method editor composes), close the list | release 2a design |
 
 - Single-key shortcuts act only while focus is inside the root and outside a text field.

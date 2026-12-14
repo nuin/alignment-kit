@@ -4,6 +4,10 @@ import {LIGHT as c,readColors} from '../src/browser/colors';
 import {CanvasPainter,drawGlyph,drawTrack,SvgPainter,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
 import {tickLabel} from '../src/synteny/axis';
 import {drawRuler} from '../src/browser/draw/ruler';
+import {parseCytobands,type Cyto} from '../src/browser/cytobands';
+import {rrect} from '../src/browser/draw/util';
+import {maxDepth} from '../src/browser/draw/alignment';
+import {signalRange} from '../src/browser/draw/signal';
 import type {AlignmentData,FeatureData,SequenceData,SignalData,TrackData,VariantData} from '../src/browser/data/types';
 import type {BedRecord} from '../src/formats/bed';
 import type {Feature} from '../src/formats/gff';
@@ -316,6 +320,119 @@ describe('ruler',()=>{
     expect(p.rects.find(r=>r.fill===c.selection&&r.h===2)).toMatchObject({x:100,y:20,w:100});
   });
 });
+describe('ruler: ideogram',()=>{
+  // 984,000 bp on 984 px from x 8: 1,000 bp per px.
+  const L=984e3,v=win(1e5,1.5e5,1000),cy=(rows:string):Cyto=>parseCytobands(rows.split('\n').map(r=>'c\t'+r.split(' ').join('\t')).join('\n'),'f',n=>n).bands.get('c')!;
+  const full=cy('0 100000 p13 gneg\n100000 200000 p12 gpos50\n200000 300000 p11.2 gvar\n300000 350000 p11.1 acen\n350000 400000 q11 acen\n400000 500000 q12 stalk\n500000 600000 q21 gpos25\n600000 700000 q22 gpos100\n700000 984000 q23 gneg');
+  const go=(c0:Cyto|undefined,o:object={},len=L,w=v)=>{const p=new Rec();drawRuler(p,w,44,c,{contigLength:len,cyto:c0,...o});return p;};
+  /** The rects of the overview row, x and w to 6 decimals. */
+  const top=(p:Rec)=>p.rects.filter(r=>r.y<20).map(r=>({...r,x:+r.x.toFixed(6),w:+r.w.toFixed(6)})),ok=(p:Rec)=>{for(const q of p.calls)for(const n of q.k==='rect'?[q.x,q.y,q.w,q.h]:q.k==='path'?q.pts:[])expect(Number.isFinite(n)).toBe(true);for(const r of p.rects)expect(r.w).toBeGreaterThanOrEqual(0);};
+  it('draws the 0.7.0 calls without cyto',()=>{
+    const a=new Rec(),o={contigLength:L,highlights:[{start:2e5,end:3e5}],selected:[1.1e5,1.2e5] as [number,number],tag:'125,001'};drawRuler(a,v,44,c,o);
+    expect(go(undefined,o).calls).toEqual(a.calls);expect(a.rects.find(r=>r.fill===c.lineStrong&&r.h===5)).toMatchObject({x:8,y:6,w:984});expect(a.rects.some(r=>r.a===0.35)).toBe(true);
+  });
+  it('draws the body in 2 rounded arms that meet at the end of the last p acen row, and each stain',()=>{
+    const p=go(full),arms=p.paths.filter(q=>q.stroke===c.lineStrong);
+    expect(arms).toEqual([{k:'path',pts:rrect(8,5,350,7,3.5),stroke:c.lineStrong,fill:null,a:1,w:1},{k:'path',pts:rrect(358,5,634,7,3.5),stroke:c.lineStrong,fill:null,a:1,w:1}]);
+    // gneg is the bg of the arm: no rect. The plain bar is gone.
+    expect(top(p)).toEqual([{k:'rect',x:108,y:5,w:100,h:7,fill:c.band,a:0.5},{k:'rect',x:208,y:5,w:100,h:7,fill:c.bandVar,a:undefined},{k:'rect',x:408,y:7,w:100,h:3,fill:c.bandVar,a:undefined},{k:'rect',x:508,y:5,w:100,h:7,fill:c.band,a:0.25},{k:'rect',x:608,y:5,w:100,h:7,fill:c.band,a:1}]);
+    expect(p.paths.filter(q=>q.fill===c.bandAcen).map(q=>[q.pts,q.stroke])).toEqual([[[308,5,358,8.5,308,12],null],[[358,8.5,408,5,408,12],null]]);
+  });
+  it('repaints the corners of the round ends in the row color, then strokes the arms again over an end band',()=>{
+    const p=go(cy('0 100000 p13 gvar\n100000 984000 p12 gpos50')),i=(f:(q:Call)=>boolean)=>p.calls.findIndex(f),w=p.paths.filter(q=>q.fill===c.panel);
+    expect(w.map(q=>q.pts.slice(0,2))).toEqual([[8,5],[8,12],[992,5],[992,12]]);expect(w[0].pts).toEqual([8,5,11.5,5,9.025,6.025,8,8.5]);
+    const o=i(q=>q.k==='path'&&q.stroke===c.lineStrong);expect(o).toBeGreaterThan(i(q=>q.k==='rect'&&q.fill===c.bandVar));expect(o).toBeGreaterThan(p.calls.indexOf(w[3]));
+    expect(p.paths.filter(q=>q.stroke===c.lineStrong).map(q=>q.pts)).toEqual([rrect(8,5,984,7,3.5)]);
+  });
+  it('gives every gpos shade its alpha',()=>{
+    const p=go(cy(['gpos25','gpos33','gpos50','gpos66','gpos75','gpos100','gpos'].map((t,i)=>`${i*1e5} ${(i+1)*1e5} q${i} ${t}`).join('\n')));
+    expect(top(p).map(r=>[r.fill,r.a])).toEqual([.25,.33,.5,.66,.75,1,1].map(a=>[c.band,a]));
+  });
+  it('draws one rounded body and an acen rect when the acen pair is missing',()=>{
+    for(const rows of ['0 300000 p1 gneg\n300000 350000 p11 acen\n350000 984000 q1 gneg','0 300000 a gneg\n300000 350000 b acen\n350000 400000 c acen\n400000 984000 d gneg']){
+      const p=go(cy(rows));expect(p.paths.filter(q=>q.stroke===c.lineStrong).map(q=>q.pts)).toEqual([rrect(8,5,984,7,3.5)]);
+      expect(p.paths.some(q=>q.fill===c.bandAcen)).toBe(false);expect(top(p).every(r=>r.fill===c.bandAcen&&r.y===5&&r.h===7)).toBe(true);expect(top(p).reduce((a,r)=>a+r.w,0)).toBe(rows.includes('c acen')?100:50);
+    }
+  });
+  it('merges 20,000 bands into at most 984 rects of the darker stain',()=>{
+    const st=['gneg','gpos25','gpos100','gpos50'],p=go(cy(Array.from({length:20000},(_,i)=>`${i*50} ${i*50+50} b${i} ${st[i%4]}`).join('\n')),{},1e6),r=top(p);
+    expect(r.length).toBeGreaterThan(900);expect(r.length).toBeLessThanOrEqual(984);expect(r.every(q=>q.fill===c.band&&q.a===1&&q.y===5&&q.h===7)).toBe(true);
+    expect(r.slice(0,-1).every(q=>q.w>=1)).toBe(true);expect(r[0].x).toBe(8);expect(r[r.length-1].x+r[r.length-1].w).toBeCloseTo(992,6);
+  });
+  it('merges by rank into one plain rect: gvar and stalk tie with gpos50, acen with gpos100, and the first of a tie stays',()=>{
+    // 0.4 px bands at 1,000 bp per px.
+    const run=(a:string,b:string,d='gneg')=>top(go(cy(`0 400 x ${a}\n400 800 y ${b}\n800 1200 z ${d}\n1200 984000 r gneg`))).map(r=>[r.fill,r.a,r.y,+r.w.toFixed(3)]);
+    expect(run('gpos25','gpos75')).toEqual([[c.band,0.75,5,1.2]]);expect(run('gvar','gpos33')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('gvar','gpos66')).toEqual([[c.band,0.66,5,1.2]]);
+    expect(run('gvar','gpos50')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('gpos50','gvar')).toEqual([[c.band,0.5,5,1.2]]);
+    // A stalk or an acen in a run draws as a plain rect, 7 px tall, in its own color.
+    expect(run('gpos100','stalk','stalk')).toEqual([[c.band,1,5,1.2]]);expect(run('stalk','gpos33','stalk')).toEqual([[c.bandVar,undefined,5,1.2]]);expect(run('stalk','gpos66')).toEqual([[c.band,0.66,5,1.2]]);
+    expect(run('acen','gpos100','gpos75')).toEqual([[c.bandAcen,undefined,5,1.2]]);expect(run('gpos100','acen')).toEqual([[c.band,1,5,1.2]]);expect(run('gpos75','acen')).toEqual([[c.bandAcen,undefined,5,1.2]]);
+  });
+  it('a run under 1 px draws 1 px wide, and the wide band after it keeps its stain on the rest',()=>{
+    const xs=(rows:string)=>top(go(cy(rows))).map(r=>[r.x,r.w,r.a,r.y]);
+    // 0.8 px of gpos100 beside 983.2 px of gneg: 1 px is dark and the rest stays gneg, which draws no rect.
+    const p=go(cy('0 400 x gpos100\n400 800 y gpos100\n800 984000 r gneg'));expect(top(p).map(r=>[r.x,r.w,r.a])).toEqual([[8,1,1]]);expect(984-top(p).reduce((a,r)=>a+r.w,0)).toBeGreaterThanOrEqual(981);
+    expect(xs('0 400 x gpos25\n400 984000 r gneg')).toEqual([[8,1,0.25,5]]);
+    // A wide band gives up at most 1 px: 0.4 px of gpos100, then gpos25 from x 9 to its own end.
+    expect(xs('0 400 x gpos100\n400 100400 y gpos25')).toEqual([[8,1,1,5],[9,99.4,0.25,5]]);expect(xs('0 400 x gpos100\n400 100400 y stalk')).toEqual([[8,1,1,5],[9,99.4,undefined,7]]);
+    // A gneg run takes nothing, and a run of the stain of the wide band after it draws with it as one rect.
+    expect(xs('0 400 x gneg\n400 100400 y gpos25')).toEqual([[8.4,100,0.25,5]]);expect(xs('0 400 x gpos25\n400 100400 y gpos25')).toEqual([[8,100.4,0.25,5]]);
+    // At the end of the contig the run stops at the end of the body.
+    expect(xs('0 983600 a gneg\n983600 984000 b gpos100')).toEqual([[991.6,0.4,1,5]]);
+  });
+  it('a band of 1 to 2 px after a padded run starts the next run with its rest, so a darker sub-pixel band after it gives the stain',()=>{
+    const xs=(rows:string)=>top(go(cy(rows))).map(r=>[+r.x.toFixed(3),+r.w.toFixed(3),r.a]);
+    // 0.4 px of gpos25 draws from x 8 to 9. The 1.5 px of gpos50 keeps 0.9 px, from x 9 to 9.9, and 0.4 px of gpos100 joins it: 1 rect of gpos100.
+    expect(xs('0 400 x gpos25\n400 1900 y gpos50\n1900 2300 z gpos100\n2300 984000 r gneg')).toEqual([[8,1,0.25],[9,1.3,1]]);
+    // A lighter sub-pixel band after it leaves the stain of the band.
+    expect(xs('0 400 x gpos25\n400 1900 y gpos50\n1900 2300 z gpos33\n2300 984000 r gneg')).toEqual([[8,1,0.25],[9,1.3,0.5]]);
+    // With a wide band after it, the rest draws 1 px wide in the stain of the band.
+    expect(xs('0 400 x gpos25\n400 1900 y gpos50\n1900 984000 r gneg')).toEqual([[8,1,0.25],[9,1,0.5]]);
+    // A band of 2 px or more keeps its stain and gives up at most 1 px: 2.5 px of gpos50 draws from x 9 to 10.9.
+    expect(xs('0 400 x gpos25\n400 2900 y gpos50\n2900 3300 z gpos100\n3300 984000 r gneg')).toEqual([[8,1,0.25],[9,1.9,0.5],[10.9,1,1]]);
+  });
+  it('a gap of 1 px ends a run',()=>{
+    expect(top(go(cy('0 400 x gpos100\n5000 5400 y gpos25\n5400 6400 z gpos25'))).map(r=>[r.x,+r.w.toFixed(3),r.a])).toEqual([[8,1,1],[13,1.4,0.25]]);
+  });
+  it('an acen pair under 1 px a side joins the run, and the 2 arms stay',()=>{
+    const p=go(cy('0 300000 a gneg\n300000 300400 p1 acen\n300400 300800 q1 acen\n300800 984000 d gneg'));
+    expect(p.paths.some(q=>q.fill===c.bandAcen)).toBe(false);expect(top(p).map(r=>[r.x,r.w,r.y,r.h,r.fill])).toEqual([[308,1,5,7,c.bandAcen]]);expect(p.paths.filter(q=>q.stroke===c.lineStrong)).toHaveLength(2);
+  });
+  it('every rect starts at or after the end of the one before and all but the last are 1 px wide or more, so the width bounds the count',()=>{
+    // 1 px of gpos25 and 0.01 px of gpos100 in turn: 974 wide bands and 974 runs.
+    const r=top(go(cy(Array.from({length:974},(_,i)=>`${i*1010} ${i*1010+1000} w${i} gpos25\n${i*1010+1000} ${i*1010+1010} n${i} gpos100`).join('\n'))));
+    expect(r.length).toBeGreaterThan(900);expect(r.length).toBeLessThanOrEqual(984);expect(r.slice(0,-1).filter(q=>q.w<1-1e-6)).toEqual([]);expect(r.filter((q,i)=>i&&q.x<r[i-1].x+r[i-1].w-1e-6)).toEqual([]);
+  });
+  it('20,000 sub-pixel rows draw at most W rects in the canvas painter and in the SVG export',()=>{
+    for(const st of [['stalk','gpos50'],['gneg','gpos25','gpos100','gpos50'],['acen','gvar','stalk','gpos75']]){
+      const b=cy(Array.from({length:20000},(_,i)=>`${i*50} ${i*50+50} b${i} ${st[i%st.length]}`).join('\n')),o={contigLength:1e6,cyto:b},rec=go(b,{},1e6);
+      let n=0;const ctx=new Proxy({},{get:(_,k:string)=>k==='measureText'?()=>({width:5}):k==='fillRect'?()=>{n++;}:()=>{},set:()=>true});
+      drawRuler(new CanvasPainter(ctx as any),v,44,c,o);
+      const sp=new SvgPainter(1000,44),m=(re:RegExp)=>(sp.toString().match(re)??[]).length;drawRuler(sp,v,44,c,o);
+      expect(rec.rects.length,st[0]).toBeGreaterThan(900);expect(rec.rects.length,st[0]).toBeLessThanOrEqual(984);expect(n,st[0]).toBe(rec.rects.length);expect(m(/<rect/g)-m(/<clipPath/g),st[0]).toBe(rec.rects.length);
+      expect(rec.rects.every(q=>q.y===5&&q.h===7)).toBe(true);
+    }
+  });
+  it('draws the body and bands first, then the highlight marks, then the lens as a closed outline with no fill',()=>{
+    const p=go(full,{highlights:[{start:1.2e5,end:1.3e5}],selected:[1.1e5,1.2e5]}),i=(f:(q:Call)=>boolean)=>p.calls.findIndex(f),last=(f:(q:Call)=>boolean)=>p.calls.length-1-[...p.calls].reverse().findIndex(f);
+    const band=last(q=>q.k==='rect'&&q.fill===c.band),acen=last(q=>q.k==='path'&&q.fill===c.bandAcen),mark=i(q=>q.k==='rect'&&q.fill===c.highlight),lens=i(q=>q.k==='path'&&q.stroke===c.selection&&q.w===1.5);
+    expect(i(q=>q.k==='path'&&q.fill===c.bg&&q.stroke===null)).toBe(0);expect(i(q=>q.k==='path'&&q.stroke===c.lineStrong)).toBeGreaterThan(Math.max(band,acen));expect(band).toBeLessThan(mark);expect(acen).toBeLessThan(mark);expect(mark).toBeLessThan(lens);expect(p.calls[mark]).toMatchObject({y:2,h:13});
+    const ln=p.calls[lens] as Extract<Call,{k:'path'}>,z=rrect(8+100,3.5,50,10,2);expect(ln.fill).toBeNull();expect(ln.pts).toEqual([...z,z[0],z[1]]);
+    expect(p.paths.some(q=>q.fill===c.bg&&q.stroke===c.selection)).toBe(false);expect(p.rects.some(r=>r.a===0.35)).toBe(false);expect(p.rects.some(r=>r.fill===c.lineStrong&&r.h===5)).toBe(false);
+    // The lens lines, the soft trapezoid and the selected extent stay.
+    expect(p.paths.filter(q=>q.a===0.45)).toHaveLength(2);expect(p.paths.some(q=>q.fill===c.accentSoft)).toBe(true);expect(p.rects.find(r=>r.fill===c.selection&&r.h===2)).toMatchObject({y:20});
+  });
+  it('clamps a band past the contig end, skips empty and covered rows, and keeps every number finite',()=>{
+    const p=go(cy('0 500000 a gpos50\n100000 300000 b gpos100\n300000 300000 c gpos100\n400000 600000 d gpos25\n900000 999999999999999 e gpos75\n999999999999990 999999999999999 f stalk'));ok(p);
+    expect(top(p).map(r=>[r.x,r.w,r.a])).toEqual([[8,500,0.5],[508,100,0.25],[908,84,0.75]]);
+    // An acen pair at either end of the contig gives an arm of 0 px.
+    for(const rows of ['0 0 p acen\n0 50000 q acen\n50000 984000 r gpos50','0 900000 r gpos50\n900000 984000 p acen\n984000 990000 q acen','2000000 3000000 p acen\n3000000 4000000 q acen']){const q=go(cy(rows));ok(q);expect(q.paths.filter(x=>x.stroke===c.lineStrong)).toHaveLength(2);}
+    ok(go(full,{},L,win(0,10,3)));
+  });
+  it('draws the plain bar for a contig with no bands or no length',()=>{
+    expect(go(undefined).rects.some(r=>r.fill===c.lineStrong&&r.h===5)).toBe(true);const p=new Rec();drawRuler(p,v,44,c,{contigLength:0,cyto:full});expect(top(p)).toEqual([]);expect(p.paths).toEqual([]);
+  });
+});
 describe('legend glyphs and colors',()=>{
   it('drawGlyph draws every key',()=>{
     for(const k of ['cds','utr','density','fwd','rev','seq','bases','insertion','deletion','softclip','signal-pos','signal-neg','snv','mnv','ins','del','sv','bnd'] as const){const p=new Rec();drawGlyph(p,k,0,8,c);expect(p.calls.length).toBeGreaterThan(0);}
@@ -324,5 +441,35 @@ describe('legend glyphs and colors',()=>{
   it('readColors reads a host override',()=>{
     const e=document.createElement('div');document.body.append(e);e.style.setProperty('--ak-base-a','#123456');e.style.setProperty('--ak-gene',' #abcdef ');
     expect(readColors(e).base.A).toBe('#123456');expect(readColors(e).gene).toBe('#abcdef');expect(readColors(e).base.C).toBe(c.base.C);
+  });
+});
+describe('one y range across columns',()=>{
+  const v7=win(0,100,700),body=(p:Rec)=>p.rects.filter(r=>r.fill===c.strand.fwd||r.fill===c.strand.rev||r.fill===c.read.fwd||r.fill===c.read.rev);
+  const sd=(values:number[]):SignalData=>({type:'signal',start:0,end:values.length,truncated:false,how:'mean',values:Float32Array.from(values)});
+  const vdn=(density?:number[]):VariantData=>({type:'variant',start:0,end:1000,truncated:false,records:[],at:{start:new Int32Array(0),end:new Int32Array(0)},density:density&&Float32Array.from(density)} as unknown as VariantData);
+  it('keeps the 0.7.0 calls when none of the 3 fields is set',()=>{
+    const a=draw(sd([0,5,10]),win(0,3,30),60,{}).p.calls,b=draw(sd([0,5,10]),win(0,3,30),60,{range:undefined,depthMax:undefined,densityMax:undefined}).p.calls;expect(b).toEqual(a);
+    const k=aln([{s:0,e:100}]);expect(draw(k,v7,100,{depthMax:undefined}).p.calls).toEqual(draw(k,v7,100).p.calls);
+  });
+  it('labels a signal with the shared range, and min and max on the track still win',()=>{
+    expect(draw(sd([0,5,10]),win(0,3,30),60,{range:{min:0,max:100}}).p.texts[0].s).toBe('0 to 100');
+    expect(draw(sd([0,5,10]),win(0,3,30),60,{range:{min:-3,max:100}}).p.texts[0].s).toBe('-3 to 100');
+    expect(draw(sd([0,5,10]),win(0,3,30),60,{range:{min:0,max:100},min:2,max:50}).p.texts[0].s).toBe('2 to 50');
+  });
+  it('signalRange gives the in-view extent, and an empty one for no value in view',()=>{
+    expect(signalRange(sd([4,-2,9,3]),win(1,3,20))).toEqual([-2,9]);expect(signalRange(sd([4,-2,9,3]),win(10,12,20))).toEqual([Infinity,-Infinity]);
+  });
+  it('scales coverage by depthMax and measures the deepest column in view',()=>{
+    const d=aln([{s:0,e:100}],{cov:{depth:Uint32Array.from({length:100},(_,i)=>i<50?10:30)}});
+    expect(maxDepth(d,win(0,100,100))).toBe(30);expect(maxDepth(d,win(0,40,100))).toBe(10);expect(maxDepth(aln([]),win(0,100,100))).toBe(10);
+    expect(draw(d,win(0,100,100),100,{depthMax:60}).p.texts[0].s).toBe('0 to 60');expect(draw(d,win(0,100,100),100).p.texts[0].s).toBe('0 to 30');
+  });
+  it('scales variant density bars by densityMax',()=>{
+    const d=vdn([3,1,2]),top=(o:any)=>Math.min(...draw(d,win(0,1000,300),50,o).p.paths[0].pts.filter((_,i)=>i%2===1));
+    expect(top({})).toBe(10);expect(top({densityMax:12})).toBe(35.5);
+  });
+  it('draws the 40 px junction band in a column with no junctions when the options say on, and pitches follow each column',()=>{
+    const reads=(n:number)=>aln(Array.from({length:n},(_,i)=>({s:0,e:100,row:i}))),y0=(n:number,o:any)=>body(draw(reads(n),v7,196,o).p)[0].y,pitch=(n:number)=>{const b=body(draw(reads(n),v7,196,{junctions:'on'}).p);return b[1].y-b[0].y;};
+    expect(y0(3,{junctions:'on'})-y0(3,{})).toBe(40);expect(pitch(3)).toBe(12);expect(pitch(40)).toBe(2);
   });
 });

@@ -1,7 +1,7 @@
 import {it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {deflateRawSync,gzipSync} from 'node:zlib';
-import {PLAIN_CAP,REFS} from '../src/formats/limits';
+import {budget,PLAIN_CAP,REFS} from '../src/formats/limits';
 import {TrackHost} from '../src/browser/host';
 import {padWindow,needsFetch,transferList,featureKey,variantKey,readKey,READS_MAX,type FetchJob} from '../src/browser/host-util';
 import {IndexedFasta} from '../src/formats/fasta';
@@ -11,7 +11,7 @@ import {Assembly,sequenceTrack} from '../src/browser/assembly';
 import {BrowserTrackError,isAbort} from '../src/formats/errors';
 import type {TrackConfig} from '../src/browser/types';
 import type {AlignmentData,FeatureData,SequenceData,SignalData,TrackData,VariantData} from '../src/browser/data/types';
-import type {Feature} from '../src/formats/gff';
+import {GffReader,type Feature} from '../src/formats/gff';
 import {BamFile,type ReadBatch} from '../src/formats/bam';
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),file=(n:string)=>new File([raw(n)],n);
 const tr=(c:TrackConfig)=>resolveTrack(c);
@@ -465,6 +465,9 @@ it('the worker script answers open, fetch, detail, cancel and close',async()=>{
   expect(f.m.result.layout.mm.read).toHaveLength(0);
   const fa=local('ref.fa','ref.fa.fai');await send({id:11,kind:'open',track:fa});const n=out.length;await me.onmessage({data:{kind:'assembly',assembly:{ref:fa.id}}});expect(out).toHaveLength(n);
   expect((await send({id:12,kind:'fetch',job:job(t.id,'chr1',5000,6000)})).m.result.layout.mm.read.length).toBeGreaterThan(0);
+  // A job's share crosses to the host, which splits the alignment budget by it.
+  const seen:number[]=[],BF=(await import('../src/formats/bam')).BamFile,rr=BF.prototype.read,rs=vi.spyOn(BF.prototype,'read').mockImplementation(function(this:BamFile,c,s,e,o={}){if(o.budget)seen.push(o.budget.records);return rr.call(this,c,s,e,o);});
+  expect((await send({id:13,kind:'fetch',job:{...job(t.id,'chr1',5000,6000),share:4}})).m.result.batch.n).toBe(133);expect(seen[0]).toBe(250000);rs.mockRestore();
   const p=me.onmessage({data:{id:4,kind:'fetch',job:job(t.id,'chr1',0,6000)}});await me.onmessage({data:{kind:'cancel',id:4}});await me.onmessage({data:{kind:'cancel',id:77}});await p;
   expect(out[out.length-1].m).toMatchObject({id:4,error:{name:'AbortError'}});
   expect((await send({id:5,kind:'fetch',job:job('nope','chr1',0,1)})).m).toMatchObject({id:5,error:{name:'BrowserTrackError',code:'format',trackId:'nope'}});expect(out[out.length-1].m.error.fix).toBeTruthy();
@@ -670,4 +673,75 @@ it('retries the main-thread host after one failed chunk load',async()=>{
     const {BrowserWorker:BW}=await import('../src/browser/worker-client'),w=new BW(undefined,false),t=local('variants.vcf.gz','variants.vcf.gz.tbi');
     await expect(w.open(t)).rejects.toThrow(/mocking a module|chunk failed/);expect((await w.open(t)).contigs).toEqual(['1','2']);w.destroy();
   }finally{vi.doUnmock('../src/browser/host');vi.resetModules();}
+});
+it('keys fetches by track and pane: 2 keys run side by side and a key aborts only its own previous fetch',async()=>{
+  const signals:AbortSignal[]=[],d=Array.from({length:12},()=>defer<TrackData>());
+  // The client loads the host by dynamic import, which is a fresh module after the worker script test resets the registry.
+  const T=(await import('../src/browser/host')).TrackHost;
+  vi.spyOn(T.prototype,'fetch').mockImplementation((_j,s)=>{signals.push(s);return d[signals.length-1].p;});
+  vi.spyOn(T.prototype,'open').mockResolvedValue({contigs:[]});
+  const w=new BrowserWorker(undefined,false),ka={},kb={},f=(k?:object,track='t')=>{const p=w.fetch(job(track,'chr1',0,10),undefined,k);p.catch(()=>{});return p;},off=()=>signals.map(s=>s.aborted);await (w as any).mkHost();
+  const a=f(ka),b=f(kb);await tick();expect(off()).toEqual([false,false]);
+  d[0].ok(seqData('A'));d[1].ok(seqData('B'));expect([await a,await b]).toEqual([seqData('A'),seqData('B')]);
+  // The second fetch of key a aborts the first; key b and a fetch without a key run on.
+  const a1=f(ka),b1=f(kb),n1=f();await tick();const a2=f(ka);await expect(a1).rejects.toSatisfy(isAbort);await tick();expect(off().slice(2)).toEqual([true,false,false,false]);
+  // A fetch without a key aborts the pending fetch without a key and no keyed one.
+  const n2=f();await expect(n1).rejects.toSatisfy(isAbort);await tick();expect(off().slice(2)).toEqual([true,false,true,false,false]);
+  // cancel with a key drops that key; cancel without one drops every fetch of the track and leaves other tracks.
+  const u=f(ka,'u');await tick();w.cancel('t',ka);await expect(a2).rejects.toSatisfy(isAbort);expect(off().slice(2)).toEqual([true,false,true,true,false,false]);
+  w.cancel('t');await expect(b1).rejects.toSatisfy(isAbort);await expect(n2).rejects.toSatisfy(isAbort);expect(off().slice(2)).toEqual([true,true,true,true,true,false]);
+  // An open drops every fetch of the track, whatever its key.
+  const a3=f(ka),b3=f(kb),n3=f();await tick();const o=w.open({id:'t',options:{}} as any);
+  for(const p of [a3,b3,n3])await expect(p).rejects.toSatisfy(isAbort);await o;expect(off().slice(7)).toEqual([false,true,true,true]);
+  d[7].ok(seqData('U'));expect(await u).toEqual(seqData('U'));w.destroy();
+});
+it('cancels in the worker only the job of the same pane, and posts share inside the job',async()=>{
+  FakeWorker.made=[];vi.stubGlobal('Worker',FakeWorker);
+  const w=new BrowserWorker(),ka={},kb={},a=w.fetch(job('t','chr1',0,10),undefined,ka),fw=FakeWorker.made[0],b=w.fetch({...job('t','chr2',0,10),share:2},undefined,kb);
+  expect(fw.sent.map(m=>m.kind)).toEqual(['policy','fetch','fetch']);expect(fw.sent[2].job).toEqual({track:'t',contig:'chr2',start:0,end:10,bpPerPx:1,options:{},share:2});expect(Object.keys(fw.sent[2]).sort()).toEqual(['id','job','kind','progress']);
+  const a2=w.fetch(job('t','chr1',5,15),undefined,ka);expect(fw.sent[3]).toEqual({kind:'cancel',id:fw.sent[1].id});expect(fw.sent).toHaveLength(5);await expect(a).rejects.toSatisfy(isAbort);
+  fw.reply({id:fw.sent[2].id,result:seqData('B')});fw.reply({id:fw.sent[4].id,result:seqData('A')});expect([await a2,await b]).toEqual([seqData('A'),seqData('B')]);
+  const a3=w.fetch(job('t','chr1',0,10),undefined,ka),b3=w.fetch(job('t','chr2',0,10),undefined,kb);w.cancel('t',kb);
+  expect(fw.sent[fw.sent.length-1]).toEqual({kind:'cancel',id:fw.sent[6].id});await expect(b3).rejects.toSatisfy(isAbort);
+  fw.reply({id:fw.sent[5].id,result:seqData('C')});expect(await a3).toEqual(seqData('C'));w.destroy();
+});
+it('splits the query budget of an alignment fetch by share, and of no other read',async()=>{
+  const h=new TrackHost(),t=local('reads.bam','reads.bam.bai'),g=local('genes.gff3');await h.open(t,{});await h.open(g,{});
+  const real=BamFile.prototype.read,seen:{bytes:number;records:number}[]=[];
+  vi.spyOn(BamFile.prototype,'read').mockImplementation(function(this:BamFile,c,s,e,o={}){if(o.budget)seen.push({bytes:o.budget.bytes,records:o.budget.records});return real.call(this,c,s,e,o);});
+  const run=async(share?:number)=>{seen.length=0;await h.fetch({...job(t.id,'chr1',5000,6000),...(share===undefined?{}:{share})},sig());return [...seen];},full={bytes:268435456,records:1000000};
+  expect((await run())[0]).toEqual(full);expect((await run(1))[0]).toEqual(full);
+  const four=await run(4);expect(four[0]).toEqual({bytes:67108864,records:250000});
+  // The bucket reads left of the window start from a full budget of their own.
+  expect(four[1]).toEqual(full);
+  expect((await run(3))[0]).toEqual({bytes:89478485,records:333333});
+  // The detail read of one item is not split.
+  seen.length=0;await h.detail(t.id,{start:5000,end:5100,key:'',contig:'chr1'},sig());expect(seen).toEqual([full]);
+  // A feature track ignores share.
+  const rf=GffReader.prototype.features,fs:number[]=[];
+  vi.spyOn(GffReader.prototype,'features').mockImplementation(function(this:InstanceType<typeof GffReader>,c,s,e,o={}){fs.push(o.budget!.bytes,o.budget!.records);return rf.call(this,c,s,e,o);});
+  expect(((await h.fetch({...job(g.id,'chr1',0,12000),share:4},sig())) as FeatureData).truncated).toBe(false);expect(fs).toEqual([268435456,1000000]);
+});
+it('a column that reaches its share of the budget comes back truncated',async()=>{
+  class Low extends TrackHost{protected quota(){return {...budget(),records:400};}}
+  const h=new Low(),t=local('reads.bam','reads.bam.bai');await h.open(t,{});
+  const one=await h.fetch(job(t.id,'chr1',5000,6000),sig()) as AlignmentData;expect(one.truncated).toBe(false);expect(one.batch.n).toBe(133);
+  const cut=await h.fetch({...job(t.id,'chr1',5000,6000),share:4},sig()) as AlignmentData;expect(cut.truncated).toBe(true);expect(cut.batch.n).toBeLessThanOrEqual(100);
+});
+it('keeps the rows of each contig across fetches of other contigs, for the 8 contigs fetched last',async()=>{
+  // On every contig k1 to k10, genes A [0,100) and B [50,150) overlap, so B packs on row 1 beside A and on row 0 alone.
+  const ks=Array.from({length:10},(_,i)=>'k'+(i+1)),text='##gff-version 3\n'+ks.map(k=>`${k}\t.\tgene\t1\t100\t.\t+\t.\tID=${k}A\n${k}\t.\tgene\t51\t150\t.\t+\t.\tID=${k}B\n`).join('');
+  const h=new TrackHost(),t=tr({text,format:'gff3'});await h.open(t,{});
+  const both=(k:string)=>h.fetch(job(t.id,k,0,200),sig()),row=async(k:string)=>{const d=await h.fetch(job(t.id,k,120,200),sig()) as FeatureData;expect((d.features as Feature[]).map(f=>f.id)).toEqual([k+'B']);return d.rows[0];};
+  expect(Array.from((await both('k1') as FeatureData).rows)).toEqual([0,1]);
+  // The fetches a second column makes on k2 leave the rows of k1 as they were.
+  await both('k2');expect(await row('k1')).toBe(1);expect(await row('k2')).toBe(1);await both('k1');expect(await row('k2')).toBe(1);
+  // 8 contigs are held; the 9th drops the one fetched longest ago.
+  for(const k of ks.slice(2,8))await both(k);expect(await row('k1')).toBe(1);
+  await both('k9');expect(await row('k1')).toBe(1);expect(await row('k3')).toBe(1);expect(await row('k2')).toBe(0);
+});
+it('lays out the reads of a contig the same after fetches of another contig',async()=>{
+  const h=new TrackHost(),t=local('reads.bam','reads.bam.bai');await h.open(t,{});
+  const rows=async()=>{const d=await h.fetch(job(t.id,'chr1',5000,6000),sig()) as AlignmentData;return Array.from(d.layout.idx,(i,k)=>readKey(d.batch,i)+'@'+d.layout.row[k]);};
+  const a=await rows();expect(a.length).toBeGreaterThan(3);await h.fetch(job(t.id,'chr2',0,6000),sig());expect(await rows()).toEqual(a);
 });
