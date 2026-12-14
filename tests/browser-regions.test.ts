@@ -577,4 +577,12 @@ describe('allele grouping across regions',()=>{
     const h=holdFetch();m.b.setLoci([R2,R1]);m.b.setState({v:1,locus:`${R2} ${R1}`,tracks:[{id,visible:true,height:100,group:3001} as never],highlights:[]});
     await until(()=>h.length>=2);expect(grp(h,'chr2')).toBe(3001);expect(grp(h,'chr1')).toBeUndefined();
   });
+  it('setState that moves pane 0 to another contig does not pin the contig it leaves',async()=>{
+    const m=await mk({tracks:[rd],locus:R1}),id=m.x.tracks[0].id;
+    m.b.setState({v:1,locus:R2,tracks:[{id,visible:true,height:100,group:3001} as never],highlights:[]});
+    expect(opts(m)).toMatchObject({group:3001});expect(opts(m).groupContig).toBeUndefined();
+    m.b.setState({v:1,locus:R1,tracks:[{id,visible:true,height:100,group:3001,groupContig:'chr1'} as never],highlights:[]});
+    m.b.setState({v:1,locus:R2,tracks:[{id,visible:true,height:100,group:3001,groupContig:'chr1'} as never],highlights:[]});
+    expect('group' in opts(m)).toBe(false);
+  });
 });

@@ -306,7 +306,7 @@ export class GenomeBrowser{
     const o=p.view,n=clampView(v,this.asm.contigs.find(c=>c.name===v.contig)?.length??0,this.width(p));
     if(n.contig===o.contig&&n.start===o.start&&n.end===o.end)return false;
     // An allele grouping is a position on one contig, which a move to another pins first (a grouping with none reads the contig of region 1).
-    if(n.contig!==o.contig)for(const t of this.tracks)if(t.options.group!==undefined)t.options.groupContig??=this.panes[0].view.contig;
+    if(n.contig!==o.contig&&!this.hold)for(const t of this.tracks)if(t.options.group!==undefined)t.options.groupContig??=this.panes[0].view.contig;
     p.view=n;
     return true;
   }
@@ -847,7 +847,7 @@ export class GenomeBrowser{
       this.sync();const l=parseLocus(st.locus,this.asm);if(l)this.setView(fromLocus(l));
       this.hls=this.marksOf(st.highlights);this.hpanel?.refresh();this.refresh();
     }finally{this.hold=false;}
-    this.state();
+    this.ends();this.state();
   }
   /** The browser as a config that opens the same view again: the locus, the theme, the name index and every track in order with its URL, ID, visibility, height and options. A `File` track is `{local: name}` and waits for its file, and so is a names file. The session holds URLs, so treat the file as you treat the links. It leaves out `fetchInit` and `allowOrigins`, which the page supplies again. */
   exportSession():BrowserConfig{
