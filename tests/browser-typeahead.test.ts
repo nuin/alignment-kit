@@ -39,6 +39,26 @@ describe('locus field typeahead',()=>{
     // The hook answers `undefined` for a locus: no list and no count.
     suggest.mockReturnValueOnce(undefined);type(input,'chr1:100-200');await tick();expect(shown()).toBe(false);expect(note().textContent).toBe('');
   });
+  it('searches for the token at the caret and keeps the other tokens when a row is picked',async()=>{
+    const {input,suggest,go,pick,opts,find,shown}=bar({go:()=>true});
+    input.focus();type(input,'GENE1 BR');await tick(149);expect(suggest).not.toHaveBeenCalled();await tick(1);expect(suggest).toHaveBeenCalledWith('BR');
+    // A token under 2 characters runs no search and closes the list.
+    suggest.mockClear();type(input,'GENE1 B');await tick(400);expect(suggest).not.toHaveBeenCalled();expect(shown()).toBe(false);
+    // The caret inside the first token searches that token.
+    type(input,'GE ZZ');input.setSelectionRange(2,2);input.dispatchEvent(new Event('input',{bubbles:true}));await tick();expect(suggest).toHaveBeenLastCalledWith('GE');
+    rows=[row('BRCA2'),row('heat shock protein')];await find('GENE1 BR');expect(opts()).toHaveLength(2);
+    opts()[0].click();await tick(0);expect(go).toHaveBeenCalledTimes(1);expect(go.mock.calls[0][0]).toBe('GENE1 BRCA2');expect(pick).not.toHaveBeenCalled();
+    // A name with a space is quoted next to other tokens.
+    await find('GENE1 he');opts()[1].click();await tick(0);expect(go.mock.calls[1][0]).toBe('GENE1 "heat shock protein"');
+    // The rest of the text after the caret stays.
+    input.focus();type(input,'GE ZZ');input.setSelectionRange(2,2);input.dispatchEvent(new Event('input',{bubbles:true}));await tick();opts()[0].click();await tick(0);expect(go.mock.calls[2][0]).toBe('BRCA2 ZZ');
+  });
+  it('a lone name with a space goes in bare, and one token with no space still calls pick',async()=>{
+    rows=[row('heat shock protein')];
+    const {find,opts,go,pick}=bar({go:()=>true});
+    await find('he');opts()[0].click();await tick(0);expect(pick).toHaveBeenCalledTimes(1);expect(go).not.toHaveBeenCalled();
+    await find('"heat sh"');opts()[0].click();await tick(0);expect(go).toHaveBeenLastCalledWith('heat shock protein',expect.any(Function));
+  });
   it('shows up to 10 rows with name, type, locus and track name',async()=>{
     rows=[row('<img src=x onerror=alert(1)>',{type:'<b>t</b>',label:'<i>Genes</i>'}),...rows,...Array.from({length:9},(_,i)=>row('GENEX'+i))];
     const {root,opts,list,find,input}=bar();await find('ge');
