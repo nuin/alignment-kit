@@ -7,7 +7,7 @@ import {checkConfig,fileOf,highlightOf,HL_MAX,leaf,pairFiles,pairNames,resolveNa
 import {insertRange,paired} from './data/pairs';
 import type {AlignmentData,FeatureData,GroupKind,TrackData} from './data/types';
 import type {Feature} from '../formats/gff';
-import {frame,h,num} from './dom';
+import {frame,h,icon,num} from './dom';
 import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} from './export';
 import {DetailPanel,type DetailFor} from './detail';
 import {exportDialog,highlightPopover,highlightsPanel,sharePanel} from './dialogs';
@@ -23,7 +23,7 @@ import {trackMenu} from './menu';
 import {cytobandRead,err,namesUnavailable} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift} from './painter';
-import {cell,cols,PANES_MAX,type Cell,type Pane} from './pane';
+import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
 import {filesOf,isFiles,selector,type LocalFile} from './selector';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
@@ -52,9 +52,13 @@ interface Mark{l:Locus;color?:string}
 /** `cyto` is the read of `assembly.cytobands` and the name of its file: the text, or the error of a read that failed. It never rejects. */
 interface Boot{cyto?:[Promise<string|BrowserTrackError>,string];marks?:unknown;worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
 type Fn=(v:never)=>void;
+/** The refusal of `n` regions in a view `w` px wide, where a column would be under 100 px. */
+const narrowText=(n:number,w:number):string=>`${n} regions need ${need(n)} px; the view is ${w} px wide. Close a region or widen the view.`;
 /** A linear genome browser in one element. Make it with `createBrowser`. */
 export class GenomeBrowser{
   private root:HTMLElement;private lane:HTMLElement;private list:HTMLElement;private ruler:HTMLElement;private ov:HTMLElement;private head:HTMLCanvasElement;
+  /** The region header row: in the page above the overview row while there are 2 or more regions. */
+  private regs:HTMLElement;
   private tb:Toolbar;private ft:Footer;private panels:Panels;private cursor?:[HTMLElement,HTMLElement,HTMLElement,HTMLElement];
   private worker:BrowserWorker;private asm:Assembly;private taken:Set<string>;private tracks:TrackView[]=[];
   /** The windows side by side, and the index of the one that keys, the toolbar and the chrome act on. */
@@ -90,7 +94,7 @@ export class GenomeBrowser{
     const lc='gb:text-xs gb:text-muted gb:truncate',name=h('span','gb:semibold gb:truncate'),len=h('span',lc),bd=h('span',lc);
     this.head=h('canvas','gb:absolute gb:left-0 gb:top-0 gb:pointer-events-none',{'aria-hidden':'true'}) as HTMLCanvasElement;
     this.ruler=h('div','ak-ruler gb:relative gb:h-[24px] gb:bg-bg',undefined,p0.tag);
-    this.ov=h('div','ak-ruler gb:relative gb:h-[20px]');
+    this.ov=h('div','ak-ruler gb:relative gb:h-[20px]');this.regs=h('div','',{'data-regions':true});
     const cc=h('div','gb:bd-r gb:flex gb:flex-col gb:justify-center gb:gap-0.5 gb:pl-3 gb:pr-1 gb:min-w-0 gb:overflow-hidden gb:@max-narrow:hidden',{'data-contig':true},h('span','gb:flex gb:items-center gb:gap-1.5 gb:min-w-0',undefined,name),len);
     const hd=h('div','gb:grid gb:bd-t gb:bg-panel',undefined,cc,h('div','gb:relative gb:min-w-0 gb:@max-narrow:col-span-2',undefined,this.ov,this.ruler,this.head));
     hd.style.gridTemplateColumns='var(--ak-gutter) minmax(0,1fr)';this.list=h('div','gb:relative');
@@ -127,7 +131,7 @@ export class GenomeBrowser{
     }
     return undefined;
   }
-  private pane(view:View):Pane{return {view,center:h('div','ak-center'),tag:h('span','ak-tag')};}
+  private pane(view:View):Pane{return {view,center:h('div','ak-center'),tag:h('span','ak-tag'),head:h('div','',undefined,h('button','',{type:'button',title:'Show only this region'},h('span',''),h('span','')),h('button','ak-btn',{type:'button','data-icon':true},icon('x',12)))};}
   /** The left edge and the width of a pane's column in px: with 1 pane, the whole data area. A pane that closed reads as the first. */
   private box(p=this.cur):{left:number;width:number}{return cols(this.ruler.clientWidth,this.panes.length)[Math.max(0,this.panes.indexOf(p))];}
   private width(p?:Pane):number{return this.box(p).width;}
@@ -206,6 +210,8 @@ export class GenomeBrowser{
       });
       this.listen(el,'pointercancel',end);
     }
+    // A header cell: its locus text makes its region the only one, its close button removes the region.
+    this.listen(this.regs,'click',(e:MouseEvent)=>{const b=(e.target as Element).closest('button'),p=this.panes.find(q=>q.head!.contains(b));if(b&&p)this.keep(b.nextSibling?[p]:this.panes.filter(q=>q!==p));});
     // Files dropped anywhere on the browser become tracks.
     this.listen(root,'dragover',(e:DragEvent)=>{if(isFiles(e.dataTransfer))e.preventDefault();});
     this.listen(root,'drop',(e:DragEvent)=>{if(e.defaultPrevented||!isFiles(e.dataTransfer))return;const f=filesOf(e.dataTransfer);if(!f.length)return;e.preventDefault();void this.addFiles(f);});
@@ -283,13 +289,19 @@ export class GenomeBrowser{
   private setView(v:View,p=this.cur):void{if(!this.dead&&this.put(v,p))this.went(p===this.panes[0]);}
   /** Makes `ps` the panes. Each track keeps the cell of a pane that stays and takes an empty one for a new pane; the fetches of a pane that left are cancelled, and its center line and tag go. Alignment tracks fetch again. */
   private setPanes(ps:Pane[]):void{
-    const old=this.panes;this.panes=ps;this.active=Math.min(this.active,ps.length-1);
+    const old=this.panes,a=this.cur;this.panes=ps;this.active=Math.max(0,ps.indexOf(a));
     // The messages go by column index, so every column draws its own again.
     for(const tv of this.tracks){const m=new Map(old.map((p,i)=>[p,tv.cells[i]]));tv.clear();tv.cells=ps.map(p=>m.get(p)??cell());for(const p of old)if(!ps.includes(p))this.worker.cancel(tv.id,p);}
     for(const p of old)if(!ps.includes(p)){p.center.remove();p.tag.remove();}
     for(const p of ps)if(!old.includes(p)){this.lane.append(p.center);this.ruler.append(p.tag);}
+    this.regs.replaceChildren(...ps.map(p=>p.head!));if(ps.length>1)this.ov.before(this.regs);else this.regs.remove();
     // An alignment job stops at its share of the budget, so the reads in hand load again under the new share.
     this.stale();
+  }
+  /** Leaves `ps` of the panes open, each refitted to its wider column, and puts the focus a removed button held on the root. */
+  private keep(ps:Pane[]):void{
+    const f=ps[0]!==this.panes[0];this.setPanes(ps);const ch=ps.map(p=>this.put(p.view,p));this.went(f||ch[0]);
+    if(!this.root.contains(document.activeElement))this.root.focus();
   }
   private setTheme(t:Theme):Theme{this.theme=t;this.root.dataset.theme=t;this.tb.theme(t);this.recolor();return t;}
   /** Sets the root's `data-size`, reads the palette and the text sizes again and redraws every track. Any other value than `large` gives `compact`. Track heights stay, except a sequence track with `frames` at the default height of the old size, which takes the default of the new one; a track added later takes the default height of this size. Not part of the state or the session. */
@@ -308,6 +320,8 @@ export class GenomeBrowser{
     for(const q of this.panes){
       const v=q.view,b=this.box(q),s=v.end-v.start,c=(v.start+v.end)/2,st=q.center.style,w=b.width,col=w>0&&w/s>=COL_PX;
       q.tag.textContent=num(Math.floor(c)+1)+(sort?`, sorted by ${sort}`:'');
+      // The header cell: the locus, or from 160 px the name the region was opened from and then the locus.
+      if(n>1){const e=q.head!,[t,x]=e.children,[a,m]=t.children,l=formatLocus(toLocus(v)),nm=w<160?undefined:q.name;e.style.left=b.left+'px';e.style.width=w+'px';a.textContent=nm??l;m.textContent=nm?l:'';x.setAttribute('aria-label',`Close region ${this.panes.indexOf(q)+1}`);}
       if(n>1)q.tag.style.setProperty('--ak-at',b.left+w/2+'px');else q.tag.removeAttribute('style');
       q.center.toggleAttribute('data-col',col);
       if(col)st.setProperty('--ak-cols',String(+(s*T/w).toFixed(3)));else st.removeProperty('--ak-cols');
@@ -316,13 +330,13 @@ export class GenomeBrowser{
     this.ft.scale(W>0?scaleText(s,W):'');const len=this.length(p);this.ft.widest(len>0?`${v.contig}:${num(len)}`:'');
   }
   private refresh():void{if(this.queued||this.dead)return;this.queued=true;frame(()=>{this.queued=false;if(!this.dead)this.paint();});}
-  /** One frame: the ruler of each column on the one head canvas, then each track from the data it holds, with a fetch for each column whose data no longer covers its view. */
+  /** One frame: the ruler of each column on the one head canvas, 20 px lower under the region header row, then each track from the data it holds, with a fetch for each column whose data no longer covers its view. */
   private paint():void{
     const W=this.ruler.clientWidth;if(!(W>0))return;
-    const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,hp=new CanvasPainter(prepareCanvas(this.head,W,44));
+    const se=this.sel?.tv.type==='feature'?this.sel.it:undefined,y=this.panes.length>1?20:0,hp=new CanvasPainter(prepareCanvas(this.head,W,44+y));
     this.panes.forEach((p,i)=>{
       const v=p.view,b=this.box(p);
-      shift(hp,b.left,0,()=>hp.clip(0,0,b.width,44,()=>drawRuler(hp,{...v,width:b.width},44,this.colors,{contigLength:this.length(p),tag:p.tag.textContent??'',highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(se&&!i?{selected:[se.start,se.end] as [number,number]}:{})})));
+      shift(hp,b.left,y,()=>hp.clip(0,0,b.width,44,()=>drawRuler(hp,{...v,width:b.width},44,this.colors,{contigLength:this.length(p),tag:p.tag.textContent??'',highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(se&&!i?{selected:[se.start,se.end] as [number,number]}:{})})));
     });
     const groups:LegendGroup[]=[];
     for(const t of this.tracks){if(!t.shown)continue;this.update(t);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
@@ -658,16 +672,19 @@ export class GenomeBrowser{
   /**
    * Shows the regions of `list` side by side, in order, 1 to 8 of them. An entry is what `setLocus` takes: a locus text, the name or ID of a feature a shown track holds, or a `Locus`. Each view is clamped to its contig. Emits `loci`, and `locus` when the first region changed.
    *
-   * Throws and changes nothing for more than 8 entries (`At most 8 regions; remove 1.`), for an entry the browser cannot place (`zz is not a contig or a name; 1 of 2 regions found.`) and, when it can place none, with the text of `setLocus`.
+   * Throws and changes nothing for more than 8 entries (`At most 8 regions; remove 1.`), for an entry the browser cannot place (`zz is not a contig or a name; 1 of 2 regions found.`), when it can place none, with the text of `setLocus`, and for a list that opens regions in a view too narrow for 100 px columns (`3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.`).
    */
-  setLoci(list:(string|Locus)[]):void{
-    if(this.dead)return;const n=list.length,nm=(l:string|Locus)=>typeof l==='string'?l:l.contig;
+  setLoci(list:(string|Locus)[]):void{this.openLoci(list);}
+  /** `setLoci`. With `wide`, a list that opens regions is taken at any width, as a resize keeps the regions it finds. A region takes the name of an entry that is no locus text. */
+  private openLoci(list:(string|Locus)[],wide=false):void{
+    if(this.dead)return;const n=list.length,W=this.ruler.clientWidth,nm=(l:string|Locus)=>typeof l==='string'?l:l.contig;
     if(n>PANES_MAX)throw new Error(`At most ${PANES_MAX} regions; remove ${n-PANES_MAX}.`);
     const ls=list.map(l=>this.locusOf(l)),bad=ls.indexOf(undefined),found=ls.filter(x=>x).length;
     if(!found)throw new Error(`No contig or feature named ${list.map(nm).join(' ')}`);
     if(bad>=0)throw new Error(`${nm(list[bad])} is not a contig or a name; ${found} of ${n} regions found.`);
-    const old=this.panes,vs=(ls as Locus[]).map(fromLocus),ps=vs.map((v,i)=>old[i]??this.pane(v)),grew=n!==old.length;if(grew)this.setPanes(ps);
-    const ch=ps.map((p,i)=>this.put(vs[i],p));if(grew||ch.includes(true))this.went(ch[0]);
+    const old=this.panes;if(!wide&&n>old.length&&W<need(n))throw new Error(narrowText(n,W));
+    const vs=(ls as Locus[]).map(fromLocus),ps=vs.map((v,i)=>old[i]??this.pane(v)),grew=n!==old.length;if(grew)this.setPanes(ps);
+    const ch=ps.map((p,i)=>{const l=list[i];p.name=typeof l==='string'&&!parseLocus(l,this.asm)?l:undefined;return this.put(vs[i],p);});if(grew||ch.includes(true))this.went(ch[0]);else this.chrome();
   }
   /** The first hit of the name index whose name equals `text` in any ASCII case and whose contig the assembly has. */
   private async byName(text:string):Promise<NameHit|undefined>{const k=fold(text.trim());return k?(await this.search(k,NAMES.LIMIT)).find(x=>fold(x.name)===k&&!x.missing):undefined;}

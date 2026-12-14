@@ -33,7 +33,7 @@ afterEach(()=>{for(const m of made){m.b.destroy();m.el.remove();}made=[];vi.unst
 const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
 const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();if(!await f())throw new Error('not yet');},{timeout:4000,interval:5});
 interface TV{id:string;name:string;cells:Cell[];loading:boolean;el:HTMLElement;setTruncated(n?:number,z?:()=>void,i?:number,box?:{left:number;width:number}):void}
-interface In{panes:Pane[];active:number;tracks:TV[];asm:{cyto:Map<string,Cyto>};head:HTMLCanvasElement;toggle(tv:TV,on:boolean):void;setOptions(tv:TV,p:Partial<TrackConfig>):void}
+interface In{panes:Pane[];active:number;tracks:TV[];asm:{cyto:Map<string,Cyto>};head:HTMLCanvasElement;openLoci(list:(string|Locus)[],wide?:boolean):void;toggle(tv:TV,on:boolean):void;setOptions(tv:TV,p:Partial<TrackConfig>):void}
 const genes={url:H+'genes.gff3.gz',name:'Genes'},bam={url:H+'reads.bam',name:'Sample A'},SIZES={assembly:{chromSizes:H+'chrom.sizes'}};
 async function mk(config:BrowserConfig={}){
   const el=document.createElement('div');document.body.append(el);
@@ -191,5 +191,85 @@ describe('drawing per column',()=>{
     // A view closer than 20 px per base at the old width is refitted.
     W=870;for(const f of resize)f();b.setLoci(['chr1:101-110','chr1:20,001-24,000']);const s0=x.panes[0].view.end-x.panes[0].view.start;expect(s0).toBeCloseTo(431/20);
     W=2000;for(const f of resize)f();expect(x.panes[0].view.end-x.panes[0].view.start).toBeCloseTo(996/20);expect(x.panes).toHaveLength(2);
+  });
+});
+
+describe('region header row',()=>{
+  type Q=(s:string)=>HTMLElement[];
+  const row=($$:Q)=>$$('[data-regions]')[0],cells=($$:Q)=>[...row($$).children] as HTMLElement[],shut=($$:Q,i:number)=>cells($$)[i].querySelector<HTMLElement>('.ak-btn')!;
+  const spans=(e:HTMLElement)=>[...e.querySelectorAll('span')].map(s=>s.textContent),labels=($$:Q)=>cells($$).map(e=>e.querySelector('.ak-btn')!.getAttribute('aria-label'));
+  const shifts=(cv:HTMLCanvasElement)=>log(cv).filter(c=>c[0]==='translate').map(c=>c[1]);
+  const C3='chr1:1,001-2,000',L3={contig:'chr1',start:1001,end:2000};
+  it('has no header row at 1 region: the head is 44 px tall and the 24 px row is the second ruler',async()=>{
+    const {x,$$}=await mk();await frame();
+    expect($$('[data-regions]')).toEqual([]);expect(x.head.style.height).toBe('44px');expect(shifts(x.head)).toEqual([[0,0]]);
+    const r=$$('.ak-ruler');expect(r).toHaveLength(2);expect(r[1].className).toContain('gb:h-[24px]');
+  });
+  it('shows a 20 px row above the overview with the locus or the name and a close button per column',async()=>{
+    const {b,x,$$,landed}=await mk({tracks:[genes],locus:'chr1:1-4,000'});await landed('Genes');
+    b.setLoci(['chr1:1-1,000','gene1_0']);await frame();
+    const r=row($$),c=cells($$);expect(r.nextElementSibling).toBe($$('.ak-ruler')[0]);expect(r.classList.contains('ak-ruler')).toBe(false);expect($$('.ak-ruler')).toHaveLength(2);
+    expect(c).toHaveLength(2);expect(c.map(e=>[e.style.left,e.style.width])).toEqual([['0px','431px'],['439px','431px']]);expect(c).toEqual(x.panes.map(p=>p.head));
+    expect(c[0].textContent).toBe('chr1:1-1,000');expect(spans(c[1])).toEqual(['gene1_0','chr1:500-3,414']);
+    expect(labels($$)).toEqual(['Close region 1','Close region 2']);for(const e of c)expect(e.querySelectorAll('button')).toHaveLength(2);
+    expect(x.head.style.height).toBe('64px');expect(shifts(x.head)).toEqual([[0,20],[439,20]]);
+    // The header follows the view.
+    b.setLoci(['chr1:101-900','gene1_0']);expect(c[0].textContent).toBe('chr1:101-900');
+    // Under 160 px the name gives way to the locus.
+    W=300;for(const f of resize)f();expect(c[1].style.width).toBe('146px');expect(spans(c[1])).toEqual(['chr1:500-3,414','']);
+    // A list that keeps the views and drops the name shows the locus.
+    W=870;for(const f of resize)f();expect(spans(c[1])).toEqual(['gene1_0','chr1:500-3,414']);b.setLoci(['chr1:101-900','chr1:500-3,414']);expect(spans(c[1])).toEqual(['chr1:500-3,414','']);
+  });
+  it('close on region 1 leaves the others alone, numbers them again and removes the row at 1 region',async()=>{
+    const {b,x,root,$$}=await mk(),loci:Locus[][]=[],locus:Locus[]=[];b.setLoci([A,B,C3]);await frame();
+    const [,p1,p2]=x.panes;b.on('loci',l=>loci.push(l));b.on('locus',l=>locus.push(l));
+    const x0=shut($$,0);x0.focus();x0.click();
+    expect(x.panes).toEqual([p1,p2]);expect(b.getLoci()).toEqual([L2,L3]);expect(loci).toEqual([[L2,L3]]);expect(locus).toEqual([L2]);
+    expect(labels($$)).toEqual(['Close region 1','Close region 2']);expect(cells($$).map(e=>e.style.left)).toEqual(['0px','439px']);
+    expect(document.activeElement).toBe(root);expect($$('.ak-center')).toHaveLength(2);
+    // Closing the last of 2 is no `locus` event.
+    shut($$,1).click();await frame();
+    expect(x.panes).toEqual([p1]);expect($$('[data-regions]')).toEqual([]);expect(loci).toHaveLength(2);expect(locus).toHaveLength(1);expect(x.head.style.height).toBe('44px');expect($$('.ak-ruler')).toHaveLength(2);
+  });
+  it('keeps the active region on its pane when a region left of it closes',async()=>{
+    const {b,x,$$}=await mk();b.setLoci([A,B,C3]);const p2=x.panes[2];x.active=2;
+    shut($$,0).click();expect(x.panes[x.active]).toBe(p2);
+  });
+  it('drops the result of a fetch that lands after its region closed',async()=>{
+    const held=holdFetch(),{b,x,$$,tv}=await mk({tracks:[genes],locus:'chr1:1-4,000'});await until(()=>held.length);
+    b.setLoci(['chr1:1-4,000','chr1:20,001-24,000']);await until(()=>held.some(q=>q.key===x.panes[1]));
+    const p0=x.panes[0],c0=tv('Genes').cells[0],c1=tv('Genes').cells[1];
+    shut($$,0).click();await frame();await frame();
+    expect(tv('Genes').cells).toEqual([c1]);vi.mocked(drawRuler).mockClear();
+    for(const q of held)if(q.key===p0)q.go();
+    await new Promise(r=>setTimeout(r,60));await frame();
+    expect(c0.data).toBeUndefined();expect(c0.held).toBeUndefined();expect(c1.data).toBeUndefined();expect(drawRuler).not.toHaveBeenCalled();
+    // The fetch of the region that stays still lands.
+    for(const q of held)if(q.key===x.panes[0])q.go();await until(()=>c1.held);expect(c1.held).toMatchObject({contig:'chr1'});
+  });
+  it('a press on the locus text of region 2 makes it the only region',async()=>{
+    const {b,x,$$}=await mk(),loci:Locus[][]=[],locus:Locus[]=[];b.setLoci([A,B,C3]);const p1=x.panes[1];b.on('loci',l=>loci.push(l));b.on('locus',l=>locus.push(l));
+    cells($$)[1].querySelector<HTMLElement>('button')!.click();await frame();
+    expect(x.panes).toEqual([p1]);expect(b.getLoci()).toEqual([L2]);expect(loci).toEqual([[L2]]);expect(locus).toEqual([L2]);expect($$('[data-regions]')).toEqual([]);expect($$('.ak-center')).toHaveLength(1);
+  });
+  it('refuses regions that would make columns under 100 px, and keeps the regions at a resize',async()=>{
+    W=250;const {b,x,$$}=await mk(),seen:unknown[]=[];b.on('loci',l=>seen.push(l));
+    expect(()=>b.setLoci([A,B,C3])).toThrow(new Error('3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.'));
+    expect(seen).toEqual([]);expect(x.panes).toHaveLength(1);expect($$('[data-regions]')).toEqual([]);
+    // A token it cannot place is named first.
+    expect(()=>b.setLoci([A,B,'zz'])).toThrow(new Error('zz is not a contig or a name; 2 of 3 regions found.'));
+    b.setLoci([A,B]);expect(x.panes).toHaveLength(2);
+    W=200;for(const f of resize)f();await frame();expect(x.panes).toHaveLength(2);expect(clips(x.head)).toEqual([96,96]);
+    // Moving the regions in hand opens none, so nothing is refused; a third is.
+    b.setLoci(['chr1:5-700','chr2:5-400']);expect(b.getLoci()).toEqual([{contig:'chr1',start:5,end:700},{contig:'chr2',start:5,end:400}]);
+    expect(()=>b.setLoci([A,B,A])).toThrow(new Error('3 regions need 316 px; the view is 200 px wide. Close a region or widen the view.'));expect(x.panes).toHaveLength(2);
+  });
+  it('opens regions at any width through openLoci with wide, and draws them after a resize',async()=>{
+    W=250;const a=await mk(),three=[A,B,C3],want=[L1,L2,L3];
+    expect(()=>a.x.openLoci(three)).toThrow('3 regions need 316 px');a.x.openLoci(three,true);expect(a.x.panes).toHaveLength(3);expect(a.b.getLoci()).toEqual(want);
+    W=0;const z=await mk();z.x.openLoci(three,true);expect(z.x.panes).toHaveLength(3);expect(z.b.getLoci()).toEqual(want);await frame();
+    W=870;for(const f of resize)f();await frame();
+    expect(z.b.getLoci()).toEqual(want);expect(z.x.head.style.height).toBe('64px');expect(clips(z.x.head).map(w=>Math.round(w as number))).toEqual([285,285,285]);
+    expect(cells(z.$$).map(e=>e.textContent)).toEqual([A,B,C3]);
   });
 });
