@@ -57,17 +57,15 @@ type Fn=(v:never)=>void;
 type Plan={ls:(Locus|undefined)[];toks:string[]}|string;
 /** Regions that every token placed, with the name index hits among them. */
 interface Land{ls:Locus[];toks:string[];hits:NameHit[]}
-/** The refusal of `n` regions in a view `w` px wide, where a column would be under 100 px. */
 /** The one y range of a track across its columns: the lowest and highest signal value, the deepest coverage and the densest variant bin of the data in view, and the junction band on in every column when it is on in any. A column without data adds nothing. */
 const trackScale=(tv:TrackView,cs:{d?:TrackData;v:ViewWindow}[]):Partial<DrawOpts>=>{
-  let lo=Infinity,hi=-Infinity,dp=0,dn=0,jn=false;
-  for(const{d,v}of cs){
-    if(d?.type==='signal'){const[a,z]=signalRange(d,v);if(a<lo)lo=a;if(z>hi)hi=z;}
-    else if(d?.type==='alignment'){dp=Math.max(dp,maxDepth(d,v));jn=jn||bandOn(tv.options,d);}
-    else if(d?.type==='variant')dn=Math.max(dn,...d.density??[]);
-  }
-  return {range:hi>=lo?{min:lo,max:hi}:undefined,depthMax:dp||undefined,densityMax:dn||undefined,...(jn?{junctions:'on' as const}:{})};
+  let lo=1/0,hi=-lo,dp=0,dn=0,jn=false;
+  for(const{d,v}of cs)if(d?.type==='signal'){const r=signalRange(d,v);lo=Math.min(lo,r[0]);hi=Math.max(hi,r[1]);}
+  else if(d?.type==='alignment'){dp=Math.max(dp,maxDepth(d,v));jn||=bandOn(tv.options,d);}
+  else if(d?.type==='variant')dn=Math.max(dn,...d.density??[]);
+  return {range:hi>=lo?{min:lo,max:hi}:undefined,depthMax:dp||undefined,densityMax:dn||undefined,...jn&&{junctions:'on' as const}};
 };
+/** The refusal of `n` regions in a view `w` px wide, where a column would be under 100 px. */
 const narrowText=(n:number,w:number):string=>`${n} regions need ${need(n)} px; the view is ${w} px wide. Close a region or widen the view.`;
 /** A linear genome browser in one element. Make it with `createBrowser`. */
 export class GenomeBrowser{
