@@ -276,3 +276,5 @@ const amp=[],na=Math.round(P.amp*2000/150);
 for(let i=0;i<na;i++){const p=ri(10001,11851),rv=rnd()<0.5;amp.push(rec(`a${i}`,rv?16:0,'chr1',p,60,[[150,'M']],'*',0,0).line)}
 w('amp.sam',hdr+amp.join('\n')+'\n');
 if(mode==='test')for(const[f,g]of[['blocks.bed','crlf.bed'],['genes.gff3','crlf.gff3'],['genes.gtf','crlf.gtf'],['variants.vcf','crlf.vcf'],['signal.bedgraph','crlf.bedgraph']])w(g,readFileSync(join(out,f),'utf8').replace(/\n/g,'\r\n'));
+// demo: synthetic cytobands (UCSC cytoBand columns), a fixed pattern with no random draws, so the other files keep their bytes
+if(mode==='demo'){const S=['gneg','gpos25','gneg','gpos50','gneg','gpos75','gpos100','gvar'],rows=[];for(const n of names){const e=L[n],a=Math.round(e*0.45/1000)*1000,k=Math.round(e/10/1000)*1000;let x=0,i=0,pq='p';while(x<e){let y=Math.min(x+k,e),st=S[i%S.length],nm;if(x<a&&y>a)y=a;if(x===a){pq='q';rows.push([n,x,x+k/2,'p11.1','acen'],[n,x+k/2,x+k,'q11.1','acen']);x+=k;i++;continue}nm=pq+(1+Math.floor(i/2))+'.'+(1+i%2);rows.push([n,x,y,nm,st]);x=y;i++}}w('cytobands.txt',rows.map(r=>r.join('\t')).join('\n')+'\n')}

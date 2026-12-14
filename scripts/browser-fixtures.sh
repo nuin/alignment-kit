@@ -100,7 +100,7 @@ if [ "$mode" = demo ]; then
   node "$root/scripts/browser-fixtures.mjs" "$d/reads" --reads "$out/ref.fa"
   samtools view --no-PG -b -o "$d/b.unsorted.bam" "$d/reads/reads.sam"; samtools sort --no-PG -o "$d/sample-b.bam" "$d/b.unsorted.bam"; samtools index "$d/sample-b.bam"
   mv "$d"/prep/{genes.gff3.bgz,genes.gff3.bgz.tbi,variants.vcf.bgz,variants.vcf.bgz.tbi,names.tsv.bgz,names.tsv.bgz.idx} .; mv "$d/sample-b.bam" "$d/sample-b.bam.bai" .
-  for f in *; do case "$f" in ref.2bit|genes.gff3.bgz|genes.gff3.bgz.tbi|variants.vcf.bgz|variants.vcf.bgz.tbi|names.tsv.bgz|names.tsv.bgz.idx|reads.bam|reads.bam.bai|sample-b.bam|sample-b.bam.bai|signal.bw) ;; *) rm -f "$f";; esac; done
+  for f in *; do case "$f" in ref.2bit|genes.gff3.bgz|genes.gff3.bgz.tbi|variants.vcf.bgz|variants.vcf.bgz.tbi|names.tsv.bgz|names.tsv.bgz.idx|reads.bam|reads.bam.bai|sample-b.bam|sample-b.bam.bai|signal.bw|cytobands.txt) ;; *) rm -f "$f";; esac; done
 fi
 # the SAM inputs are large and fully described by their hashes
 rm -f reads.sam amp.sam
