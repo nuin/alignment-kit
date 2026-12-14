@@ -632,11 +632,13 @@ test.describe('regions in columns',()=>{
         return {text:m.firstElementChild!.textContent,left:r.left-body.left,width:r.width,clip:getComputedStyle(m).overflow,title:title.right<=r.right+.5,over};
       })};
     });
-    const cw=(got.body-8*(n-1))/n;
+    // Whole pixels: W is the ruler's clientWidth (an integer), every column is cw wide but the last, which takes the rest.
+    const W=Math.round(got.body),cw=Math.floor((W-8*(n-1))/n);
     expect(got.cols).toHaveLength(n);
     got.cols.forEach((c,i)=>{
       expect(c.text).toBe('Zoom in to see reads');
-      expect(c.left).toBeCloseTo(i*(cw+8),0);expect(c.width).toBeCloseTo(cw,0);
+      const left=i*(cw+8);
+      expect(Math.abs(c.left-left)).toBeLessThanOrEqual(.5);expect(Math.abs(c.width-(i===n-1?W-left:cw))).toBeLessThanOrEqual(.5);
       expect({title:c.title,over:c.over,clip:c.clip}).toEqual({title:true,over:false,clip:'hidden'});
     });
   });
