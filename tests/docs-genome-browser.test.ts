@@ -95,6 +95,16 @@ describe('genome browser docs',()=>{
     expect(a).not.toContain('stays unmet');
     expect(a).not.toContain('does not meet the target');
   });
+  it('records the release 2b screening: no byte-identical file, no exact match in a 2b file, 2 normalized spans',()=>{
+    const a=read('docs/source-similarity-audit.md'),r=JSON.parse(read('docs/source-similarity-results-browser-2b.json'));
+    expect(a).toContain('### Release 2b files');expect(a).toContain('source-similarity-results-browser-2b.json');
+    expect(r.corpora.map((c:{name:string})=>c.name)).toHaveLength(10);
+    expect(r.corpora.every((c:{byteIdenticalFiles:number;exact:{in2bFiles:unknown[]}})=>c.byteIdenticalFiles===0&&c.exact.in2bFiles.length===0)).toBe(true);
+    expect(r.corpora.find((c:{name:string})=>c.name==='pileup.js').exact.matches).toBe(0);
+    const spans=r.corpora.flatMap((c:{normalized:{in2bFiles:{span:string}[]}})=>c.normalized.in2bFiles.map(x=>x.span));
+    expect(spans.sort()).toEqual(['src/browser/cytobands.ts:22-22','src/browser/pane.ts:1-5']);
+    expect(a).toContain('`src/browser/cytobands.ts:22`');expect(a).toContain('`src/browser/pane.ts:1-5`');
+  });
   it('records the release 2a screening as run, with its result file',()=>{
     const a=read('docs/source-similarity-audit.md'),r=JSON.parse(read('docs/source-similarity-results-browser-2a.json'));
     expect(a).not.toContain('The screening was not run for these files');expect(a).toContain('source-similarity-results-browser-2a.json');

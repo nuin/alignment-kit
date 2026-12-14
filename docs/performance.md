@@ -115,6 +115,54 @@ Rows raised after the tile letter fix, each to the next KiB above its Node 22.14
 
 Aislop (`npm run check:quality`, exit 0): 53 warnings, 0 errors. Accepted by ruling C20: `band()` in `src/browser/draw/util.ts` and `drawSequence` in `src/browser/draw/sequence.ts` take 7 parameters (`complexity/too-many-params`). Added by Tasks 18 to 22: `layoutReads` in `src/browser/data/alignment.ts:132` (too many parameters), `drawAlignment` in `src/browser/draw/alignment.ts:75` (too long and too many parameters), and `ai-slop/hardcoded-url` at the example URLs in `src/browser/config.ts` lines 74, 122 and 123. The other browser-area warnings come from earlier tasks: 3 `too-many-params` in `draw/feature.ts`, `draw/signal.ts` and `draw/variant.ts`, `file-too-large` for `browser.ts`, an unused `LIGHT` import in `browser.ts`, 3 `no-useless-spread` and 3 string-method suggestions.
 
+### Release 2b gates
+
+Recorded 2026-12-14 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0 for the benchmark and the `prep` timing, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms. A first run started at a 1-minute load average of 385 to 500 (another project was running) and waited 864 s and 1,401 s before `prep` and the headed stage; the run reported here started at a load of 10.1 to 11.0 and waited 0 s at every stage. `index.js` and the other size rows below are gzip bytes under Node 22.14.
+
+| Gate (headed Chromium) | Limit | Measured | Result |
+|---|---:|---:|---|
+| 8 regions on chr1 (3 kb each), each with a feature, a signal and a variant track: pan p95 of the active region (599 frames) | 16 ms | 9.3 ms | met |
+| 4 regions on the 30x bench BAM, first draw of all 4 over 1 region (median of 3 runs each: 140 ms over 55 ms) | 1.5 times | 2.5 times | not met |
+| ideogram draw on the densest contig (`chr1`, 70 rows of the 862), mean of 300 head paints | 1 ms | 0.032 ms (0.018 ms without bands) | met |
+| `genome-browser.global.js` gzip | 200 KB | 121.0 KB | met |
+
+The release 1 and 2a gates were met again in the same run: 100x decode 66.7 ms, pan p95 8.9 ms, amplicon pan 8.9 ms, 20 tracks 9.2 ms, BigWig 25.0 ms, `prep` 7.5 s, typeahead 167.5 ms, 6 frames pan p95 9.0 ms at both scales. Headless: 4 regions 131.6 ms over 48.3 ms (2.7 times).
+
+The 4-region reads gate fails on a quiet machine. Each of the 4 columns loads its own 7 kb window of the 30x reads through the one browser worker, so the work is 4 times that of 1 region and the first draw takes 2.5 times as long. A load average of 10 leaves the figure the same in headed and headless runs, so the cause is the work and not the machine. The result is recorded as measured.
+
+Method and limits:
+
+- The ideogram file is synthetic: a seeded cytoBand file (seed 20261214) of 862 rows, the row count of UCSC hg38 `cytoBand.txt`, over the 24 hg38 contigs at their hg38 lengths, with stains drawn from the 7 non-acen stains and 2 `acen` rows at each centromere. The UCSC file is not in the repo, so the gate times this file in its place. The densest contig is `chr1` with 70 rows.
+- The ideogram figure is the mean time of 300 calls to the browser's head paint on a browser with no tracks, one region and the whole of `chr1` in view. `performance.now` moves in 0.1 ms steps, so the 300 calls are timed as one. The figure covers the canvas commands and not the raster work that follows.
+- The 30x BAM is the 100x bench BAM with a seeded 30 percent of its read names kept (`samtools view -s 7.3`), so pairs stay whole. The 4 regions are 7 kb windows side by side on `chr1`; the 1 region is the first of them. Each run opens a new browser and waits until every column holds and has drawn its data.
+- The 8-region pan sends one `wheel` event per animation frame on the lane, as the other pans do; it moves the active region, and the other 7 columns redraw with it.
+
+Size rows, gzip bytes under Node 22.14, `index.js` and `element.js` (`browser-worker.js` and the other rows follow in the next paragraph). Each pair is the figure before and after the task, read from its report; where a report gave only one side the other is the figure of the task before it.
+
+| Task | `index.js` | `element.js` |
+|---|---:|---:|
+| 1 pane extraction | 81,711 to 82,200 | 83,218 to 83,710 |
+| 2 cytoband loading | 82,200 to 83,116 | 83,710 to 84,622 |
+| 3 ideogram drawing | 83,122 to 83,738 | 84,629 to 85,242 |
+| 4 overview click and drag | 83,738 to 84,278 | 85,242 to 85,785 |
+| 6 locus tokenizer | 82,200 to 82,200 | 83,710 to 83,710 |
+| 7 session caps | 83,122 to 83,251 | 84,629 to 84,759 |
+| 8 worker fetch | 82,200 to 82,264 | 83,710 to 83,773 |
+| 9 per-column fetch and draw | 84,761 to 86,683 | 86,269 to 88,191 |
+| 10 header row and layout | 86,743 to 87,570 | 88,252 to 89,078 |
+| 11 active region and keys | 87,585 to 88,175 | 89,092 to 89,682 |
+| 12 locus field and tokens | 88,175 to 89,470 | 89,682 to 91,120 |
+| 13 typeahead | 89,470 to 89,735 | 91,120 to 91,384 |
+| 14 selection and `Open beside` | 89,735 to 90,282 | 91,384 to 91,932 |
+| 15 shared y range | 90,283 to 90,670 | 91,932 to 92,321 |
+| 16 allele grouping | 90,665 to 90,870 | 92,313 to 92,518 |
+| 17 state and links | 90,877 to 90,972 | 92,528 to 92,623 |
+| 18 export | 90,972 to 91,275 | 92,623 to 92,925 |
+| 19 wrappers | 91,275 to 91,275 | 92,925 to 92,946 |
+| 20 and 21 docs and demo | 91,275 to 91,275 | 92,946 to 92,946 |
+
+Final rows at the head of the release: `index.js` 91,275, `react.js` 92,494, `svelte.js` 92,307, `vue.js` 92,698, `element.js` 92,946, `formats.js` 25,879, `jbrowse.js` 5,643, `cli.js` 26,687, `browser-worker.js` 39,221, `genome-browser.global.js` 123,939, `style.css` 6,182. The user caps hold: the five entries at most 92,946 of 94,208, `browser-worker.js` 39,221 of 41,984, `style.css` 6,182 of 14,336. The rows in `size-budget.json` (`index.js` 92,160, the 4 wrappers 93,184, `browser-worker.js` 39,936) were raised by the tasks that grew them, each to the next KiB above its Node 22 size, and Task 22 raised none.
+
 ## Synteny atlas
 
 Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made by `msa-canvas synteny prep` without `--keep-cigar`). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.

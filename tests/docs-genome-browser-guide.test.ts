@@ -65,7 +65,7 @@ describe('genome browser guide',()=>{
     expect(demo.indexOf('npm run build:packages')).toBeLessThan(demo.indexOf('genome-browser.mjs'));
   });
   it('quotes the benchmark numbers of the results file in the changelog',()=>{
-    const j=JSON.parse(read('docs/genome-browser-benchmark-results.json')),line=read('CHANGELOG.md').split('\n').find(l=>l.includes('Release 2a gates'))!;
+    const j=JSON.parse(read('docs/genome-browser-benchmark-results-0.7.0.json')),line=read('CHANGELOG.md').split('\n').find(l=>l.includes('Release 2a gates'))!;
     const g=(n:string)=>j.gates.find((x:{name:string})=>x.name===n).value as number;
     expect(line).toContain(`(${g('prep 1,000,000-line GFF3 s').toFixed(1)} s,`);
     expect(line).toContain(`rows ${j.names.typeahead.ms.toFixed(1)} ms`);

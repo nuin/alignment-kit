@@ -124,3 +124,24 @@ The limits of the release 1 screening apply: contiguous token runs only, shallow
 node scripts/similarity-audit.mjs scripts/similarity-corpora-browser.json out.json 20 40
 ```
 
+
+### Release 2b files (2026-12-14)
+
+The screening ran on 2026-12-14 on the tree of commit `616765c` of `feat/genome-browser-r2b`, after the maintainer approved the clone on 2026-12-14. The ten shallow clones sat at the pinned commits of the tables above (pileup.js at `88290d0c74e62e5d3849d03a0b211153e2fd33d2`) in `../audit-corpora`. Only `scripts/similarity-audit.mjs` read them, with `scripts/similarity-corpora-browser.json`. The review read the local side of each match, and nobody opened the upstream files.
+
+The local side was all of `src/` (236 files, 194,803 tokens). The release 2b files are `src/browser/pane.ts`, `cytobands.ts`, `draw/ruler.ts`, `locus.ts` and the region code of `browser.ts`.
+
+| Source | Exact matches (distinct local spans) | Normalized matches (distinct local spans) |
+|---|---|---|
+| igv.js | 0 | 5,806 (44) |
+| jbrowse-components | 19 (12) | 13,011 (80) |
+| cram-js | 0 | 273 (34) |
+| pileup.js | 0 | 212 (38) |
+| bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle | 0 | 0 |
+
+No file is byte-identical to an upstream file. The exact matches are the same 19 at 12 spans as at `98b978a`, and none is in a 2b file. `draw/ruler.ts`, `locus.ts` and `browser.ts` have no match at either threshold. 2 normalized spans sit in 2b files:
+
+- `src/browser/cytobands.ts:22`, 49 tokens, against jbrowse-components: the typed-array columns built from a sorted row list (`Float64Array.from(r,x=>x[0])` and its 3 siblings). Normalization collapses the identifiers, so any struct of arrays built this way matches. It stays.
+- `src/browser/pane.ts:1-5`, 40 tokens, against pileup.js: 5 `import type` lines. It stays.
+
+Against the rerun at `98b978a` (192,413 tokens), the normalized counts moved by +23 (igv.js), +55 (jbrowse-components), 0 (cram-js) and +1 (pileup.js) for 2,390 new tokens, and the distinct spans moved from 44, 79, 34 and 37 to 44, 80, 34 and 38. A compact result file is in [source-similarity-results-browser-2b.json](source-similarity-results-browser-2b.json). The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only. The clones are deleted after the final review.
