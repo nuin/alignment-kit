@@ -6,6 +6,8 @@ import {tickLabel} from '../src/synteny/axis';
 import {drawRuler} from '../src/browser/draw/ruler';
 import {parseCytobands,type Cyto} from '../src/browser/cytobands';
 import {rrect} from '../src/browser/draw/util';
+import {maxDepth} from '../src/browser/draw/alignment';
+import {signalRange} from '../src/browser/draw/signal';
 import type {AlignmentData,FeatureData,SequenceData,SignalData,TrackData,VariantData} from '../src/browser/data/types';
 import type {BedRecord} from '../src/formats/bed';
 import type {Feature} from '../src/formats/gff';
@@ -433,5 +435,35 @@ describe('legend glyphs and colors',()=>{
   it('readColors reads a host override',()=>{
     const e=document.createElement('div');document.body.append(e);e.style.setProperty('--ak-base-a','#123456');e.style.setProperty('--ak-gene',' #abcdef ');
     expect(readColors(e).base.A).toBe('#123456');expect(readColors(e).gene).toBe('#abcdef');expect(readColors(e).base.C).toBe(c.base.C);
+  });
+});
+describe('one y range across columns',()=>{
+  const v7=win(0,100,700),body=(p:Rec)=>p.rects.filter(r=>r.fill===c.strand.fwd||r.fill===c.strand.rev||r.fill===c.read.fwd||r.fill===c.read.rev);
+  const sd=(values:number[]):SignalData=>({type:'signal',start:0,end:values.length,truncated:false,how:'mean',values:Float32Array.from(values)});
+  const vdn=(density?:number[]):VariantData=>({type:'variant',start:0,end:1000,truncated:false,records:[],at:{start:new Int32Array(0),end:new Int32Array(0)},density:density&&Float32Array.from(density)} as unknown as VariantData);
+  it('keeps the 0.7.0 calls when none of the 3 fields is set',()=>{
+    const a=draw(sd([0,5,10]),win(0,3,30),60,{}).p.calls,b=draw(sd([0,5,10]),win(0,3,30),60,{range:undefined,depthMax:undefined,densityMax:undefined}).p.calls;expect(b).toEqual(a);
+    const k=aln([{s:0,e:100}]);expect(draw(k,v7,100,{depthMax:undefined}).p.calls).toEqual(draw(k,v7,100).p.calls);
+  });
+  it('labels a signal with the shared range, and min and max on the track still win',()=>{
+    expect(draw(sd([0,5,10]),win(0,3,30),60,{range:{min:0,max:100}}).p.texts[0].s).toBe('0 to 100');
+    expect(draw(sd([0,5,10]),win(0,3,30),60,{range:{min:-3,max:100}}).p.texts[0].s).toBe('-3 to 100');
+    expect(draw(sd([0,5,10]),win(0,3,30),60,{range:{min:0,max:100},min:2,max:50}).p.texts[0].s).toBe('2 to 50');
+  });
+  it('signalRange gives the in-view extent, and an empty one for no value in view',()=>{
+    expect(signalRange(sd([4,-2,9,3]),win(1,3,20))).toEqual([-2,9]);expect(signalRange(sd([4,-2,9,3]),win(10,12,20))).toEqual([Infinity,-Infinity]);
+  });
+  it('scales coverage by depthMax and measures the deepest column in view',()=>{
+    const d=aln([{s:0,e:100}],{cov:{depth:Uint32Array.from({length:100},(_,i)=>i<50?10:30)}});
+    expect(maxDepth(d,win(0,100,100))).toBe(30);expect(maxDepth(d,win(0,40,100))).toBe(10);expect(maxDepth(aln([]),win(0,100,100))).toBe(10);
+    expect(draw(d,win(0,100,100),100,{depthMax:60}).p.texts[0].s).toBe('0 to 60');expect(draw(d,win(0,100,100),100).p.texts[0].s).toBe('0 to 30');
+  });
+  it('scales variant density bars by densityMax',()=>{
+    const d=vdn([3,1,2]),top=(o:any)=>Math.min(...draw(d,win(0,1000,300),50,o).p.paths[0].pts.filter((_,i)=>i%2===1));
+    expect(top({})).toBe(10);expect(top({densityMax:12})).toBe(35.5);
+  });
+  it('draws the 40 px junction band in a column with no junctions when the options say on, and pitches follow each column',()=>{
+    const reads=(n:number)=>aln(Array.from({length:n},(_,i)=>({s:0,e:100,row:i}))),y0=(n:number,o:any)=>body(draw(reads(n),v7,196,o).p)[0].y,pitch=(n:number)=>{const b=body(draw(reads(n),v7,196,{junctions:'on'}).p);return b[1].y-b[0].y;};
+    expect(y0(3,{junctions:'on'})-y0(3,{})).toBe(40);expect(pitch(3)).toBe(12);expect(pitch(40)).toBe(2);
   });
 });

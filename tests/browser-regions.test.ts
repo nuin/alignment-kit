@@ -4,6 +4,9 @@ import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser,type Locus} from '../src/genome-browser';
 import {BrowserWorker} from '../src/browser/worker-client';
+import {drawTrack} from '../src/browser/painter';
+import {signalRange} from '../src/browser/draw/signal';
+import type {AlignmentData,SignalData} from '../src/browser/data/types';
 import {drawRuler} from '../src/browser/draw/ruler';
 import type {Cyto} from '../src/browser/cytobands';
 import type {Cell,Pane} from '../src/browser/pane';
@@ -11,6 +14,7 @@ import type {TrackConfig} from '../src/browser/types';
 import {fromLocus,pan,zoom} from '../src/browser/nav';
 import {formatLocus} from '../src/browser/locus';
 vi.mock('../src/browser/draw/ruler',async orig=>{const m=await orig<typeof import('../src/browser/draw/ruler')>();return {...m,drawRuler:vi.fn(m.drawRuler)};});
+vi.mock('../src/browser/painter',async orig=>{const m=await orig<typeof import('../src/browser/painter')>();return {...m,drawTrack:vi.fn(m.drawTrack)};});
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',H='https://h.test/';
 type Call=[string,unknown[]];
@@ -20,7 +24,7 @@ const ctx=(l:Call[])=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>
 const log=(cv:HTMLCanvasElement):Call[]=>{const l=logs.get(cv)??[];return l.slice(l.map(x=>x[0]).lastIndexOf('setTransform'));};
 const moves=(cv:HTMLCanvasElement)=>log(cv).filter(x=>x[0]==='translate').map(x=>x[1][0]),clips=(cv:HTMLCanvasElement)=>log(cv).filter(x=>x[0]==='rect').map(x=>x[1][2]);
 beforeEach(()=>{
-  W=870;logs=new Map();resize=[];vi.mocked(drawRuler).mockClear();
+  W=870;logs=new Map();resize=[];vi.mocked(drawRuler).mockClear();vi.mocked(drawTrack).mockClear();
   vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
     let b:Uint8Array;try{b=new Uint8Array(readFileSync(dir+String(url).replace(H,'')));}catch{return new Response('',{status:404});}
     const m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
@@ -489,5 +493,51 @@ describe('selection column, Open beside and highlights per column',()=>{
       const ruler=$$('.ak-ruler')[1];ptr(ruler,'pointerdown',{x:at});ptr(ruler,'pointerup',{x:at});expect(P(x).panels.has('highlight')).toBe(true);
       heads[1].querySelector<HTMLElement>('button:last-child')!.click();expect(P(x).panels.has('highlight')).toBe(!gone);
     }
+  });
+});
+describe('one y range across columns of a track',()=>{
+  const bw={url:H+'signal.bw',name:'ATAC'},calls=()=>vi.mocked(drawTrack).mock.calls,sig=(c:ReturnType<typeof calls>[number])=>c[1] as SignalData;
+  const lastFrame=(n:number)=>calls().slice(-n);
+  it('draws a signal track at 1 region with none of the 3 fields',async()=>{
+    const m=await mk({tracks:[bw],locus:'chr1:1-1,000'});await m.landed('ATAC');await frame();
+    const o=calls().map(c=>c[4]);expect(o.length).toBeGreaterThan(0);for(const x of o){expect(x).not.toHaveProperty('range');expect(x).not.toHaveProperty('depthMax');expect(x).not.toHaveProperty('densityMax');}
+  });
+  it('gives 2 columns of one signal track the same range, the union of their values',async()=>{
+    const m=await mk({tracks:[bw],locus:'chr1:1-1,000'});await m.landed('ATAC');m.b.setLoci(['chr1:1-1,000','chr1:2,500-3,500']);await m.landed('ATAC');await frame();
+    const f=lastFrame(2),own=f.map(c=>signalRange(sig(c),c[2])),r=f[0][4].range!;
+    expect(f[1][4].range).toEqual(r);expect(own[0]).not.toEqual(own[1]);expect(r).toEqual({min:Math.min(own[0][0],own[1][0]),max:Math.max(own[0][1],own[1][1])});
+  });
+  it('keeps a track min and max over the shared range',async()=>{
+    const m=await mk({tracks:[{...bw,min:-5,max:7}],locus:'chr1:1-1,000'});await m.landed('ATAC');m.b.setLoci(['chr1:1-1,000','chr1:2,500-3,500']);await m.landed('ATAC');await frame();
+    for(const c of lastFrame(2)){expect(c[4]).toMatchObject({min:-5,max:7});}
+  });
+  it('leaves the range to the columns with data while one loads, and widens it when it arrives',async()=>{
+    const held=holdFetch(),m=await mk({tracks:[bw],locus:'chr1:1-1,000'});await until(()=>held.length);held.splice(0).forEach(q=>q.go());await m.landed('ATAC');
+    m.b.setLoci(['chr1:1-1,000','chr1:2,500-3,500']);await frame();await until(()=>held.length);await frame();
+    const one=lastFrame(1)[0],a=signalRange(sig(one),one[2]);
+    expect(m.tv('ATAC').cells[1].held).toBeUndefined();expect(one[4].range).toEqual({min:a[0],max:a[1]});
+    vi.mocked(drawTrack).mockClear();held.splice(0).forEach(q=>q.go());await m.landed('ATAC');await frame();
+    const f=lastFrame(2),b=signalRange(sig(f[1]),f[1][2]);expect(f[0][4].range).toEqual(f[1][4].range);expect(f[0][4].range!.min).toBeLessThanOrEqual(Math.min(a[0],b[0]));expect(f[0][4].range!.max).toBeGreaterThanOrEqual(Math.max(a[1],b[1]));
+  });
+  it('starts the Fixed scale of the menu from the largest value across columns',async()=>{
+    const m=await mk({tracks:[bw],locus:'chr1:1-1,000'});await m.landed('ATAC');m.b.setLoci(['chr1:1-1,000','chr1:2,500-3,500']);await m.landed('ATAC');await frame();
+    m.tv('ATAC').cells[1].data={...m.tv('ATAC').cells[1].data,values:Float32Array.of(0,40)} as never;
+    const top=(c:Cell)=>{let t=0;for(const v of (c.data as SignalData).values)if(v>t)t=v;return t;},both=Math.max(...m.tv('ATAC').cells.map(top));
+    const tvx=m.tv('ATAC') as unknown as {el:HTMLElement};tvx.el.querySelector<HTMLButtonElement>('button[aria-label*=enu]')?.click();await frame();
+    const fixed=[...m.root.querySelectorAll<HTMLButtonElement>('[role=radio]')].find(q=>q.textContent==='Fixed');fixed?.click();await frame();
+    const f=m.root.querySelector<HTMLInputElement>('input[aria-label="Scale maximum"]')!;expect(both).toBeGreaterThan(top(m.tv('ATAC').cells[0]));expect(Number(f.value)).toBe(+both.toPrecision(3));
+  });
+  it('turns the junction band on in every column when any column has junctions, and takes the deepest coverage',async()=>{
+    const m=await mk({tracks:[bam],locus:'chr1:1-1,000'});await m.landed('Sample A');m.b.setLoci(['chr1:1-1,000','chr1:1-2,000']);await m.landed('Sample A');await frame();
+    expect(lastFrame(2).every(q=>q[4].junctions===undefined)).toBe(true);
+    const cs=m.tv('Sample A').cells,d=cs[0].data as AlignmentData;cs[0].data={...d,junctions:{start:Int32Array.of(10),end:Int32Array.of(90),count:Uint32Array.of(5),strand:Uint8Array.of(1)}};
+    (m.b as unknown as {refresh():void}).refresh();await frame();await frame();
+    const f=lastFrame(2);expect(f.map(q=>q[4].junctions)).toEqual(['on','on']);expect(f[0][4].depthMax).toBe(f[1][4].depthMax);
+  });
+  it('scales the density of 2 variant columns by the densest bin',async()=>{
+    const m=await mk({tracks:[{url:H+'variants.vcf',name:'Variants'}],locus:'chr1:1-1,000'});await m.landed('Variants');m.b.setLoci(['chr1:1-1,000','chr1:1-2,000']);await m.landed('Variants');await frame();
+    const cs=m.tv('Variants').cells;cs[0].data={...cs[0].data,density:Float32Array.of(3,1)} as never;cs[1].data={...cs[1].data,density:Float32Array.of(12,2)} as never;
+    (m.b as unknown as {refresh():void}).refresh();await frame();await frame();
+    expect(lastFrame(2).map(q=>q[4].densityMax)).toEqual([12,12]);
   });
 });

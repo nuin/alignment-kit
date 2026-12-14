@@ -20,7 +20,7 @@ export function variantGlyph(p:Painter,k:LegendKey,X:number,y:number,w:number,c:
 export function drawVariants(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,r:Drawn):void{
   const s=v.width/(v.end-v.start),x=(q:number)=>(q-v.start)*s;
   if(d.density&&(o.mode==='density'||!d.records.length)){
-    const n=d.density.length,bw=(d.end-d.start)*s/Math.max(n,1),by=h-6;let mx=0;for(let i=0;i<n;i++)if(d.density[i]>mx)mx=d.density[i];
+    const n=d.density.length,bw=(d.end-d.start)*s/Math.max(n,1),by=h-6,mx=o.densityMax??Math.max(0,...d.density);
     if(n&&mx>0){const pts=[x(d.start),by];for(let i=0;i<n;i++){const yy=by-d.density[i]/mx*(h-16),xl=x(d.start)+i*bw;pts.push(xl,yy,xl+bw,yy);}pts.push(x(d.end),by);p.path(pts,null,o.color??c.variant.snv);p.line(0,by+0.5,v.width,by+0.5,c.line);r.legend.push('snv');}
     return;
   }

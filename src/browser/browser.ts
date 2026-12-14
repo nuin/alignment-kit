@@ -11,7 +11,8 @@ import {frame,h,icon,num} from './dom';
 import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} from './export';
 import {DetailPanel,type DetailFor} from './detail';
 import {exportDialog,highlightPopover,highlightsPanel,sharePanel} from './dialogs';
-import {changeAt,countsText,groupLabel,tagKey} from './draw/alignment';
+import {bandOn,changeAt,countsText,groupLabel,maxDepth,tagKey} from './draw/alignment';
+import {signalRange} from './draw/signal';
 import {drawRuler} from './draw/ruler';
 import type {Band} from './draw/util';
 import {footer,type Footer,type LegendGroup} from './footer';
@@ -22,7 +23,7 @@ import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from 
 import {trackMenu} from './menu';
 import {cytobandRead,err,namesUnavailable} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
-import {CanvasPainter,drawTrack,lastHit,shift} from './painter';
+import {CanvasPainter,drawTrack,lastHit,shift,type DrawOpts,type ViewWindow} from './painter';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
 import {filesOf,isFiles,selector,type LocalFile} from './selector';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
@@ -57,6 +58,16 @@ type Plan={ls:(Locus|undefined)[];toks:string[]}|string;
 /** Regions that every token placed, with the name index hits among them. */
 interface Land{ls:Locus[];toks:string[];hits:NameHit[]}
 /** The refusal of `n` regions in a view `w` px wide, where a column would be under 100 px. */
+/** The one y range of a track across its columns: the lowest and highest signal value, the deepest coverage and the densest variant bin of the data in view, and the junction band on in every column when it is on in any. A column without data adds nothing. */
+const trackScale=(tv:TrackView,cs:{d?:TrackData;v:ViewWindow}[]):Partial<DrawOpts>=>{
+  let lo=Infinity,hi=-Infinity,dp=0,dn=0,jn=false;
+  for(const{d,v}of cs){
+    if(d?.type==='signal'){const[a,z]=signalRange(d,v);if(a<lo)lo=a;if(z>hi)hi=z;}
+    else if(d?.type==='alignment'){dp=Math.max(dp,maxDepth(d,v));jn=jn||bandOn(tv.options,d);}
+    else if(d?.type==='variant')dn=Math.max(dn,...d.density??[]);
+  }
+  return {range:hi>=lo?{min:lo,max:hi}:undefined,depthMax:dp||undefined,densityMax:dn||undefined,...(jn?{junctions:'on' as const}:{})};
+};
 const narrowText=(n:number,w:number):string=>`${n} regions need ${need(n)} px; the view is ${w} px wide. Close a region or widen the view.`;
 /** A linear genome browser in one element. Make it with `createBrowser`. */
 export class GenomeBrowser{
@@ -382,10 +393,11 @@ export class GenomeBrowser{
     }
     if(tv.err||!tv.t||!tv.type)return;
     if(tv.opening)tv.setLoading(true);
-    tv.draw(this.panes.map((p,i)=>{
+    const cs=this.panes.map((p,i)=>{
       const v=p.view,b=this.box(p),len=this.length(p);tv.cells[i].bands=this.bands(p);
       return {d:tv.opening?undefined:this.col(tv,p,i,b,len),v:{...v,width:b.width,len},left:b.left};
-    }),this.colors);
+    }),o=cs.length>1?trackScale(tv,cs):undefined;
+    tv.draw(cs.map(x=>({...x,o})),this.colors);
   }
   /** One column of a track: its fetch when the data no longer covers the view, its message and its truncation line. Returns the data to draw, if any. The sub line follows the active pane. */
   private col(tv:TrackView,p:Pane,i:number,b:{left:number;width:number},len:number):TrackData|undefined{
