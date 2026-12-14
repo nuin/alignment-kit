@@ -846,7 +846,7 @@ export class GenomeBrowser{
         if(Object.keys(p).length)this.setOptions(tv,p as Partial<TrackConfig>);
         this.toggle(tv,e.visible);
       }
-      this.sync();const w=parseLocus(st.locus,this.asm),ls=w?[w]:tokens(st.locus)!.map(t=>parseLocus(t,this.asm));if(ls.length<=PANES_MAX&&ls.every(x=>x))this.openLoci(ls as Locus[],true);
+      this.sync();const w=parseLocus(st.locus,this.asm),ls=w?[w]:tokens(st.locus)!.map(t=>parseLocus(t,this.asm));if(ls.length&&ls.length<=PANES_MAX&&ls.every(x=>x))this.openLoci(ls as Locus[],true);
       this.hls=this.marksOf(st.highlights);this.hpanel?.refresh();this.refresh();
     }finally{this.hold=false;}
     this.ends();this.state();

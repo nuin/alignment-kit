@@ -585,4 +585,8 @@ describe('allele grouping across regions',()=>{
     m.b.setState({v:1,locus:R2,tracks:[{id,visible:true,height:100,group:3001,groupContig:'chr1'} as never],highlights:[]});
     expect('group' in opts(m)).toBe(false);
   });
+  it('setState with an empty or blank locus keeps the regions and emits one state event',async()=>{
+    const m=await mk({tracks:[rd],locus:R1});m.b.setLoci([R1,R2]);const l=m.b.getLoci(),s=m.b.getState(),ev:unknown[]=[];m.b.on('state',x=>ev.push(x));
+    for(const locus of ['','   ']){const n=ev.length;m.b.setState({...s,locus});expect(m.b.getLoci()).toEqual(l);expect(ev.length).toBe(n+1);}
+  });
 });
