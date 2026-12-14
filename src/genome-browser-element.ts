@@ -5,7 +5,7 @@ import type { BrowserConfig, BrowserState, Locus } from './browser/types';
 import type { BrowserTrackError } from './formats/errors';
 /** Event name to `detail` type. Every BrowserProps callback has one bubbling CustomEvent. */
 export interface MsaBrowserEventMap {
-  'browser-ready':GenomeBrowser; 'browser-locus':Locus; 'browser-select':BrowserEvents['select']; 'browser-error':BrowserTrackError; 'browser-state':BrowserState;
+  'browser-ready':GenomeBrowser; 'browser-locus':Locus; 'browser-loci':Locus[]; 'browser-select':BrowserEvents['select']; 'browser-error':BrowserTrackError; 'browser-state':BrowserState;
 }
 export type MsaBrowserEvents={[K in keyof MsaBrowserEventMap]:CustomEvent<MsaBrowserEventMap[K]>};
 const keys=['config','locus'] as const;
@@ -16,7 +16,7 @@ export class MsaBrowserElement extends ElementBase {
   private held:{config?:BrowserConfig;locus?:string}={};
   private send<K extends keyof MsaBrowserEventMap>(type:K,detail:MsaBrowserEventMap[K]):void {this.dispatchEvent(new CustomEvent(type,{detail,bubbles:true,composed:true}));}
   private callbacks:BrowserProps={
-    onReady:v=>{this.live=v;this.send('browser-ready',v);},onLocus:v=>this.send('browser-locus',v),onSelect:v=>this.send('browser-select',v),onError:v=>this.send('browser-error',v),onState:v=>this.send('browser-state',v)
+    onReady:v=>{this.live=v;this.send('browser-ready',v);},onLocus:v=>this.send('browser-locus',v),onLoci:v=>this.send('browser-loci',v),onSelect:v=>this.send('browser-select',v),onError:v=>this.send('browser-error',v),onState:v=>this.send('browser-state',v)
   };
   private props():BrowserProps {return {config:this.held.config,locus:this.held.locus,...this.callbacks};}
   /** The imperative browser once it is ready and while the element is connected. */

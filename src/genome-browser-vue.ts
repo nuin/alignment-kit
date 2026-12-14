@@ -8,13 +8,13 @@ export const GenomeBrowser=defineComponent({
   name:'GenomeBrowser',
   props:{config:Object as PropType<BrowserConfig>,locus:String},
   emits:{
-    ready:(_browser:Browser)=>true,locus:(_locus:Locus)=>true,select:(_select:BrowserEvents['select'])=>true,error:(_error:BrowserTrackError)=>true,state:(_state:BrowserState)=>true
+    ready:(_browser:Browser)=>true,locus:(_locus:Locus)=>true,loci:(_loci:Locus[])=>true,select:(_select:BrowserEvents['select'])=>true,error:(_error:BrowserTrackError)=>true,state:(_state:BrowserState)=>true
   },
   setup(props,{emit,expose}) {
     const host=shallowRef<HTMLElement|null>(null),browser=shallowRef<Browser|null>(null);
     let controller:ReturnType<typeof mountBrowser>|undefined;
     const callbacks:BrowserProps={
-      onReady:v=>{browser.value=v;emit('ready',v);},onLocus:v=>emit('locus',v),onSelect:v=>emit('select',v),onError:v=>emit('error',v),onState:v=>emit('state',v)
+      onReady:v=>{browser.value=v;emit('ready',v);},onLocus:v=>emit('locus',v),onLoci:v=>emit('loci',v),onSelect:v=>emit('select',v),onError:v=>emit('error',v),onState:v=>emit('state',v)
     };
     const current=():BrowserProps=>({config:toRaw(props.config),locus:props.locus,...callbacks});
     onMounted(()=>{controller=mountBrowser(host.value!,current());});
