@@ -26,7 +26,7 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 `removeRows()` gives the alignment a new ID, so a state saved before the removal no longer applies.
 
-## 0.8.0 (2026-12-14)
+## 0.8.0 (2026-12-15)
 
 ### Breaking: `@nuin/msa-canvas`
 
@@ -77,8 +77,8 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - Enter in a field of several tokens keeps an open name list, as it does in a field of 1 token.
 - A picked name with a double quote beside other names shows a refusal line and leaves the field as it was. The same name opens alone.
 - A cytoband file with no row on a contig of the assembly gives an `error` event with `trackId` `cytobands` and a fix, where before the overview row drew a plain bar without a message.
-- The centromere ends of the ideogram stay round when the acen rows are under 1 px wide, and the corner wedges draw only at an end that needs one. Before, the ends drew square at that width and the wedges drew at every end.
-- The ideogram caches its band runs per contig length and column width, 16 keys per cytoband file. With 1,000,000 rows and 8 columns a paint walked every band, 71 to 89 ms; the 8-region pan p95 with 1,000,000 rows is 9.6 ms.
+- The centromere ends of the ideogram stay round when the acen rows are under 1 px wide, and the corner wedges draw only at an end that needs one. Before, the ends drew square at that width and the wedges drew at every end. At 1 region too, the corner wedge at each stained outer end now follows the arc of the end, so its shape changes by at most 0.27 px.
+- The ideogram caches its band runs per contig length and column width, 16 keys per contig. With 1,000,000 rows and 8 columns a paint walked every band, 71 to 89 ms; the 8-region pan p95 with 1,000,000 rows is 9.6 ms.
 - The selected item's extent bar draws only on the ruler of the item's contig. 0.7.0 drew it at that item's coordinates on any contig.
 
 ## 0.7.0 (2026-12-08)

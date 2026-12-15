@@ -180,7 +180,7 @@ Recorded 2026-12-14 on the machine of the 2b gates, headed Chromium, viewport 14
 Method and limits:
 
 - Both files are seeded synthetic cytoBand files on `chr1` (248,956,422 bp) with 1 `acen` pair in the middle: 20,000 rows and 1,000,000 rows, the row cap of the reader. The band width is (column width - 16) / rows.
-- The ideogram of a contig is cached per contig length and column width (16 keys per file), so a paint replays at most 1 rect per pixel of width. The first paint at a new width walks every band once.
+- The ideogram of a contig is cached per contig length and column width (16 keys per contig), so a paint replays at most 1 rect per pixel of width. The first paint at a new width walks every band once.
 - The 1,000,000-row pan runs the 8-region scenario of the 2b gate with the ideogram on. Its p95 is 9.7 ms against 9.6 ms for the gate scenario without the file, and the display interval is 8.3 ms.
 - The 862-row gate (`chr1`, 70 rows) measured 0.036 ms in this run, against 0.035 ms in 2b.
 
