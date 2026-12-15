@@ -367,3 +367,20 @@ describe('several regions from one text',()=>{
     expect(b.getLoci()).toEqual([{contig:'chrX',start:10,end:90},{contig:'chr2',start:1,end:1000}]);
   });
 });
+describe('start-up grouping with a name locus',()=>{
+  const rd={url:H+'reads/reads.bam',name:'Reads'};
+  const opts=(b:GenomeBrowser)=>((b as unknown as {tracks:{name:string;options:Record<string,unknown>}[]}).tracks.find(t=>t.name==='Reads')!).options;
+  const setup=()=>{files['chrom.sizes']=te.encode(SIZES+'chr17\t40000\n');files['reads/reads.bam']=raw('reads/reads.bam');files['reads/reads.bam.bai']=raw('reads/reads.bam.bai');};
+  it('a config name locus keeps the grouping of its contig through start-up',async()=>{
+    setup();serve([rec('BRCA1','chr17',1000,2000)]);
+    const {b}=await mk({locus:'BRCA1',tracks:[{...rd,group:3001,groupContig:'chr17'}]});expect(opts(b)).toMatchObject({group:3001,groupContig:'chr17'});
+    await until(()=>b.getLocus().contig==='chr17');expect(opts(b)).toMatchObject({group:3001,groupContig:'chr17'});
+  });
+  it('a config name locus that fails ends a grouping on a contig no region shows',async()=>{
+    setup();serve([rec('BRCA1','chr17',1000,2000)]);
+    const gate=BrowserWorker.prototype.names;vi.spyOn(BrowserWorker.prototype,'names').mockRejectedValue(new Error('down'));void gate;
+    const {b}=await mk({locus:'BRCA1',tracks:[{...rd,group:3001,groupContig:'chr17'}]}),ev:unknown[]=[];b.on('state',s=>ev.push(s));
+    expect(opts(b)).toMatchObject({group:3001});
+    await until(()=>!('group' in opts(b)));expect('groupContig' in opts(b)).toBe(false);await until(()=>ev.length>=1);expect(ev).toHaveLength(1);
+  });
+});
