@@ -2,7 +2,7 @@
   "name": "@nuin/msa-canvas",
   "version": "0.8.0",
   "type": "module",
-  "description": "An annotation-aware, virtualized multiple sequence alignment viewer, with a cohort exon coverage matrix, for JavaScript, React, Svelte, Vue and Web Components",
+  "description": "An annotation-aware, virtualized multiple sequence alignment viewer for JavaScript, React, Svelte, Vue and Web Components",
   "files": [
     "dist",
     "bin",
@@ -168,13 +168,7 @@
     "svelte",
     "vue",
     "web-components",
-    "custom-element",
-    "genome",
-    "coverage",
-    "mosdepth",
-    "vcf",
-    "exome",
-    "genotype"
+    "custom-element"
   ],
   "license": "MIT",
   "publishConfig": {
