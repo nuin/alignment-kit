@@ -100,10 +100,12 @@ export class GenomeBrowser{
     this.panels=new Panels(root);
     // The name list of the locus field: the hooks exist while a name index does. A locus is not searched; a loaded name is.
     const has=()=>!!this.nsrc,sg=(q:string)=>parseLocus(q,this.asm)?undefined:this.found(q,10).then(a=>{if(this.ndown)throw new Error('Name search unavailable');return a.map(x=>({...x.hit,label:this.tracks.find(t=>t.id===x.hit.track)?.name??x.file}));}),pk=(x:NameHit)=>{if(this.panes.length<2)return this.goToHit(x).then(l=>!!l);const l=this.hitLocus(x);if(l)this.land({ls:[l],toks:[x.name],hits:[x]},false,false);return Promise.resolve(!!l);};
-    this.tb=toolbar(this.panels,{get suggest(){return has()?sg:undefined;},get pick(){return has()?pk:undefined;},go:(t,live)=>{
+    this.tb=toolbar(this.panels,{get suggest(){return has()?sg:undefined;},get pick(){return has()?pk:undefined;},go:(t,live,picks)=>{
       // A locus or a loaded name answers at once; only a name index lookup waits.
-      const p=this.plan(t),w=typeof p!=='string'&&!!this.nsrc&&(p.ls.includes(undefined)||p.toks.length>PANES_MAX);
-      return w?this.resolve(p,t,live).then(r=>live()?this.shown(r,this.ndown?'Name search unavailable':false):false):this.shown(this.form(p),false);
+      const p=this.plan(t),hs:NameHit[]=[];
+      if(typeof p!=='string'&&picks?.length===p.toks.length&&p.toks.length<=PANES_MAX)picks.forEach((x,i)=>{const l=x&&this.hitLocus(x);if(x&&l){p.ls[i]=l;hs.push(x);}});
+      const w=typeof p!=='string'&&!!this.nsrc&&(p.ls.includes(undefined)||p.toks.length>PANES_MAX);
+      return w?this.resolve(p,t,live,hs).then(r=>live()?this.shown(r,this.ndown?'Name search unavailable':false):false):this.shown(this.form(p,hs),false);
     },zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else if(n==='highlights')this.marksPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
     this.ft=footer();
     const lc='gb:text-xs gb:text-muted gb:truncate',name=h('span','gb:semibold gb:truncate'),len=h('span',lc),bd=h('span',lc);
@@ -733,9 +735,9 @@ export class GenomeBrowser{
     const k=tokens(t)!;return {ls:k.length>PANES_MAX?[]:k.map(at),toks:k};
   }
   /** `plan` with the name index: the whole text first (at most 500 characters), then each token the plan left open, 2 to 8 of them. Resolves with `undefined` once `live` ends. */
-  private async resolve(p:Plan,text:string,live=()=>true):Promise<string|Land|undefined>{
+  private async resolve(p:Plan,text:string,live=()=>true,hits0:NameHit[]=[]):Promise<string|Land|undefined>{
     if(typeof p==='string'||!this.nsrc)return this.form(p);
-    const {ls,toks}=p,t=text.trim(),hits:NameHit[]=[];
+    const {ls,toks}=p,t=text.trim(),hits:NameHit[]=[...hits0];
     if(ls.includes(undefined)||toks.length>PANES_MAX){
       if(t.length<=MAXLOC){const h=await this.byName(t),l=h&&this.hitLocus(h);if(!live()||this.dead)return undefined;if(h&&l)return {ls:[l],toks:[t],hits:[h]};}
       if((toks.length>1||toks[0]!==t)&&toks.length<=PANES_MAX){
