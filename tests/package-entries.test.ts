@@ -78,7 +78,7 @@ describe.each(Object.entries(split))('packages/%s',(name,spec)=>{
   it('resolves its worker next to the built entries, ships no source maps and no declarations outside dist',()=>{
     const dist=`${dir}/dist`,files=readdirSync(dist,{recursive:true}).map(String),chunks=files.filter(f=>/^[^/]+\.js$/.test(f)&&!f.endsWith('.global.js'));
     expect(files.some(f=>f.endsWith('.map'))).toBe(false);expect(files).toContain(spec.worker);
-    expect(chunks.some(f=>readFileSync(`${dist}/${f}`,'utf8').includes(`new URL("./${spec.worker}", import.meta.url)`)),'worker URL in a dist-root module').toBe(true);
+    expect(chunks.some(f=>new RegExp(`new URL\\("\\./${spec.worker.replace(/\./g,'\\.')}", ?import\\.meta\\.url\\)`).test(readFileSync(`${dist}/${f}`,'utf8'))),'worker URL in a dist-root module').toBe(true);
     for(const f of chunks)expect(readFileSync(`${dist}/${f}`,'utf8')).not.toContain('sourceMappingURL');
     for(const f of files.filter(f=>f.endsWith('.d.ts'))){
       const text=readFileSync(`${dist}/${f}`,'utf8');expect(text,f).not.toMatch(/from ['"]@nuin\/msa-canvas|reference types|vite\/client/);

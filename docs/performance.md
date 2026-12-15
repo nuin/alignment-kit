@@ -201,16 +201,16 @@ Size rows, gzip bytes under Node 22.14 after `npm run build` at the head of the 
 
 | Entry | Cap | Size | Row in `size-budget.json` | Release 2b size |
 |---|---:|---:|---:|---:|
-| `index.js` | 95,232 | 93,506 | 94,208 | 91,967 |
-| `react.js` | 95,232 | 94,769 | 95,232 | 93,228 |
-| `svelte.js` | 95,232 | 94,540 | 94,720 | 92,999 |
-| `vue.js` | 95,232 | 94,931 | 95,232 | 93,392 |
-| `element.js` | 95,232 | 95,226 | 95,232 | 93,687 |
-| `browser-worker.js` | 41,984 | 39,221 | 39,936 | 39,221 |
+| `index.js` | 95,232 | 76,599 | 76,800 | 91,967 |
+| `react.js` | 95,232 | 77,685 | 77,824 | 93,228 |
+| `svelte.js` | 95,232 | 77,487 | 77,824 | 92,999 |
+| `vue.js` | 95,232 | 77,834 | 78,848 | 93,392 |
+| `element.js` | 95,232 | 77,996 | 78,848 | 93,687 |
+| `browser-worker.js` | 41,984 | 33,221 | 33,792 | 39,221 |
 | `style.css` | 14,336 | 6,193 | 14,336 | 6,193 |
 | `genome-browser.global.js` | 204,800 | 125,602 | 204,800 | 124,377 |
 
-`formats.js` (25,879), `jbrowse.js` (5,643) and `cli.js` (26,698) have no cap from the maintainer and keep their rows. `element.js` has 6 bytes of room below its cap. Rows raised in release 2c, each to the next KiB above its Node 22.14 size or to the cap: `index.js` 92,160 to 94,208, `svelte.js` 93,184 to 94,720, `react.js`, `vue.js` and `element.js` 94,208 to 95,232. No lane B item was reverted for size, so no item stays parked for it.
+`formats.js` (22,179, row 22,528), `jbrowse.js` (5,254) and `cli.js` (26,698) have no cap from the maintainer. The ESM files ship without whitespace and comments since the last change of the release (`minifyWhitespace` in `scripts/build-packages.mjs`), and each row went down to the next KiB above its new size. Before that change the sizes were `index.js` 93,506, `react.js` 94,769, `svelte.js` 94,540, `vue.js` 94,931, `element.js` 95,226 (6 bytes under its cap), `browser-worker.js` 39,221 and `formats.js` 25,879. `element.js` now has 17,236 bytes of room below its cap. Rows raised in release 2c, each to the next KiB above its Node 22.14 size or to the cap: `index.js` 92,160 to 94,208, `svelte.js` 93,184 to 94,720, `react.js`, `vue.js` and `element.js` 94,208 to 95,232. No lane B item was reverted for size, so no item stays parked for it.
 
 ## Synteny atlas
 

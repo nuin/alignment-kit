@@ -67,6 +67,10 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - A feature track keeps the packed rows of each of its last 8 contigs in the worker, so a track back on one of them keeps that contig's rows. 0.7.0 repacked on every contig change. Reads still pack on every fetch.
 - SVG and PNG exports draw every region with its header, overview row and ruler.
 
+### Changed: `@nuin/genome-browser`
+
+- The ESM files (`index.js`, the 4 wrappers, `formats.js`, `jbrowse.js` and `browser-worker.js`) ship without whitespace and comments. Names stay as in the source. `element.js` with its chunks drops from 95,226 to 77,996 gzip bytes, and `browser-worker.js` from 39,221 to 33,221.
+
 ### Fixed: `@nuin/genome-browser`
 
 - Regions are refused when their locus text would pass 2,400 characters. The locus field, `setLoci`, `Open beside` and a move to another contig at 2 or more regions show a plain text line and change nothing. Each region is measured at its widest text, with start and end at the contig length, so a later pan or zoom cannot push the link past the cap. Before, 8 regions on long contig names wrote a state that `setState` rejected and a link that the page dropped.

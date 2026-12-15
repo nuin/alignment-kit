@@ -46,6 +46,18 @@ describe('removed entries', () => {
     }
   });
 });
+describe('genome-browser ESM files', () => {
+  it('ship without comments or indentation, keep their names and keep "use client" on react.js', () => {
+    const d = 'packages/genome-browser/dist', js = readdirSync(d).filter(f => f.endsWith('.js') && f !== 'cli.js' && f !== 'genome-browser.global.js');
+    expect(js).toEqual(expect.arrayContaining(['index.js', 'react.js', 'svelte.js', 'vue.js', 'element.js', 'formats.js', 'jbrowse.js', 'browser-worker.js']));
+    for (const f of js) {
+      const t = readFileSync(join(d, f), 'utf8');
+      expect(t, f).not.toContain('/**'); expect(t, f).not.toMatch(/^ {2,}\S/m);
+    }
+    expect(js.some(f => /var GenomeBrowser=class\{constructor\(el,config\b/.test(readFileSync(join(d, f), 'utf8')))).toBe(true);
+    expect(readFileSync(join(d, 'react.js'), 'utf8')).toMatch(/^"use client";/);
+  });
+});
 describe('genome-browser worker bundle', () => {
   it('is one file without the config checkers or their messages', () => {
     const f = 'packages/genome-browser/dist/browser-worker.js';
