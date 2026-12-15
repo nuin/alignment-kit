@@ -201,16 +201,16 @@ Size rows, gzip bytes under Node 22.14 after `npm run build` at the head of the 
 
 | Entry | Cap | Size | Row in `size-budget.json` | Release 2b size |
 |---|---:|---:|---:|---:|
-| `index.js` | 95,232 | 93,487 | 94,208 | 91,967 |
-| `react.js` | 95,232 | 94,749 | 95,232 | 93,228 |
-| `svelte.js` | 95,232 | 94,520 | 94,720 | 92,999 |
-| `vue.js` | 95,232 | 94,912 | 95,232 | 93,392 |
-| `element.js` | 95,232 | 95,208 | 95,232 | 93,687 |
+| `index.js` | 95,232 | 93,506 | 94,208 | 91,967 |
+| `react.js` | 95,232 | 94,769 | 95,232 | 93,228 |
+| `svelte.js` | 95,232 | 94,540 | 94,720 | 92,999 |
+| `vue.js` | 95,232 | 94,931 | 95,232 | 93,392 |
+| `element.js` | 95,232 | 95,226 | 95,232 | 93,687 |
 | `browser-worker.js` | 41,984 | 39,221 | 39,936 | 39,221 |
 | `style.css` | 14,336 | 6,193 | 14,336 | 6,193 |
-| `genome-browser.global.js` | 204,800 | 125,560 | 204,800 | 124,377 |
+| `genome-browser.global.js` | 204,800 | 125,602 | 204,800 | 124,377 |
 
-`formats.js` (25,879), `jbrowse.js` (5,643) and `cli.js` (26,698) have no cap from the maintainer and keep their rows. `element.js` has 24 bytes of room below its cap. Rows raised in release 2c, each to the next KiB above its Node 22.14 size or to the cap: `index.js` 92,160 to 94,208, `svelte.js` 93,184 to 94,720, `react.js`, `vue.js` and `element.js` 94,208 to 95,232. No lane B item was reverted for size, so no item stays parked for it.
+`formats.js` (25,879), `jbrowse.js` (5,643) and `cli.js` (26,698) have no cap from the maintainer and keep their rows. `element.js` has 6 bytes of room below its cap. Rows raised in release 2c, each to the next KiB above its Node 22.14 size or to the cap: `index.js` 92,160 to 94,208, `svelte.js` 93,184 to 94,720, `react.js`, `vue.js` and `element.js` 94,208 to 95,232. No lane B item was reverted for size, so no item stays parked for it.
 
 ## Synteny atlas
 

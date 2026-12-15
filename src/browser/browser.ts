@@ -57,7 +57,7 @@ type Fn=(v:never)=>void;
 type Plan={ls:(Locus|undefined)[];toks:string[]}|string;
 /** Regions that every token placed, with the name index hits among them. */
 interface Land{ls:Locus[];toks:string[];hits:NameHit[]}
-/** The one y range of a track across its columns: the lowest and highest signal value, the deepest coverage, the densest variant bin, the densest feature density bin and the largest junction count of the data in view, and the junction band on in every column when it is on in any. A column without data adds nothing. */
+/** The one y range of a track across its columns, and the junction band on in every column when it is on in any. A column without data adds nothing. */
 const trackScale=(tv:TrackView,cs:{d?:TrackData;v:ViewWindow}[]):Partial<DrawOpts>=>{
   let lo=1/0,hi=-lo,dp=0,dn=0,fm=0,am=0,jn=false;
   for(const{d,v}of cs)if(d?.type==='signal'){const r=signalRange(d,v);lo=Math.min(lo,r[0]);hi=Math.max(hi,r[1]);}
@@ -326,9 +326,9 @@ export class GenomeBrowser{
     // `state` follows a moved view a moment after the last move, so a pan is one event.
     clearTimeout(this.moved);this.moved=setTimeout(()=>{this.moved=undefined;this.emit('state',this.getState());},150);
   }
-  /** The length of the locus text of regions on the contigs `cs` with each start and end at its contig's length: the most any pan or zoom of them writes. */
-  private widest(cs:string[]):number{return cs.map(c=>formatLocus({contig:c,start:this.asm.contigs.find(x=>x.name===c)?.length??0,end:this.asm.contigs.find(x=>x.name===c)?.length??0})).join(' ').length;}
-  /** False, with the refusal line, when moving region `p` to `contig` takes the widest locus text of 2 or more regions past 2,400 characters. */
+  /** The locus text length of regions on `cs` at its widest: start and end at the contig length. */
+  private widest(cs:string[]):number{return cs.map(c=>{const L=this.asm.contigs.find(x=>x.name===c)?.length??0;return formatLocus({contig:c,start:L,end:L});}).join(' ').length;}
+  /** False, with the refusal line, when moving `p` to `contig` passes 2,400 characters at 2 or more regions. */
   private fits(p:Pane,contig:string):boolean{
     if(this.panes.length<2||contig===p.view.contig)return true;
     const w=this.widest(this.panes.map(q=>q===p?contig:q.view.contig));if(w<=MAXTEXT)return true;this.refuse(longText(this.panes.length,w));return false;
@@ -703,9 +703,9 @@ export class GenomeBrowser{
   }
   /** The 1-based locus of a detail's item. */
   private extent(c:DetailFor):Locus{return {contig:c.contig,start:c.start+1,end:Math.max(c.end,c.start+1)};}
-  /** Open beside: a region on the item extent, right of the region the detail came from. A view too narrow for another column refuses and adds none. */
+  /** Open beside: a region on the item extent, right of the region of the detail. Too narrow a view, or too long a text, refuses. */
   private beside():void{
-    const c=this.dctx,i=c?this.panes.indexOf(c.p):-1,n=this.panes.length+1,W=this.ruler.clientWidth;if(!c||i<0||n>PANES_MAX)return;
+    const c=this.dctx,n=this.panes.length+1,W=this.ruler.clientWidth;if(!c||n>PANES_MAX)return;const i=this.panes.indexOf(c.p);
     if(W<need(n)){this.refuse(narrowText(n,W));return;}
     const e=this.extent(c.f),w=this.widest([...this.panes.map(q=>q.view.contig),e.contig]);if(w>MAXTEXT){this.refuse(longText(n,w));return;}
     const ps=[...this.panes];ps.splice(i+1,0,this.pane(fromLocus(e)));this.keep(ps);
@@ -779,7 +779,7 @@ export class GenomeBrowser{
   /**
    * Shows the regions of `list` side by side, in order, 1 to 8 of them. An entry is what `setLocus` takes: a locus text, the name or ID of a feature a shown track holds, or a `Locus`. Each view is clamped to its contig. Emits `loci`, and `locus` when the first region changed.
    *
-   * Throws and changes nothing for more than 8 entries (`At most 8 regions; remove 1.`), for an entry the browser cannot place (`zz is not a contig or a name; 1 of 2 regions found.`), when it can place none, with the text of `setLocus`, for a list that opens regions in a view too narrow for 100 px columns (`3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.`), and for 2 or more regions whose widest locus text, with start and end at each contig length, passes 2,400 characters (`8 regions need 2,500 characters of locus text; a link holds at most 2,400. Close a region or open fewer.`).
+   * Throws and changes nothing for more than 8 entries (`At most 8 regions; remove 1.`), for an entry the browser cannot place (`zz is not a contig or a name; 1 of 2 regions found.`), when it can place none, with the text of `setLocus`, for a list that opens regions in a view too narrow for 100 px columns (`3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.`), and for 2 or more regions whose widest locus text passes 2,400 characters.
    */
   setLoci(list:(string|Locus)[]):void{this.openLoci(list);}
   /** `setLoci`. With `wide`, a list that opens regions is taken at any width, as a resize keeps the regions it finds. A region takes the name of an entry that is no locus text. */
@@ -826,7 +826,7 @@ export class GenomeBrowser{
     if(!r||typeof r==='string')r=await this.resolve(p,text);
     if(!r||typeof r==='string'||this.dead)return undefined;try{this.land(r);}catch{return undefined;}return r.ls[0];
   }
-  /** Moves the view to the extent of a `search` hit, clamped to its contig, and shows its track when that is hidden. Resolves with the locus, or `undefined` for a `missing` hit and for a contig the assembly lacks. At 2 or more regions it also resolves `undefined`, and changes nothing, when the move to the hit's contig would push the locus text of all regions past 2,400 characters at their widest. */
+  /** Moves the view to the extent of a `search` hit, clamped to its contig, and shows its track when that is hidden. Resolves with the locus, or `undefined` for a `missing` hit and for a contig the assembly lacks. It also resolves `undefined` when the move would pass 2,400 characters of locus text. */
   async goToHit(h:NameHit):Promise<Locus|undefined>{
     const l=this.dead?undefined:this.hitLocus(h);if(!l)return undefined;
     const p=this.cur;if(!this.fits(p,l.contig))return undefined;this.showHit(h);this.setView(fromLocus(l),p);p.name=h.name;this.chrome();return l;
