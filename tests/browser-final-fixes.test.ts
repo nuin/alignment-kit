@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser,type Locus} from '../src/genome-browser';
 import {BrowserWorker} from '../src/browser/worker-client';
@@ -170,6 +173,12 @@ describe('final review fixes: region state',()=>{
     const f=(what:string)=>({name:'x',what,kind:'k',contig:'c',file:'f',start:0,end:5,canonical:()=>undefined}) as never;
     for(const w of ['coverage','junction'])d.loading(f(w)),expect(side().hidden,w).toBe(true);
     for(const w of ['feature','variant','read'])d.loading(f(w)),expect(side().hidden,w).toBe(false);
-    expect(readFileSync('src/browser/style.css','utf8')).toMatch(/\.ak-btn \{[^]*&\[hidden\] \{ display: none; \}/);
   });
+  it('L-W3B-OB: the compiled stylesheet hides a button with the hidden attribute under the root',()=>{
+    const out=join(mkdtempSync(join(tmpdir(),'gbfix-')),'out.css');execFileSync('npx',['--no-install','@tailwindcss/cli','-i','src/browser/style.css','-o',out,'--minify'],{stdio:'ignore'});
+    const st=document.createElement('style');st.textContent=readFileSync(out,'utf8');document.head.append(st);
+    const root=document.createElement('div');root.className='ak-browser';const d=new DetailPanel({close(){},zoom(){},beside(){},off:()=>undefined} as never);root.append(d.el);document.body.append(root);
+    const side=[...d.el.querySelectorAll('button')].find(b=>b.textContent==='Open beside')!;
+    side.hidden=true;expect(getComputedStyle(side).display).toBe('none');side.hidden=false;expect(getComputedStyle(side).display).not.toBe('none');st.remove();
+  },60000);
 });

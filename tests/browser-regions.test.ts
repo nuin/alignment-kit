@@ -12,7 +12,9 @@ import type {Cyto} from '../src/browser/cytobands';
 import type {Cell,Pane} from '../src/browser/pane';
 import type {TrackConfig} from '../src/browser/types';
 import {fromLocus,pan,zoom} from '../src/browser/nav';
-import {formatLocus} from '../src/browser/locus';
+import {formatLocus,MAXTEXT} from '../src/browser/locus';
+import {cols,PANES_MAX} from '../src/browser/pane';
+import {writeNames,type NameRec} from '../src/browser-cli/names-write';
 vi.mock('../src/browser/draw/ruler',async orig=>{const m=await orig<typeof import('../src/browser/draw/ruler')>();return {...m,drawRuler:vi.fn(m.drawRuler)};});
 vi.mock('../src/browser/painter',async orig=>{const m=await orig<typeof import('../src/browser/painter')>();return {...m,drawTrack:vi.fn(m.drawTrack)};});
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
@@ -70,9 +72,9 @@ describe('setLoci and getLoci',()=>{
   });
   it('refuses a 9th region and a token it cannot place, and changes nothing',async()=>{
     const {b,x,landed}=await mk({tracks:[genes],locus:'chr1:1-4,000'}),seen:unknown[]=[];await landed('Genes');b.on('loci',l=>seen.push(l));b.on('locus',l=>seen.push(l));
-    const nine=Array.from({length:9},(_,i)=>`chr1:${i+1}-${i+100}`);
-    expect(()=>b.setLoci(nine)).toThrow(new Error('At most 8 regions; remove 1.'));
-    expect(()=>b.setLoci([...nine,'zz','zz','zz'])).toThrow(new Error('At most 8 regions; remove 4.'));
+    const nine=Array.from({length:PANES_MAX+1},(_,i)=>`chr1:${i+1}-${i+100}`);
+    expect(()=>b.setLoci(nine)).toThrow(new Error(`At most ${PANES_MAX} regions; remove 1.`));
+    expect(()=>b.setLoci([...nine,'zz','zz','zz'])).toThrow(new Error(`At most ${PANES_MAX} regions; remove 4.`));
     expect(()=>b.setLoci([A,'zz'])).toThrow(new Error('zz is not a contig or a name; 1 of 2 regions found.'));
     expect(()=>b.setLoci([A,{contig:'nope',start:1,end:2},B,'zz'])).toThrow(new Error('nope is not a contig or a name; 2 of 4 regions found.'));
     expect(()=>b.setLoci(['zz'])).toThrow(new Error('No contig or feature named zz'));
@@ -80,7 +82,7 @@ describe('setLoci and getLoci',()=>{
     expect(seen).toEqual([]);expect(x.panes).toHaveLength(1);expect(b.getLoci()).toEqual([{contig:'chr1',start:1,end:4000}]);
     // A name a shown track holds resolves as in `setLocus`.
     b.setLoci(['gene1_0',B]);expect(b.getLoci()).toEqual([{contig:'chr1',start:500,end:3414},L2]);
-    b.setLoci(nine.slice(0,8));expect(x.panes).toHaveLength(8);for(const t of x.tracks)expect(t.cells).toHaveLength(8);
+    b.setLoci(nine.slice(0,PANES_MAX));expect(x.panes).toHaveLength(PANES_MAX);for(const t of x.tracks)expect(t.cells).toHaveLength(8);
   });
 });
 
@@ -296,9 +298,11 @@ describe('active region and routing',()=>{
   it('a press in column 2 makes region 2 active, and a drag there pans region 2 by its own span',async()=>{
     const {b,x,body,heads}=await two(),e=events(b);
     expect(x.active).toBe(0);expect(heads.map(h=>h.getAttribute('aria-current'))).toEqual(['true',null]);
-    ptr(body,'pointerdown',{x:600});expect(x.active).toBe(1);expect(heads.map(h=>h.getAttribute('aria-current'))).toEqual([null,'true']);
-    ptr(body,'pointermove',{x:550});ptr(body,'pointerup',{x:550});
-    const v=pan(fromLocus(V2),50*4310/431,12000,431);expect(b.getLoci()).toEqual([{contig:'chr1',start:1,end:1000},{contig:'chr2',start:Math.round(v.start)+1,end:Math.round(v.end)}]);
+    // Column 2 comes from the column rects, 50 px in from its right edge.
+    const c2=cols(W,2)[1],x0=c2.left+c2.width-50;
+    ptr(body,'pointerdown',{x:x0});expect(x.active).toBe(1);expect(heads.map(h=>h.getAttribute('aria-current'))).toEqual([null,'true']);
+    ptr(body,'pointermove',{x:x0-50});ptr(body,'pointerup',{x:x0-50});
+    const v=pan(fromLocus(V2),50*4310/c2.width,12000,c2.width);expect(b.getLoci()).toEqual([{contig:'chr1',start:1,end:1000},{contig:'chr2',start:Math.round(v.start)+1,end:Math.round(v.end)}]);
     expect(e.loci).toHaveLength(1);expect(e.loci[0]).toEqual(b.getLoci());expect(e.locus).toEqual([]);
     await settle();expect(e.state).toHaveLength(1);
     // A pan of region 1 fires both.
@@ -335,7 +339,7 @@ describe('active region and routing',()=>{
     const d=key(root,'.');expect(d.defaultPrevented).toBe(true);expect(x.active).toBe(1);expect(sr(root)).toBe('Region 2 of 2, chr2:1-4,310');expect(heads.map(h=>h.getAttribute('aria-current'))).toEqual([null,'true']);
     key(root,'.');expect(x.active).toBe(1);key(root,',');expect(x.active).toBe(0);expect(sr(root)).toBe('Region 1 of 2, chr1:1-1,000');expect(e.loci).toEqual([]);expect(heads.map(h=>h.getAttribute('aria-current'))).toEqual(['true',null]);
     // From a focused track the keys still move, and [ and ] still step items.
-    const t=tv('Genes').el;key(t,'.');expect(x.active).toBe(1);key(t,',');expect(x.active).toBe(0);key(t,']');expect(sr(root)).toMatch(/item 1 of/);
+    const t=tv('Genes').el;key(t,'.');expect(x.active).toBe(1);key(t,',');expect(x.active).toBe(0);key(t,']');expect(sr(root)).toBe('GENE1_0, gene, chr1:500-3,414, item 1 of 1');
     // Gated: the locus field, a modifier, a blocking panel.
     const input=root.querySelector('input')!;key(input,'.');expect(x.active).toBe(0);key(root,'.',{ctrlKey:true});key(root,'.',{altKey:true});key(root,'.',{metaKey:true});expect(x.active).toBe(0);
     key(root,'?');expect(root.querySelector('[role=dialog]')).not.toBeNull();key(root,'.');expect(x.active).toBe(0);
@@ -354,8 +358,8 @@ describe('active region and routing',()=>{
   it('the hover line and tip show only in the column under the pointer, with its contig in the footer',async()=>{
     const {$$,body}=await two();
     ptr(body,'pointermove',{x:600,y:5});expect($$('.ak-cursor')).toHaveLength(1);
-    expect($$('.ak-cursor')[0].style.getPropertyValue('--ak-at')).toBe(String(600/870));expect($$('[data-pos]')[0].textContent).toMatch(/^chr2:/);
-    ptr(body,'pointermove',{x:100,y:5});expect($$('[data-pos]')[0].textContent).toMatch(/^chr1:/);
+    expect($$('.ak-cursor')[0].style.getPropertyValue('--ak-at')).toBe(String(600/870));expect($$('[data-pos]')[0].textContent).toBe('chr2:1,611');
+    ptr(body,'pointermove',{x:100,y:5});expect($$('[data-pos]')[0].textContent).toBe('chr1:233');
     // In the 8 px gap: no line.
     ptr(body,'pointermove',{x:435,y:5});expect($$('.ak-cursor')).toHaveLength(0);
   });
@@ -400,7 +404,7 @@ describe('locus text and the echo rule',()=>{
   });
   it('shows the line of 0 placed tokens as 0.7.0 does',async()=>{
     const {b,root}=await mk(),i=field(root);type(i,'nothing here');expect(note(i)).toBe('No contig or feature named nothing here');
-    expect(()=>b.setLoci([])).toThrow(new Error('No regions given; the list takes 1 to 8 entries.'));expect(()=>b.setLoci(['zz','yy'])).toThrow(new Error('No contig or feature named zz yy'));
+    expect(()=>b.setLoci([])).toThrow(new Error('No regions given; the list takes 1 to '+PANES_MAX+' entries.'));expect(()=>b.setLoci(['zz','yy'])).toThrow(new Error('No contig or feature named zz yy'));
   });
 });
 
@@ -413,7 +417,7 @@ describe('selection column, Open beside and highlights per column',()=>{
   const sr=(root:HTMLElement)=>root.querySelector('.ak-sr')!.textContent;
   interface Sel{tv:TV;it:{name:string;start:number;end:number};pane:Pane}
   const S=(x:In)=>(x as unknown as {sel?:Sel}).sel,P=(x:In)=>x as unknown as {panels:{has(n:string):boolean}};
-  const OFF='Open beside is off at 8 regions, the most the browser shows.';
+  const OFF=`Open beside is off at ${PANES_MAX} regions, the most the browser shows.`;
   const open=async(loci:string[],config:BrowserConfig={},ready?:(m:{tv:(n:string)=>TV})=>unknown)=>{
     const m=await mk({tracks:[genes],locus:'chr1:1-4,000',...config});await m.landed('Genes');m.b.setLoci(loci);await frame();await until(()=>ready?ready(m):m.tv('Genes').cells.every(c=>c.held)&&!m.tv('Genes').loading);await frame();
     const body=m.tv('Genes').el.querySelector<HTMLElement>('.ak-body')!,btn=()=>m.$$('button').find(q=>q.textContent==='Open beside') as HTMLButtonElement|undefined;
@@ -429,13 +433,13 @@ describe('selection column, Open beside and highlights per column',()=>{
     const {x,root,tv,click}=await open(['chr1:1-1,000','chr1:1-8,000']);
     click(1,'chr1g1');const s=S(x)!;expect(s.pane).toBe(x.panes[1]);expect(s.it.name).toBe('GENE1_1');expect(x.active).toBe(1);expect(sr(root)).toBe('GENE1_1, gene, chr1:5,375-7,540, item 2 of 2');
     // Active is column 1 again, the selection stays in column 2: column 1 has 1 item, column 2 has 2.
-    x.active=0;key(tv('Genes').el,'[');expect(S(x)!.pane).toBe(x.panes[1]);expect(sr(root)).toMatch(/^GENE1_0, gene, chr1:500-3,414, item 1 of 2$/);
+    x.active=0;key(tv('Genes').el,'[');expect(S(x)!.pane).toBe(x.panes[1]);expect(sr(root)).toBe('GENE1_0, gene, chr1:500-3,414, item 1 of 2');
     key(tv('Genes').el,']');expect(S(x)!.it.name).toBe('GENE1_1');expect(S(x)!.pane).toBe(x.panes[1]);
     key(tv('Genes').el,'Enter');expect(S(x)!.pane).toBe(x.panes[1]);expect(P(x).panels.has('detail')).toBe(true);
   });
   it('without a selection the keys step in the active column',async()=>{
     const {x,root,tv}=await open(['chr1:1-1,000','chr1:5,000-8,000']);x.active=1;
-    key(tv('Genes').el,']');expect(S(x)!.pane).toBe(x.panes[1]);expect(sr(root)).toMatch(/^GENE1_1,.*chr1:5,375-7,540/);
+    key(tv('Genes').el,']');expect(S(x)!.pane).toBe(x.panes[1]);expect(sr(root)).toBe('GENE1_1, gene, chr1:5,375-7,540, item 1 of 1');
   });
   it('Open beside adds a region right of the selection column on the item extent',async()=>{
     const {b,x,btn,click}=await open(['chr1:1-1,000','chr1:5,000-8,000']);
@@ -449,22 +453,22 @@ describe('selection column, Open beside and highlights per column',()=>{
     key(tv('Genes').el,'Enter');const it=S(x)!.it;expect(btn()).toBeTruthy();btn()!.click();
     expect(x.panes).toHaveLength(2);expect(b.getLoci()[1]).toEqual({contig:'chr1',start:it.start+1,end:it.end});expect(b.getLoci()[0]).toEqual({contig:'chr1',start:1,end:1000});
   });
-  it('disables Open beside at 8 regions with the reason, and enables it again at 7',async()=>{
-    const {b,x,tv,btn,heads}=await open(Array.from({length:8},()=>'chr1:1-1,000'));
+  it('disables Open beside at the most regions with the reason, and enables it again one below',async()=>{
+    const {b,x,tv,btn,heads}=await open(Array.from({length:PANES_MAX},()=>'chr1:1-1,000'));
     key(tv('Genes').el,'Enter');expect(btn()!.disabled).toBe(true);expect(btn()!.title).toBe(OFF);
-    heads[7].querySelector<HTMLElement>('button:last-child')!.click();expect(x.panes).toHaveLength(7);expect(btn()!.disabled).toBe(false);expect(btn()!.title).toBe('');
-    expect(b.getLoci()).toHaveLength(7);
+    heads[PANES_MAX-1].querySelector<HTMLElement>('button:last-child')!.click();expect(x.panes).toHaveLength(PANES_MAX-1);expect(btn()!.disabled).toBe(false);expect(btn()!.title).toBe('');
+    expect(b.getLoci()).toHaveLength(PANES_MAX-1);
   });
   it('refuses Open beside in a view too narrow for another column, and adds no region',async()=>{
     W=250;const {b,x,root,tv,btn}=await open(['chr1:1-1,000','chr1:5,000-8,000']);
     key(tv('Genes').el,'Enter');btn()!.click();
     expect(sr(root)).toBe('3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.');expect(x.panes).toHaveLength(2);expect(b.getLoci()).toHaveLength(2);
   });
-  it('Open beside refuses past 2,400 characters of locus text',async()=>{
+  it('Open beside refuses past MAXTEXT characters of locus text',async()=>{
     const ln=(i:number)=>'c'+'x'.repeat(378)+i,names=[0,1,2,3,4,5].map(ln);sizes(['chr1\t40000',...names.map(n=>n+'\t10000')].join('\n'));
     const {b,x,root,btn,click}=await open([names[0],names[1],'chr1:1-1,000',...names.slice(2)],{assembly:{chromSizes:H+'long.sizes'}},m=>m.tv('Genes').cells[2].held);
     expect(b.getLoci()).toHaveLength(7);click(2);btn()!.click();
-    const len=6*(380+':10,000-10,000'.length)+2*'chr1:40,000-40,000'.length+7,msg=`8 regions need ${len.toLocaleString('en-US')} characters of locus text; a link holds at most 2,400. Close a region or open fewer.`;
+    const len=6*(380+':10,000-10,000'.length)+2*'chr1:40,000-40,000'.length+7,msg=`${PANES_MAX} regions need ${len.toLocaleString('en-US')} characters of locus text; a link holds at most ${MAXTEXT.toLocaleString('en-US')}. Close a region or open fewer.`;
     expect(b.getLoci()).toHaveLength(7);expect(x.panes).toHaveLength(7);expect(sr(root)).toBe(msg);
     const inp=root.querySelector('input[aria-label="Locus or feature name"]')!;expect(document.getElementById(inp.getAttribute('aria-describedby')!)!.textContent).toBe(msg);
   });
@@ -522,11 +526,11 @@ describe('one y range across columns of a track',()=>{
   it('gives 2 columns of one signal track the same range, the union of their values',async()=>{
     const m=await mk({tracks:[bw],locus:'chr1:1-1,000'});await m.landed('ATAC');m.b.setLoci(['chr1:1-1,000','chr1:2,500-3,500']);await m.landed('ATAC');await frame();
     const f=lastFrame(2),own=f.map(c=>signalRange(sig(c),c[2])),r=f[0][4].range!;
-    expect(f[1][4].range).toEqual(r);expect(own[0]).not.toEqual(own[1]);expect(r).toEqual({min:Math.min(own[0][0],own[1][0]),max:Math.max(own[0][1],own[1][1])});
+    expect(f.map(c=>c[4].range)).toEqual([r,r]);expect(own[0]).not.toEqual(own[1]);expect(r).toEqual({min:Math.min(own[0][0],own[1][0]),max:Math.max(own[0][1],own[1][1])});
   });
   it('keeps a track min and max over the shared range',async()=>{
     const m=await mk({tracks:[{...bw,min:-5,max:7}],locus:'chr1:1-1,000'});await m.landed('ATAC');m.b.setLoci(['chr1:1-1,000','chr1:2,500-3,500']);await m.landed('ATAC');await frame();
-    expect(lastFrame(2)).toHaveLength(2);
+    const g=lastFrame(2);expect(g).toHaveLength(2);expect(g[1][4].range).toEqual(g[0][4].range);
     expect([...m.b.exportSvg().matchAll(/>([^<>]* to [^<>]*)<\/text>/g)].map(x=>x[1])).toEqual(['-5 to 7','-5 to 7']);
   });
   it('leaves the range to the columns with data while one loads, and widens it when it arrives',async()=>{
@@ -633,31 +637,59 @@ describe('allele grouping across regions',()=>{
   });
 });
 
-describe('locus text cap and region names',()=>{
-  const cap=(n:number,len:number)=>`${n} regions need ${len.toLocaleString('en-US')} characters of locus text; a link holds at most 2,400. Close a region or open fewer.`;
-  const LS={assembly:{chromSizes:H+'long.sizes'}};
-  it('refuses regions whose widest locus text passes 2,400 characters and keeps the old regions',async()=>{
-    const ns=Array.from({length:8},(_,i)=>'c'+'x'.repeat(299)+i);sizes(ns.map(n=>n+'\t10000').join('\n'));
-    const {b}=await mk(LS);const before=b.getLoci();
-    expect(()=>b.setLoci(ns)).toThrow(cap(8,8*(300+':10,000-10,000'.length)+7+8));expect(b.getLoci()).toEqual(before);
+describe('setState with a bad token',()=>{
+  it('keeps the old regions, throws nothing and emits one state event',async()=>{
+    const m=await mk({tracks:[genes],locus:'chr1:1-4,000'});m.b.setLoci([A,B]);const l=m.b.getLoci(),s=m.b.getState(),ev:unknown[]=[];m.b.on('state',x=>ev.push(x));
+    expect(()=>m.b.setState({...s,locus:'chr1:1-100 zz'})).not.toThrow();
+    expect(m.b.getLoci()).toEqual(l);expect(m.x.panes).toHaveLength(2);expect(ev).toHaveLength(1);expect(m.b.getState().locus).toBe(s.locus);
   });
-  it('goToHit refuses to move a region to a contig that takes the text past 2,400',async()=>{
+});
+
+describe('a lookup that a later Enter passed',()=>{
+  const NM=H+'names.tsv.bgz',rec=(name:string,contig:string,start:number,end:number):NameRec=>({name,contig,start,end,type:'gene',file:'genes.gff3.gz'});
+  const field=(root:HTMLElement)=>root.querySelector<HTMLInputElement>('input[aria-label="Locus or feature name"]')!;
+  const enter=(i:HTMLInputElement,t:string)=>{i.focus();i.value=t;i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));};
+  it('a second Enter before the first lookup ends: only the second lands, and the first looks up nothing more',async()=>{
+    const n=writeNames([rec('GB','chr2',100,300)]),f=globalThis.fetch,idx=new TextEncoder().encode(n.idx);
+    vi.stubGlobal('fetch',(u:string,i?:RequestInit)=>{const k=String(u);const b=k===NM?n.data:k===NM+'.idx'?idx:undefined;if(!b)return f(u,i);
+      const m=/bytes=(\d+)-(\d+)/.exec(new Headers(i?.headers).get('Range')||'');if(!m)return Promise.resolve(new Response(b as BlobPart,{status:200}));
+      const s=+m[1],e=Math.min(+m[2]+1,b.length);return Promise.resolve(new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}}));});
+    const {b,root}=await mk({names:NM}),real=b.search.bind(b),held:(()=>void)[]=[];let calls=0;
+    // The first lookup waits for the test; every later one runs.
+    const spy=vi.spyOn(b,'search').mockImplementation((q,l)=>calls++?real(q,l):new Promise(ok=>held.push(()=>ok(real(q,l)))));
+    const before=b.getLoci(),i=field(root);
+    enter(i,'zq zr');await until(()=>held.length);expect(spy).toHaveBeenCalledTimes(1);
+    enter(i,'GB');await until(()=>b.getLoci()[0].contig==='chr2');expect(b.getLoci()).toEqual([{contig:'chr2',start:100,end:300}]);expect(before[0].contig).toBe('chr1');
+    const n2=spy.mock.calls.length;held.splice(0).forEach(g=>g());await new Promise(r=>setTimeout(r,100));
+    expect(spy).toHaveBeenCalledTimes(n2);expect(b.getLoci()).toEqual([{contig:'chr2',start:100,end:300}]);
+  });
+});
+
+describe('locus text cap and region names',()=>{
+  const cap=(n:number,len:number)=>`${n} regions need ${len.toLocaleString('en-US')} characters of locus text; a link holds at most ${MAXTEXT.toLocaleString('en-US')}. Close a region or open fewer.`;
+  const LS={assembly:{chromSizes:H+'long.sizes'}};
+  it('refuses regions whose widest locus text passes MAXTEXT characters and keeps the old regions',async()=>{
+    const ns=Array.from({length:PANES_MAX},(_,i)=>'c'+'x'.repeat(299)+i);sizes(ns.map(n=>n+'\t10000').join('\n'));
+    const {b}=await mk(LS);const before=b.getLoci();
+    expect(()=>b.setLoci(ns)).toThrow(cap(PANES_MAX,PANES_MAX*(300+':10,000-10,000'.length)+PANES_MAX-1+PANES_MAX));expect(b.getLoci()).toEqual(before);
+  });
+  it('goToHit refuses to move a region to a contig that takes the text past MAXTEXT',async()=>{
     const ln=(i:number)=>'L'+String(i).repeat(399),B1='B'.repeat(400),L=[0,1,2,3,4].map(ln);sizes(['chr1\t10000','chr2\t10000',...L,B1].map(x=>x.includes('\t')?x:x+'\t10000').join('\n'));
-    const {b,x,root}=await mk(LS);b.setLoci([L[0],'chr1:1-100',L[1],L[2],L[3],L[4],'chr2:1-100','chr1:1-100']);expect(b.getLoci()).toHaveLength(8);
+    const {b,x,root}=await mk(LS);b.setLoci([L[0],'chr1:1-100',L[1],L[2],L[3],L[4],'chr2:1-100','chr1:1-100']);expect(b.getLoci()).toHaveLength(PANES_MAX);
     const before=b.getLoci();x.active=1;
     expect(await b.goToHit({name:'H',type:'gene',contig:B1,start:1,end:50})).toBeUndefined();
-    expect(b.getLoci()).toEqual(before);expect(root.querySelector('.ak-sr')!.textContent).toBe(cap(8,6*(400+':10,000-10,000'.length)+2*'chr1:10,000-10,000'.length+7));
+    expect(b.getLoci()).toEqual(before);expect(root.querySelector('.ak-sr')!.textContent).toBe(cap(PANES_MAX,6*(400+':10,000-10,000'.length)+2*'chr1:10,000-10,000'.length+PANES_MAX-1));
   });
   it('a link whose regions pass the widest text opens its first region alone',async()=>{
-    const ns=Array.from({length:8},(_,i)=>'c'+'x'.repeat(289)+i);sizes(ns.map(n=>n+'\t10000').join('\n'));
-    const locus=ns.map(n=>n+':1-100').join(' ');expect(locus.length).toBeLessThan(2400);
+    const ns=Array.from({length:PANES_MAX},(_,i)=>'c'+'x'.repeat(289)+i);sizes(ns.map(n=>n+'\t10000').join('\n'));
+    const locus=ns.map(n=>n+':1-100').join(' ');expect(locus.length).toBeLessThan(MAXTEXT);
     const {b}=await mk({...LS,state:{v:1,locus,tracks:[],highlights:[]}});
     expect(b.getLoci()).toEqual([{contig:ns[0],start:1,end:100}]);
   });
-  it('8 regions of 250-character contig names survive pans and setState(getState())',async()=>{
-    const ns=Array.from({length:8},(_,i)=>'c'+'x'.repeat(248)+i);sizes(ns.map(n=>n+'\t10000').join('\n'));
-    const {b,x}=await mk(LS);b.setLoci(ns.map(n=>n+':1-100'));expect(b.getLoci()).toHaveLength(8);
-    for(let i=0;i<8;i++){x.active=i;(b as unknown as {setView(v:unknown,p:unknown):void}).setView(pan(x.panes[i].view,0.5,10000,800),x.panes[i]);}
+  it('the most regions of 250-character contig names survive pans and setState(getState())',async()=>{
+    const ns=Array.from({length:PANES_MAX},(_,i)=>'c'+'x'.repeat(248)+i);sizes(ns.map(n=>n+'\t10000').join('\n'));
+    const {b,x}=await mk(LS);b.setLoci(ns.map(n=>n+':1-100'));expect(b.getLoci()).toHaveLength(PANES_MAX);
+    for(let i=0;i<PANES_MAX;i++){x.active=i;(b as unknown as {setView(v:unknown,p:unknown):void}).setView(pan(x.panes[i].view,0.5,10000,800),x.panes[i]);}
     const l=b.getLoci();expect(l.every(q=>q.start>1)).toBe(true);b.setState(b.getState());expect(b.getLoci()).toEqual(l);
   });
   const head=(x:In)=>x.panes[0].head!.children[0].children[0].textContent;
@@ -667,6 +699,8 @@ describe('locus text cap and region names',()=>{
   });
   it('an echo of the same locus at 1 region keeps the name',async()=>{
     const {b,x}=await mk();await b.goToHit({name:'U6',type:'gene',contig:'chr1',start:10,end:50});
-    b.setLocus(b.getLocus());b.setLoci([...b.getLoci(),'chr2:1-100']);expect(head(x)).toMatch(/^U6/);
+    b.setLocus(b.getLocus());b.setLoci([...b.getLoci(),'chr2:1-100']);
+    // The header row draws on a frame after the second region opens; the text is read when it holds the name.
+    await until(()=>x.panes[0].head?.children[0]?.children[0]?.textContent?.startsWith('U6'));expect(head(x)).toBe('U6');
   });
 });

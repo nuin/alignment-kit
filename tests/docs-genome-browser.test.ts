@@ -5,6 +5,8 @@ import {OPTS as CHECK} from '../src/browser-cli/check';
 import {OPTS as IMPORT} from '../src/browser-cli/import';
 import {OPTS as PREP} from '../src/browser-cli/prep';
 import {letter} from '../src/browser/draw/alignment';
+import {need,PANES_MAX} from '../src/browser/pane';
+import {MAXTEXT} from '../src/browser/locus';
 const read=(p:string)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 describe('genome browser docs',()=>{
   const ref=read('docs/reference/genome-browser.md');
@@ -104,6 +106,26 @@ describe('genome browser docs',()=>{
     const spans=r.corpora.flatMap((c:{normalized:{in2bFiles:{span:string}[]}})=>c.normalized.in2bFiles.map(x=>x.span));
     expect(spans.sort()).toEqual(['src/browser/cytobands.ts:22-22','src/browser/pane.ts:1-5']);
     expect(a).toContain('`src/browser/cytobands.ts:22`');expect(a).toContain('`src/browser/pane.ts:1-5`');
+    // The table of the section holds the counts of the result file: matches (distinct local spans), exact then normalized.
+    const sec=a.slice(a.indexOf('### Release 2b files')),cell=(n:number,d:number)=>n.toLocaleString('en-US')+(n?` (${d})`:'');
+    type Co={name:string;exact:{matches:number;distinctLocalSpans:number};normalized:{matches:number;distinctLocalSpans:number}};
+    const rowOf=(label:string)=>{const l=sec.split('\n').find(x=>x.startsWith('| '+label+' |'));if(!l)throw new Error('no row for '+label);return l.split('|').slice(2,4).map(x=>x.trim());};
+    for(const n of ['igv.js','jbrowse-components','cram-js','pileup.js']){const c=(r.corpora as Co[]).find(x=>x.name===n)!;expect(rowOf(n),n).toEqual([cell(c.exact.matches,c.exact.distinctLocalSpans),cell(c.normalized.matches,c.normalized.distinctLocalSpans)]);}
+    const rest=(r.corpora as Co[]).filter(x=>!['igv.js','jbrowse-components','cram-js','pileup.js'].includes(x.name));expect(rest).toHaveLength(6);
+    expect(rest.every(c=>c.exact.matches===0&&c.normalized.matches===0)).toBe(true);expect(rowOf('bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle')).toEqual(['0','0']);
+    expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
+  });
+  it('records the 3 release 2b gates of the benchmark file in the table of performance.md',()=>{
+    const perf=read('docs/performance.md'),res=JSON.parse(read('docs/genome-browser-benchmark-results.json')),sec=perf.slice(perf.indexOf('### Release 2b gates'),perf.indexOf('### Release 2c'));
+    const cells=(label:string)=>{const l=sec.split('\n').find(x=>x.startsWith('| '+label));if(!l)throw new Error('no row for '+label);return l.split('|').map(x=>x.trim()).slice(1,5);};
+    const num=(t:string)=>+/[\d.]+/.exec(t)![0];
+    // The results file holds the latest run, the table the run of the 2b record: the limit is the same, the value agrees within 10% and both pass.
+    const gates:[string,string][]=[['8 regions on chr1','8 regions pan p95 ms'],['4 regions on the 30x bench BAM','4 regions, 30x reads, first draw over 1 region'],['ideogram draw on the densest contig','ideogram draw ms per frame (mean of 300, chr1, 70 rows)']];
+    for(const [row,name] of gates){
+      const g=(res.gates as {name:string;value:number;limit:number;pass:boolean}[]).find(x=>x.name===name)!,[,limit,measured,result]=cells(row);
+      expect(g,name).toBeDefined();expect(g.pass,name).toBe(true);expect(num(limit),name).toBe(g.limit);expect(result,name).toBe('met');
+      expect(num(measured),name).toBeLessThanOrEqual(g.limit);expect(Math.abs(num(measured)-g.value)/g.value,name).toBeLessThan(0.1);
+    }
   });
   it('records the release 2a screening as run, with its result file',()=>{
     const a=read('docs/source-similarity-audit.md'),r=JSON.parse(read('docs/source-similarity-results-browser-2a.json'));
@@ -243,11 +265,12 @@ describe('genome browser release 2b docs',()=>{
     expect(read('src/browser/types.ts')).toMatch(/groupContig\?:string/);
   });
   it('states the 8-region and 100 px limits with the numbers of the code',()=>{
-    const p=read('src/browser/pane.ts'),k=read('src/browser/locus.ts');
-    expect(p).toContain('COL_MIN=100');expect(p).toContain('PANES_MAX=8');expect(p).toContain('GAP=8');expect(k).toContain('MAXTEXT=2400');
+    // `need(n)` is n*COL_MIN+(n-1)*GAP in pane.ts, so 1 column is COL_MIN and 2 columns add the GAP.
+    const COL_MIN=need(1),GAP=need(2)-2*COL_MIN;
+    expect(COL_MIN).toBe(100);expect(GAP).toBe(8);expect(PANES_MAX).toBe(8);expect(MAXTEXT).toBe(2400);
     for(const t of ['At most 8 regions; remove 1.','3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.','BRCA3 is not a contig or a name; 2 of 3 regions found.','Locus text has 2,401 characters; the field takes at most 2,400.','Open beside is off at 8 regions, the most the browser shows.','No contig or feature named BRCA3'])expect(ref,t).toContain(t);
     for(const m of ['`At most ${PANES_MAX} regions; remove ${n-PANES_MAX}.`','`${n} regions need ${need(n)} px; the view is ${w} px wide. Close a region or widen the view.`','`${toks[bad]} is not a contig or a name; ${found} of ${n} regions found.`','`Locus text has ${num(text.length)} characters; the field takes at most ${num(MAXTEXT)}.`','`Open beside is off at ${PANES_MAX} regions, the most the browser shows.`','`No contig or feature named ${toks[bad]}`'])expect(SRC,m).toContain(m);
-    expect(ref).toContain('100 px');expect(ref).toContain('8 px');
+    expect(ref).toContain(`${COL_MIN} px`);expect(ref).toContain(`${GAP} px`);
   });
   it('lists the 2b lines in Unreleased under Added: @nuin/genome-browser',()=>{
     expect(un).toContain('### Added: `@nuin/genome-browser`');

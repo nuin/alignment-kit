@@ -10,7 +10,6 @@ import {cleanState,readHash,stateText,STATE_KEYS,writeHash} from '../src/browser
 import {Assembly} from '../src/browser/assembly';
 import {ALLOWED,checkConfig,HL_MAX,READ_H} from '../src/browser/config';
 import {HEIGHT_MAX,HEIGHT_MIN} from '../src/browser/track-view';
-import {parseTagFilter} from '../src/formats/tags';
 import {MAXTEXT,parseLocus} from '../src/browser/locus';
 import {cols} from '../src/browser/pane';
 import type {FeatureData} from '../src/browser/data/types';
@@ -401,8 +400,10 @@ describe('dialogs',()=>{
 /** `cleanState` as 0.7.0 ships it (`src/browser/session.ts` at the `v0.7.0` tag), pinned here so a 2b state is read the way an older build reads it. Every bound and predicate is a literal of that tag, so a later widening of the live ones cannot move this copy. */
 function clean070(x:any):BrowserState|undefined{
   const READ_H070=[10,4,1],HL_MAX070=100,H_MIN070=24,H_MAX070=1000;
+  // The 0.7.0 rule of `parseTagFilter`: a letter and a letter or digit, a colon, then values split at commas, each trimmed and not empty.
+  const tagFilter070=(v:string)=>/^[A-Za-z][A-Za-z0-9]:/.test(v)&&!v.slice(3).split(',').map(x=>x.trim()).some(x=>!x);
   const okGroup=(v:unknown):v is number=>Number.isInteger(v)&&(v as number)>0,okInsert=(v:unknown):v is number=>Number.isInteger(v)&&(v as number)>=0,okTag=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z][A-Za-z0-9]$/.test(v);
-  const okFilter=(v:unknown):v is string=>typeof v==='string'&&v.length<=200&&!!parseTagFilter(v),okColor=(c:unknown):c is string=>typeof c==='string'&&c.length<=64&&/^[\w#(),.%\s-]+$/.test(c)&&!/url\s*\(/i.test(c);
+  const okFilter=(v:unknown):v is string=>typeof v==='string'&&v.length<=200&&tagFilter070(v),okColor=(c:unknown):c is string=>typeof c==='string'&&c.length<=64&&/^[\w#(),.%\s-]+$/.test(c)&&!/url\s*\(/i.test(c);
   const ENUM:Record<string,readonly string[]>={mode:['expanded','collapsed','density'],summary:['mean','max','min'],style:['bars','line','points'],colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']},FRAMES=[0,3,6],BOOL=['hideSecondary','hideSupplementary','softClips','quality','pairs'],NUM=['min','max','minMapq','visibilityWindow'];
   const obj=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
   if(!obj(x)||x.v!==1||typeof x.locus!=='string'||x.locus.length>500||!Array.isArray(x.tracks)||x.tracks.length>1000)return undefined;

@@ -227,6 +227,28 @@ describe('locus field typeahead',()=>{
     input.setSelectionRange(5,5);type(input,'BRCA1x U6');input.setSelectionRange(6,6);input.dispatchEvent(new Event('input',{bubbles:true}));
     expect(shown()).toBe(false);expect(opts()).toHaveLength(0);
   });
+  it('a row picked after the caret moved replaces the token under the caret then, not the one the list was asked for',async()=>{
+    rows=[row('BRCA2')];
+    const {input,go,opts,find,pick}=bar({go:()=>true});await find('BRCA1 U6');expect(opts()).toHaveLength(1);
+    // No input event: the list still holds the rows of U6.
+    input.setSelectionRange(2,2);opts()[0].click();await tick(0);
+    expect(go).toHaveBeenCalledTimes(1);expect(go.mock.calls[0][0]).toBe('BRCA2 U6');expect(pick).not.toHaveBeenCalled();expect(input.value).toBe('chr1:1-40,000');
+  });
+  it('searches the text of a quoted token and writes the pick over the quotes',async()=>{
+    rows=[row('heat shock protein')];
+    const {input,go,opts,suggest,shown}=bar({go:()=>true});input.focus();type(input,'"heat shock" BRCA1');input.setSelectionRange(5,5);input.dispatchEvent(new Event('input',{bubbles:true}));await tick();
+    expect(suggest).toHaveBeenLastCalledWith('heat shock');expect(shown()).toBe(true);expect(opts()).toHaveLength(1);
+    opts()[0].click();await tick(0);expect(go.mock.calls[0][0]).toBe('"heat shock protein" BRCA1');
+  });
+  it('an empty token between 2 spaces searches nothing, and a pick there is written in as a token of its own',async()=>{
+    rows=[row('BRCA2')];
+    const {input,go,opts,suggest,shown,find}=bar({go:()=>true});await find('BRCA1  U6');expect(suggest).toHaveBeenCalledTimes(1);expect(suggest).toHaveBeenLastCalledWith('U6');expect(opts()).toHaveLength(1);
+    // The caret moves into the gap with no input event: the rows of U6 are still on screen, and a pick lands in the gap.
+    input.setSelectionRange(6,6);opts()[0].click();await tick(0);expect(go.mock.calls[0][0]).toBe('BRCA1 BRCA2 U6');
+    // A key typed in the gap asks for nothing and closes the list.
+    await find('BRCA1  U6');suggest.mockClear();input.setSelectionRange(6,6);input.dispatchEvent(new Event('input',{bubbles:true}));await tick(400);
+    expect(suggest).not.toHaveBeenCalled();expect(shown()).toBe(false);
+  });
   it('a name holding a double quote is refused in a multi-token field',async()=>{
     rows=[row('ab"c')];
     const {input,find,opts,note,go,pick}=bar({go:()=>true});
