@@ -1,6 +1,6 @@
 {
   "name": "@nuin/synteny-canvas",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "description": "A canvas-rendered synteny atlas with ribbons, dot plot and BED tracks over PAF or .syn files, for JavaScript, React, Svelte, Vue and Web Components",
   "files": [

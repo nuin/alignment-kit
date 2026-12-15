@@ -11,6 +11,7 @@ No release from 0.1.0 to 0.5.2 removed a value export of the main entry, a type 
 | `fasta.columns` (`FastaOptions.columns`) | deprecated in 0.3.0 | `export.columns` (`ExportOptions.columns`) | Setting it sets `export.columns`. An `export` key in the same call wins |
 | `showToolbar` | 0.1.0 | `visibility.toolbar` and `visibility.tools` | Sets both flags. An explicit `visibility` key in the same call wins |
 | `showInspector`, `showLogo` | 0.1.0 | `visibility.inspector`, `visibility.logo` | Set the matching flag. An explicit `visibility` key in the same call wins |
+| The 17 genome and synteny exports of `@nuin/msa-canvas` (`/genome`, `/genome/react`, `/synteny`, `/synteny/msa`, `/svelte/GenomeViewer.svelte` and the others listed under 0.8.0) and `msa-canvas synteny prep` | deprecated in 0.7.0, removed in 0.8.0 | `@nuin/genome-canvas`, `@nuin/synteny-canvas` and `npx synteny-canvas prep` | The import fails. The old command prints the new one and exits 1 |
 
 Saved view states stay readable. `getState()` writes `version: 1`. `setState()` rejects any other version and any state from a different alignment ID. Fields added after 0.1.0 are optional, so `setState()` accepts a state without them and applies these values:
 
@@ -25,7 +26,33 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 `removeRows()` gives the alignment a new ID, so a state saved before the removal no longer applies.
 
-## Unreleased
+## 0.8.0 (2026-12-14)
+
+### Breaking: `@nuin/msa-canvas`
+
+- The 17 deprecated genome and synteny exports of `@nuin/msa-canvas` are removed, as 0.7.0 announced. Each has a replacement in the package that holds the code. The global names (`MsaGenome`, `MsaSynteny`) and the element names (`<msa-genome>`, `<msa-synteny>`) do not change.
+
+| Removed in `@nuin/msa-canvas` | Use instead |
+|---|---|
+| `@nuin/msa-canvas/genome` | `@nuin/genome-canvas` |
+| `@nuin/msa-canvas/genome/react` | `@nuin/genome-canvas/react` |
+| `@nuin/msa-canvas/genome/svelte` | `@nuin/genome-canvas/svelte` |
+| `@nuin/msa-canvas/genome/vue` | `@nuin/genome-canvas/vue` |
+| `@nuin/msa-canvas/genome/element` | `@nuin/genome-canvas/element` |
+| `@nuin/msa-canvas/svelte/GenomeViewer.svelte` | `@nuin/genome-canvas/svelte/GenomeViewer.svelte` |
+| `@nuin/msa-canvas/genome-worker.js` | `@nuin/genome-canvas/genome-worker.js` |
+| `@nuin/msa-canvas/msa-genome.global.js` | `@nuin/genome-canvas/genome-canvas.global.js` |
+| `@nuin/msa-canvas/synteny` | `@nuin/synteny-canvas` |
+| `@nuin/msa-canvas/synteny/react` | `@nuin/synteny-canvas/react` |
+| `@nuin/msa-canvas/synteny/svelte` | `@nuin/synteny-canvas/svelte` |
+| `@nuin/msa-canvas/synteny/vue` | `@nuin/synteny-canvas/vue` |
+| `@nuin/msa-canvas/synteny/element` | `@nuin/synteny-canvas/element` |
+| `@nuin/msa-canvas/synteny/msa` | `@nuin/synteny-canvas/msa` |
+| `@nuin/msa-canvas/svelte/SyntenyViewer.svelte` | none; use the `syntenyViewer` action of `@nuin/synteny-canvas/svelte` |
+| `@nuin/msa-canvas/synteny-worker.js` | `@nuin/synteny-canvas/synteny-worker.js` |
+| `@nuin/msa-canvas/msa-synteny.global.js` | `@nuin/synteny-canvas/synteny-canvas.global.js` |
+
+- `msa-canvas synteny prep` is removed. It prints one line on stderr that names the new command and exits 1: `npx synteny-canvas prep <in.paf[.gz]> -o <out.syn>`. The `.syn` bytes of the new command are the ones the old command wrote.
 
 ### Added: `@nuin/genome-browser`
 
@@ -42,6 +69,16 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ### Fixed: `@nuin/genome-browser`
 
+- Regions are refused when their locus text would pass 2,400 characters. The locus field, `setLoci`, `Open beside` and a move to another contig at 2 or more regions show a plain text line and change nothing. Each region is measured at its widest text, with start and end at the contig length, so a later pan or zoom cannot push the link past the cap. Before, 8 regions on long contig names wrote a state that `setState` rejected and a link that the page dropped.
+- An allele grouping keeps its contig while a `config.locus` name resolves. Before, the grouping lost its contig at start-up.
+- A move by coordinates clears the name that `goTo` or a pick set on that region. Before, the name stayed in the region header once a second region opened. Pan and zoom keep it.
+- A name picked from the list in a field of several tokens opens the picked copy of a repeated name. The pick is tied to the token text and its rank among equal tokens, so editing another token keeps it and a changed token opens by name. Before, the first copy always opened.
+- Feature density and junction arcs scale to the maximum over all columns of a track, as signal, coverage and variant density do. A column that is still loading adds nothing to the maximum, and 1 column draws as before.
+- Enter in a field of several tokens keeps an open name list, as it does in a field of 1 token.
+- A picked name with a double quote beside other names shows a refusal line and leaves the field as it was. The same name opens alone.
+- A cytoband file with no row on a contig of the assembly gives an `error` event with `trackId` `cytobands` and a fix, where before the overview row drew a plain bar without a message.
+- The centromere ends of the ideogram stay round when the acen rows are under 1 px wide, and the corner wedges draw only at an end that needs one. Before, the ends drew square at that width and the wedges drew at every end.
+- The ideogram caches its band runs per contig length and column width, 16 keys per cytoband file. With 1,000,000 rows and 8 columns a paint walked every band, 71 to 89 ms; the 8-region pan p95 with 1,000,000 rows is 9.6 ms.
 - The selected item's extent bar draws only on the ruler of the item's contig. 0.7.0 drew it at that item's coordinates on any contig.
 
 ## 0.7.0 (2026-12-08)
