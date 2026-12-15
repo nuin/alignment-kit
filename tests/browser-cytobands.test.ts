@@ -6,6 +6,7 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
 import {checkConfig} from '../src/browser/config';
 import {cytoAt,parseCytobands,STAINS,type Cyto} from '../src/browser/cytobands';
+import {cytobandNone,line} from '../src/browser/msg';
 import {PLAIN_CAP} from '../src/formats/limits';
 import type {BrowserTrackError} from '../src/formats/errors';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
@@ -65,6 +66,17 @@ describe('parseCytobands',()=>{
   it('maps names through canon and drops rows on a contig it does not know',()=>{
     const {bands,warn}=parseCytobands('1\t0\t10\ta\tgneg\nchrUn_x\t0\t10\tu\tgneg\n','c.txt',n=>n==='1'?'chr1':undefined);
     expect(warn).toBeUndefined();expect([...bands.keys()]).toEqual(['chr1']);
+  });
+  it('a file with no row on an assembly contig warns with cytobandNone',()=>{
+    const {bands,warn}=parseCytobands('chrZ\t0\t10\tp1\tgneg\nchrY\t0\t10\tp2\tgneg\n','b.txt',()=>undefined);
+    expect(warn).toEqual(cytobandNone('b.txt','chrZ'));expect(bands.size).toBe(0);
+  });
+  it('unbanded cytoBandIdeo rows on assembly contigs give no warning',()=>{
+    const {bands,warn}=parseCytobands('chr1\t0\t1000\t\tgneg\n','b.txt',n=>n==='chr1'?'chr1':undefined);
+    expect(warn).toBeUndefined();expect(bands.size).toBe(0);
+  });
+  it('a file with comments only or no rows gives no warning',()=>{
+    expect(parseCytobands('#c\n\n','b.txt',same).warn).toBeUndefined();expect(parseCytobands('','b.txt',same).warn).toBeUndefined();
   });
   it('skips a row with a start or end that is not a whole number, or an end below its start, and warns once for the first',()=>{
     const t='chr1\t0\t10\ta\tgneg\n#c\nchr1\tx\t20\tb\tgneg\nchr1\t20\t30\tc\tgneg\nchr1\t40\t30\td\tgneg\nchr1\t40\t4.5\te\tgneg\nchr1\t\t9\tf\tgneg\nchr1\n';
@@ -189,6 +201,10 @@ describe('assembly.cytobands',()=>{
     expect(errors[0].message).toContain('cytoBand.txt');expect(errors[0].message).toContain('line 3');expect(errors[0].message).toContain('column 2');expect(errors[0].message).toBe('cytoBand.txt line 3 column 2: start and end must be whole numbers, the end at or above the start; rows skipped: 2');expect(errors[0].fix).toMatch(/:\n/);
     expect(cyto.get('chr1')!.name).toEqual(['a','b','d']);expect(cyto.get('chr2')!.name).toEqual(['f']);
     expect('cytobands' in b.exportSession().assembly!).toBe(false);expect(b.exportSession().assembly!.chromSizes).toBe(H+'chrom.sizes');
+  });
+  it('the browser emits one error with trackId cytobands for a file of 0 matching rows',async()=>{
+    const {errors,cyto}=await mk(new File(['chrZ\t0\t10\tp1\tgneg\n'],'b.txt'));
+    expect(errors).toHaveLength(1);expect(errors[0]).toMatchObject({code:'format',trackId:'cytobands'});expect(errors[0].message).toBe(line(cytobandNone('b.txt','chrZ')));expect(errors[0].fix).toMatch(/:\n/);expect(cyto.size).toBe(0);
   });
   it('keeps a URL in exportSession',async()=>{const {b}=await mk(H+'cytoBand.txt');expect(b.exportSession().assembly!.cytobands).toBe(H+'cytoBand.txt');});
   it('reports a 404 once with trackId cytobands and still starts',async()=>{
