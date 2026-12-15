@@ -22,7 +22,7 @@
 - No edits to `src/genome/bgzf.ts`, `tabix.ts`, `contigs.ts` or `source.ts`. Check: `git diff --stat master -- src/genome/bgzf.ts src/genome/tabix.ts src/genome/contigs.ts src/genome/source.ts` prints nothing.
 - Clean room: never open igv.js, JBrowse 2, `@gmod/*`, htslib or UCSC kent source.
 - No fix adds a fetch. Nothing leaves the browser except fetches of caller URLs.
-- One region looks and behaves as at the 2b merge: same DOM, pixels, events and state bytes, except where a task here names the change (Task 8 changes ideogram pixels at the centromere when acen rows are under 1 px).
+- One region looks and behaves as at the 2b merge: same DOM, pixels, events and state bytes, except where a task here names the change. Task 8 changes ideogram pixels in 2 places: wedges at the 2 inner ends when the acen rows are under 1 px, and no wedge at an end whose band is unstained (the old wedge's straight edge cut inside the 3.5 px arc there).
 - `BrowserState` stays `v: 1`; `cleanState` accepts every 0.7.0 and 2b state unchanged.
 - Every new error message is a `Msg` (`{what,cause,fix}`) exported from `src/browser/msg.ts`, listed in `MSG` in `src/browser/msgs.ts`, with a `BRO` sample in `tests/messages.test.ts`; `fix` has the instruction on line 1 ending in `:` and a command or config line after it. A refusal of the regions or the locus field is a plain text line, as the 2b refusals are.
 - Source style matches `src/`: dense, short names, few comments. DOM classes are whole string literals with the `gb:` prefix.
@@ -36,7 +36,7 @@
 1. A name picked for one token keeps its copy when the reader then edits another token of the field, and a token whose text changes no longer uses it. Task 5 tests both.
 2. `Open beside` at 7 regions with long contig names must refuse past 2,400 characters of locus text, as `setLoci` does, so the link never breaks by that path. Task 4 tests it.
 3. A `cytoBandIdeo.txt` whose rows on assembly contigs are all unbanded (no name, `gneg`) draws no bands and must not give the new "0 matching rows" message. Task 7 tests it.
-4. The ideogram cache must not draw stale runs after a column resize, a new cytoband file or a contig change. Task 8 tests width, file and contig keys.
+4. The ideogram cache must not draw stale runs after a column resize, a new cytoband file, a contig change or a theme switch. Task 8 tests the width, file and contig keys, and a theme switch with a warm cache.
 5. A column still loading must add nothing to the shared feature density and arc maxima, and 1 column must draw exactly as before. Task 6 tests both.
 
 ## Plan rulings (2026-12-14)
@@ -46,7 +46,9 @@
 - P3: the RR-1 fix sits in `land()`, whose 1-region branch sets `p.name` only for a name token and never clears it (`browser.ts:750`).
 - P4: the W3B item "trackScale signature" has no surviving detail (`wave3b-minors.md` was removed with the 2b worktree). Task 6 changes the signature only if the task reviewer names a defect.
 - P5: tests-6 (20,000 bands) and the input-12 case (1,000,000 bands at 8 regions) are ungated rows of `npm run benchmark:genome-browser`.
-- P6: input-10 covers `Open beside` (`beside()`, `browser.ts:694`) as well as `openLoci`.
+- P6: input-10 covers every path that adds a region or moves one to another contig at 2 or more regions: `openLoci`, `beside()` (`browser.ts:694`) and `setView` (`browser.ts:323`, which `goToHit` uses). The check measures each region at its widest text, start and end at the contig length, so a later pan or zoom cannot push the link past 2,400 characters.
+- P7: the root declaration build (`tsconfig.build.json`, all of `src/`) keeps emitting `dist/genome*.d.ts` and `dist/synteny*.d.ts`. No export reaches them, as no export reaches the browser declarations that `dist/` already holds. Task 2 checks the packed file list for JS files and Svelte components, and leaves declarations alone.
+- P8: with `wide` (a link, a state, `config.locus` at start-up), regions whose widest text passes 2,400 open the first region alone; `createBrowser` and `setState` never throw for it. `setLoci`, the locus field and `Open beside` refuse.
 
 ## Order and models
 
@@ -122,7 +124,7 @@ git commit -m "Fail check:size and the unit run when a genome-browser size row p
 
 **Interfaces:**
 - Consumes: nothing from lane B.
-- Produces: an msa-canvas `dist/` with no `genome*`, `synteny*`, `msa-genome*` or `msa-synteny*` file and no `dist/svelte/GenomeViewer.svelte` or `SyntenyViewer.svelte`. `synteny-prep.js` and its budget row (line 21) stay for Task 3.
+- Produces: an msa-canvas package with no `dist/genome*.js`, `dist/synteny*.js`, `dist/msa-genome*` or `dist/msa-synteny*` file and no `dist/svelte/GenomeViewer.svelte` or `SyntenyViewer.svelte` (declarations stay, ruling P7). `dist/synteny-prep.js` and its budget row (line 21) stay for Task 3.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -149,11 +151,11 @@ Expected: FAIL on the 15 genome and synteny keys, the 2 Svelte keys and the 6 `s
 
 - [ ] **Step 3: Implement**
 
-Remove the 17 exports and 6 `sideEffects` rows (spec Lane A list). In `scripts/build.mjs` remove the 13 genome and synteny entries of line 7, the 2 global builds (lines 13 to 16), and copy `src/svelte` with a filter that leaves out `GenomeViewer.svelte` and `SyntenyViewer.svelte`; fix the line 34 log text. Remove the 15 genome and synteny rows of `scripts/size-budget.json` (keep `synteny-prep.js`). Remove the `@deprecated Use \`@nuin/...\`` JSDoc lines from the source, then `stripDeprecation` and its calls. Drop `dist/genome.d.ts` from the stale list at `tests/global-build.ts:9`. In `check-package.mjs`, remove the genome and synteny files of the required list (line 18), the 2 `use client` checks (lines 30 to 31), the genome and synteny consumer imports and code (lines 41 to 65) and the genome page (line 79); add a check that the packed msa-canvas holds no `dist/genome*`, `dist/synteny*`, `dist/msa-genome*` or `dist/msa-synteny*` file. `check-packages.mjs` tests the new packages and stays as it is. Keep every source file, the `deno.json` `publish.exclude` lines and the `knip.json` entries.
+Remove the 17 exports and 6 `sideEffects` rows (spec Lane A list). In `scripts/build.mjs` remove the 13 genome and synteny entries of line 7, the 2 global builds (lines 13 to 16), and copy `src/svelte` with a filter that leaves out `GenomeViewer.svelte` and `SyntenyViewer.svelte`; fix the line 34 log text. Remove the 15 genome and synteny rows of `scripts/size-budget.json` (keep `synteny-prep.js`). Remove the `@deprecated Use \`@nuin/...\`` JSDoc lines from the source, then `stripDeprecation` and its calls. In `check-package.mjs`, remove the genome and synteny files of the required list (line 18), the 2 `use client` checks (lines 30 to 31), the genome and synteny consumer imports and code (lines 41 to 65) and the genome page (line 79); add a check that the packed msa-canvas holds no `dist/genome*`, `dist/synteny*`, `dist/msa-genome*` or `dist/msa-synteny*` file. `check-packages.mjs` tests the new packages and stays as it is. Keep every source file, the `deno.json` `publish.exclude` lines and the `knip.json` entries.
 
 - [ ] **Step 4: Verify**
 
-Run, with the Node 22 PATH: `npm run build && ls dist dist/svelte | grep -Ei 'genome|synteny'` prints only `synteny-prep.js`; `npm test`, `npm run check`, `npm run check:quality`, `npm run check:package` pass; `npm run build:packages` and `node scripts/check-size.mjs` pass with the genome-canvas and synteny-canvas rows unchanged.
+Run, with the Node 22 PATH: `npm run build && npm pack --dry-run --json | node -e "const f=JSON.parse(require('fs').readFileSync(0,'utf8'))[0].files.map(x=>x.path).filter(p=>/^dist\/(genome|synteny|msa-genome|msa-synteny).*\.js$|^dist\/svelte\/(Genome|Synteny)Viewer/.test(p));console.log(f.join(' '))"` prints only `dist/synteny-prep.js`; `npm test`, `npm run check`, `npm run check:quality`, `npm run check:package` pass; `npm run build:packages` and `node scripts/check-size.mjs` pass with the genome-canvas and synteny-canvas rows unchanged.
 
 - [ ] **Step 5: Commit**
 
@@ -174,7 +176,7 @@ git commit -m "Remove the deprecated genome and synteny entries of msa-canvas fo
 
 - [ ] **Step 1: Write the failing test**
 
-In `tests/synteny-prep.test.ts`, the msa-canvas cases become one: running `bin/msa-canvas.mjs synteny prep a.paf -o a.syn` exits 1, its stderr equals `prepMoved` plus a newline, and no `a.syn` is written. The `synteny-canvas prep` cases stay unchanged.
+In `tests/package-entries.test.ts`, Task 2's budget assertion expects `[]` in place of `['synteny-prep.js']`. In `tests/synteny-prep.test.ts`, the msa-canvas cases become one: running `bin/msa-canvas.mjs synteny prep a.paf -o a.syn` exits 1, its stderr equals `prepMoved` plus a newline, and no `a.syn` is written. The `synteny-canvas prep` cases stay unchanged.
 
 - [ ] **Step 2: Run it to verify it fails**
 
@@ -203,7 +205,7 @@ git commit -m "Remove msa-canvas synteny prep and document the 0.8.0 removal"
 - Test: `tests/browser-regions.test.ts`, `tests/browser-names.test.ts`
 
 **Interfaces:**
-- Produces: `const lociText=(ls:Locus[]):string=>ls.map(formatLocus).join(' ')` at module level in `browser.ts`, used by `locText`, `openLoci` and `beside`; `const longText=(n:number,len:number):string` returning `${n} regions need ${num(len)} characters of locus text; a link holds at most ${num(MAXTEXT)}. Close a region or open fewer.`
+- Produces: a private `widest(cs:string[]):number` on `GenomeBrowser`: the length of the locus text of regions on contigs `cs` with start and end at each contig's length (`formatLocus({contig:c,start:L,end:L})` per region, joined by spaces), the most any pan or zoom of those regions writes. `const longText=(n:number,len:number):string` at module level returning `${n} regions need ${num(len)} characters of locus text; a link holds at most ${num(MAXTEXT)}. Close a region or open fewer.`
 
 - [ ] **Step 0 (only when the stop rule calls for it in any lane B task): byte-saving cleanups**
 
@@ -212,14 +214,20 @@ In this order, one commit each, measuring after each: (1) the dead guards in `be
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
-it('refuses regions whose locus text passes 2,400 characters and keeps the old regions',...);
-//  assembly of 8 contigs named 'c'+'x'.repeat(299)+i, 10,000 bp each; setLoci(8 contig names) throws longText(8, len) with len over 2,400; getLoci() unchanged
+it('refuses regions whose widest locus text passes 2,400 characters and keeps the old regions',...);
+//  assembly of 8 contigs named 'c'+'x'.repeat(299)+i, 10,000 bp each; setLoci(8 contig names) throws longText(8, widest); getLoci() unchanged
+it('goToHit refuses to move a region to a contig that takes the text past 2,400',...);
+//  7 regions on short contigs plus 1 on a 2,000-character contig fit; goToHit of a hit on another 2,000-character contig in region 2: region 2 stays, the refusal line shows
+it('a link whose regions pass the widest text opens its first region alone',...);
+//  hash state of 8 regions on 290-character contigs with short coordinates (text under 2,400, widest over): createBrowser resolves, getLoci() has 1 region, no throw
 it('Open beside refuses past 2,400 characters of locus text',...);
 //  7 regions of those contigs open; a feature detail on region 3; the Open beside button: 7 regions stay, the sr line and the toolbar status show longText(8, len)
-it('8 regions of 270-character contig names survive setState(getState())',...);
-//  len under 2,400; setState(getState()) does not throw; getLoci() equal before and after
+it('8 regions of 250-character contig names survive pans and setState(getState())',...);
+//  widest under 2,400; pan each region to the contig end; setState(getState()) does not throw; getLoci() equal before and after
 it('a coordinate move at 1 region clears the name of the region',...);
 //  goToHit(U6 hit on chr1); setLocus('chr1:100-200'); setLoci([...getLoci(),'chr2:1-100']); header text of column 1 is 'chr1:100-200'
+it('an echo of the same locus at 1 region keeps the name',...);
+//  goToHit(U6 hit on chr1); setLocus(getLocus()); setLoci([...getLoci(),'chr2:1-100']); header text of column 1 starts with 'U6'
 it('a config name locus keeps the grouping of its contig through start-up',...);   // browser-names.test.ts
 //  config.locus 'BRCA1' (name index hit on chr17), an alignment track with options group set and groupContig 'chr17', first contig chr1: after the name resolves, the track options still hold group and groupContig 'chr17'
 it('a config name locus that fails ends a grouping on a contig no region shows',...); // browser-names.test.ts
@@ -233,7 +241,7 @@ Expected: the 2,400 tests FAIL (no refusal), the name test FAILS (header shows `
 
 - [ ] **Step 3: Implement**
 
-`openLoci` and `beside` compute `lociText` of the new regions and refuse with `longText` past `MAXTEXT` (`openLoci` throws, `beside` calls `refuse`). `locText` uses `lociText`. In `land`, the 1-region branch sets `p.name=parseLocus(t,this.asm)?undefined:t` before `chrome()`. In the constructor, skip the `ends()` of line 123 while a `config.locus` name lookup is pending (line 133's condition); the lookup's `then` runs `ends()` after `land` or after a failed or moved lookup, and calls `state()` when `ends()` removed a grouping.
+`openLoci`, `beside` and `setView` (when the contig of a region changes at 2 or more regions) compute `widest` of the regions after the change and refuse past `MAXTEXT` with `longText`: `openLoci` throws, `beside` and `setView` call `refuse`. With `wide`, `openLoci` opens the first region alone in place of throwing (ruling P8). In `land`, the 1-region branch keeps `p.name=t` for a name token, and for a locus token clears `p.name` when the view's locus text after the move differs from before it. In the constructor, skip the `ends()` of line 123 while a `config.locus` name lookup is pending (line 133's condition); the lookup's `then` runs `ends()` after `land` or after a failed or moved lookup, and calls `state()` when `ends()` removed a grouping.
 
 - [ ] **Step 4: Verify**
 
@@ -283,7 +291,7 @@ Expected: FAIL on the copy, Enter, stale-list and quote tests.
 
 - [ ] **Step 3: Implement**
 
-On `input`, the list closes at once unless the token under the caret still starts with the text the list was asked for (`asked`); `choose()` reads `input.value` and `span()` at the click and drops the `at` variable. In a multi-token field it refuses a name with `"` (line above, field unchanged), else writes the token as today and stores `{t:r.name,r:rank,h:r}` in `pk`. `run(t)` builds `picks` from `tokens(t)` by text and rank and passes it to `hk.go`. `settle` and `run` compare `asked` with `qry()` in place of `t`. The browser's `go` hook places the picked tokens first, so a plan whose open tokens all have picks needs no index lookup.
+On `input`, the list closes at once unless the token under the caret still starts with the text the list was asked for (`asked`); `choose()` reads `input.value` and `span()` at the click and drops the `at` variable. In a multi-token field it refuses a name with `"` (line above, field unchanged), else writes the token as today and stores `{t:r.name,r:rank,h:r}` in `pk`. `run(t)` builds `picks` from `tokens(t)` by text and rank and passes it to `hk.go`. The hook applies `picks` only when `p.toks.length` equals `picks.length`; `plan()` returns the whole text as 1 token when it parses as one locus. `settle` and `run` compare `asked` with `qry()` in place of `t`. The browser's `go` hook places the picked tokens first, so a plan whose open tokens all have picks needs no index lookup.
 
 - [ ] **Step 4: Verify**
 
@@ -384,7 +392,7 @@ git commit -m "Report a cytoband file with no row on an assembly contig"
 - Test: `tests/browser-cytobands.test.ts` (or `tests/browser-draw.test.ts` where the recording painter lives)
 
 **Interfaces:**
-- Produces: `runs(cy:Cyto,L:number,W:number):Op[]` exported from `ruler.ts` for tests: the ideogram's draw operations for a contig of `L` bp at width `W`, cached in a `WeakMap<Cyto,Map<string,Op[]>>` keyed `${L} ${W}`, at most 16 keys per `Cyto` (the oldest goes). `Op` is a tuple the painter replays (`rect` or `path` with its arguments). `ideo` replays `runs(...)` and draws the outlines.
+- Produces: `runs(cy:Cyto,L:number,W:number):Op[]` exported from `ruler.ts` for tests: the ideogram's draw operations for a contig of `L` bp at width `W`, cached in a `WeakMap<Cyto,Map<string,Op[]>>` keyed `${L} ${W}`, at most 16 keys per `Cyto` (the oldest goes). `Op` is a tuple the painter replays (`rect` or `path` with its arguments) that holds a stain index, never a color: `ideo` resolves colors from `c` at each replay, so a theme switch needs no new cache entry. `ideo` replays `runs(...)` and draws the outlines.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -397,6 +405,8 @@ it('runs is cached per contig length and width, and a new width, contig or file 
 //  runs(cy,L,600)===runs(cy,L,600); !==runs(cy,L,601); !==runs(cy,L2,600); !==runs(cy2,L,600)
 it('the cached drawing equals the uncached drawing',...);
 //  recorded ops of ideo on a fresh cache and on a warm cache are equal
+it('a theme switch with a warm cache draws in the new colors',...);   // Review Focus 4
+//  ideo with light colors, then dark colors on the same cy, L, W: the second recording holds the dark band color and no light one
 ```
 
 - [ ] **Step 2: Run them to verify they fail**
@@ -463,6 +473,7 @@ git commit -m "Fix the parked 2b doc lines, comments and the demo Two regions li
 **Interfaces:**
 - Consumes: the merged lanes; the list of lane B items that shipped and any that the stop rule parked.
 
+- [ ] **Step 0:** Merge lane A (`feat/genome-browser-r2c-a`) into the feat branch. Both lanes commit `demo/public/guide/`; resolve a conflict there by running `node scripts/build-guide.mjs` and committing its output.
 - [ ] **Step 1:** Set 0.8.0 in the 6 files (`npm version 0.8.0 --no-git-tag-version` for the root and lock, by hand for `deno.json` and the 3 packages). Run `npx vitest run tests/version-sync.test.ts`; expected PASS.
 - [ ] **Step 2:** `CHANGELOG.md`: `## Unreleased` becomes `## 0.8.0 (<merge date>)` with `### Breaking` (the 17 msa-canvas exports and `msa-canvas synteny prep`, each old specifier with its new one), the existing 2b `### Added` lines, and `### Fixed` (one line per shipped 2c item, in plain words). The Upgrading section gains a table row for the removed paths.
 - [ ] **Step 3:** `docs/performance.md` gets a release 2c size row per entry under Node 22, against the 95,232 cap, and drops the msa-canvas genome and synteny rows.
