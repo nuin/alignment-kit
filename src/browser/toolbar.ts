@@ -109,7 +109,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
     h('label','ak-field gb:w-full',undefined,h('span','gb:text-muted',undefined,icon('search',14)),input,chip,h('span','gb:@max-mid:hidden',undefined,kbd('/'))),note);
   const UNAVAIL='Name search unavailable';let bad=false,cur='';
   // One counter for the name searches and the lookups of Enter: typing, Enter and a pick each pass what was pending.
-  let gen=0,list:HTMLElement|undefined,rows:NameRow[]=[],asked='',act=-1,pk:{t:string;r:number;h:NameHit}[]=[],timer:ReturnType<typeof setTimeout>|undefined;
+  let gen=0,list:HTMLElement|undefined,rows:NameRow[]=[],asked='',act=-1,at:[number,number]=[0,0],pk:{t:string;r:number;h:NameHit}[]=[],timer:ReturnType<typeof setTimeout>|undefined;
   const lid=`ak-names-${uid}`,COMBO={role:'combobox','aria-autocomplete':'list','aria-controls':lid,'aria-expanded':'false'};
   // The line under the field: an error in view, or a count that only assistive technology gets (`data-sr`). With a name list it stays rendered while empty, so a count written into it is announced.
   const say=(text:string,sr=false)=>{note.textContent=text;note.hidden=!text&&!list;note.toggleAttribute('data-sr',sr||!text);};
@@ -131,12 +131,12 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
   // Enter inside the 150 ms wait finds no list yet: the name list of the same text is asked once before the error shows.
   const retry=(n:number,t:string)=>{
     if(n!==gen)return;const q=qry(),p=q.length>=2?hk.suggest?.(q):undefined;if(!p){settle(n,t,false);return;}
-    void p.then(hs=>{if(n!==gen)return;if(hs.length){input.removeAttribute('aria-busy');shut();if(document.activeElement===input)show(t,hs);}else settle(n,t,false);},()=>settle(n,t,UNAVAIL));
+    void p.then(hs=>{if(n!==gen)return;if(hs.length){input.removeAttribute('aria-busy');shut();if(document.activeElement===input)show(q,hs);}else settle(n,t,false);},()=>settle(n,t,UNAVAIL));
   };
   const choose=(i:number)=>{
     const r=rows[i];if(!r||r.missing||!hk.pick)return;
     if(multi()){
-      const v=input.value,[s,e]=span(),rest=v.slice(0,s)+v.slice(e),other=!!rest.trim();
+      const v=input.value,[s,e]=at,rest=v.slice(0,s)+v.slice(e),other=!!rest.trim();
       if(other&&r.name.includes('"')){invalid(r.name,'A name with a double quote opens alone; clear the other names first.');return;}
       const nm=other&&/\s/.test(r.name)?`"${r.name}"`:r.name,k=(tokens(v.slice(0,s))??[]).filter(x=>x===r.name).length;
       pk=pk.filter(x=>!(x.t===r.name&&x.r===k));pk.push({t:r.name,r:k,h:r});
@@ -183,7 +183,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
   });
   input.addEventListener('input',()=>{
     gen++;input.removeAttribute('aria-busy');invalid();clearTimeout(timer);if(!list)return;
-    mark(-1);const q=qry(),n=gen;if(q.length<2||!q.startsWith(asked)){shut();if(q.length<2)return;}
+    mark(-1);const q=qry(),n=gen;at=span();if(q.length<2||!q.startsWith(asked)){shut();if(q.length<2)return;}
     timer=setTimeout(()=>{
       const p=hk.suggest?.(q);if(!p){shut();return;}
       void p.then(hs=>{if(n===gen&&list&&document.activeElement===input&&qry()===q)show(q,hs);},()=>{if(n===gen){shut();say(UNAVAIL);}});

@@ -227,12 +227,30 @@ describe('locus field typeahead',()=>{
     input.setSelectionRange(5,5);type(input,'BRCA1x U6');input.setSelectionRange(6,6);input.dispatchEvent(new Event('input',{bubbles:true}));
     expect(shown()).toBe(false);expect(opts()).toHaveLength(0);
   });
-  it('a row picked after the caret moved replaces the token under the caret then, not the one the list was asked for',async()=>{
+  it('a row picked after the caret moved to another token without typing is written into the token the list was asked for',async()=>{
     rows=[row('BRCA2')];
     const {input,go,opts,find,pick}=bar({go:()=>true});await find('BRCA1 U6');expect(opts()).toHaveLength(1);
     // No input event: the list still holds the rows of U6.
     input.setSelectionRange(2,2);opts()[0].click();await tick(0);
-    expect(go).toHaveBeenCalledTimes(1);expect(go.mock.calls[0][0]).toBe('BRCA2 U6');expect(pick).not.toHaveBeenCalled();expect(input.value).toBe('chr1:1-40,000');
+    expect(go).toHaveBeenCalledTimes(1);expect(go.mock.calls[0][0]).toBe('BRCA1 BRCA2');expect(pick).not.toHaveBeenCalled();
+  });
+  it('a U6 row picked with the caret back in BRCA1 and no typing keeps BRCA1',async()=>{
+    rows=[row('U6'),row('U6',{contig:'chr2'})];
+    const {input,go,opts,find}=bar({go:()=>true});await find('BRCA1 U6');expect(opts()).toHaveLength(2);
+    input.setSelectionRange(0,0);opts()[1].click();await tick(0);
+    expect(go.mock.calls[0][0]).toBe('BRCA1 U6');expect((go.mock.calls[0][2] as unknown[])[0]).toBeUndefined();expect((go.mock.calls[0][2] as {contig:string}[])[1].contig).toBe('chr2');
+    // The keyboard path writes into the same token.
+    await find('BRCA1 U6');input.setSelectionRange(0,0);key(input,'ArrowDown');key(input,'Enter');await tick(0);
+    expect(go.mock.calls[1][0]).toBe('BRCA1 U6');expect((go.mock.calls[1][2] as unknown[])[0]).toBeUndefined();
+  });
+  it('a key typed in a token the list was not asked for still closes it',async()=>{
+    const {input,find,shown,go}=bar({go:()=>true});await find('BRCA1 U6');input.setSelectionRange(2,2);type(input,'BRCA1x U6');input.setSelectionRange(6,6);input.dispatchEvent(new Event('input',{bubbles:true}));
+    expect(shown()).toBe(false);expect(go).not.toHaveBeenCalled();
+  });
+  it('a pick after typing more in the asked token replaces all of the token',async()=>{
+    rows=[row('U6atac')];
+    const {input,go,opts,find}=bar({go:()=>true});await find('BRCA1 U6');type(input,'BRCA1 U6a');await tick(0);expect(opts()).toHaveLength(1);
+    input.setSelectionRange(1,1);opts()[0].click();await tick(0);expect(go.mock.calls[0][0]).toBe('BRCA1 U6atac');
   });
   it('searches the text of a quoted token and writes the pick over the quotes',async()=>{
     rows=[row('heat shock protein')];
@@ -240,11 +258,11 @@ describe('locus field typeahead',()=>{
     expect(suggest).toHaveBeenLastCalledWith('heat shock');expect(shown()).toBe(true);expect(opts()).toHaveLength(1);
     opts()[0].click();await tick(0);expect(go.mock.calls[0][0]).toBe('"heat shock protein" BRCA1');
   });
-  it('an empty token between 2 spaces searches nothing, and a pick there is written in as a token of its own',async()=>{
+  it('an empty token between 2 spaces searches nothing, and a pick made with the caret there lands in the token of the list',async()=>{
     rows=[row('BRCA2')];
     const {input,go,opts,suggest,shown,find}=bar({go:()=>true});await find('BRCA1  U6');expect(suggest).toHaveBeenCalledTimes(1);expect(suggest).toHaveBeenLastCalledWith('U6');expect(opts()).toHaveLength(1);
-    // The caret moves into the gap with no input event: the rows of U6 are still on screen, and a pick lands in the gap.
-    input.setSelectionRange(6,6);opts()[0].click();await tick(0);expect(go.mock.calls[0][0]).toBe('BRCA1 BRCA2 U6');
+    // The caret moves into the gap with no input event: the rows of U6 are still on screen, and a pick lands in the token they were asked for.
+    input.setSelectionRange(6,6);opts()[0].click();await tick(0);expect(go.mock.calls[0][0]).toBe('BRCA1  BRCA2');
     // A key typed in the gap asks for nothing and closes the list.
     await find('BRCA1  U6');suggest.mockClear();input.setSelectionRange(6,6);input.dispatchEvent(new Event('input',{bubbles:true}));await tick(400);
     expect(suggest).not.toHaveBeenCalled();expect(shown()).toBe(false);
