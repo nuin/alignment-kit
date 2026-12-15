@@ -337,6 +337,18 @@ describe('several regions from one text',()=>{
     expect(await b.goTo(T)).toBeUndefined();expect(b.getLoci()).toEqual(before);
     type(input,'zz yy');await until(()=>note()==='No contig or feature named zz yy');expect(b.getLoci()).toEqual(before);
   });
+  it('Enter keeps an open name list when another token places, and closes it for a refusal that names another token',async()=>{
+    serve([...recs(),rec('BRCA1','chr1',100,200),rec('BRCA2','chrX',300,400)]);const {b,root,input,note}=await mk();
+    const list=()=>root.querySelector<HTMLElement>('[role=listbox]')!,rows=()=>[...list().querySelectorAll('[role=option]')].map(o=>o.textContent);
+    input.focus();input.value='BRCA1 BRC';input.setSelectionRange(9,9);input.dispatchEvent(new Event('input',{bubbles:true}));
+    await until(()=>!list().hidden&&rows().length===2);
+    key(input,'Enter');await frame();await frame();await new Promise(r=>setTimeout(r,50));
+    expect(list().hidden).toBe(false);expect(input.hasAttribute('aria-invalid')).toBe(false);expect(note()).not.toMatch(/is not a contig/);expect(b.getLoci()).toHaveLength(1);
+    // A token elsewhere that fails closes the list and shows its line.
+    input.value='zzz BRCA1';input.setSelectionRange(9,9);input.dispatchEvent(new Event('input',{bubbles:true}));
+    await until(()=>!list().hidden);key(input,'Enter');await until(()=>input.getAttribute('aria-invalid')==='true');
+    expect(list().hidden).toBe(true);expect(note()).toBe('zzz is not a contig or a name; 1 of 2 regions found.');
+  });
   it('refuses a 9th token before any per-token lookup',async()=>{
     serve(recs());const {b,input,note}=await mk(),s=spyNames();
     for(const [n,rest] of [[9,1],[12,4]] as const){

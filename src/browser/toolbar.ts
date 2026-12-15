@@ -126,7 +126,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
   // The end of a lookup: the field shows the new locus and lets go of focus, or the error line shows. `stay` keeps the open list of the same text open in place of the error.
   const settle=(n:number,t:string,x:boolean|string,stay=false)=>{
     if(n!==gen)return;input.removeAttribute('aria-busy');
-    if(x===true){shut();invalid();input.blur();input.value=cur;}else if(!(stay&&x===false&&open()&&asked===qry())){shut();invalid(t,x||undefined);}
+    if(x===true){shut();invalid();input.blur();input.value=cur;}else if(!(stay&&(x===false||typeof x==='string'&&x.startsWith(qry()+' is '))&&open()&&asked===qry())){shut();invalid(t,x||undefined);}
   };
   // Enter inside the 150 ms wait finds no list yet: the name list of the same text is asked once before the error shows.
   const retry=(n:number,t:string)=>{
