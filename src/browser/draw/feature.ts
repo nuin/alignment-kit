@@ -37,7 +37,7 @@ interface V{f:Feature|BedRecord;row:number;a:number;b:number;yc:number;key:strin
 export function drawFeatures(p:Painter,d:FeatureData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,r:Drawn):void{
   const W=v.width,s=W/(v.end-v.start),x=(q:number)=>(q-v.start)*s,cx=(q:number)=>Math.min(Math.max(x(q),0),W),gene=o.color??c.gene,cds=o.color??c.cds;
   if(d.mode==='density'||(!d.features.length&&d.density)){
-    const dn=d.density,n=dn?.length??0;if(!dn||!n)return;let mx=0;for(let i=0;i<n;i++)if(dn[i]>mx)mx=dn[i];if(!(mx>0))return;
+    const dn=d.density,n=dn?.length??0;if(!dn||!n)return;let mx=o.featureMax??0;if(!mx)for(let i=0;i<n;i++)if(dn[i]>mx)mx=dn[i];if(!(mx>0))return;
     const by=h-6,bw=(d.end-d.start)*s/n,x0=x(d.start),pts=[x0,by],top:number[]=[];
     for(let i=0;i<n;i++){const yy=by-dn[i]/mx*(h-16),xl=x0+i*bw;pts.push(xl,yy,xl+bw,yy);top.push(xl,yy,xl+bw,yy);}
     pts.push(x0+n*bw,by);p.path(pts,null,gene,0.34);p.path(top,gene,null,1,1.5);p.line(0,by+0.5,W,by+0.5,c.line);r.legend.push('density');return;

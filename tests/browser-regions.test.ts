@@ -550,7 +550,7 @@ describe('one y range across columns of a track',()=>{
     expect(lastFrame(2).every(q=>q[4].junctions===undefined)).toBe(true);
     const cs=m.tv('Sample A').cells,d=cs[0].data as AlignmentData;cs[0].data={...d,junctions:{start:Int32Array.of(10),end:Int32Array.of(90),count:Uint32Array.of(5),strand:Uint8Array.of(1)}};
     (m.b as unknown as {refresh():void}).refresh();await frame();await frame();
-    const f=lastFrame(2);expect(f.map(q=>q[4].junctions)).toEqual(['on','on']);expect(f[0][4].depthMax).toBe(f[1][4].depthMax);
+    const f=lastFrame(2);expect(f.map(q=>q[4].junctions)).toEqual(['on','on']);expect(f[0][4].depthMax).toBe(f[1][4].depthMax);expect(f.map(q=>q[4].arcMax)).toEqual([5,5]);
   });
   it('exports 2 signal columns on one range and draws the junction band in every column',async()=>{
     const m=await mk({tracks:[bw],locus:'chr1:1-1,000'});await m.landed('ATAC');m.b.setLoci(['chr1:1-1,000','chr1:2,500-3,500']);await m.landed('ATAC');await frame();
@@ -567,6 +567,20 @@ describe('one y range across columns of a track',()=>{
     const cs=m.tv('Variants').cells;cs[0].data={...cs[0].data,records:[],density:Float32Array.of(3,1)} as never;cs[1].data={...cs[1].data,records:[],density:Float32Array.of(12,2)} as never;
     (m.b as unknown as {refresh():void}).refresh();await frame();await frame();
     expect(lastFrame(2).map(q=>q[4].densityMax)).toEqual([12,12]);
+  });
+  const dens=(m:{b:unknown;tv:(n:string)=>TV},v:number[][])=>{m.tv('Genes').cells.forEach((c,i)=>{c.data={...c.data,mode:'density',features:[],rows:new Int32Array(0),density:Float32Array.from(v[i])} as never;});(m.b as unknown as {refresh():void}).refresh();};
+  const peak=(c:ReturnType<typeof calls>[number])=>Math.max(...(c[1] as {density:Float32Array}).density)/(c[4].featureMax??Math.max(...(c[1] as {density:Float32Array}).density));
+  it('2 columns of a feature density track share one maximum',async()=>{
+    const m=await mk({tracks:[genes],locus:'chr1:1-1,000'});await m.landed('Genes');m.b.setLoci(['chr1:1-1,000','chr1:1-2,000']);await m.landed('Genes');await frame();
+    dens(m,[[1,3],[2,6]]);await frame();await frame();
+    const f=lastFrame(2);expect(f.map(q=>q[4].featureMax)).toEqual([6,6]);expect(peak(f[0])).toBe(0.5);expect(peak(f[1])).toBe(1);
+  });
+  it('a loading column adds nothing to the shared maxima, and 1 column draws as before',async()=>{
+    const held=holdFetch(),m=await mk({tracks:[genes],locus:'chr1:1-1,000'});await until(()=>held.length);held.splice(0).forEach(q=>q.go());await m.landed('Genes');
+    dens(m,[[1,3]]);await frame();await frame();expect(lastFrame(1)[0][4]).not.toHaveProperty('featureMax');
+    m.b.setLoci(['chr1:1-1,000','chr1:1-2,000']);await frame();await until(()=>held.length);await frame();
+    expect(m.tv('Genes').cells[1].held).toBeUndefined();(m.b as unknown as {refresh():void}).refresh();await frame();
+    expect(lastFrame(1)[0][4].featureMax).toBe(3);expect(lastFrame(2).every(q=>q[4].arcMax===undefined)).toBe(true);
   });
 });
 

@@ -6,7 +6,7 @@ import {tickLabel} from '../src/synteny/axis';
 import {drawRuler} from '../src/browser/draw/ruler';
 import {parseCytobands,type Cyto} from '../src/browser/cytobands';
 import {rrect} from '../src/browser/draw/util';
-import {maxDepth} from '../src/browser/draw/alignment';
+import {arc,maxDepth} from '../src/browser/draw/alignment';
 import {signalRange} from '../src/browser/draw/signal';
 import type {AlignmentData,FeatureData,SequenceData,SignalData,TrackData,VariantData} from '../src/browser/data/types';
 import type {BedRecord} from '../src/formats/bed';
@@ -467,6 +467,14 @@ describe('one y range across columns',()=>{
   it('scales variant density bars by densityMax',()=>{
     const d=vdn([3,1,2]),top=(o:any)=>Math.min(...draw(d,win(0,1000,300),50,o).p.paths[0].pts.filter((_,i)=>i%2===1));
     expect(top({})).toBe(10);expect(top({densityMax:12})).toBe(35.5);
+  });
+  it('feature density scales to featureMax when it is given',()=>{
+    const d:FeatureData={type:'feature',start:0,end:1000,truncated:false,mode:'density',features:[],rows:new Int32Array(0),density:Float32Array.from([1,2])},top=(o:any)=>{const q=draw(d,win(0,1000,200),100,o).p.paths.find(x=>x.stroke===c.gene&&x.fill===null)!.pts;return Math.min(q[3],q[7]);};
+    expect(94-top({})).toBe(84);expect(94-top({featureMax:4})).toBe(42);
+  });
+  it('junction arcs scale to arcMax when it is given',()=>{
+    const d=aln([{s:0,e:100}],{junctions:[[10,90,10,1]]}),h=(o:any)=>{const q=draw(d,v7,196,o).p.paths.find(x=>x.stroke===c.strand.fwdEdge&&x.fill===null)!.pts.filter((_,i)=>i%2===1);return Math.max(...q)-Math.min(...q);};
+    expect(h({arcMax:100})).toBeCloseTo(arc(10,100).h,6);expect(h({})).toBeCloseTo(arc(10,10).h,6);expect(h({arcMax:100})).toBeLessThan(h({}));
   });
   it('draws the 40 px junction band in a column with no junctions when the options say on, and pitches follow each column',()=>{
     const reads=(n:number)=>aln(Array.from({length:n},(_,i)=>({s:0,e:100,row:i}))),y0=(n:number,o:any)=>body(draw(reads(n),v7,196,o).p)[0].y,pitch=(n:number)=>{const b=body(draw(reads(n),v7,196,{junctions:'on'}).p);return b[1].y-b[0].y;};

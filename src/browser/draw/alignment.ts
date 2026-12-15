@@ -223,8 +223,8 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
   }
   if(jb){
     // The widest arc first, and the labels over every arc.
-    const J=d.junctions,yb=rt-4,ord=Array.from(J.start,(_,i)=>i).sort((a,z)=>J.end[z]-J.start[z]-J.end[a]+J.start[a]||a-z),lab:[string,number,number][]=[];let mx=1;
-    for(const n of J.count)if(n>mx)mx=n;
+    const J=d.junctions,yb=rt-4,ord=Array.from(J.start,(_,i)=>i).sort((a,z)=>J.end[z]-J.start[z]-J.end[a]+J.start[a]||a-z),lab:[string,number,number][]=[];let mx=o.arcMax??1;
+    if(o.arcMax===undefined)for(const n of J.count)if(n>mx)mx=n;
     p.line(0,yb+0.5,W,yb+0.5,c.line);
     for(const i of ord){
       const xa=x(J.start[i]),w=(J.end[i]-J.start[i])*s;if(xa+w<0||xa>W)continue;

@@ -57,13 +57,14 @@ type Fn=(v:never)=>void;
 type Plan={ls:(Locus|undefined)[];toks:string[]}|string;
 /** Regions that every token placed, with the name index hits among them. */
 interface Land{ls:Locus[];toks:string[];hits:NameHit[]}
-/** The one y range of a track across its columns: the lowest and highest signal value, the deepest coverage and the densest variant bin of the data in view, and the junction band on in every column when it is on in any. A column without data adds nothing. */
+/** The one y range of a track across its columns: the lowest and highest signal value, the deepest coverage, the densest variant bin, the densest feature density bin and the largest junction count of the data in view, and the junction band on in every column when it is on in any. A column without data adds nothing. */
 const trackScale=(tv:TrackView,cs:{d?:TrackData;v:ViewWindow}[]):Partial<DrawOpts>=>{
-  let lo=1/0,hi=-lo,dp=0,dn=0,jn=false;
+  let lo=1/0,hi=-lo,dp=0,dn=0,fm=0,am=0,jn=false;
   for(const{d,v}of cs)if(d?.type==='signal'){const r=signalRange(d,v);lo=Math.min(lo,r[0]);hi=Math.max(hi,r[1]);}
-  else if(d?.type==='alignment'){dp=Math.max(dp,maxDepth(d,v));jn||=bandOn(tv.options,d);}
+  else if(d?.type==='alignment'){dp=Math.max(dp,maxDepth(d,v));if(bandOn(tv.options,d)){jn=true;for(const n of d.junctions.count)if(n>am)am=n;}}
+  else if(d?.type==='feature'){if(tv.options.mode==='density'||d.mode==='density'||!d.features.length)for(const n of d.density??[])if(n>fm)fm=n;}
   else if(d?.type==='variant'&&(tv.options.mode==='density'||!d.records.length))dn=Math.max(dn,...d.density??[]);
-  return {range:hi>=lo?{min:lo,max:hi}:undefined,depthMax:dp||undefined,densityMax:dn||undefined,...jn&&{junctions:'on' as const}};
+  return {range:hi>=lo?{min:lo,max:hi}:undefined,depthMax:dp||undefined,densityMax:dn||undefined,featureMax:fm||undefined,arcMax:am||undefined,...jn&&{junctions:'on' as const}};
 };
 /** The refusal of `n` regions whose locus text, at its widest, takes `len` characters. */
 const longText=(n:number,len:number):string=>`${n} regions need ${num(len)} characters of locus text; a link holds at most ${num(MAXTEXT)}. Close a region or open fewer.`;
