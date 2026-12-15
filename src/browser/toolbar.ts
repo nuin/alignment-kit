@@ -183,7 +183,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
   });
   input.addEventListener('input',()=>{
     gen++;input.removeAttribute('aria-busy');invalid();clearTimeout(timer);if(!list)return;
-    mark(-1);const q=qry(),n=gen;at=span();if(q.length<2||!q.startsWith(asked)){shut();if(q.length<2)return;}
+    mark(-1);const q=qry(),n=gen;at=span();if(q.length<2||multi()&&!q.startsWith(asked)){shut();if(q.length<2)return;}
     timer=setTimeout(()=>{
       const p=hk.suggest?.(q);if(!p){shut();return;}
       void p.then(hs=>{if(n===gen&&list&&document.activeElement===input&&qry()===q)show(q,hs);},()=>{if(n===gen){shut();say(UNAVAIL);}});

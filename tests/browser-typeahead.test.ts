@@ -222,6 +222,12 @@ describe('locus field typeahead',()=>{
     await find('BRCA1 U6');expect(shown()).toBe(true);key(input,'Enter');await tick(0);
     expect(suggest).toHaveBeenCalledTimes(1);expect(shown()).toBe(true);expect(input.hasAttribute('aria-invalid')).toBe(false);expect(note().textContent).not.toMatch(/No contig/);
   });
+  it('a backspace in a 1-token field keeps the old rows until the new ones come',async()=>{
+    const {input,find,shown,opts}=bar();await find('gene');expect(shown()).toBe(true);
+    type(input,'gen');expect(shown()).toBe(true);expect(opts()).toHaveLength(4);
+    // Below 2 characters the list closes, as in 2b.
+    type(input,'g');expect(shown()).toBe(false);
+  });
   it('the name list closes at once when the reader types in another token',async()=>{
     const {input,find,shown,opts}=bar();await find('BRCA1 U6');expect(shown()).toBe(true);
     input.setSelectionRange(5,5);type(input,'BRCA1x U6');input.setSelectionRange(6,6);input.dispatchEvent(new Event('input',{bubbles:true}));
