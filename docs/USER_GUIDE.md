@@ -494,7 +494,7 @@ Controls have accessible names and focus indicators, and selections have textual
 
 ## Compare two assemblies
 
-The synteny atlas is a separate package, `@nuin/synteny-canvas` (`npm install @nuin/synteny-canvas`; the old path `@nuin/msa-canvas/synteny` works in 0.7.0 and is removed in 0.8.0). It shows where one assembly (the query) aligns to another (the target). Try it at `/examples/synteny/`, which uses synthetic data.
+The synteny atlas is a separate package, `@nuin/synteny-canvas` (`npm install @nuin/synteny-canvas`; 0.8.0 removed the old path `@nuin/msa-canvas/synteny`; `@nuin/msa-canvas/synteny/react` becomes `@nuin/synteny-canvas/react`). It shows where one assembly (the query) aligns to another (the target). Try it at `/examples/synteny/`, which uses synthetic data.
 
 1. Align the assemblies yourself, for example `minimap2 -x asm5 -c --eqx target.fa query.fa > pair.paf`. The viewer never runs an aligner. `-c` and `--eqx` give exact identity and let you open a record as an alignment.
 2. Load the PAF. A PAF over 500,000 records or 200 MB loads its first records only and says so. Run `npx synteny-canvas prep pair.paf -o pair.syn --keep-cigar` to make a file of any size that opens by range request.

@@ -3,24 +3,18 @@ import type { Alignment } from '../types';
 import type { SyntenyViewer } from './viewer';
 import { byteSource } from '../genome/source';
 import { parseFai, readSlice, type FaiEntry } from './fai';
-/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export interface BlockRec { tName: string; tStart: number; tEnd: number; qName: string; qStart: number; qEnd: number; strand: 1 | -1 }
-/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export interface BlockCig { cg?: string; cs?: string }
 /**
  * What openBlock needs from the alignment viewer: any object with setAlignment, such as an AlignmentViewer from @nuin/msa-canvas.
- * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.
  */
 export interface BlockTarget { setAlignment(alignment: Alignment): Promise<void> }
-/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export interface BlockOpts { max?: number; center?: number }
 type Op = [kind: 'M' | 'I' | 'D', n: number];
-/** @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0. */
 export const MAX_COLS = 200000;
 const PAIR: Record<string, string> = { A: 'T', T: 'A', U: 'A', C: 'G', G: 'C', R: 'Y', Y: 'R', K: 'M', M: 'K', B: 'V', V: 'B', D: 'H', H: 'D' };
 /**
  * Reverse complement keeping case; IUPAC pairs swap, S, W, N and other symbols stay.
- * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.
  */
 export function revComp(s: string): string {
   let o = ''; for (let i = s.length - 1; i >= 0; i--) { const c = s[i], u = c.toUpperCase(), p = PAIR[u]; o += p ? (c === u ? p : p.toLowerCase()) : c; }
@@ -71,7 +65,6 @@ function buildBlock(rec: BlockRec, p: BlockPlan, tS: string, qS: string): Alignm
 }
 /**
  * The 2-row alignment of a record from full target and query slices (query as in the forward genome); capped at 200,000 columns around `center`.
- * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.
  */
 export function blockToAlignment(rec: BlockRec, tSeq: string, qSeq: string, cig: BlockCig, opts: BlockOpts = {}): Alignment {
   if (tSeq.length !== rec.tEnd - rec.tStart || qSeq.length !== rec.qEnd - rec.qStart) throw new Error('Sequence lengths do not match the record span.');
@@ -82,7 +75,6 @@ const dec = (b: Uint8Array) => new TextDecoder().decode(b);
 function contigOf(fai: Map<string, FaiEntry>, n: string) { if (fai.has(n)) return n; const m = [...fai.keys()].filter(k => k.endsWith('#' + n)); return m.length === 1 ? m[0] : n; }
 /**
  * Reads both slices for record `line` of the viewer and sets the 2-row alignment on `target`.
- * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.
  */
 export async function openBlock(viewer: SyntenyViewer, record: number, target: BlockTarget): Promise<void> {
   const d = await viewer.blockData(record); if (!d.cig) throw new Error('This alignment has no CIGAR strings.');
