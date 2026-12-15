@@ -10,8 +10,6 @@ await build({entryPoints:['src/index.ts','src/react.tsx','src/svelte.ts','src/pa
 const worker=await build({entryPoints:['src/worker.js'],bundle:true,format:'iife',platform:'browser',target:'es2022',minify:true,write:false});
 await writeFile('dist/msa-canvas.worker.js',worker.outputFiles[0].text);
 await build({entryPoints:['src/global.ts'],outfile:'dist/msa-canvas.global.js',bundle:true,format:'iife',globalName:'MsaCanvas',platform:'browser',target:'es2022',minify:true,define:{__MSA_CANVAS_WORKER__:JSON.stringify(worker.outputFiles[0].text)},logOverride:{'empty-import-meta':'silent'},logLevel:'info'});
-// Node-only: `msa-canvas synteny prep`, loaded by bin/msa-canvas.mjs and never by a browser entry.
-await build({entryPoints:['src/synteny/prep.ts'],outfile:'dist/synteny-prep.js',bundle:true,format:'esm',platform:'node',target:'node22',logLevel:'info'});
 execFileSync('node',['node_modules/typescript/bin/tsc','--project','tsconfig.build.json'],{stdio:'inherit'});
 await cp('src/svelte','dist/svelte',{recursive:true,filter:path=>!/(Genome|Synteny)Viewer\.svelte/.test(path)});await cp('src/fonts','dist/fonts',{recursive:true});
 // node16 and nodenext resolve declaration imports like ESM: every relative specifier needs its .js extension.

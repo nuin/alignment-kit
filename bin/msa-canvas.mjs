@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { basename } from 'node:path';
 import { parseArgs } from 'node:util';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 const usage=`Usage: msa-canvas <file> [-o view.html] [options]
 
@@ -21,11 +21,9 @@ and writes a self-contained HTML viewer. Without -o the result goes to standard 
       --json           write the wire format 1 JSON document in place of HTML
   -h, --help           show this text
   -v, --version        show the package version
-
-msa-canvas synteny prep <in.paf[.gz]> -o <out.syn> writes a .syn file (see synteny prep --help). Deprecated: use npx synteny-canvas prep.
 `;
-/** One line on stderr for `msa-canvas synteny prep`; the command keeps working and writes the same bytes as `synteny-canvas prep`. */
-export const prepNotice='msa-canvas: "synteny prep" is deprecated and is removed in 0.8.0. Use `npx synteny-canvas prep` from @nuin/synteny-canvas.';
+/** The one stderr line of `msa-canvas synteny prep`, which exits 1: the command moved to @nuin/synteny-canvas in 0.8.0. */
+export const prepMoved='msa-canvas: "synteny prep" moved to @nuin/synteny-canvas in 0.8.0. Run: npx synteny-canvas prep <in.paf[.gz]> -o <out.syn>';
 const options={output:{type:'string',short:'o'},config:{type:'string'},state:{type:'string'},theme:{type:'string'},height:{type:'string'},name:{type:'string'},json:{type:'boolean'},help:{type:'boolean',short:'h'},version:{type:'boolean',short:'v'}};
 const json=async(path,what)=>{try{return JSON.parse(await readFile(path,'utf8'));}catch(error){throw new Error(`Cannot read ${what} ${path}: ${error.message}`);}};
 
@@ -39,11 +37,7 @@ export function prepAt(argv){
 }
 /** Runs the command and returns what it would print; `argv` excludes node and the script path. */
 export async function run(argv) {
-  const at=prepAt(argv);
-  if(at){
-    const {prep}=await import('../dist/synteny-prep.js').catch(error=>{throw error?.code==='ERR_MODULE_NOT_FOUND'&&error.message.startsWith(`Cannot find module '${fileURLToPath(new URL('../dist/synteny-prep.js',import.meta.url))}'`)?new Error('dist/synteny-prep.js is missing. Run "npm run build" first.'):error;});
-    return prep(argv.filter((_,i)=>i!==at[0]&&i!==at[1]));
-  }
+  if(prepAt(argv))throw new Error(prepMoved.replace(/^msa-canvas: /,''));
   const {values,positionals}=parseArgs({args:argv,options,allowPositionals:true});
   if(values.help)return usage;
   if(values.version)return `${JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version}\n`;
@@ -66,6 +60,5 @@ export async function run(argv) {
 if(process.argv[1]&&import.meta.url===pathToFileURL(realpathSync(process.argv[1])).href){
   process.stdout.on('error',error=>{if(error.code!=='EPIPE')throw error;});
   const argv=process.argv.slice(2);
-  if(prepAt(argv))console.error(prepNotice);
   run(argv).then(out=>process.stdout.write(out),error=>{console.error(`msa-canvas: ${error.message}`);process.exitCode=1;});
 }

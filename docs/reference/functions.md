@@ -236,15 +236,17 @@ The JSON document that Python, R, the CLI and the HTML template send to the view
 | `alignmentViewer` | `@nuin/msa-canvas/svelte` | Svelte action that takes an `IntegrationProps` object |
 | `IntegrationProps` | both | `alignment`, `options`, `onReady`, `onSelectionChange`, `onViewportChange`, `onAnnotationClick`, `onHover`, `onCellClick`, `onError`, `onSearch`, `onWarnings` |
 
-| `GenomeViewer` (React) | `@nuin/msa-canvas/genome/react` | Props `GenomeViewerProps`: `GenomeProps` plus `className`, `style` and `id` |
-| `genomeViewer`, `GenomeProps` | `@nuin/msa-canvas/genome/svelte` | Svelte action and its props type |
-| `GenomeViewer` | `@nuin/msa-canvas/svelte/GenomeViewer.svelte` | Svelte 5 component |
-| `GenomeViewer` | `@nuin/msa-canvas/genome/vue` | Vue 3 component. Events `ready`, `load`, `cellClick`, `selectionChange`, `warning`, `error` |
-| `MsaGenomeElement` | `@nuin/msa-canvas/genome/element` | `<msa-genome>` custom element |
+| `GenomeViewer` (React) | `@nuin/genome-canvas/react` | Props `GenomeViewerProps`: `GenomeProps` plus `className`, `style` and `id` |
+| `genomeViewer`, `GenomeProps` | `@nuin/genome-canvas/svelte` | Svelte action and its props type |
+| `GenomeViewer` | `@nuin/genome-canvas/svelte/GenomeViewer.svelte` | Svelte 5 component |
+| `GenomeViewer` | `@nuin/genome-canvas/vue` | Vue 3 component. Events `ready`, `load`, `cellClick`, `selectionChange`, `warning`, `error` |
+| `MsaGenomeElement` | `@nuin/genome-canvas/element` | `<msa-genome>` custom element |
 
 See [React, Svelte, workers and Deno](frameworks.md).
 
-## Genome view (`@nuin/msa-canvas/genome`)
+## Genome view (`@nuin/genome-canvas`)
+
+0.8.0 removed the old path `@nuin/msa-canvas/genome`.
 
 The genome entry exports the viewer, six parsers and the types below. Intervals are 0-based half-open, as in BED. `parseGenes` takes `format` second, so `warnings` is third there. The viewer is described in [Genome view](genome.md#exports).
 

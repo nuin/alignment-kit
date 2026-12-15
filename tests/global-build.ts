@@ -6,6 +6,6 @@ const newest = (d: string): number => readdirSync(d, { withFileTypes: true }).re
 const stale = (f: string, src: number) => !existsSync(f) || statSync(f).mtimeMs < src;
 export default function setup() {
   const src = newest('src');
-  if (['dist/index.js', 'dist/template.html', 'dist/synteny-prep.js', 'dist/genome.d.ts'].some(f => stale(f, src))) execFileSync('node', ['scripts/build.mjs'], { stdio: 'inherit' });
+  if (['dist/index.js', 'dist/template.html', 'dist/genome.d.ts'].some(f => stale(f, src))) execFileSync('node', ['scripts/build.mjs'], { stdio: 'inherit' });
   if (['packages/synteny-canvas/dist/synteny-prep.js', 'packages/genome-canvas/dist/index.js'].some(f => stale(f, src))) execFileSync('node', ['scripts/build-packages.mjs'], { stdio: 'inherit' });
 }

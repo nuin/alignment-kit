@@ -14,7 +14,7 @@ One class, `AlignmentViewer` in `src/viewer.ts`, owns all viewer state. Pure mod
 | DOM and drawing | `controls.ts`, `renderer.ts`, `inspector.ts`, `selects.ts`, `tooltip.ts`, `visibility.ts`, `style.css` | Shell markup, canvas drawing, inspector tabs, themed menus, hover cards, visibility switches |
 | Workers | `worker-client.ts`, `worker.js` | Job dispatch and the worker entry |
 | Framework wrappers | `integration.ts`, `react.tsx`, `svelte.ts`, `svelte/AlignmentViewer.svelte` | One lifecycle controller and three thin shells |
-| Genome view | `genome.ts`, `genome-integration.ts`, `genome-react.tsx`, `genome-svelte.ts`, `genome-vue.ts`, `genome-element.ts`, `genome-worker.js`, `genome-global.ts`, `genome/*.ts`, `svelte/GenomeViewer.svelte` | Cohort exon matrix, separate entry `@nuin/msa-canvas/genome`. Details in [genome.md](genome.md) |
+| Genome view | `genome.ts`, `genome-integration.ts`, `genome-react.tsx`, `genome-svelte.ts`, `genome-vue.ts`, `genome-element.ts`, `genome-worker.js`, `genome-global.ts`, `genome/*.ts`, `svelte/GenomeViewer.svelte` | Cohort exon matrix, published as `@nuin/genome-canvas` (0.8.0 removed `@nuin/msa-canvas/genome`). Details in [genome.md](genome.md) |
 | Configuration and colors | `config.ts`, `colors.ts`, `palettes.json` | JSON configuration parser, color scheme registry, Nightingale palette data |
 
 Inside `src/genome/`:
@@ -105,7 +105,7 @@ No module may access `document` or `window` while it loads. The React and Svelte
 
 ## Build and package entries
 
-`scripts/build.mjs` bundles 13 entries with esbuild as ES modules with code splitting: `index.ts`, `react.tsx`, `svelte.ts`, `pavi.ts`, `element.ts`, `vue.ts`, `worker.js`, `genome.ts`, `genome-react.tsx`, `genome-svelte.ts`, `genome-vue.ts`, `genome-element.ts` and `genome-worker.js`. Two single-file IIFE builds follow: `msa-canvas.worker.js` plus `msa-canvas.global.js`, and `msa-genome.global.js` (global `MsaGenome`, entry `src/genome-global.ts`, worker text from the `genome-worker.js` IIFE inlined through the `__MSA_GENOME_WORKER__` define). `tsc` then writes the declarations. The script copies `src/svelte/` and `src/fonts/` into `dist/` and joins `fonts.css` and `style.css` into `dist/style.css`.
+`scripts/build.mjs` bundles 7 entries with esbuild as ES modules with code splitting: `index.ts`, `react.tsx`, `svelte.ts`, `pavi.ts`, `element.ts`, `vue.ts` and `worker.js`. One single-file IIFE build follows: `msa-canvas.worker.js` plus `msa-canvas.global.js`. The genome and synteny entries are built by `scripts/build-packages.mjs` into their own packages; 0.8.0 removed them from `@nuin/msa-canvas`. `tsc` then writes the declarations. The script copies `src/svelte/` and `src/fonts/` into `dist/` and joins `fonts.css` and `style.css` into `dist/style.css`.
 
 | Import path | File |
 |---|---|
@@ -114,19 +114,11 @@ No module may access `document` or `window` while it loads. The React and Svelte
 | `@nuin/msa-canvas/svelte` | `dist/svelte.js` |
 | `@nuin/msa-canvas/svelte/AlignmentViewer.svelte` | `dist/svelte/AlignmentViewer.svelte` |
 | `@nuin/msa-canvas/pavi` | `dist/pavi.js` |
-| `@nuin/msa-canvas/genome` | `dist/genome.js` |
-| `@nuin/msa-canvas/genome/react` | `dist/genome-react.js` |
-| `@nuin/msa-canvas/genome/svelte` | `dist/genome-svelte.js` |
-| `@nuin/msa-canvas/genome/vue` | `dist/genome-vue.js` |
-| `@nuin/msa-canvas/genome/element` | `dist/genome-element.js` |
-| `@nuin/msa-canvas/svelte/GenomeViewer.svelte` | `dist/svelte/GenomeViewer.svelte` |
-| `@nuin/msa-canvas/genome-worker.js` | `dist/genome-worker.js` |
-| `@nuin/msa-canvas/msa-genome.global.js` | `dist/msa-genome.global.js` |
 | `@nuin/msa-canvas/style.css` | `dist/style.css` |
 | `@nuin/msa-canvas/config.schema.json` | `config/viewer-config.schema.json` |
 | `@nuin/msa-canvas/config.example.json` | `config/viewer-config.example.json` |
 
-`scripts/build-packages.mjs` builds `@nuin/genome-canvas` into `packages/genome-canvas/dist/` and `@nuin/synteny-canvas` into `packages/synteny-canvas/dist/` from the same source files, with the same esbuild options and no source maps. Entries are renamed: `genome.ts` becomes `index.js`, `genome-react.tsx` becomes `react.js`, and so on; `genome-worker.js` and `synteny-worker.js` keep their names, so `new URL('./genome-worker.js', import.meta.url)` resolves inside the package's own `dist/`. The build emits declarations with `tsc` from `packages/*/tsconfig.build.json`, adds a one-line `index.d.ts`, `react.d.ts` and so on that re-export the emitted file, removes the `@deprecated` notices that point at the package itself, and writes `style.css` as the font faces, the shared tokens and base controls, the themed select, and that view's own rules (`viewCss`). Shared modules (`canvas.ts`, `lifecycle.ts`, `selects.ts`, `genome/source.ts`, `model.ts`) are bundled into each package, so neither has a runtime dependency. `synteny-canvas` also builds `dist/synteny-prep.js` for its `bin/synteny-canvas.mjs`.
+`scripts/build-packages.mjs` builds `@nuin/genome-canvas` into `packages/genome-canvas/dist/` and `@nuin/synteny-canvas` into `packages/synteny-canvas/dist/` from the same source files, with the same esbuild options and no source maps. Entries are renamed: `genome.ts` becomes `index.js`, `genome-react.tsx` becomes `react.js`, and so on; `genome-worker.js` and `synteny-worker.js` keep their names, so `new URL('./genome-worker.js', import.meta.url)` resolves inside the package's own `dist/`. The build emits declarations with `tsc` from `packages/*/tsconfig.build.json`, adds a one-line `index.d.ts`, `react.d.ts` and so on that re-export the emitted file, and writes `style.css` as the font faces, the shared tokens and base controls, the themed select, and that view's own rules (`viewCss`). Shared modules (`canvas.ts`, `lifecycle.ts`, `selects.ts`, `genome/source.ts`, `model.ts`) are bundled into each package, so neither has a runtime dependency. `synteny-canvas` also builds `dist/synteny-prep.js` for its `bin/synteny-canvas.mjs`.
 
 JSR publishes `src/index.ts` and its imports as TypeScript source, from `deno.json`. `deno.json` includes `src/genome-worker.js` and `src/genome/*.ts` in the package but exports only `./src/index.ts`, so the genome entries, React, Svelte, Vue, element and PAVI are npm only.
 

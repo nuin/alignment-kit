@@ -36,7 +36,7 @@ it('publishes the genome worker to JSR',()=>{expect(deno.publish.include).toCont
 it('msa-canvas 0.8.0 has no genome or synteny entry',()=>{
   expect(Object.keys(pkg.exports).filter(k=>/genome|synteny|GenomeViewer|SyntenyViewer/.test(k))).toEqual([]);
   expect(pkg.sideEffects.filter((s:string)=>/genome|synteny/.test(s))).toEqual([]);
-  expect(Object.keys(budget).filter(k=>/genome|synteny/.test(k))).toEqual(['synteny-prep.js']);
+  expect(Object.keys(budget).filter(k=>/genome|synteny/.test(k))).toEqual([]);
   expect(built.filter(f=>/genome|synteny/.test(f))).toEqual([]);expect(buildScript).not.toMatch(/genome-global|synteny-global|__MSA_(GENOME|SYNTENY)_WORKER__/);
 });
 it('no source declaration carries the msa-canvas deprecation',()=>{

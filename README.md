@@ -20,7 +20,7 @@ The four packages are released together at one version and one `v*` tag, have no
 | See where two assemblies align, and open a block as an alignment | `@nuin/synteny-canvas` | `createSyntenyViewer`, `/react`, `/svelte`, `/vue`, `/element`, `/msa`, `synteny-canvas prep` |
 | Browse reads, signal, features and variants along one coordinate axis from indexed files | `@nuin/genome-browser` | `createBrowser`, `/react`, `/svelte`, `/vue`, `/element`, `/formats`, `/jbrowse`, `genome-browser` command |
 
-Deprecation: `@nuin/msa-canvas/genome*` and `@nuin/msa-canvas/synteny*` still work in 0.7.0, are marked `@deprecated`, and are removed in 0.8.0. Switch the import specifier to the new package (`@nuin/msa-canvas/genome/react` becomes `@nuin/genome-canvas/react`). `msa-canvas synteny prep` still works and prints a deprecation line; use `npx synteny-canvas prep`.
+Removed in 0.8.0: the `@nuin/msa-canvas/genome*` and `@nuin/msa-canvas/synteny*` entries and the `msa-canvas synteny prep` command. Switch the import specifier to the new package (`@nuin/msa-canvas/genome/react` becomes `@nuin/genome-canvas/react`). `msa-canvas synteny prep` exits 1 and prints the new command: `npx synteny-canvas prep <in.paf[.gz]> -o <out.syn>`.
 
 Chromium and WebKit interaction and automated accessibility checks run in CI. See [validation and performance](docs/performance.md) for measured results and manual audit limits. Project page: <https://bioinformat.org/msa-canvas>.
 
@@ -70,7 +70,7 @@ The **Real alignments** buttons load complete downloaded alignments locally, wit
 
 These snapshots preserve all downloaded rows and columns, including gaps and Stockholm metadata. They are domain/family alignments, not necessarily full-length proteins. The tRNA secondary-structure metadata is retained but not rendered as a structure. Source URLs, retrieval dates, dimensions and SHA-256 hashes of decompressed Stockholm bytes are in `demo/public/alignments.json`. The demo provides source and alignment-download links. The full globin file is bundled as approximately 2.9 MB gzip. Run `npm run check:datasets` to verify all snapshots against their hashes, dimensions and the library parser.
 
-If local servers are unavailable, `npm run preview:files` generates self-contained HTML files in `.preview/`. Open `.preview/index.html`, `.preview/react.html` or `.preview/svelte.html` in a browser. These include the alignment, styles, fonts and a blob worker, and require no network. The normal package uses an external module worker. The genome demo has no offline preview file; use `npm run dev` or `dist/msa-genome.global.js`.
+If local servers are unavailable, `npm run preview:files` generates self-contained HTML files in `.preview/`. Open `.preview/index.html`, `.preview/react.html` or `.preview/svelte.html` in a browser. These include the alignment, styles, fonts and a blob worker, and require no network. The normal package uses an external module worker. The genome demo has no offline preview file; use `npm run dev` or `genome-canvas.global.js` of `@nuin/genome-canvas`.
 
 ## Package locally
 
@@ -83,7 +83,7 @@ npm install /path/to/nuin-msa-canvas-<version>.tgz
 
 `npm pack` prints the tarball name. `<version>` is the `version` field of `package.json`.
 
-The core has no framework runtime dependency. React, Svelte and Vue are optional peers, imported only through their own entry points. Build output includes module code, type declarations, two workers (`worker.js`, `genome-worker.js`), CSS, fonts, the Svelte component sources and the script-tag bundles `msa-canvas.global.js` and `msa-genome.global.js`.
+The core has no framework runtime dependency. React, Svelte and Vue are optional peers, imported only through their own entry points. Build output includes module code, type declarations, the worker `worker.js`, CSS, fonts, the Svelte component sources and the script-tag bundle `msa-canvas.global.js`.
 
 ## JavaScript
 
