@@ -164,6 +164,8 @@ Size rows, gzip bytes under Node 22.14, before and after each task, read from it
 | 19 wrappers | 91,275† to 91,275† | 92,925† to 92,946† | 39,221† to 39,221† |
 | 20 and 21 docs and demo | 91,275† to 91,275 | 92,946† to 92,946 | 39,221† to 39,221 |
 
+The `browser-worker.js` cells of tasks 6 and 7 were measured again on 2026-12-14 at their commits on the 2b branch (`1da2ce3` and `7d3bda4`, built with Node 22.14): both measure 39,076 before and after, as the table says. At those commits `index.js` measured 84,278 and 84,403, and `element.js` 85,785 and 85,910, because the branch had merged the earlier tasks by then.
+
 Final rows at the head of the release: `index.js` 91,967, `react.js` 93,228, `svelte.js` 92,999, `vue.js` 93,392, `element.js` 93,687, `formats.js` 25,879, `jbrowse.js` 5,643, `cli.js` 26,696, `browser-worker.js` 39,221, `genome-browser.global.js` 124,377, `style.css` 6,193. The user caps hold: the five entries at most 93,687 of 94,208, `browser-worker.js` 39,221 of 41,984, `style.css` 6,193 of 14,336. Rows raised in `size-budget.json`, each to the next KiB above its Node 22 size: `index.js` 92,160, `react.js` 94,208, `svelte.js` 93,184, `vue.js` 94,208, `element.js` 94,208 and `cli.js` 27,648. Task 1 raised `index.js` to 82,944 and `react.js` and `svelte.js` to 83,968. The `browser-worker.js` row stayed at 39,936, and `formats.js`, `jbrowse.js` and `genome-browser.global.js` keep their rows.
 
 ### Release 2c ideogram rows

@@ -284,4 +284,10 @@ describe('genome browser release 2b docs',()=>{
   it('names the new browser modules in CLAUDE.md',()=>{
     const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts'])expect(md,t).toContain('`'+t+'`');
   });
+  it('says which path reads the name index for the locus prop, and names the redirect code',()=>{
+    const guide=read('docs/reference/genome-browser-guide.md'),log=read('CHANGELOG.md'),u=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0'));
+    for(const d of [ref,guide,u])expect(d).toMatch(/first value[^\n]*`config\.locus`[^\n]*name index[^\n]*later values[^\n]*`setLocus`/);
+    expect(ref).toMatch(/\(`http`, `too-large`, `format`, `redirect`\)/);
+    expect(ref).toMatch(/`http` covers a 404 or 500[^\n]*`redirect` is a redirect answer/);
+  });
 });
