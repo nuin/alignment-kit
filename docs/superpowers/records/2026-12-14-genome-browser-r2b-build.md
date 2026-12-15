@@ -5,7 +5,7 @@ Release 2b of `@nuin/genome-browser` (cytoband ideogram, up to 8 regions side by
 ## Decisions the maintainer made
 
 - 2026-12-08: the design and its size caps: 94,208 gzip bytes for `index.js` and the 4 wrappers, 41,984 for `browser-worker.js`.
-- 2026-12-09: stop using Fable for the build; Sonnet implements and reviews from Task 10 on, Opus takes fix rounds 4 and 5.
+- 2026-12-09: stop running Fable for a while. The models used after that are ruling 22.
 - 2026-12-14: clone the 10 pinned corpora for the clean-room similarity screen.
 - 2026-12-14: the 4-region reads gate moves from 1.5 to 3 times the 1-region first draw. The one worker decodes the 4 windows of 7 kb in turn, at 25 to 33 ms each, and the measured ratio is 2.4 to 2.8.
 - 2026-12-14: keep 3 differences from 0.7.0 at 1 region, named in the spec Anti-goals: the overview hover gives the contig position with no hover line; the extent bar draws only over the selected item's contig (0.7.0 drew it over any contig); a feature track keeps its row layout on return to one of its last 8 contigs.
