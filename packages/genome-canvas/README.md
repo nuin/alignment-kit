@@ -51,4 +51,4 @@ import { GenomeViewer } from '@nuin/genome-canvas/vue';   // Vue 3 component wit
 import '@nuin/genome-canvas/element';                     // defines <msa-genome>; set .sources and .options
 ```
 
-Reference: [genome.md](https://github.com/nuin/alignment-kit/blob/master/docs/reference/genome.md). The same view is also published as `@nuin/msa-canvas/genome` for 0.7.0; that path is deprecated and removed in 0.8.0.
+Reference: [genome.md](https://github.com/nuin/alignment-kit/blob/master/docs/reference/genome.md). 0.8.0 removed the old path `@nuin/msa-canvas/genome`: `@nuin/msa-canvas/genome/react` becomes `@nuin/genome-canvas/react`.

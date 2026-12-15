@@ -138,17 +138,18 @@ console.log('${scope}: server imports pass');`;
   assert.ok(page.window.document.getElementById('viewer').querySelector(g.cls),`<${g.tag}> did not mount from the global bundle`);page.window.close();
   console.log(`${scope}: ${g.file} loads from a plain HTML file and mounts <${g.tag}>`);
   if(name==='synteny-canvas'){
-    // synteny-canvas prep and msa-canvas synteny prep write the same bytes, with and without gzip input.
-    const {gzipSync}=await import('node:zlib'),{writeFileSync,readFileSync:read}=await import('node:fs');
+    // synteny-canvas prep writes a .syn from plain and gzip input; msa-canvas synteny prep exits 1 and names it.
+    const {gzipSync}=await import('node:zlib'),{writeFileSync,existsSync}=await import('node:fs');
     writeFileSync(join(tmp,'in.paf'),paf);writeFileSync(join(tmp,'in.paf.gz'),gzipSync(paf));
     for(const input of ['in.paf','in.paf.gz'])for(const flags of [[],['--keep-cigar']]){
-      const a=join(tmp,`a-${input}${flags.length}.syn`),b=join(tmp,`b-${input}${flags.length}.syn`);
+      const a=join(tmp,`a-${input}${flags.length}.syn`);
       execFileSync('node',[join(dir,manifest.bin['synteny-canvas']),'prep',join(tmp,input),'-o',a,...flags],{cwd:tmp});
-      execFileSync('node',[resolve('bin/msa-canvas.mjs'),'synteny','prep',join(tmp,input),'-o',b,...flags],{cwd:tmp,stdio:['ignore','pipe','pipe']});
-      assert.ok(read(a).equals(read(b)),`prep output differs for ${input} ${flags.join(' ')}`);
+      assert.ok(existsSync(a),`prep wrote no file for ${input} ${flags.join(' ')}`);
     }
+    const old=spawnSync('node',[resolve('bin/msa-canvas.mjs'),'synteny','prep',join(tmp,'in.paf'),'-o',join(tmp,'old.syn')],{cwd:tmp,encoding:'utf8'});
+    assert.equal(old.status,1);assert.ok(old.stderr.includes('npx synteny-canvas prep'),'msa-canvas synteny prep names the new command');assert.ok(!existsSync(join(tmp,'old.syn')));
     execFileSync('node',[join(dir,manifest.bin['synteny-canvas']),'--help'],{cwd:tmp,stdio:'pipe'});
-    console.log(`${scope}: synteny-canvas prep writes the same .syn bytes as msa-canvas synteny prep`);
+    console.log(`${scope}: synteny-canvas prep writes .syn files and msa-canvas synteny prep exits 1 with the new command`);
   }
   if(name==='genome-browser'){
     const help=execFileSync('node',[join(dir,manifest.bin['genome-browser']),'--help'],{cwd:tmp,encoding:'utf8',stdio:['ignore','pipe','pipe']});

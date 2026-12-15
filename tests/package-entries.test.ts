@@ -7,7 +7,7 @@ const pkg=JSON.parse(readFileSync('package.json','utf8')),buildScript=readFileSy
 const entries=Object.entries(pkg.exports as Record<string,any>).filter(([,target])=>typeof target==='object'&&/\.js$/.test(target.default));
 const built=buildScript.match(/entryPoints:\[([^\]]+)\]/)![1].split(',').map(s=>s.replace(/['\s]/g,''));
 it('gives every JavaScript entry a types condition first and a default condition, with no import-only entry',()=>{
-  expect(entries.map(([name])=>name)).toEqual(['.','./react','./svelte','./vue','./element','./pavi','./genome','./genome/react','./genome/svelte','./genome/vue','./genome/element','./synteny','./synteny/react','./synteny/svelte','./synteny/vue','./synteny/element','./synteny/msa']);
+  expect(entries.map(([name])=>name)).toEqual(['.','./react','./svelte','./vue','./element','./pavi']);
   for(const [name,target] of entries){expect(Object.keys(target),name).toEqual(['types','default']);expect(target.types).toBe(target.default.replace(/\.js$/,'.d.ts'));}
   expect(JSON.stringify(pkg.exports)).not.toContain('"import"');
 });
@@ -24,12 +24,6 @@ it('builds, lints and budgets every exported entry',()=>{
   expect(buildScript).toContain("entryPoints:['src/global.ts'],outfile:'dist/msa-canvas.global.js'");expect(knip.entry).toContain('src/global.ts');
   expect(Object.keys(budget)).toEqual(expect.arrayContaining(['worker.js','msa-canvas.global.js','msa-canvas.worker.js','style.css','style.inline.css']));
 });
-it('builds and exports the genome worker and global bundle',()=>{
-  expect(pkg.exports['./genome-worker.js']).toBe('./dist/genome-worker.js');expect(pkg.exports['./msa-genome.global.js']).toBe('./dist/msa-genome.global.js');expect(pkg.exports['./svelte/GenomeViewer.svelte'].svelte).toBe('./dist/svelte/GenomeViewer.svelte');
-  expect(built).toContain('src/genome-worker.js');expect(buildScript).toContain("entryPoints:['src/genome-global.ts'],outfile:'dist/msa-genome.global.js'");expect(buildScript).toContain('__MSA_GENOME_WORKER__');
-  for(const f of ['src/genome-global.ts','src/genome-worker.js','src/svelte/GenomeViewer.svelte'])expect(knip.entry).toContain(f);
-  expect(Object.keys(budget)).toEqual(expect.arrayContaining(['genome-worker.js','msa-genome.global.js']));
-});
 it('keeps the element registration and the global bundle out of tree shaking',()=>{
   expect(pkg.sideEffects).toEqual(expect.arrayContaining(['**/*.css','./dist/element.js','./dist/msa-canvas.global.js']));
 });
@@ -39,15 +33,15 @@ it('marks every framework peer optional and keeps framework entries out of the J
   expect(deno.publish.exclude).toEqual(expect.arrayContaining(['src/element.ts','src/vue.ts','src/global.ts','src/integration.ts','src/genome-integration.ts','src/genome-react.tsx','src/genome-svelte.ts','src/genome-vue.ts','src/genome-element.ts','src/genome-global.ts','src/synteny-integration.ts','src/synteny-react.tsx','src/synteny-svelte.ts','src/synteny-vue.ts','src/synteny-element.ts','src/synteny-global.ts']));
 });
 it('publishes the genome worker to JSR',()=>{expect(deno.publish.include).toContain('src/genome-worker.js');});
-it('builds and exports the synteny worker and global bundle',()=>{
-  expect(pkg.exports['./synteny-worker.js']).toBe('./dist/synteny-worker.js');expect(pkg.exports['./msa-synteny.global.js']).toBe('./dist/msa-synteny.global.js');expect(pkg.exports['./svelte/SyntenyViewer.svelte'].svelte).toBe('./dist/svelte/SyntenyViewer.svelte');
-  expect(built).toContain('src/synteny-worker.js');expect(buildScript).toContain("entryPoints:['src/synteny-global.ts'],outfile:'dist/msa-synteny.global.js'");expect(buildScript).toContain('__MSA_SYNTENY_WORKER__');
-  for(const f of ['src/synteny-global.ts','src/synteny-worker.js','src/svelte/SyntenyViewer.svelte'])expect(knip.entry).toContain(f);
-  expect(Object.keys(budget)).toEqual(expect.arrayContaining(['synteny-worker.js','msa-synteny.global.js']));
-  expect(pkg.sideEffects).toEqual(expect.arrayContaining(['./dist/synteny-element.js','./dist/msa-synteny.global.js']));
-  expect(deno.publish.include).toContain('src/synteny-worker.js');
+it('msa-canvas 0.8.0 has no genome or synteny entry',()=>{
+  expect(Object.keys(pkg.exports).filter(k=>/genome|synteny|GenomeViewer|SyntenyViewer/.test(k))).toEqual([]);
+  expect(pkg.sideEffects.filter((s:string)=>/genome|synteny/.test(s))).toEqual([]);
+  expect(Object.keys(budget).filter(k=>/genome|synteny/.test(k))).toEqual([]);
+  expect(built.filter(f=>/genome|synteny/.test(f))).toEqual([]);expect(buildScript).not.toMatch(/genome-global|synteny-global|__MSA_(GENOME|SYNTENY)_WORKER__/);
 });
-
+it('no source declaration carries the msa-canvas deprecation',()=>{
+  expect(()=>execFileSync('git',['grep','-q','@deprecated Use `@nuin/','--','src'])).toThrow(); // git grep -q exits 1 when nothing matches
+});
 // The split packages: packages/genome-canvas and packages/synteny-canvas, built from src/ by scripts/build-packages.mjs.
 const split={
   'genome-canvas':{exports:['.','./react','./svelte','./svelte/GenomeViewer.svelte','./vue','./element','./genome-worker.js','./genome-canvas.global.js','./style.css'],worker:'genome-worker.js',global:'genome-canvas.global.js',globalName:'MsaGenome',view:'ak-genome'},
@@ -84,7 +78,7 @@ describe.each(Object.entries(split))('packages/%s',(name,spec)=>{
   it('resolves its worker next to the built entries, ships no source maps and no declarations outside dist',()=>{
     const dist=`${dir}/dist`,files=readdirSync(dist,{recursive:true}).map(String),chunks=files.filter(f=>/^[^/]+\.js$/.test(f)&&!f.endsWith('.global.js'));
     expect(files.some(f=>f.endsWith('.map'))).toBe(false);expect(files).toContain(spec.worker);
-    expect(chunks.some(f=>readFileSync(`${dist}/${f}`,'utf8').includes(`new URL("./${spec.worker}", import.meta.url)`)),'worker URL in a dist-root module').toBe(true);
+    expect(chunks.some(f=>new RegExp(`new URL\\("\\./${spec.worker.replace(/\./g,'\\.')}", ?import\\.meta\\.url\\)`).test(readFileSync(`${dist}/${f}`,'utf8'))),'worker URL in a dist-root module').toBe(true);
     for(const f of chunks)expect(readFileSync(`${dist}/${f}`,'utf8')).not.toContain('sourceMappingURL');
     for(const f of files.filter(f=>f.endsWith('.d.ts'))){
       const text=readFileSync(`${dist}/${f}`,'utf8');expect(text,f).not.toMatch(/from ['"]@nuin\/msa-canvas|reference types|vite\/client/);

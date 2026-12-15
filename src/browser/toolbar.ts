@@ -77,8 +77,8 @@ export class Panels{
 /** A row of the name list: a hit with the name of its track, or of its file when no track holds it. */
 export interface NameRow extends NameHit{label:string}
 export interface ToolbarHooks{
-  /** Go to a locus or a feature name; false when the text names neither, and a string is the error line to show. A promise is a name index lookup: the field waits for it with `aria-busy`, and `live` turns false once typing or a second Enter has passed it, so it must not move the view. */
-  go(text:string,live:()=>boolean):boolean|string|Promise<boolean|string>;
+  /** Go to a locus or a feature name; false when the text names neither, and a string is the error line to show. `picks[i]` is the hit the reader picked for token `i` of the text, which opens that copy of a repeated name. A promise is a name index lookup: the field waits for it with `aria-busy`, and `live` turns false once typing or a second Enter has passed it, so it must not move the view. */
+  go(text:string,live:()=>boolean,picks?:(NameHit|undefined)[]):boolean|string|Promise<boolean|string>;
   /** The names for the list under the locus field; `undefined` for a locus, which is not searched. Absent without a name index. */
   suggest?:(q:string)=>Promise<NameRow[]>|undefined;
   /** Go to a row of the list; false when the view did not move. Absent without a name index. */
@@ -109,7 +109,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
     h('label','ak-field gb:w-full',undefined,h('span','gb:text-muted',undefined,icon('search',14)),input,chip,h('span','gb:@max-mid:hidden',undefined,kbd('/'))),note);
   const UNAVAIL='Name search unavailable';let bad=false,cur='';
   // One counter for the name searches and the lookups of Enter: typing, Enter and a pick each pass what was pending.
-  let gen=0,list:HTMLElement|undefined,rows:NameRow[]=[],asked='',at:[string,number,number]=['',0,0],act=-1,timer:ReturnType<typeof setTimeout>|undefined;
+  let gen=0,list:HTMLElement|undefined,rows:NameRow[]=[],asked='',act=-1,at:[number,number]=[0,0],pk:{t:string;r:number;h:NameHit}[]=[],timer:ReturnType<typeof setTimeout>|undefined;
   const lid=`ak-names-${uid}`,COMBO={role:'combobox','aria-autocomplete':'list','aria-controls':lid,'aria-expanded':'false'};
   // The line under the field: an error in view, or a count that only assistive technology gets (`data-sr`). With a name list it stays rendered while empty, so a count written into it is announced.
   const say=(text:string,sr=false)=>{note.textContent=text;note.hidden=!text&&!list;note.toggleAttribute('data-sr',sr||!text);};
@@ -126,27 +126,30 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
   // The end of a lookup: the field shows the new locus and lets go of focus, or the error line shows. `stay` keeps the open list of the same text open in place of the error.
   const settle=(n:number,t:string,x:boolean|string,stay=false)=>{
     if(n!==gen)return;input.removeAttribute('aria-busy');
-    if(x===true){shut();invalid();input.blur();input.value=cur;}else if(!(stay&&x===false&&open()&&asked===t)){shut();invalid(t,x||undefined);}
+    if(x===true){shut();invalid();input.blur();input.value=cur;}else if(!(stay&&(x===false||typeof x==='string'&&x.startsWith(qry()+' is '))&&open()&&asked===qry())){shut();invalid(t,x||undefined);}
   };
   // Enter inside the 150 ms wait finds no list yet: the name list of the same text is asked once before the error shows.
   const retry=(n:number,t:string)=>{
     if(n!==gen)return;const q=qry(),p=q.length>=2?hk.suggest?.(q):undefined;if(!p){settle(n,t,false);return;}
-    void p.then(hs=>{if(n!==gen)return;if(hs.length){input.removeAttribute('aria-busy');shut();if(document.activeElement===input)show(t,hs);}else settle(n,t,false);},()=>settle(n,t,UNAVAIL));
+    void p.then(hs=>{if(n!==gen)return;if(hs.length){input.removeAttribute('aria-busy');shut();if(document.activeElement===input)show(q,hs);}else settle(n,t,false);},()=>settle(n,t,UNAVAIL));
   };
   const choose=(i:number)=>{
     const r=rows[i];if(!r||r.missing||!hk.pick)return;
     if(multi()){
-      const[v,s,e]=at,rest=v.slice(0,s)+v.slice(e),nm=/\s/.test(r.name)&&rest.trim()?`"${r.name}"`:r.name;
+      const v=input.value,[s,e]=at,rest=v.slice(0,s)+v.slice(e),other=!!rest.trim();
+      if(other&&r.name.includes('"')){invalid(r.name,'A name with a double quote opens alone; clear the other names first.');return;}
+      const nm=other&&/\s/.test(r.name)?`"${r.name}"`:r.name,k=(tokens(v.slice(0,s))??[]).filter(x=>x===r.name).length;
+      pk=pk.filter(x=>!(x.t===r.name&&x.r===k));pk.push({t:r.name,r:k,h:r});
       input.value=v.slice(0,s)+nm+v.slice(e);input.setSelectionRange?.(s+nm.length,s+nm.length);clearTimeout(timer);run(input.value.trim());return;
     }
     const n=++gen;clearTimeout(timer);input.setAttribute('aria-busy','true');void hk.pick(r).then(x=>settle(n,r.name,x),()=>settle(n,r.name,false));
   };
   const run=(t:string)=>{
-    const n=++gen,r=hk.go(t,()=>n===gen);
-    if(typeof r==='object'){input.setAttribute('aria-busy','true');void r.then(x=>x===false&&!(open()&&asked===t)?retry(n,t):settle(n,t,x,true),()=>settle(n,t,false,true));}else settle(n,t,r,true);
+    const n=++gen,seen=new Map<string,number>(),keep:typeof pk=[],picks=(tokens(t)??[]).map(x=>{const k=seen.get(x)??0,m=pk.find(y=>y.t===x&&y.r===k);seen.set(x,k+1);if(m)keep.push(m);return m?.h;}),r=hk.go(t,()=>n===gen,picks);pk=keep;
+    if(typeof r==='object'){input.setAttribute('aria-busy','true');void r.then(x=>x===false&&!(open()&&asked===qry())?retry(n,t):settle(n,t,x,true),()=>settle(n,t,false,true));}else settle(n,t,r,true);
   };
   const show=(q:string,hs:NameRow[])=>{
-    rows=hs.slice(0,10);asked=q;at=[input.value,...span()];
+    rows=hs.slice(0,10);asked=q;
     list!.replaceChildren(...rows.map((r,i)=>{
       const o=h('div','ak-item',{role:'option',id:`${lid}-${i}`,'aria-selected':'false','aria-disabled':r.missing&&'true'},h('span','gb:semibold gb:truncate',undefined,r.name),h('span','gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,r.type),h('span','gb:flex-1'),
         ...(r.missing?[h('span','gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,`${r.contig} is not in this assembly`)]:[h('span','gb:font-mono gb:text-xs gb:text-muted gb:whitespace-nowrap',undefined,formatLocus(r)),h('span','gb:text-xs gb:text-muted gb:truncate gb:max-w-[250px] gb:@max-narrow:hidden',undefined,r.label)]));
@@ -180,7 +183,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
   });
   input.addEventListener('input',()=>{
     gen++;input.removeAttribute('aria-busy');invalid();clearTimeout(timer);if(!list)return;
-    mark(-1);const q=qry(),n=gen;if(q.length<2){shut();return;}
+    mark(-1);const q=qry(),n=gen;at=span();if(q.length<2||multi()&&!q.startsWith(asked)){shut();if(q.length<2)return;}
     timer=setTimeout(()=>{
       const p=hk.suggest?.(q);if(!p){shut();return;}
       void p.then(hs=>{if(n===gen&&list&&document.activeElement===input&&qry()===q)show(q,hs);},()=>{if(n===gen){shut();say(UNAVAIL);}});
@@ -189,7 +192,7 @@ function locusField(hk:ToolbarHooks):Pick<Toolbar,'input'|'locus'|'names'|'statu
   input.addEventListener('blur',()=>shut());
   names();
   let st:ReturnType<typeof setTimeout>|undefined;
-  return {field,input,names,status:t=>{if(bad)return;say(t);clearTimeout(st);st=setTimeout(()=>{if(!bad&&note.textContent===t)say('');},6000);},locus:(text,span)=>{chip.textContent=span;cur=text;if(!bad&&document.activeElement!==input)input.value=text;}};
+  return {field,input,names,status:t=>{if(bad)return;say(t);clearTimeout(st);st=setTimeout(()=>{if(!bad&&note.textContent===t)say('');},6000);},locus:(text,span)=>{chip.textContent=span;cur=text;pk=[];if(!bad&&document.activeElement!==input)input.value=text;}};
 }
 /** The toolbar of UI spec section 4: locus field, zoom out, zoom in, Tracks, Export, Share, Highlights, Theme, Keyboard shortcuts and, under 560 px, More. */
 export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{

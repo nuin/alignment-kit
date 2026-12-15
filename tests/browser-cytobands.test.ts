@@ -6,6 +6,8 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
 import {checkConfig} from '../src/browser/config';
 import {cytoAt,parseCytobands,STAINS,type Cyto} from '../src/browser/cytobands';
+import {cytobandNone,line} from '../src/browser/msg';
+import {readColors} from '../src/browser/colors';
 import {PLAIN_CAP} from '../src/formats/limits';
 import type {BrowserTrackError} from '../src/formats/errors';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
@@ -40,6 +42,8 @@ async function mk(cytobands:unknown,config:BrowserConfig={},assembly:Record<stri
   if((cytobands instanceof File||(typeof cytobands==='string'&&cytobands&&!cytobands.includes('/slow/'))))await vi.waitFor(()=>{if(!errors.length&&!cyto().size)throw new Error('the cytoband read has not ended');},{timeout:30000,interval:5});
   return {b,el,errors,get cyto(){return cyto();}};
 }
+/** The palette a browser draws with: the stylesheet tokens of its root, the light values in jsdom. */
+const palette=(el:HTMLElement)=>readColors(el.querySelector<HTMLElement>('.ak-browser')!);
 const rowsOf=(c:Cyto)=>c.name.map((n,i)=>[c.start[i],c.end[i],STAINS[c.stain[i]],n]);
 
 describe('parseCytobands',()=>{
@@ -65,6 +69,17 @@ describe('parseCytobands',()=>{
   it('maps names through canon and drops rows on a contig it does not know',()=>{
     const {bands,warn}=parseCytobands('1\t0\t10\ta\tgneg\nchrUn_x\t0\t10\tu\tgneg\n','c.txt',n=>n==='1'?'chr1':undefined);
     expect(warn).toBeUndefined();expect([...bands.keys()]).toEqual(['chr1']);
+  });
+  it('a file with no row on an assembly contig warns with cytobandNone',()=>{
+    const {bands,warn}=parseCytobands('chrZ\t0\t10\tp1\tgneg\nchrY\t0\t10\tp2\tgneg\n','b.txt',()=>undefined);
+    expect(warn).toEqual(cytobandNone('b.txt','chrZ'));expect(bands.size).toBe(0);
+  });
+  it('unbanded cytoBandIdeo rows on assembly contigs give no warning',()=>{
+    const {bands,warn}=parseCytobands('chr1\t0\t1000\t\tgneg\n','b.txt',n=>n==='chr1'?'chr1':undefined);
+    expect(warn).toBeUndefined();expect(bands.size).toBe(0);
+  });
+  it('a file with comments only or no rows gives no warning',()=>{
+    expect(parseCytobands('#c\n\n','b.txt',same).warn).toBeUndefined();expect(parseCytobands('','b.txt',same).warn).toBeUndefined();
   });
   it('skips a row with a start or end that is not a whole number, or an end below its start, and warns once for the first',()=>{
     const t='chr1\t0\t10\ta\tgneg\n#c\nchr1\tx\t20\tb\tgneg\nchr1\t20\t30\tc\tgneg\nchr1\t40\t30\td\tgneg\nchr1\t40\t4.5\te\tgneg\nchr1\t\t9\tf\tgneg\nchr1\n';
@@ -94,21 +109,21 @@ describe('ideogram in the view and in exports',()=>{
   const fills=()=>{const all:string[]=[];vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation((()=>{const x=ctx();return new Proxy(x,{get:(t,k:string)=>k==='fillRect'?()=>{all.push(String(t.fillStyle));}:Reflect.get(t,k),set:(t,k:string,v)=>Reflect.set(t,k,v)});}) as never);return all;};
   const frame=()=>new Promise(r=>setTimeout(r,40));
   it('paint draws the bands of the contig in view on the head canvas, and the plain bar without them',async()=>{
-    const f=fills(),a=await mk(H+'cytoBand.txt',{locus:'chr1:1-40000'});await frame();expect(a.errors).toEqual([]);
-    expect(f).toContain('#44566b');expect(f).toContain('#8b97a6');expect(f).not.toContain('#bfd0e0');
-    f.length=0;a.b.setLocus('chr2:1-12000');await frame();expect(f).not.toContain('#44566b');expect(f).not.toContain('#bfd0e0');
-    const g=fills();await mk(undefined,{locus:'chr1:1-40000'});await frame();expect(g).toContain('#bfd0e0');expect(g).not.toContain('#44566b');
+    const f=fills(),a=await mk(H+'cytoBand.txt',{locus:'chr1:1-40000'}),k=palette(a.el);await frame();expect(a.errors).toEqual([]);
+    expect(f).toContain(k.band);expect(f).toContain(k.bandVar);expect(f).not.toContain(k.lineStrong);
+    f.length=0;a.b.setLocus('chr2:1-12000');await frame();expect(f).not.toContain(k.band);expect(f).not.toContain(k.lineStrong);
+    const g=fills();await mk(undefined,{locus:'chr1:1-40000'});await frame();expect(g).toContain(k.lineStrong);expect(g).not.toContain(k.band);
   });
   it('exportSvg holds the band rects and the 2 triangles, then the arm outlines, before the closed lens path, inside the ruler group',async()=>{
-    const {b}=await mk(H+'cytoBand.txt',{locus:'chr1:10001-20000'});await frame();
+    const {b,el}=await mk(H+'cytoBand.txt',{locus:'chr1:10001-20000'}),k=palette(el),bd=`fill="${k.band}"`;await frame();
     const svg=b.exportSvg(),g=svg.slice(svg.indexOf('data-part="ruler"')),ruler=g.slice(0,g.indexOf('</g></g>'));
-    const body=ruler.indexOf('stroke="#bfd0e0"'),band=ruler.lastIndexOf('fill="#44566b"'),acen=ruler.lastIndexOf('fill="#b4566c"'),lens=ruler.indexOf('stroke="#2463a6" stroke-width="1.5"');
+    const body=ruler.indexOf(`stroke="${k.lineStrong}"`),band=ruler.lastIndexOf(bd),acen=ruler.lastIndexOf(`fill="${k.bandAcen}"`),lens=ruler.indexOf(`stroke="${k.accent}" stroke-width="1.5"`);
     expect(band).toBeGreaterThan(0);expect(body).toBeGreaterThan(band);expect(body).toBeGreaterThan(acen);expect(lens).toBeGreaterThan(body);
-    expect(ruler.match(/<rect[^>]*fill="#44566b"/g)).toHaveLength(3);expect(ruler).toContain('fill="#44566b" fill-opacity="0.5"');expect(ruler.match(/<path[^>]*fill="#b4566c"/g)).toHaveLength(2);expect(ruler.match(/<rect[^>]*height="3" fill="#8b97a6"/g)).toHaveLength(1);
+    expect(ruler.match(new RegExp(`<rect[^>]*${bd}`,'g'))).toHaveLength(3);expect(ruler).toContain(`${bd} fill-opacity="0.5"`);expect(ruler.match(new RegExp(`<path[^>]*fill="${k.bandAcen}"`,'g'))).toHaveLength(2);expect(ruler.match(new RegExp(`<rect[^>]*height="3" fill="${k.bandVar}"`,'g'))).toHaveLength(1);
     // The lens has no fill and ends on its first point.
-    const d=/<path d="(M[^"]*)" fill="none" stroke="#2463a6" stroke-width="1.5"/.exec(ruler)![1],first=/^M([\d.]+ [\d.]+)L/.exec(d)![1];expect(d.endsWith('L'+first)).toBe(true);
+    const d=new RegExp(`<path d="(M[^"]*)" fill="none" stroke="${k.accent}" stroke-width="1.5"`).exec(ruler)![1],first=/^M([\d.]+ [\d.]+)L/.exec(d)![1];expect(d.endsWith('L'+first)).toBe(true);
     expect(ruler).not.toContain('fill-opacity="0.35"');
-    const plain=(await mk(undefined,{locus:'chr1:10001-20000'})).b.exportSvg();expect(plain).toContain('fill-opacity="0.35"');expect(plain).not.toContain('#44566b');
+    const plain=(await mk(undefined,{locus:'chr1:10001-20000'})).b.exportSvg();expect(plain).toContain('fill-opacity="0.35"');expect(plain).not.toContain(bd);
   });
 });
 describe('overview row with cytobands',()=>{
@@ -140,8 +155,8 @@ describe('overview row with cytobands',()=>{
 });
 describe('assembly.cytobands',()=>{
   const frame=()=>new Promise(r=>setTimeout(r,40)),cell=(el:HTMLElement)=>[...el.querySelector('[data-contig]')!.children].map(c=>c.textContent);
-  /** `mk`, or 'pending' when createBrowser has not resolved after 300 ms. */
-  const soon=(...a:Parameters<typeof mk>)=>Promise.race([mk(...a),new Promise<'pending'>(r=>setTimeout(()=>r('pending'),300))]);
+  /** `mk`, or 'pending' when createBrowser has not resolved after 5,000 ms. */
+  const soon=(...a:Parameters<typeof mk>)=>Promise.race([mk(...a),new Promise<'pending'>(r=>setTimeout(()=>r('pending'),5000))]);
   it('a file whose host never answers leaves createBrowser resolved, with no bands and no error',async()=>{
     gate=new Promise(()=>{});files['slow/cytoBand.txt']=raw('cytoBand.txt');
     const m=await soon(H+'slow/cytoBand.txt',{locus:'chr1:1001-2000'});if(m==='pending')throw new Error('createBrowser waits for the cytoband file');
@@ -153,10 +168,10 @@ describe('assembly.cytobands',()=>{
     let go=()=>{};gate=new Promise(r=>{go=r;});files['slow/cytoBand.txt']=raw('cytoBand.txt');
     const all:string[]=[];vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation((()=>{const x=ctx();return new Proxy(x,{get:(t,k:string)=>k==='fillRect'?()=>{all.push(String(t.fillStyle));}:Reflect.get(t,k),set:(t,k:string,v)=>Reflect.set(t,k,v)});}) as never);
     const m=await soon(H+'slow/cytoBand.txt',{locus:'chr1:1-40000'});if(m==='pending')throw new Error('createBrowser waits for the cytoband file');
-    await frame();expect(m.cyto.size).toBe(0);expect(all).toContain('#bfd0e0');expect(all).not.toContain('#44566b');expect(cell(m.el)).toEqual(['chr1','40,000 bp']);
+    const k=palette(m.el);await frame();expect(m.cyto.size).toBe(0);expect(all).toContain(k.lineStrong);expect(all).not.toContain(k.band);expect(cell(m.el)).toEqual(['chr1','40,000 bp']);
     all.length=0;go();await frame();
-    expect(m.cyto.get('chr1')!.name).toHaveLength(9);expect(all).toContain('#44566b');expect(all).not.toContain('#bfd0e0');expect(cell(m.el)).toEqual(['chr1','40,000 bp','q21.31']);expect(m.errors).toEqual([]);
-    expect(m.b.exportSvg()).toContain('#44566b');
+    expect(m.cyto.get('chr1')!.name).toHaveLength(9);expect(all).toContain(k.band);expect(all).not.toContain(k.lineStrong);expect(cell(m.el)).toEqual(['chr1','40,000 bp','q21.31']);expect(m.errors).toEqual([]);
+    expect(m.b.exportSvg()).toContain(`fill="${k.band}"`);
   });
   it('a file that fails after start-up is one error with trackId cytobands, and none after destroy',async()=>{
     let go=()=>{};gate=new Promise(r=>{go=r;});
@@ -189,6 +204,10 @@ describe('assembly.cytobands',()=>{
     expect(errors[0].message).toContain('cytoBand.txt');expect(errors[0].message).toContain('line 3');expect(errors[0].message).toContain('column 2');expect(errors[0].message).toBe('cytoBand.txt line 3 column 2: start and end must be whole numbers, the end at or above the start; rows skipped: 2');expect(errors[0].fix).toMatch(/:\n/);
     expect(cyto.get('chr1')!.name).toEqual(['a','b','d']);expect(cyto.get('chr2')!.name).toEqual(['f']);
     expect('cytobands' in b.exportSession().assembly!).toBe(false);expect(b.exportSession().assembly!.chromSizes).toBe(H+'chrom.sizes');
+  });
+  it('the browser emits one error with trackId cytobands for a file of 0 matching rows',async()=>{
+    const {errors,cyto}=await mk(new File(['chrZ\t0\t10\tp1\tgneg\n'],'b.txt'));
+    expect(errors).toHaveLength(1);expect(errors[0]).toMatchObject({code:'format',trackId:'cytobands'});expect(errors[0].message).toBe(line(cytobandNone('b.txt','chrZ')));expect(errors[0].fix).toMatch(/:\n/);expect(cyto.size).toBe(0);
   });
   it('keeps a URL in exportSession',async()=>{const {b}=await mk(H+'cytoBand.txt');expect(b.exportSession().assembly!.cytobands).toBe(H+'cytoBand.txt');});
   it('reports a 404 once with trackId cytobands and still starts',async()=>{

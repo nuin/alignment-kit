@@ -57,7 +57,7 @@ describe('locus field typeahead',()=>{
     rows=[row('heat shock protein')];
     const {find,opts,go,pick}=bar({go:()=>true});
     await find('he');opts()[0].click();await tick(0);expect(pick).toHaveBeenCalledTimes(1);expect(go).not.toHaveBeenCalled();
-    await find('"heat sh"');opts()[0].click();await tick(0);expect(go).toHaveBeenLastCalledWith('heat shock protein',expect.any(Function));
+    await find('"heat sh"');opts()[0].click();await tick(0);expect(go).toHaveBeenLastCalledWith('heat shock protein',expect.any(Function),expect.anything());
   });
   it('shows up to 10 rows with name, type, locus and track name',async()=>{
     rows=[row('<img src=x onerror=alert(1)>',{type:'<b>t</b>',label:'<i>Genes</i>'}),...rows,...Array.from({length:9},(_,i)=>row('GENEX'+i))];
@@ -217,6 +217,70 @@ describe('locus field typeahead',()=>{
     key(input,'Escape');expect(note().textContent).toBe('');expect(note().hidden).toBe(false);expect(note().hasAttribute('data-sr')).toBe(true);
     const off=bar({names:false});expect(off.note().hidden).toBe(true);
   });
+  it('Enter with an open list in a multi-token field keeps the list',async()=>{
+    const {input,find,shown,note,suggest}=bar({go:()=>Promise.resolve(false)});
+    await find('BRCA1 U6');expect(shown()).toBe(true);key(input,'Enter');await tick(0);
+    expect(suggest).toHaveBeenCalledTimes(1);expect(shown()).toBe(true);expect(input.hasAttribute('aria-invalid')).toBe(false);expect(note().textContent).not.toMatch(/No contig/);
+  });
+  it('a backspace in a 1-token field keeps the old rows until the new ones come',async()=>{
+    const {input,find,shown,opts}=bar();await find('gene');expect(shown()).toBe(true);
+    type(input,'gen');expect(shown()).toBe(true);expect(opts()).toHaveLength(4);
+    // Below 2 characters the list closes, as in 2b.
+    type(input,'g');expect(shown()).toBe(false);
+  });
+  it('the name list closes at once when the reader types in another token',async()=>{
+    const {input,find,shown,opts}=bar();await find('BRCA1 U6');expect(shown()).toBe(true);
+    input.setSelectionRange(5,5);type(input,'BRCA1x U6');input.setSelectionRange(6,6);input.dispatchEvent(new Event('input',{bubbles:true}));
+    expect(shown()).toBe(false);expect(opts()).toHaveLength(0);
+  });
+  it('a row picked after the caret moved to another token without typing is written into the token the list was asked for',async()=>{
+    rows=[row('BRCA2')];
+    const {input,go,opts,find,pick}=bar({go:()=>true});await find('BRCA1 U6');expect(opts()).toHaveLength(1);
+    // No input event: the list still holds the rows of U6.
+    input.setSelectionRange(2,2);opts()[0].click();await tick(0);
+    expect(go).toHaveBeenCalledTimes(1);expect(go.mock.calls[0][0]).toBe('BRCA1 BRCA2');expect(pick).not.toHaveBeenCalled();
+  });
+  it('a U6 row picked with the caret back in BRCA1 and no typing keeps BRCA1',async()=>{
+    rows=[row('U6'),row('U6',{contig:'chr2'})];
+    const {input,go,opts,find}=bar({go:()=>true});await find('BRCA1 U6');expect(opts()).toHaveLength(2);
+    input.setSelectionRange(0,0);opts()[1].click();await tick(0);
+    expect(go.mock.calls[0][0]).toBe('BRCA1 U6');expect((go.mock.calls[0][2] as unknown[])[0]).toBeUndefined();expect((go.mock.calls[0][2] as {contig:string}[])[1].contig).toBe('chr2');
+    // The keyboard path writes into the same token.
+    await find('BRCA1 U6');input.setSelectionRange(0,0);key(input,'ArrowDown');key(input,'Enter');await tick(0);
+    expect(go.mock.calls[1][0]).toBe('BRCA1 U6');expect((go.mock.calls[1][2] as unknown[])[0]).toBeUndefined();
+  });
+  it('a key typed in a token the list was not asked for still closes it',async()=>{
+    const {input,find,shown,go}=bar({go:()=>true});await find('BRCA1 U6');input.setSelectionRange(2,2);type(input,'BRCA1x U6');input.setSelectionRange(6,6);input.dispatchEvent(new Event('input',{bubbles:true}));
+    expect(shown()).toBe(false);expect(go).not.toHaveBeenCalled();
+  });
+  it('a pick after typing more in the asked token replaces all of the token',async()=>{
+    rows=[row('U6atac')];
+    const {input,go,opts,find}=bar({go:()=>true});await find('BRCA1 U6');type(input,'BRCA1 U6a');await tick(0);expect(opts()).toHaveLength(1);
+    input.setSelectionRange(1,1);opts()[0].click();await tick(0);expect(go.mock.calls[0][0]).toBe('BRCA1 U6atac');
+  });
+  it('searches the text of a quoted token and writes the pick over the quotes',async()=>{
+    rows=[row('heat shock protein')];
+    const {input,go,opts,suggest,shown}=bar({go:()=>true});input.focus();type(input,'"heat shock" BRCA1');input.setSelectionRange(5,5);input.dispatchEvent(new Event('input',{bubbles:true}));await tick();
+    expect(suggest).toHaveBeenLastCalledWith('heat shock');expect(shown()).toBe(true);expect(opts()).toHaveLength(1);
+    opts()[0].click();await tick(0);expect(go.mock.calls[0][0]).toBe('"heat shock protein" BRCA1');
+  });
+  it('an empty token between 2 spaces searches nothing, and a pick made with the caret there lands in the token of the list',async()=>{
+    rows=[row('BRCA2')];
+    const {input,go,opts,suggest,shown,find}=bar({go:()=>true});await find('BRCA1  U6');expect(suggest).toHaveBeenCalledTimes(1);expect(suggest).toHaveBeenLastCalledWith('U6');expect(opts()).toHaveLength(1);
+    // The caret moves into the gap with no input event: the rows of U6 are still on screen, and a pick lands in the token they were asked for.
+    input.setSelectionRange(6,6);opts()[0].click();await tick(0);expect(go.mock.calls[0][0]).toBe('BRCA1  BRCA2');
+    // A key typed in the gap asks for nothing and closes the list.
+    await find('BRCA1  U6');suggest.mockClear();input.setSelectionRange(6,6);input.dispatchEvent(new Event('input',{bubbles:true}));await tick(400);
+    expect(suggest).not.toHaveBeenCalled();expect(shown()).toBe(false);
+  });
+  it('a name holding a double quote is refused in a multi-token field',async()=>{
+    rows=[row('ab"c')];
+    const {input,find,opts,note,go,pick}=bar({go:()=>true});
+    await find('BRCA1 ab');expect(opts()).toHaveLength(1);opts()[0].click();await tick(0);
+    expect(input.value).toBe('BRCA1 ab');expect(note().textContent).toBe('A name with a double quote opens alone; clear the other names first.');expect(go).not.toHaveBeenCalled();
+    // Alone, the name goes in bare.
+    await find('ab');opts()[0].click();await tick(0);expect(pick).toHaveBeenCalledTimes(1);
+  });
   it('keeps release 1 behavior without names',async()=>{
     const {root,input,go,find,note}=bar({names:false,go:t=>t==='chr1:5-10'});
     expect(root.querySelector('[role=listbox]')).toBeNull();for(const a of ['role','aria-autocomplete','aria-controls','aria-expanded'])expect(input.hasAttribute(a)).toBe(false);
@@ -291,5 +355,24 @@ describe('typeahead in the browser',()=>{
     input.value='chr2:5-900';key(input,'Enter');expect(b.getLocus()).toEqual({contig:'chr2',start:5,end:900});
     const f=(n:string)=>new File([files[n] as BlobPart],n),e=new Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(e,'dataTransfer',{value:{files:[f('names.tsv.bgz'),f('names.tsv.bgz.idx')],types:['Files']}});root.dispatchEvent(e);
     await until(()=>input.getAttribute('role')==='combobox');input.focus();type(input,'ge');await until(shown);
+  });
+  describe('a picked copy of a repeated name',()=>{
+    beforeEach(()=>{
+      const n=writeNames([rec('BRCA1','chr1',100,200),rec('BRCA2','chrX',100,200),rec('U6','chr1',1000,1100),rec('U6','chr2',2000,2100),rec('U6atac','chr3',3000,3100)]);
+      files['chrom.sizes']=te.encode('chr1\t40000\nchr2\t40000\nchr3\t40000\nchrX\t40000\n');files['names.tsv.bgz']=n.data;files['names.tsv.bgz.idx']=te.encode(n.idx);
+    });
+    const pickChr2=async(m:Awaited<ReturnType<typeof mk>>,t:string)=>{m.input.focus();type(m.input,t);await until(()=>m.opts().length>=2);m.opts().find(o=>o.textContent!.includes('chr2:'))!.click();};
+    const contigs=(b:GenomeBrowser)=>b.getLoci().map(l=>l.contig);
+    it('a pick in a multi-token field opens the picked copy of a repeated name',async()=>{
+      const m=await mk();await pickChr2(m,'BRCA1 U6');await until(()=>contigs(m.b).length===2);expect(contigs(m.b)).toEqual(['chr1','chr2']);
+    });
+    it('a pick keeps its copy when another token is edited',async()=>{
+      const m=await mk();await pickChr2(m,'zzz U6');await until(()=>m.input.getAttribute('aria-invalid')==='true');expect(contigs(m.b)).toEqual(['chr1']);
+      type(m.input,'BRCA2 U6');key(m.input,'Enter');await until(()=>contigs(m.b).length===2);expect(contigs(m.b)).toEqual(['chrX','chr2']);
+    });
+    it('a token whose text changes no longer uses its pick',async()=>{
+      const m=await mk();await pickChr2(m,'zzz U6');await until(()=>m.input.getAttribute('aria-invalid')==='true');
+      type(m.input,'BRCA1 U6atac');key(m.input,'Enter');await until(()=>contigs(m.b).length===2);expect(contigs(m.b)).toEqual(['chr1','chr3']);
+    });
   });
 });

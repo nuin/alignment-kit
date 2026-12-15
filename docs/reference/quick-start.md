@@ -1,6 +1,6 @@
 # Quick start
 
-Six setups work with the published package: Vite, plain HTML with a module script, a Next.js client component, SvelteKit, the genome view and Deno. Each recipe below shows the smallest working page for one of them. The genome view recipe covers the `@nuin/msa-canvas/genome` entry. In Next.js it uses `@nuin/msa-canvas/genome/react`, which starts with `"use client"`.
+Six setups work with the published package: Vite, plain HTML with a module script, a Next.js client component, SvelteKit, the genome view and Deno. Each recipe below shows the smallest working page for one of them. The genome view recipe covers `@nuin/genome-canvas`, a separate package; 0.8.0 removed `@nuin/msa-canvas/genome`. In Next.js it uses `@nuin/genome-canvas/react`, which starts with `"use client"`.
 
 Every browser recipe needs three things:
 
@@ -8,7 +8,7 @@ Every browser recipe needs three things:
 2. A host element. The viewer sets its own height from the `height` option (default 740 pixels) and fills the host width.
 3. An alignment that is already aligned. `parseAlignment` reads aligned FASTA, Stockholm, CLUSTAL, PHYLIP, NEXUS, MSF and PIR.
 
-The package ships ES modules plus two script-tag bundles. `dist/` holds `index.js`, `react.js`, `svelte.js`, `vue.js`, `element.js`, `pavi.js`, `worker.js`, the `genome*.js` entries and `genome-worker.js`, shared chunks, `style.css`, `style.inline.css` and fonts. `msa-canvas.global.js` (global `MsaCanvas`) and `msa-genome.global.js` (global `MsaGenome`) load with a classic `<script src>` tag; see [React, Svelte, workers and Deno](frameworks.md).
+The package ships ES modules plus one script-tag bundle. `dist/` holds `index.js`, `react.js`, `svelte.js`, `vue.js`, `element.js`, `pavi.js`, `worker.js`, shared chunks, `style.css`, `style.inline.css` and fonts. `msa-canvas.global.js` (global `MsaCanvas`) loads with a classic `<script src>` tag, and so does `genome-canvas.global.js` (global `MsaGenome`) of `@nuin/genome-canvas`; see [React, Svelte, workers and Deno](frameworks.md).
 
 | Setup | Entry | Automated check |
 |---|---|---|
@@ -16,7 +16,7 @@ The package ships ES modules plus two script-tag bundles. `dist/` holds `index.j
 | [Plain HTML](#plain-html-with-a-module-script) | `dist/index.js` from an ESM CDN or your own server | None; see the notes in that section |
 | [Next.js](#next-client-component) | `@nuin/msa-canvas/react` | `npm run check:package` renders the component with `react-dom/server` |
 | [SvelteKit](#sveltekit) | `@nuin/msa-canvas/svelte/AlignmentViewer.svelte` | `npm run check:package` renders the component with `svelte/server` |
-| [Genome view](#genome-view) | `@nuin/msa-canvas/genome` | `npm run check:package` builds React, Svelte, Vue and element consumers and loads `msa-genome.global.js` in jsdom |
+| [Genome view](#genome-view) | `@nuin/genome-canvas` | `npm run check:package` builds React, Svelte, Vue and element consumers of `@nuin/genome-canvas` and loads `genome-canvas.global.js` in jsdom |
 | [Deno](#deno) | `jsr:@nuin/msa-canvas` | CI runs `deno publish --dry-run` |
 
 ## Vite
@@ -56,12 +56,12 @@ A page with no build step imports `dist/index.js` from an ESM CDN. Pin the versi
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@nuin/msa-canvas@0.7.0/dist/style.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@nuin/msa-canvas@0.8.0/dist/style.css">
 </head>
 <body>
   <div id="alignment"></div>
   <script type="module">
-    import { createViewer } from 'https://cdn.jsdelivr.net/npm/@nuin/msa-canvas@0.7.0/dist/index.js';
+    import { createViewer } from 'https://cdn.jsdelivr.net/npm/@nuin/msa-canvas@0.8.0/dist/index.js';
 
     const viewer = createViewer(document.querySelector('#alignment'), { worker: false });
     viewer.on('error', error => console.error(error.message));
@@ -136,7 +136,7 @@ SvelteKit builds with Vite, so the worker needs no configuration. The package sh
 ## Genome view
 
 ```sh
-npm install @nuin/msa-canvas
+npm install @nuin/genome-canvas
 ```
 
 ```html
@@ -144,8 +144,8 @@ npm install @nuin/msa-canvas
 ```
 
 ```ts
-import { createGenomeViewer } from '@nuin/msa-canvas/genome';
-import '@nuin/msa-canvas/style.css';
+import { createGenomeViewer } from '@nuin/genome-canvas';
+import '@nuin/genome-canvas/style.css';
 
 const viewer = createGenomeViewer(document.getElementById('matrix')!, { thresholds: [10, 20] });
 viewer.on('warning', w => console.warn(w));
@@ -153,7 +153,7 @@ await viewer.load({ coverage: [{ name: 'S1', regions: text }] });
 await viewer.showGenes(['BRCA1']);
 ```
 
-The host needs a height. In Vite the module worker `genome-worker.js` is bundled from `new URL(..., import.meta.url)`. For a CDN page set `worker: false`, or use `msa-genome.global.js` (worker inlined, defines `<msa-genome>` and the global `MsaGenome`). `{text}` and bare strings not starting with `http:`, `https:`, `blob:`, `data:`, `/` or `./` are treated as text. See [Genome view](genome.md) for inputs, options and events.
+The host needs a height. In Vite the module worker `genome-worker.js` is bundled from `new URL(..., import.meta.url)`. For a CDN page set `worker: false`, or use `genome-canvas.global.js` (worker inlined, defines `<msa-genome>` and the global `MsaGenome`). `{text}` and bare strings not starting with `http:`, `https:`, `blob:`, `data:`, `/` or `./` are treated as text. See [Genome view](genome.md) for inputs, options and events.
 
 ## Deno
 
@@ -179,5 +179,5 @@ The JSR package has no CSS and no React, Svelte, Vue, element, PAVI or genome en
 - [API, events and controls](api.md) lists every viewer method, event and option.
 - [Standalone functions and types](functions.md) lists every export that works without a viewer.
 - [Configuration, colors and themes](configuration.md) covers the `visibility` switches and JSON configuration.
-- [Genome view](genome.md) lists inputs, options, events and limits of `@nuin/msa-canvas/genome`: cohort exon matrix from mosdepth, GTF and VCF files.
+- [Genome view](genome.md) lists inputs, options, events and limits of `@nuin/genome-canvas`: cohort exon matrix from mosdepth, GTF and VCF files.
 - [React, Svelte, workers and Deno](frameworks.md) covers callbacks, worker bundling, CSP and SSR.

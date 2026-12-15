@@ -1,6 +1,7 @@
 import {it,expect} from 'vitest';
 import {gzipSync} from 'node:zlib';
-import {addJsExtensions,inlineFontUrls,sizeRows,sizeTable,overBudget} from '../scripts/package-tools.mjs';
+import {readFileSync} from 'node:fs';
+import {addJsExtensions,inlineFontUrls,sizeRows,sizeTable,overBudget,capBreaches} from '../scripts/package-tools.mjs';
 const files=new Set(['viewer.d.ts','types.d.ts','integration.d.ts','viewer/core.d.ts','nested/index.d.ts']),has=(path:string)=>files.has(path);
 it('adds .js to relative declaration specifiers and leaves packages and finished specifiers alone',()=>{
   const text=`export { createViewer } from './viewer';\nexport type * from "./types";\nimport type { Component } from 'svelte';\nimport data from './palettes.json';\nexport { a } from './viewer.js';\ntype T=import('./types').Alignment;\nimport './viewer';`;
@@ -28,4 +29,13 @@ it('sums an entry with its static chunks, skips dynamic imports, and flags entri
   expect(rows[1]).toMatchObject({entry:'style.css',files:1,raw:13});
   expect(overBudget(rows).map((row:{entry:string})=>row.entry)).toEqual(['index.js']);
   const table=sizeTable(rows).split('\n');expect(table).toHaveLength(3);expect(table[1]).toMatch(/^index\.js .* OVER$/);expect(table[2]).not.toContain('OVER');
+});
+it('capBreaches names a row above its cap and a missing row',()=>{
+  expect(capBreaches({'index.js':95233,'vue.js':95232},{'index.js':95232,'vue.js':95232,'element.js':95232}))
+    .toEqual([{entry:'index.js',row:95233,cap:95232},{entry:'element.js',row:undefined,cap:95232}]);
+});
+it('every genome-browser budget row is at or under the maintainer cap',()=>{
+  const caps=JSON.parse(readFileSync('packages/genome-browser/size-caps.json','utf8'));
+  expect(caps).toEqual({'index.js':95232,'react.js':95232,'svelte.js':95232,'vue.js':95232,'element.js':95232,'browser-worker.js':41984,'style.css':14336,'genome-browser.global.js':204800});
+  expect(capBreaches(JSON.parse(readFileSync('packages/genome-browser/size-budget.json','utf8')),caps)).toEqual([]);
 });

@@ -24,7 +24,7 @@ export const packages={
     entries:{index:'src/genome-browser.ts',react:'src/genome-browser-react.tsx',svelte:'src/genome-browser-svelte.ts',vue:'src/genome-browser-vue.ts',element:'src/genome-browser-element.ts',formats:'src/formats.ts'},
     dts:{index:'genome-browser',react:'genome-browser-react',svelte:'genome-browser-svelte',vue:'genome-browser-vue',element:'genome-browser-element',jbrowse:'genome-browser-jbrowse'},
     worker:'src/browser-worker.js',define:'__MSA_BROWSER_WORKER__',global:{src:'src/genome-browser-global.ts',out:'genome-browser.global.js',name:'MsaBrowser'},
-    solo:{jbrowse:'src/genome-browser-jbrowse.ts','browser-worker':'src/browser-worker.js'},component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind',cli:true
+    solo:{jbrowse:'src/genome-browser-jbrowse.ts','browser-worker':'src/browser-worker.js'},component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind',cli:true,ws:true
   }
 };
 const topCommas=head=>{const out=[];let d=0,at=0;for(let i=0;i<head.length;i++){const c=head[i];if(c==='('||c==='[')d++;else if(c===')'||c===']')d--;else if(c===','&&d===0){out.push(head.slice(at,i));at=i+1;}}out.push(head.slice(at));return out;};
@@ -56,15 +56,15 @@ export function viewCss(style,view) {
   const own=lines.filter(l=>l.startsWith(`.ak-${view}`)||l.startsWith(`@media(max-width:760px){.ak-${view}`)).join('\n');
   return [slice('/* Tokens.','/* Main toolbar.'),slice('/* Native selects','/* Tools bar'),'.ak-viewer input::placeholder{color:var(--ak-muted);opacity:1}\n.ak-viewer :is(h1,h2,h3,h4,h5,h6){color:var(--ak-ink)}',own].join('\n');
 }
-/** The shared source tags its public exports `@deprecated Use @nuin/<name>` for the msa-canvas entries; in the new packages that notice would point at itself, so it is removed from their declarations. */
-export const stripDeprecation=text=>text.replace(/^[ \t]*\/\*\* @deprecated Use `@nuin\/[a-z-]+`;[^\n]*\*\/\n/gm,'').replace(/^[ \t]*\* @deprecated Use `@nuin\/[a-z-]+`;[^\n]*\n/gm,'');
 export async function buildPackage(name) {
   const p=packages[name],root=`packages/${name}`,out=`${root}/dist`;
   await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});
   // No source maps: a map would name ../../src paths that are not in the tarball.
-  await build({...base,entryPoints:p.entries,outdir:out,splitting:true,format:'esm',external});
+  // `ws` drops whitespace and comments only: names stay readable in node_modules, and about 17,000 gzip bytes per genome-browser entry go.
+  const ws=p.ws?{minifyWhitespace:true}:{};
+  await build({...base,...ws,entryPoints:p.entries,outdir:out,splitting:true,format:'esm',external});
   // A solo entry builds alone with its own copy of the shared modules, so its chunks do not change the other entries.
-  for(const [entry,src] of Object.entries(p.solo??{}))await build({...base,entryPoints:{[entry]:src},outdir:out,splitting:false,format:'esm',external});
+  for(const [entry,src] of Object.entries(p.solo??{}))await build({...base,...ws,entryPoints:{[entry]:src},outdir:out,splitting:false,format:'esm',external});
   const worker=await build({...base,entryPoints:[p.worker],format:'iife',minify:true,write:false});
   await build({...base,entryPoints:[p.global.src],outfile:`${out}/${p.global.out}`,format:'iife',globalName:p.global.name,minify:true,define:{[p.define]:JSON.stringify(worker.outputFiles[0].text)}});
   if(p.prep){
@@ -83,7 +83,7 @@ export async function buildPackage(name) {
   }
   for(const file of await readdir(out,{recursive:true})){
     if(!file.endsWith('.d.ts'))continue;
-    const rel=file.replaceAll('\\','/'),text=await readFile(`${out}/${rel}`,'utf8'),next=addJsExtensions(stripDeprecation(text),rel,path=>existsSync(`${out}/${path}`));
+    const rel=file.replaceAll('\\','/'),text=await readFile(`${out}/${rel}`,'utf8'),next=addJsExtensions(text,rel,path=>existsSync(`${out}/${path}`));
     if(next!==text)await writeFile(`${out}/${rel}`,next);
   }
   await cp('src/fonts',`${out}/fonts`,{recursive:true});

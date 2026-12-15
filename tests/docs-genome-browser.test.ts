@@ -5,6 +5,8 @@ import {OPTS as CHECK} from '../src/browser-cli/check';
 import {OPTS as IMPORT} from '../src/browser-cli/import';
 import {OPTS as PREP} from '../src/browser-cli/prep';
 import {letter} from '../src/browser/draw/alignment';
+import {need,PANES_MAX} from '../src/browser/pane';
+import {MAXTEXT} from '../src/browser/locus';
 const read=(p:string)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 describe('genome browser docs',()=>{
   const ref=read('docs/reference/genome-browser.md');
@@ -19,10 +21,10 @@ describe('genome browser docs',()=>{
     expect(rel).toContain('`release.yml` publishes all four packages');expect(read('.github/workflows/release.yml')).toContain('packages/synteny-canvas packages/genome-browser .');
     expect(rel).not.toContain('both `packages/*/package.json`');
   });
-  it('lists the browser and the token changes in 0.7.0 with four packages, and keeps the 2b lines in Unreleased',()=>{
+  it('lists the browser and the token changes in 0.7.0 with four packages, and keeps the 2b lines in 0.8.0',()=>{
     const log=read('CHANGELOG.md'),v7=log.slice(log.indexOf('## 0.7.0'),log.indexOf('## 0.6.0'));
-    expect(log.indexOf('## Unreleased')).toBeGreaterThan(-1);expect(log.indexOf('## Unreleased')).toBeLessThan(log.indexOf('## 0.7.0'));
-    expect(log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0'))).not.toMatch(BAN);
+    expect(log.indexOf('## 0.8.0')).toBeGreaterThan(-1);expect(log.indexOf('## 0.8.0')).toBeLessThan(log.indexOf('## 0.7.0'));
+    expect(log.slice(log.indexOf('## 0.8.0'),log.indexOf('## 0.7.0'))).not.toMatch(BAN);
     expect(v7).toContain('### Added: `@nuin/genome-browser`');
     expect(v7).toContain('### Changed: `@nuin/msa-canvas`, `@nuin/genome-canvas` and `@nuin/synteny-canvas`');
     for(const t of ['`#8a5200`','`#b96f00`'])expect(v7).toContain(t);expect(v7).not.toContain('`--ak-font` is now set');
@@ -87,7 +89,7 @@ describe('genome browser docs',()=>{
   });
   it('gives the genome browser entries headroom under Node 22 zlib',()=>{
     const b=JSON.parse(read('packages/genome-browser/size-budget.json'));
-    for(const [k,v] of Object.entries({'index.js':65536,'react.js':66560,'svelte.js':65536,'vue.js':66560,'element.js':66560,'formats.js':25600,'browser-worker.js':36864}))expect(b[k],k).toBeGreaterThanOrEqual(v);
+    for(const [k,v] of Object.entries({'index.js':65536,'react.js':66560,'svelte.js':65536,'vue.js':66560,'element.js':66560,'formats.js':22528,'browser-worker.js':33792}))expect(b[k],k).toBeGreaterThanOrEqual(v);
   });
   it('records the controller ruling on the normalized audit spans',()=>{
     const a=read('docs/source-similarity-audit.md');
@@ -104,6 +106,47 @@ describe('genome browser docs',()=>{
     const spans=r.corpora.flatMap((c:{normalized:{in2bFiles:{span:string}[]}})=>c.normalized.in2bFiles.map(x=>x.span));
     expect(spans.sort()).toEqual(['src/browser/cytobands.ts:22-22','src/browser/pane.ts:1-5']);
     expect(a).toContain('`src/browser/cytobands.ts:22`');expect(a).toContain('`src/browser/pane.ts:1-5`');
+    // The table of the section holds the counts of the result file: matches (distinct local spans), exact then normalized.
+    const sec=a.slice(a.indexOf('### Release 2b files')),cell=(n:number,d:number)=>n.toLocaleString('en-US')+(n?` (${d})`:'');
+    type Co={name:string;exact:{matches:number;distinctLocalSpans:number};normalized:{matches:number;distinctLocalSpans:number}};
+    const rowOf=(label:string)=>{const l=sec.split('\n').find(x=>x.startsWith('| '+label+' |'));if(!l)throw new Error('no row for '+label);return l.split('|').slice(2,4).map(x=>x.trim());};
+    for(const n of ['igv.js','jbrowse-components','cram-js','pileup.js']){const c=(r.corpora as Co[]).find(x=>x.name===n)!;expect(rowOf(n),n).toEqual([cell(c.exact.matches,c.exact.distinctLocalSpans),cell(c.normalized.matches,c.normalized.distinctLocalSpans)]);}
+    const rest=(r.corpora as Co[]).filter(x=>!['igv.js','jbrowse-components','cram-js','pileup.js'].includes(x.name));expect(rest).toHaveLength(6);
+    expect(rest.every(c=>c.exact.matches===0&&c.normalized.matches===0)).toBe(true);expect(rowOf('bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle')).toEqual(['0','0']);
+    expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
+  });
+  it('records the 3 release 2c gates of the benchmark file in the table of performance.md, with exact values',()=>{
+    const perf=read('docs/performance.md'),res=JSON.parse(read('docs/genome-browser-benchmark-results.json')),i=perf.indexOf('### Release 2c gates'),sec=perf.slice(i,perf.indexOf('\n## ',i));
+    expect(i).toBeGreaterThan(0);
+    const cells=(label:string)=>{const l=sec.split('\n').find(x=>x.startsWith('| '+label));if(!l)throw new Error('no row for '+label);return l.split('|').map(x=>x.trim()).slice(1,5);};
+    const num=(t:string)=>+/[\d.]+/.exec(t)![0],dec=(t:string)=>(/\.(\d+)/.exec(t)?.[1]??'').length;
+    // The results file holds the run of the 2c record: each cell is the file's value rounded to the cell's own decimals.
+    const gates:[string,string][]=[['8 regions on chr1','8 regions pan p95 ms'],['4 regions on the 30x bench BAM','4 regions, 30x reads, first draw over 1 region'],['ideogram draw on the densest contig','ideogram draw ms per frame (mean of 300, chr1, 70 rows)']];
+    for(const [row,name] of gates){
+      const g=(res.gates as {name:string;value:number;limit:number;pass:boolean}[]).find(x=>x.name===name)!,[,limit,measured,result]=cells(row);
+      expect(g,name).toBeDefined();expect(g.pass,name).toBe(true);expect(num(limit),name).toBe(g.limit);expect(result,name).toBe('met');
+      expect(num(measured),name).toBe(+g.value.toFixed(dec(measured)));
+    }
+    expect((res.gates as {pass:boolean}[]).filter(g=>g.pass)).toHaveLength(22);expect(sec).toContain('22 of 22');
+  });
+  it('records the release 2c size rows against the 95,232 cap and drops the msa-canvas genome and synteny rows',()=>{
+    const perf=read('docs/performance.md'),i=perf.indexOf('### Release 2c gates'),sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json'));
+    for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js']){
+      const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
+      const c=l.split('|').map(x=>x.trim());expect(+c[3].replace(/,/g,''),e).toBeLessThanOrEqual(caps[e]);expect(+c[2].replace(/,/g,''),e).toBe(caps[e]);
+    }
+    expect(perf).not.toContain('(`genome.js` 54,272 bytes');expect(perf).not.toContain('`msa-canvas synteny prep` of the 48.2 MiB PAF');
+    expect(perf).not.toContain('(made by `msa-canvas synteny prep`');
+  });
+  it('names the package version in the first release heading of CHANGELOG and lists the 0.8.0 removals and fixes',()=>{
+    const log=read('CHANGELOG.md'),v=JSON.parse(read('package.json')).version as string,h=/^## (\d+\.\d+\.\d+|Unreleased)/m.exec(log.slice(log.indexOf('\n## ',log.indexOf('## Upgrading')+5)))!;
+    expect(h[1]).toBe(v);expect(log).not.toContain('## Unreleased');expect(log).toMatch(new RegExp('^## '+v.replace(/\./g,'\\.')+' \\(\\d{4}-\\d\\d-\\d\\d\\)$','m'));
+    const top=log.slice(log.indexOf('## '+v)),sec=top.slice(0,top.indexOf('\n## ',5));
+    const breaking=sec.slice(sec.indexOf('### Breaking'),sec.indexOf('### Added'));
+    expect(breaking).toContain('msa-canvas synteny prep');
+    for(const k of ['/svelte/GenomeViewer.svelte','/svelte/SyntenyViewer.svelte','/genome','/genome/react','/genome/svelte','/genome/vue','/genome/element','/synteny','/synteny/react','/synteny/svelte','/synteny/vue','/synteny/element','/synteny/msa','/genome-worker.js','/synteny-worker.js','/msa-genome.global.js','/msa-synteny.global.js'])expect(breaking,k).toContain('`@nuin/msa-canvas'+k+'`');
+    const fixed=sec.slice(sec.indexOf('### Fixed')).split('\n').filter(x=>x.startsWith('- '));expect(fixed.length).toBeGreaterThanOrEqual(11);
+    expect(log.slice(0,log.indexOf('## '+v))).toContain('/genome/react');
   });
   it('records the release 2a screening as run, with its result file',()=>{
     const a=read('docs/source-similarity-audit.md'),r=JSON.parse(read('docs/source-similarity-results-browser-2a.json'));
@@ -229,7 +272,7 @@ describe('genome browser release 2a docs',()=>{
 
 const SRC=read('src/browser/browser.ts'),B2=SRC.replace(/\s/g,'');
 describe('genome browser release 2b docs',()=>{
-  const ref=read('docs/reference/genome-browser.md'),log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'),log.indexOf('## 0.7.0')),ui=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
+  const ref=read('docs/reference/genome-browser.md'),log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## 0.8.0'),log.indexOf('## 0.7.0')),ui=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
   it('lists the reference signatures of browser.ts',()=>{
     for(const m of ['getLoci():Locus[]','setLoci(list:(string|Locus)[]):void'])expect(B2,m).toContain(m);
     const d=ref.replace(/[`\\\s]/g,'');
@@ -243,13 +286,14 @@ describe('genome browser release 2b docs',()=>{
     expect(read('src/browser/types.ts')).toMatch(/groupContig\?:string/);
   });
   it('states the 8-region and 100 px limits with the numbers of the code',()=>{
-    const p=read('src/browser/pane.ts'),k=read('src/browser/locus.ts');
-    expect(p).toContain('COL_MIN=100');expect(p).toContain('PANES_MAX=8');expect(p).toContain('GAP=8');expect(k).toContain('MAXTEXT=2400');
+    // `need(n)` is n*COL_MIN+(n-1)*GAP in pane.ts, so 1 column is COL_MIN and 2 columns add the GAP.
+    const COL_MIN=need(1),GAP=need(2)-2*COL_MIN;
+    expect(COL_MIN).toBe(100);expect(GAP).toBe(8);expect(PANES_MAX).toBe(8);expect(MAXTEXT).toBe(2400);
     for(const t of ['At most 8 regions; remove 1.','3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.','BRCA3 is not a contig or a name; 2 of 3 regions found.','Locus text has 2,401 characters; the field takes at most 2,400.','Open beside is off at 8 regions, the most the browser shows.','No contig or feature named BRCA3'])expect(ref,t).toContain(t);
     for(const m of ['`At most ${PANES_MAX} regions; remove ${n-PANES_MAX}.`','`${n} regions need ${need(n)} px; the view is ${w} px wide. Close a region or widen the view.`','`${toks[bad]} is not a contig or a name; ${found} of ${n} regions found.`','`Locus text has ${num(text.length)} characters; the field takes at most ${num(MAXTEXT)}.`','`Open beside is off at ${PANES_MAX} regions, the most the browser shows.`','`No contig or feature named ${toks[bad]}`'])expect(SRC,m).toContain(m);
-    expect(ref).toContain('100 px');expect(ref).toContain('8 px');
+    expect(ref).toContain(`${COL_MIN} px`);expect(ref).toContain(`${GAP} px`);
   });
-  it('lists the 2b lines in Unreleased under Added: @nuin/genome-browser',()=>{
+  it('lists the 2b lines in 0.8.0 under Added: @nuin/genome-browser',()=>{
     expect(un).toContain('### Added: `@nuin/genome-browser`');
     for(const t of ['`assembly.cytobands`','`getLoci()`','`setLoci(list)`','`loci`','`onLoci`','`browser-loci`','`groupContig`','100 px'])expect(un,t).toContain(t);
   });
@@ -260,5 +304,11 @@ describe('genome browser release 2b docs',()=>{
   });
   it('names the new browser modules in CLAUDE.md',()=>{
     const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts'])expect(md,t).toContain('`'+t+'`');
+  });
+  it('says which path reads the name index for the locus prop, and names the redirect code',()=>{
+    const guide=read('docs/reference/genome-browser-guide.md'),log=read('CHANGELOG.md'),u=log.slice(log.indexOf('## 0.8.0'),log.indexOf('## 0.7.0'));
+    for(const d of [ref,guide,u])expect(d).toMatch(/first value[^\n]*`config\.locus`[^\n]*name index[^\n]*later values[^\n]*`setLocus`/);
+    expect(ref).toMatch(/\(`http`, `too-large`, `format`, `redirect`\)/);
+    expect(ref).toMatch(/`http` covers a 404 or 500[^\n]*`redirect` is a redirect answer/);
   });
 });

@@ -35,6 +35,8 @@ export function sizeRows(budget,read) {
   });
 }
 export const overBudget=rows=>rows.filter(row=>row.gzip>row.limit);
+/** One entry per cap whose budget row is missing or above the cap, in the order of the caps. */
+export const capBreaches=(budget,caps)=>Object.entries(caps).filter(([entry,cap])=>!(budget[entry]<=cap)).map(([entry,cap])=>({entry,row:budget[entry],cap}));
 const kb=n=>(n/1024).toFixed(1).padStart(8)+' kB';
 export function sizeTable(rows) {
   const width=Math.max(...rows.map(row=>row.entry.length),5);

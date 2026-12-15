@@ -29,7 +29,7 @@ describe('pane geometry',()=>{
     expect(m(870,3)).toEqual([[0,284],[292,284],[584,286]]);
     expect(m(871,2)).toEqual([[0,431],[439,432]]);
     expect(m(250,3)).toEqual([[0,78],[86,78],[172,78]]);
-    for(let W=200;W<=2000;W++)for(let n=1;n<=8;n++){const c=cols(W,n);for(const x of c)if(!Number.isInteger(x.left)||!Number.isInteger(x.width))throw new Error(W+','+n);expect(c[n-1].left+c[n-1].width).toBe(W);}
+    for(let W=200;W<=2000;W++)for(let n=1;n<=8;n++){const c=cols(W,n);for(const x of c)expect(Number.isInteger(x.left)&&Number.isInteger(x.width),`width ${W}, ${n} columns: left ${x.left}, width ${x.width}`).toBe(true);expect(c[n-1].left+c[n-1].width).toBe(W);}
   });
   it('needs 100 px per column and 8 px per gap, for at most 8 columns',()=>{expect(need(1)).toBe(100);expect(need(3)).toBe(316);expect(need(8)).toBe(856);expect(PANES_MAX).toBe(8);});
   it('starts a cell idle and empty, with its own lists',()=>{

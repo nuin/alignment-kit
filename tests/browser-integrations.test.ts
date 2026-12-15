@@ -10,6 +10,8 @@ import {createElement,act,StrictMode,useState,startTransition} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createApp,nextTick,reactive as Vue_reactive,h as Vue_h} from 'vue';
 import {BrowserTrackError} from '../src/formats/errors';
+import {PANES_MAX} from '../src/browser/pane';
+import {MAXTEXT} from '../src/browser/locus';
 import * as real from '../src/browser/browser';
 import {createBrowser as _unused} from '../src/browser/browser';
 void _unused;
@@ -51,13 +53,15 @@ it('mountBrowser applies a locus that changed while the browser was loading',asy
   m.update({config,locus:'a:2-8'});expect(f.b.setLocus).not.toHaveBeenCalled();done(f.b as never);await vi.waitFor(()=>expect(f.b.setLocus).toHaveBeenCalledWith('a:2-8'));m.destroy();
 });
 it('mountBrowser gives each refusal of a locus its own fix line',async()=>{
-  const fixes=new Set<string>();
-  for(const m of ['No contig or feature named zz','At most 8 regions; remove 1.','Locus text has 2,401 characters; the field takes at most 2,400.','3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.']){
+  const fixes=new Set<string>(),num=(n:number)=>n.toLocaleString('en-US');
+  for(const m of ['No contig or feature named zz',`At most ${PANES_MAX} regions; remove 1.`,`Locus text has ${num(MAXTEXT+1)} characters; the field takes at most ${num(MAXTEXT)}.`,'3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.']){
     const f=fake();f.b.setLocus.mockImplementation(()=>{throw new Error(m);});spy().mockResolvedValue(f.b as never);
     const onError=vi.fn(),onReady=vi.fn(),config=cfg(),h=mountBrowser(host(),{config,onReady,onError});await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());
     h.update({config,locus:'x',onReady,onError});expect(onError.mock.calls[0][0].message).toBe(m);fixes.add(onError.mock.calls[0][0].fix);h.destroy();
   }
   expect(fixes.size).toBe(4);
+  // The fix lines name the same limits as the refusals.
+  const all=[...fixes].join('\n');expect(all).toContain(`Give ${PANES_MAX} loci or fewer`);expect(all).toContain(`Give a text of ${num(MAXTEXT)} characters or fewer.`);
 });
 it('mountBrowser sends a locus the browser refuses to onError',async()=>{
   const f=fake();f.b.setLocus.mockImplementation(()=>{throw new Error('No contig or feature named zz');});spy().mockResolvedValue(f.b as never);
@@ -171,8 +175,11 @@ it('the React wrapper applies the locus prop in the commit, so a key landing aft
   await act(async()=>{root.render(createElement(App));});await vi.waitFor(()=>expect(onReady).toHaveBeenCalled());const b:real.GenomeBrowser=onReady.mock.calls[0][0];expect(b.getLoci()).toHaveLength(3);
   const key=()=>el.querySelector('.ak-browser')!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
   let fired=0;const mo=new MutationObserver(()=>{if(fired++===0)key();});mo.observe(el,{subtree:true,attributes:true,attributeFilter:['class']});
-  const env=globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean};env.IS_REACT_ACT_ENVIRONMENT=false;key();await new Promise(r=>setTimeout(r,50));mo.disconnect();env.IS_REACT_ACT_ENVIRONMENT=true;
-  expect(fired).toBeGreaterThan(0);expect(b.getLoci()).toHaveLength(3);await act(async()=>{root.unmount();});
+  const env=globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean},cls=three.replace(/\W/g,'_');expect(el.querySelector('.'+cls)).not.toBeNull();env.IS_REACT_ACT_ENVIRONMENT=false;key();
+  // The key moves region 1, onLocus sets the prop, and the class follows the prop: the commit of the new locus has landed.
+  await vi.waitFor(()=>{expect(fired).toBeGreaterThan(0);expect(el.querySelector('.'+cls)).toBeNull();});mo.disconnect();env.IS_REACT_ACT_ENVIRONMENT=true;
+  // The effects of that commit run inside this act.
+  await act(async()=>{});expect(b.getLoci()).toHaveLength(3);await act(async()=>{root.unmount();});
 });
 it('<msa-browser> follows its locus attribute',async()=>{
   const el=document.createElement('msa-browser') as MsaBrowserElement,ready=vi.fn();el.addEventListener('browser-ready',ready);el.config=cfg({assembly:{chromSizes:'https://h.test/sizes.txt'}});el.setAttribute('locus','chr1:1-800 chr2:1-500');

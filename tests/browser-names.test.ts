@@ -337,6 +337,18 @@ describe('several regions from one text',()=>{
     expect(await b.goTo(T)).toBeUndefined();expect(b.getLoci()).toEqual(before);
     type(input,'zz yy');await until(()=>note()==='No contig or feature named zz yy');expect(b.getLoci()).toEqual(before);
   });
+  it('Enter keeps an open name list when another token places, and closes it for a refusal that names another token',async()=>{
+    serve([...recs(),rec('BRCA1','chr1',100,200),rec('BRCA2','chrX',300,400)]);const {b,root,input,note}=await mk();
+    const list=()=>root.querySelector<HTMLElement>('[role=listbox]')!,rows=()=>[...list().querySelectorAll('[role=option]')].map(o=>o.textContent);
+    input.focus();input.value='BRCA1 BRC';input.setSelectionRange(9,9);input.dispatchEvent(new Event('input',{bubbles:true}));
+    await until(()=>!list().hidden&&rows().length===2);
+    key(input,'Enter');await frame();await frame();await new Promise(r=>setTimeout(r,50));
+    expect(list().hidden).toBe(false);expect(input.hasAttribute('aria-invalid')).toBe(false);expect(note()).not.toMatch(/is not a contig/);expect(b.getLoci()).toHaveLength(1);
+    // A token elsewhere that fails closes the list and shows its line.
+    input.value='zzz BRCA1';input.setSelectionRange(9,9);input.dispatchEvent(new Event('input',{bubbles:true}));
+    await until(()=>!list().hidden);key(input,'Enter');await until(()=>input.getAttribute('aria-invalid')==='true');
+    expect(list().hidden).toBe(true);expect(note()).toBe('zzz is not a contig or a name; 1 of 2 regions found.');
+  });
   it('refuses a 9th token before any per-token lookup',async()=>{
     serve(recs());const {b,input,note}=await mk(),s=spyNames();
     for(const [n,rest] of [[9,1],[12,4]] as const){
@@ -365,5 +377,22 @@ describe('several regions from one text',()=>{
     serve(recs());const {b}=await mk();b.setLoci(['chr1:1-1,000','chr2:1-1,000']);
     await b.goToHit({name:'GENE2',type:'gene',contig:'chrX',start:10,end:90});
     expect(b.getLoci()).toEqual([{contig:'chrX',start:10,end:90},{contig:'chr2',start:1,end:1000}]);
+  });
+});
+describe('start-up grouping with a name locus',()=>{
+  const rd={url:H+'reads/reads.bam',name:'Reads'};
+  const opts=(b:GenomeBrowser)=>((b as unknown as {tracks:{name:string;options:Record<string,unknown>}[]}).tracks.find(t=>t.name==='Reads')!).options;
+  const setup=()=>{files['chrom.sizes']=te.encode(SIZES+'chr17\t40000\n');files['reads/reads.bam']=raw('reads/reads.bam');files['reads/reads.bam.bai']=raw('reads/reads.bam.bai');};
+  it('a config name locus keeps the grouping of its contig through start-up',async()=>{
+    setup();serve([rec('BRCA1','chr17',1000,2000)]);
+    const {b}=await mk({locus:'BRCA1',tracks:[{...rd,group:3001,groupContig:'chr17'}]});expect(opts(b)).toMatchObject({group:3001,groupContig:'chr17'});
+    await until(()=>b.getLocus().contig==='chr17');expect(opts(b)).toMatchObject({group:3001,groupContig:'chr17'});
+  });
+  it('a config name locus that fails ends a grouping on a contig no region shows',async()=>{
+    setup();serve([rec('BRCA1','chr17',1000,2000)]);
+    const gate=BrowserWorker.prototype.names;vi.spyOn(BrowserWorker.prototype,'names').mockRejectedValue(new Error('down'));void gate;
+    const {b}=await mk({locus:'BRCA1',tracks:[{...rd,group:3001,groupContig:'chr17'}]}),ev:unknown[]=[];b.on('state',s=>ev.push(s));
+    expect(opts(b)).toMatchObject({group:3001});
+    await until(()=>!('group' in opts(b)));expect('groupContig' in opts(b)).toBe(false);await until(()=>ev.length>=1);expect(ev).toHaveLength(1);
   });
 });

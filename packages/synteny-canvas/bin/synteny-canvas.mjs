@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// synteny-canvas prep <in.paf[.gz]> -o <out.syn>: the same code as `msa-canvas synteny prep`, so the .syn bytes match.
+// synteny-canvas prep <in.paf[.gz]> -o <out.syn>: the prep command of this package; `msa-canvas synteny prep` moved here in 0.8.0.
 import { prep, prepUsage } from '../dist/synteny-prep.js';
 const name = text => text.replaceAll('msa-canvas synteny prep', 'synteny-canvas prep');
 const usage = `Usage: synteny-canvas prep <in.paf[.gz]> -o <out.syn> [options]\n${prepUsage.split('\n').slice(1).join('\n')}`;

@@ -58,6 +58,17 @@ const HG38 = [['chr1', 248956422], ['chr2', 242193529], ['chr3', 198295559], ['c
   writeFileSync(join(data, 'cytoBand.txt'), out.join('\n') + '\n'); writeFileSync(join(data, 'hg38.chrom.sizes'), HG38.map(([c, l]) => `${c}\t${l}`).join('\n') + '\n');
 }
 
+// Two denser ideogram files on chr1 for the ungated rows: 20,000 bands, and 1,000,000 bands (the row cap). Seeded, 1 acen pair in the middle, stains as above.
+const CYTO_BIG = [['cyto20k.txt', 20_000], ['cyto1m.txt', 1_000_000]];
+for (const [file, rows] of CYTO_BIG) if (!existsSync(join(data, file))) {
+  let s = 20261215 + rows;
+  const rnd = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const L = HG38[0][1], stains = ['gneg', 'gpos25', 'gpos50', 'gpos75', 'gpos100', 'gvar', 'stalk'], w = Array.from({ length: rows }, () => 0.2 + rnd()), ws = w.reduce((x, y) => x + y, 0), mid = rows >> 1, out = [];
+  let at = 0;
+  w.forEach((x, i) => { const end = i === rows - 1 ? L : Math.min(L, at + Math.max(1, Math.round(L * x / ws))), st = i === mid - 1 || i === mid ? 'acen' : stains[Math.floor(rnd() * stains.length)]; out.push(`chr1\t${at}\t${end}\t${i < mid ? 'p' : 'q'}${i + 1}\t${st}`); at = end; });
+  writeFileSync(join(data, file), out.join('\n') + '\n');
+}
+
 // Names fixture: a seeded 1,000,000-line GFF3 (one `Name=GENE<n>` per line, so the index holds 1,000,000 names; an ID attribute would triple it), on 20 contigs in shuffled order, then `prep` timed in Node.
 const CONTIGS = Array.from({ length: 20 }, (_, i) => `chr${i + 1}`), CLEN = 250_000_000, gen = mkdtempSync(join(os.tmpdir(), 'gb-names-'));
 process.on('exit', () => rmSync(gen, { recursive: true, force: true }));
@@ -207,6 +218,13 @@ async function scenarios(page) {
   await page.evaluate(c => window.B.open(c), { assembly: { chromSizes: D + 'hg38.chrom.sizes' }, tracks: [], locus: dense[0] });
   const noBands = await page.evaluate(() => window.B.paint(300)); await page.evaluate(() => window.B.destroy());
   out.ideogram = { contig: dense[0], rows: dense[1], withBands, withoutBands: noBands, addedMeanMs: withBands.meanMs - noBands.meanMs };
+  // ungated rows: 20,000 bands in 1 region (the band width in px), and 1,000,000 bands at 8 regions (pan p95)
+  await page.evaluate(c => window.B.open(c), { assembly: { chromSizes: D + 'hg38.chrom.sizes', cytobands: D + 'cyto20k.txt' }, tracks: [], locus: 'chr1' }); await page.waitForFunction(() => window.b.asm.cyto.size > 0, null, { timeout: 120000 });
+  const w20k = await page.evaluate(() => window.b.head.getBoundingClientRect().width), p20k = await page.evaluate(() => window.B.paint(300)); await page.evaluate(() => window.B.destroy());
+  out.ideogram20k = { contig: 'chr1', rows: 20000, regions: 1, widthPx: w20k, bandWidthPx: (w20k - 16) / 20000, paint: p20k };
+  await page.evaluate(([c, k]) => window.B.open(c, k), [{ assembly: { chromSizes: D + 'hg38.chrom.sizes', cytobands: D + 'cyto1m.txt' }, tracks: [], locus: win(8, 3000) }, 8]); await page.waitForFunction(() => window.b.asm.cyto.size > 0, null, { timeout: 120000 });
+  const w1m = await page.evaluate(() => Math.floor((window.b.head.getBoundingClientRect().width - 8 * 7) / 8));
+  out.ideogram1m8 = { contig: 'chr1', rows: 1_000_000, regions: await page.evaluate(() => window.b.getLoci().length), widthPx: w1m, bandWidthPx: (w1m - 16) / 1_000_000, pan: await pan(0, 30000) }; await page.evaluate(() => window.B.destroy());
   if (errors.length) throw new Error(errors.join('\n'));
   return out;
 }
@@ -291,6 +309,11 @@ gate('6 frames at 0.5 px/base pan p95 ms', H.frames6['0.5pxPerBase'].pan.p95Fram
 gate('8 regions pan p95 ms', H.regions8.pan.p95FrameMs, lim, H.regions8.regions === 8 && H.regions8.pan.p95FrameMs <= lim);
 gate('4 regions, 30x reads, first draw over 1 region', H.regions4Reads.ratio, GATES.regionsReads);
 gate(`ideogram draw ms per frame (mean of ${H.ideogram.withBands.n}, ${H.ideogram.contig}, ${H.ideogram.rows} rows)`, H.ideogram.withBands.meanMs, GATES.ideogramMs);
+// Ungated rows: printed and recorded, no limit.
+const rows = [], row = (name, value, note) => { rows.push({ name, value, note }); console.log(`ROW  ${name}: ${value} (${note})`); };
+row('ideogram 20,000 bands', H.ideogram20k.paint.meanMs.toFixed(3) + ' ms per head paint', `1 region ${H.ideogram20k.widthPx.toFixed(0)} px wide, band width ${H.ideogram20k.bandWidthPx.toFixed(4)} px`);
+row('ideogram 1,000,000 bands at 8 regions', H.ideogram1m8.pan.p95FrameMs.toFixed(1) + ' ms pan p95', `${H.ideogram1m8.regions} regions ${H.ideogram1m8.widthPx.toFixed(0)} px wide, band width ${H.ideogram1m8.bandWidthPx.toFixed(5)} px`);
+report.rows = rows;
 gate('genome-browser.global.js gzip KB', gz / 1024, GATES.globalGzipKB);
 report.panLimitMs = lim;
 writeFileSync(output, JSON.stringify(report, null, 2) + '\n'); console.log(`Report: ${output}`);

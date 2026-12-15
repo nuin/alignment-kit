@@ -17,9 +17,12 @@ const fit=(x:GenomeBrowser)=>{
 // A window resize refits once per animation frame.
 let queued=0;
 addEventListener('resize',()=>{if(!queued)queued=requestAnimationFrame(()=>{queued=0;if(demo.browser)fit(demo.browser);});});
-createBrowser(document.getElementById('browser')!,{
+const made=createBrowser(document.getElementById('browser')!,{
   assembly:{name:'synthetic',sequence:{url:u('ref.2bit'),name:'Sequence'},cytobands:u('cytobands.txt')},
   tracks:[{url:u('genes.gff3.bgz'),name:'Genes'},{url:u('variants.vcf.bgz'),name:'Variants'},{url:u('reads.bam'),name:'Sample A',id:SAMPLE},{url:u('sample-b.bam'),name:'Sample B',id:'sample-b',junctions:'on',height:230},{url:u('signal.bw'),name:'Signal'}],
   names:u('names.tsv.bgz'),highlights:['chr1:5,901-6,100'],
   locus:'chr1:1-6,000',hash:true,theme:'auto',size:'large'
-}).then(x=>{demo.browser=x;fit(x);document.getElementById('two-regions')!.addEventListener('click',e=>{e.preventDefault();x.setLocus('chr1:1-6,000 chr2:1-6,000');});x.on('error',e=>{document.getElementById('status')!.textContent=e.message;});},e=>{demo.error=String(e);document.getElementById('status')!.textContent=String(e);});
+});
+made.then(x=>{demo.browser=x;fit(x);x.on('error',e=>{document.getElementById('status')!.textContent=e.message;});},e=>{demo.error=String(e);document.getElementById('status')!.textContent=String(e);});
+// A click before `createBrowser` resolves opens the 2 regions once it does.
+document.getElementById('two-regions')!.addEventListener('click',e=>{e.preventDefault();void made.then(x=>{x.setLocus('chr1:1-6,000 chr2:1-6,000');},()=>{});});

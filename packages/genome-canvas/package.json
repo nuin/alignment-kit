@@ -1,6 +1,6 @@
 {
   "name": "@nuin/genome-canvas",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "description": "A canvas-rendered, virtualized cohort exon coverage matrix with variants, for JavaScript, React, Svelte, Vue and Web Components",
   "files": [

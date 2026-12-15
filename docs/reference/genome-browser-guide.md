@@ -423,7 +423,7 @@ Several loci in one field open up to 8 regions in columns. Each column has its o
 }
 ```
 
-- Type `BRCA1 BRCA2 chr13:32,315,508-32,400,268` in the locus field, or give the same text to `config.locus` or `goTo`. `setLocus` and the `locus` prop of a wrapper take loci and names a loaded track holds, and never read the name index. A name needs `names` or a loaded track that holds it. Put a name with spaces in double quotes: `"heat shock protein" BRCA2`.
+- Type `BRCA1 BRCA2 chr13:32,315,508-32,400,268` in the locus field, or give the same text to `config.locus` or `goTo`. `setLocus` takes loci and names a loaded track holds and never reads the name index. The `locus` prop of a wrapper is different: its first value goes through `config.locus`, which reads the name index, and later values go through `setLocus`, which does not. A name needs `names` or a loaded track that holds it. Put a name with spaces in double quotes: `"heat shock protein" BRCA2`.
 - A text that is one locus or one name works as before. Only when that fails does the text split into tokens.
 - `browser.getLoci()` returns every region. `browser.setLoci(list)` shows a list of 1 to 8 entries. The `loci` event carries the list on every change, and `onLoci` (React, Svelte), `loci` (Vue) and `browser-loci` (`<msa-browser>`) pass it on. The `locus` event still fires only when the first region changes.
 - Press a header's text to keep only that region. Press its close button to remove it. `,` and `.` move the active region, and the live region says `Region 2 of 3, chr13:32,315,508-32,400,268`.
@@ -433,7 +433,7 @@ Several loci in one field open up to 8 regions in columns. Each column has its o
 - A column needs 100 px: 3 regions need 316 px, and the field refuses a list that does not fit. The refusal reads `3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.` A resize never closes a region.
 - The field refuses more than 8 regions with `At most 8 regions; remove 1.`
 - It refuses a token that finds nothing with `BRCA3 is not a contig or a name; 2 of 3 regions found.`
-- It refuses text over 2,400 characters. After any refusal nothing changes.
+- It refuses text over 2,400 characters. It also refuses regions whose widest text passes 2,400, with start and end at the contig length, so a later pan or zoom cannot break the link. A link or saved state that passes the cap opens its first region alone. After any refusal nothing changes.
 - The state and the shared link hold every region as coordinates, so a link opens without the name index. A read grouping keeps its contig in `groupContig`, so it follows the region on that contig.
 - An alignment track splits its read budget across the columns, so 8 regions hold no more reads in memory than 1.
 

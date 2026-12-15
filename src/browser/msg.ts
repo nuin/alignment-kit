@@ -20,5 +20,6 @@ export const unknownLocus=(path:string,value:unknown):Msg=>({what:path,cause:`${
 /** The config line that both cytoband messages and the config check show. */
 export const CYTO="assembly: { cytobands: 'https://data.example.org/cytoBand.txt.gz' }";
 export const cytobandRow=(file:string,line:number,col:number,cause:string):Msg=>({what:`${file} line ${line} column ${col}`,cause,fix:`Give a UCSC cytoBand.txt or cytoBandIdeo.txt, plain or gzip:\n${CYTO}`});
+export const cytobandNone=(file:string,contig:string):Msg=>({what:`No row of ${file} is on a contig of the assembly.`,cause:`Its first row names ${contig}, which the assembly does not have.`,fix:`Use the cytoband file of this assembly, or map the names with an alias table:\nassembly: { aliases: 'aliases.txt' }`});
 export const cytobandRead=(file:string,cause:string):Msg=>({what:`Ideogram unavailable for ${file}`,cause,fix:`Give a UCSC cytoBand.txt or cytoBandIdeo.txt, plain or gzip:\n${CYTO}`});
 export const manyHighlights=(n:number):Msg=>({what:'highlights',cause:`the list has ${n} entries and at most 100 are kept`,fix:"Remove entries until the list holds at most 100:\nhighlights: ['chr1:1,000-2,000', ...]"});

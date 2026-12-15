@@ -561,9 +561,10 @@ test.describe('regions side by side and the ideogram',()=>{
   });
   test('the ideogram draws in the overview of 1 region',async({page})=>{
     await open(page);
-    const svg=await svgOf(page);
-    expect((svg.match(/data-part="ruler"/g)??[]).length).toBe(1);
-    expect((svg.match(/<rect [^>]*fill="#44566b"[^>]*>/g)??[]).length).toBeGreaterThanOrEqual(4);
+    const band=await page.evaluate(()=>getComputedStyle(document.querySelector('.ak-browser')!).getPropertyValue('--ak-band').trim());
+    // The bands arrive after start-up: poll the export, as a single read can run before them.
+    await expect.poll(async()=>((await svgOf(page)).match(new RegExp(`<rect [^>]*fill="${band}"[^>]*>`,'g'))??[]).length,{timeout:10000}).toBeGreaterThanOrEqual(4);
+    expect(((await svgOf(page)).match(/data-part="ruler"/g)??[]).length).toBe(1);
   });
   test('axe finds no violation with the header row shown',async({page})=>{
     await three(page);await audit(page);

@@ -42,7 +42,7 @@ Targets and results:
 
 The load cap is 50,000,000 cells, so the 40,000,000-cell fixture is the largest size measured.
 
-Memory was not sampled for the genome view. Gzip sizes of the genome entries are enforced by `npm run check:size` against `scripts/size-budget.json` (`genome.js` 54,272 bytes, `genome-worker.js` 13,312, `msa-genome.global.js` 28,672). After `npm run build` on 2026-12-01 they measured 50,967, 10,841 and 27,657 bytes. On 2026-12-06 `genome-worker.js` measured 12,309 bytes under Node 22, the version CI uses, after the bounds added for the genome browser to `src/genome/bgzf.ts` and `src/genome/tabix.ts` (capped BGZF inflation, bounded index walks, depth-6 CSI). Its limit was raised from 12,288 to 13,312 by the maintainer's decision; the entry is deprecated and is removed in 0.8.0. Gzip sizes differ by Node version, because Node 26 compresses smaller than Node 22, so budgets are checked under Node 22. Input generation is excluded from the load timer. These are results on the recorded machine and fixtures, not guarantees for other browsers, devices or input shapes.
+Memory was not sampled for the genome view. The load and scroll rows above were measured on the `@nuin/msa-canvas/genome` build of 2026-12-01. That entry was removed in 0.8.0 and the rows were not repeated on `@nuin/genome-canvas`, which builds from the same `src/genome/` code. `npm run check:size` enforces the gzip size of each genome-canvas entry against `packages/genome-canvas/size-budget.json`. Under Node 22.14 on 2026-12-14 `index.js` measured 27,547 bytes of 29,696, `genome-worker.js` 11,565 of 12,288 and `genome-canvas.global.js` 28,258 of 30,720. Gzip sizes differ by Node version, because Node 26 compresses smaller than Node 22, so budgets are checked under Node 22. Input generation is excluded from the load timer. These are results on the recorded machine and fixtures, not guarantees for other browsers, devices or input shapes.
 
 ## Genome browser
 
@@ -164,17 +164,63 @@ Size rows, gzip bytes under Node 22.14, before and after each task, read from it
 | 19 wrappers | 91,275† to 91,275† | 92,925† to 92,946† | 39,221† to 39,221† |
 | 20 and 21 docs and demo | 91,275† to 91,275 | 92,946† to 92,946 | 39,221† to 39,221 |
 
+The `browser-worker.js` cells of tasks 6 and 7 were measured again on 2026-12-14 at their commits on the 2b branch (`1da2ce3` and `7d3bda4`, built with Node 22.14): both measure 39,076 before and after, as the table says. At those commits `index.js` measured 84,278 and 84,403, and `element.js` 85,785 and 85,910, because the branch had merged the earlier tasks by then.
+
 Final rows at the head of the release: `index.js` 91,967, `react.js` 93,228, `svelte.js` 92,999, `vue.js` 93,392, `element.js` 93,687, `formats.js` 25,879, `jbrowse.js` 5,643, `cli.js` 26,696, `browser-worker.js` 39,221, `genome-browser.global.js` 124,377, `style.css` 6,193. The user caps hold: the five entries at most 93,687 of 94,208, `browser-worker.js` 39,221 of 41,984, `style.css` 6,193 of 14,336. Rows raised in `size-budget.json`, each to the next KiB above its Node 22 size: `index.js` 92,160, `react.js` 94,208, `svelte.js` 93,184, `vue.js` 94,208, `element.js` 94,208 and `cli.js` 27,648. Task 1 raised `index.js` to 82,944 and `react.js` and `svelte.js` to 83,968. The `browser-worker.js` row stayed at 39,936, and `formats.js`, `jbrowse.js` and `genome-browser.global.js` keep their rows.
+
+### Release 2c ideogram rows
+
+Recorded 2026-12-14 on the machine of the 2b gates, headed Chromium, viewport 1440 x 900, display refresh 8.3 ms. The 22 gates of `npm run benchmark:genome-browser` passed in the same run. The 2 rows below have no limit.
+
+| Row | Measured | Band width |
+|---|---:|---:|
+| ideogram 20,000 bands, 1 region 1,286 px wide, mean of 300 head paints | 0.135 ms | 0.0635 px |
+| ideogram 1,000,000 bands, 8 regions 153 px wide each, pan p95 (599 frames) | 9.7 ms | 0.00014 px |
+
+Method and limits:
+
+- Both files are seeded synthetic cytoBand files on `chr1` (248,956,422 bp) with 1 `acen` pair in the middle: 20,000 rows and 1,000,000 rows, the row cap of the reader. The band width is (column width - 16) / rows.
+- The ideogram of a contig is cached per contig length and column width (16 keys per contig), so a paint replays at most 1 rect per pixel of width. The first paint at a new width walks every band once.
+- The 1,000,000-row pan runs the 8-region scenario of the 2b gate with the ideogram on. Its p95 is 9.7 ms against 9.6 ms for the gate scenario without the file, and the display interval is 8.3 ms.
+- The 862-row gate (`chr1`, 70 rows) measured 0.036 ms in this run, against 0.035 ms in 2b.
+
+### Release 2c gates
+
+Recorded 2026-12-14 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms, at the head of the release 2c branch before the 0.8.0 merge (the results file is dated 2026-12-15 05:50 UTC). Run `npm run benchmark:genome-browser`: 22 of 22 gates passed, and no stage waited. The 1-minute load before each stage was 12.1 (prep), 12.1 (headed), 8.1 (names) and 7.5 (headless). Each cell of the gate table is the value of `docs/genome-browser-benchmark-results.json` at the precision shown, and `tests/docs-genome-browser.test.ts` checks it.
+
+| Gate (headed Chromium) | Limit | Measured | Result |
+|---|---:|---:|---|
+| 8 regions on chr1 (3 kb each), each with a feature, a signal and a variant track: pan p95 of the active region (600 frames) | 16 ms | 9.4 ms | met |
+| 4 regions on the 30x bench BAM, first draw of all 4 over 1 region | 3 times | 2.5 times | met |
+| ideogram draw on the densest contig (`chr1`, 70 rows of the 862), mean of 300 head paints | 1 ms | 0.033 ms | met |
+| `genome-browser.global.js` gzip | 200 KB | 122.6 KB | met |
+
+The other 18 gates passed in the same run: 100x decode 76.3 ms, pan p95 9.6 ms, amplicon pan 9.6 ms, 20 tracks 9.5 ms, BigWig 24.9 ms, `prep` 6.7 s, typeahead 180.6 ms, 6 frames pan p95 9.7 ms at 20 px per base and 9.2 ms at 0.5 px per base. The 2 ungated ideogram rows measured 0.125 ms (20,000 bands, band width 0.0635 px) and 9.6 ms pan p95 (1,000,000 bands at 8 regions, band width 0.00014 px). The table above `Release 2c ideogram rows` holds the earlier run of those 2 rows (0.135 ms and 9.7 ms).
+
+Size rows, gzip bytes under Node 22.14 after `npm run build` at the head of the release, against the caps the maintainer set on 2026-12-14 (`packages/genome-browser/size-caps.json`). `check:size` and `tests/package-tools.test.ts` fail on a row above its cap.
+
+| Entry | Cap | Size | Row in `size-budget.json` | Release 2b size |
+|---|---:|---:|---:|---:|
+| `index.js` | 95,232 | 76,599 | 76,800 | 91,967 |
+| `react.js` | 95,232 | 77,685 | 77,824 | 93,228 |
+| `svelte.js` | 95,232 | 77,487 | 77,824 | 92,999 |
+| `vue.js` | 95,232 | 77,834 | 78,848 | 93,392 |
+| `element.js` | 95,232 | 77,996 | 78,848 | 93,687 |
+| `browser-worker.js` | 41,984 | 33,221 | 33,792 | 39,221 |
+| `style.css` | 14,336 | 6,193 | 14,336 | 6,193 |
+| `genome-browser.global.js` | 204,800 | 125,602 | 204,800 | 124,377 |
+
+`formats.js` (22,179, row 22,528), `jbrowse.js` (5,254) and `cli.js` (26,698) have no cap from the maintainer. The ESM files ship without whitespace and comments since the last change of the release (`minifyWhitespace` in `scripts/build-packages.mjs`), and each row went down to the next KiB above its new size. Before that change the sizes were `index.js` 93,506, `react.js` 94,769, `svelte.js` 94,540, `vue.js` 94,931, `element.js` 95,226 (6 bytes under its cap), `browser-worker.js` 39,221 and `formats.js` 25,879. `element.js` now has 17,236 bytes of room below its cap. Rows raised in release 2c, each to the next KiB above its Node 22.14 size or to the cap: `index.js` 92,160 to 94,208, `svelte.js` 93,184 to 94,720, `react.js`, `vue.js` and `element.js` 94,208 to 95,232. No lane B item was reverted for size, so no item stays parked for it.
 
 ## Synteny atlas
 
-Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made by `msa-canvas synteny prep` without `--keep-cigar`). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.
+Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made without `--keep-cigar` by the `prep` command, which was `msa-canvas synteny prep` at the time and is `npx synteny-canvas prep` since 0.8.0). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.
 
 | Measurement | Result |
 |---|---|
 | Parse 500,000 records in Node (`openSynteny`, main thread, no worker) | 1018–1052 ms |
 | Parse 100 MiB of PAF with 60-operation CIGARs (415,878 records), same method | 1906–1995 ms |
-| `msa-canvas synteny prep` of the 48.2 MiB PAF | 1457 ms |
+| `prep` of the 48.2 MiB PAF (measured as `msa-canvas synteny prep`, now `synteny-canvas prep`) | 1457 ms |
 | First view of the PAF in Chromium (`load`, module worker, two animation frames) | 957–989 ms |
 | First view of the `.syn` file in Chromium, same method, local server | 74–77 ms |
 | Draw time of the viewer's animation-frame callback with `detail: 'full'` at 20,000 ribbons (the benchmark asserts the readout shows 20,000) | p50 2.2–2.3 ms, p95 2.4–2.5 ms (both formats) |

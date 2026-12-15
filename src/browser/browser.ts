@@ -57,14 +57,17 @@ type Fn=(v:never)=>void;
 type Plan={ls:(Locus|undefined)[];toks:string[]}|string;
 /** Regions that every token placed, with the name index hits among them. */
 interface Land{ls:Locus[];toks:string[];hits:NameHit[]}
-/** The one y range of a track across its columns: the lowest and highest signal value, the deepest coverage and the densest variant bin of the data in view, and the junction band on in every column when it is on in any. A column without data adds nothing. */
+/** The one y range of a track across its columns, and the junction band on in every column when it is on in any. A column without data adds nothing. */
 const trackScale=(tv:TrackView,cs:{d?:TrackData;v:ViewWindow}[]):Partial<DrawOpts>=>{
-  let lo=1/0,hi=-lo,dp=0,dn=0,jn=false;
+  let lo=1/0,hi=-lo,dp=0,dn=0,fm=0,am=0,jn=false;
   for(const{d,v}of cs)if(d?.type==='signal'){const r=signalRange(d,v);lo=Math.min(lo,r[0]);hi=Math.max(hi,r[1]);}
-  else if(d?.type==='alignment'){dp=Math.max(dp,maxDepth(d,v));jn||=bandOn(tv.options,d);}
+  else if(d?.type==='alignment'){dp=Math.max(dp,maxDepth(d,v));if(bandOn(tv.options,d)){jn=true;for(const n of d.junctions.count)if(n>am)am=n;}}
+  else if(d?.type==='feature'){if(tv.options.mode==='density'||d.mode==='density'||!d.features.length)for(const n of d.density??[])if(n>fm)fm=n;}
   else if(d?.type==='variant'&&(tv.options.mode==='density'||!d.records.length))dn=Math.max(dn,...d.density??[]);
-  return {range:hi>=lo?{min:lo,max:hi}:undefined,depthMax:dp||undefined,densityMax:dn||undefined,...jn&&{junctions:'on' as const}};
+  return {range:hi>=lo?{min:lo,max:hi}:undefined,depthMax:dp||undefined,densityMax:dn||undefined,featureMax:fm||undefined,arcMax:am||undefined,...jn&&{junctions:'on' as const}};
 };
+/** The refusal of `n` regions whose locus text, at its widest, takes `len` characters. */
+const longText=(n:number,len:number):string=>`${n} regions need ${num(len)} characters of locus text; a link holds at most ${num(MAXTEXT)}. Close a region or open fewer.`;
 /** The refusal of `n` regions in a view `w` px wide, where a column would be under 100 px. */
 const narrowText=(n:number,w:number):string=>`${n} regions need ${need(n)} px; the view is ${w} px wide. Close a region or widen the view.`;
 /** A linear genome browser in one element. Make it with `createBrowser`. */
@@ -98,10 +101,12 @@ export class GenomeBrowser{
     this.panels=new Panels(root);
     // The name list of the locus field: the hooks exist while a name index does. A locus is not searched; a loaded name is.
     const has=()=>!!this.nsrc,sg=(q:string)=>parseLocus(q,this.asm)?undefined:this.found(q,10).then(a=>{if(this.ndown)throw new Error('Name search unavailable');return a.map(x=>({...x.hit,label:this.tracks.find(t=>t.id===x.hit.track)?.name??x.file}));}),pk=(x:NameHit)=>{if(this.panes.length<2)return this.goToHit(x).then(l=>!!l);const l=this.hitLocus(x);if(l)this.land({ls:[l],toks:[x.name],hits:[x]},false,false);return Promise.resolve(!!l);};
-    this.tb=toolbar(this.panels,{get suggest(){return has()?sg:undefined;},get pick(){return has()?pk:undefined;},go:(t,live)=>{
+    this.tb=toolbar(this.panels,{get suggest(){return has()?sg:undefined;},get pick(){return has()?pk:undefined;},go:(t,live,picks)=>{
       // A locus or a loaded name answers at once; only a name index lookup waits.
-      const p=this.plan(t),w=typeof p!=='string'&&!!this.nsrc&&(p.ls.includes(undefined)||p.toks.length>PANES_MAX);
-      return w?this.resolve(p,t,live).then(r=>live()?this.shown(r,this.ndown?'Name search unavailable':false):false):this.shown(this.form(p),false);
+      const p=this.plan(t),hs:NameHit[]=[];
+      if(typeof p!=='string'&&picks?.length===p.toks.length&&p.toks.length<=PANES_MAX)picks.forEach((x,i)=>{const l=x&&this.hitLocus(x);if(x&&l){p.ls[i]=l;hs.push(x);}});
+      const w=typeof p!=='string'&&!!this.nsrc&&(p.ls.includes(undefined)||p.toks.length>PANES_MAX);
+      return w?this.resolve(p,t,live,hs).then(r=>live()?this.shown(r,this.ndown?'Name search unavailable':false):false):this.shown(this.form(p,hs),false);
     },zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else if(n==='highlights')this.marksPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
     this.ft=footer();
     const lc='gb:text-xs gb:text-muted gb:truncate',name=h('span','gb:semibold gb:truncate'),len=h('span',lc),bd=h('span',lc);
@@ -120,7 +125,8 @@ export class GenomeBrowser{
     // The regions of a link, a state or `config.locus` open at any width, as a resize keeps them.
     if(placed&&placed.length>1){this.openLoci(placed,true);clearTimeout(this.moved);}
     for(const x of boot.tracks){const tv=this.place(x.t,x.input);if(tv.t&&(tv.shown||x.open))void this.open(tv,x.open);}
-    this.ends();
+    // A name locus still being looked up holds the grouping on the contig it will land on.
+    const pend=!placed&&!!config.locus&&!!this.nsrc;if(!pend)this.ends();
     p0.view=clampView(p0.view,this.length(p0),this.width(p0));this.chrome();this.refresh();
     for(const e of boot.errors)this.emit('error',e);
     // The cytoband file never holds start-up back: its bands draw when its read ends.
@@ -130,7 +136,7 @@ export class GenomeBrowser{
       if(e){e.trackId='cytobands';this.emit('error',e);}
     });
     // `config.locus` as a name from the index: it applies when no link, state or locus placed the view and the view has not moved since.
-    if(!placed&&config.locus&&this.nsrc){const v0=this.view,t=config.locus,p=this.plan(t);void this.resolve(p,t).then(r=>{if(r&&typeof r==='object'&&this.view===v0)this.land(r,true);});}
+    if(!placed&&config.locus&&this.nsrc){const v0=this.view,t=config.locus,p=this.plan(t);void this.resolve(p,t).then(r=>{if(r&&typeof r==='object'&&this.view===v0)this.land(r,true);const g=this.tracks.some(x=>x.options.group!==undefined);this.ends();if(g&&!this.tracks.some(x=>x.options.group!==undefined))this.state();});}
     // Errors from before the caller could subscribe are emitted once it can.
     setTimeout(()=>{const q=this.early!;this.early=undefined;for(const e of q)this.emit('error',e);},0);
   }
@@ -320,7 +326,14 @@ export class GenomeBrowser{
     // `state` follows a moved view a moment after the last move, so a pan is one event.
     clearTimeout(this.moved);this.moved=setTimeout(()=>{this.moved=undefined;this.emit('state',this.getState());},150);
   }
-  private setView(v:View,p=this.cur):void{if(!this.dead&&this.panes.includes(p)&&this.put(v,p)){this.ends();this.went(p===this.panes[0]);}}
+  /** The locus text length of regions on `cs` at its widest: start and end at the contig length. */
+  private widest(cs:string[]):number{return cs.map(c=>{const L=this.asm.contigs.find(x=>x.name===c)?.length??0;return formatLocus({contig:c,start:L,end:L});}).join(' ').length;}
+  /** False, with the refusal line, when moving `p` to `contig` passes 2,400 characters at 2 or more regions. */
+  private fits(p:Pane,contig:string):boolean{
+    if(this.panes.length<2||contig===p.view.contig)return true;
+    const w=this.widest(this.panes.map(q=>q===p?contig:q.view.contig));if(w<=MAXTEXT)return true;this.refuse(longText(this.panes.length,w));return false;
+  }
+  private setView(v:View,p=this.cur):void{if(!this.dead&&this.panes.includes(p)&&this.fits(p,v.contig)&&this.put(v,p)){this.ends();this.went(p===this.panes[0]);}}
   /** Makes `ps` the panes. Each track keeps the cell of a pane that stays and takes an empty one for a new pane; the fetches of a pane that left are cancelled, and its center line and tag go. Alignment tracks fetch again. */
   private setPanes(ps:Pane[]):void{
     const old=this.panes,a=this.cur;this.panes=ps;this.active=Math.max(0,ps.indexOf(a));
@@ -690,11 +703,12 @@ export class GenomeBrowser{
   }
   /** The 1-based locus of a detail's item. */
   private extent(c:DetailFor):Locus{return {contig:c.contig,start:c.start+1,end:Math.max(c.end,c.start+1)};}
-  /** Open beside: a region on the item extent, right of the region the detail came from. A view too narrow for another column refuses and adds none. */
+  /** Open beside: a region on the item extent, right of the region of the detail. Too narrow a view, or too long a text, refuses. */
   private beside():void{
-    const c=this.dctx,i=c?this.panes.indexOf(c.p):-1,n=this.panes.length+1,W=this.ruler.clientWidth;if(!c||i<0||n>PANES_MAX)return;
+    const c=this.dctx,n=this.panes.length+1,W=this.ruler.clientWidth;if(!c||n>PANES_MAX)return;const i=this.panes.indexOf(c.p);
     if(W<need(n)){this.refuse(narrowText(n,W));return;}
-    const ps=[...this.panes];ps.splice(i+1,0,this.pane(fromLocus(this.extent(c.f))));this.keep(ps);
+    const e=this.extent(c.f),w=this.widest([...this.panes.map(q=>q.view.contig),e.contig]);if(w>MAXTEXT){this.refuse(longText(n,w));return;}
+    const ps=[...this.panes];ps.splice(i+1,0,this.pane(fromLocus(e)));this.keep(ps);
   }
   private openDetail(tv:TrackView,it:Item,focus:boolean,p:Pane):void{
     const v=p.view,f:DetailFor={name:it.name,what:tv.type==='feature'?'feature':tv.type==='variant'?'variant':'read',kind:it.kind,contig:v.contig,file:tv.t?fileOf(tv.t):tv.name,start:it.start,end:it.end,canonical:n=>this.asm.canonical(n)};
@@ -722,9 +736,9 @@ export class GenomeBrowser{
     const k=tokens(t)!;return {ls:k.length>PANES_MAX?[]:k.map(at),toks:k};
   }
   /** `plan` with the name index: the whole text first (at most 500 characters), then each token the plan left open, 2 to 8 of them. Resolves with `undefined` once `live` ends. */
-  private async resolve(p:Plan,text:string,live=()=>true):Promise<string|Land|undefined>{
+  private async resolve(p:Plan,text:string,live=()=>true,hits0:NameHit[]=[]):Promise<string|Land|undefined>{
     if(typeof p==='string'||!this.nsrc)return this.form(p);
-    const {ls,toks}=p,t=text.trim(),hits:NameHit[]=[];
+    const {ls,toks}=p,t=text.trim(),hits:NameHit[]=[...hits0];
     if(ls.includes(undefined)||toks.length>PANES_MAX){
       if(t.length<=MAXLOC){const h=await this.byName(t),l=h&&this.hitLocus(h);if(!live()||this.dead)return undefined;if(h&&l)return {ls:[l],toks:[t],hits:[h]};}
       if((toks.length>1||toks[0]!==t)&&toks.length<=PANES_MAX){
@@ -747,7 +761,7 @@ export class GenomeBrowser{
   private land(r:Land,wide=false,echo=true):void{
     const one=r.ls.length===1;
     if(echo&&one&&this.panes.length>1&&formatLocus(r.ls[0])===formatLocus(toLocus(this.view)))return;
-    if(one&&this.panes.length===1){const p=this.cur,t=r.toks[0];for(const h of r.hits)this.showHit(h);this.setView(fromLocus(r.ls[0]),p);if(!parseLocus(t,this.asm)){p.name=t;this.chrome();}}
+    if(one&&this.panes.length===1){const p=this.cur,t=r.toks[0];for(const h of r.hits)this.showHit(h);const b=this.locText();this.setView(fromLocus(r.ls[0]),p);if(!parseLocus(t,this.asm)){p.name=t;this.chrome();}else if(p.name&&this.locText()!==b){p.name=undefined;this.chrome();}}
     else{this.openLoci(r.ls,wide,r.toks.map(t=>parseLocus(t,this.asm)?undefined:t));for(const h of r.hits)this.showHit(h);}
   }
   /** The answer of the locus field to a verdict: the line of a refusal, `none` for no token placed, else true once the regions opened. */
@@ -765,20 +779,22 @@ export class GenomeBrowser{
   /**
    * Shows the regions of `list` side by side, in order, 1 to 8 of them. An entry is what `setLocus` takes: a locus text, the name or ID of a feature a shown track holds, or a `Locus`. Each view is clamped to its contig. Emits `loci`, and `locus` when the first region changed.
    *
-   * Throws and changes nothing for more than 8 entries (`At most 8 regions; remove 1.`), for an entry the browser cannot place (`zz is not a contig or a name; 1 of 2 regions found.`), when it can place none, with the text of `setLocus`, and for a list that opens regions in a view too narrow for 100 px columns (`3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.`).
+   * Throws and changes nothing for more than 8 entries (`At most 8 regions; remove 1.`), for an entry the browser cannot place (`zz is not a contig or a name; 1 of 2 regions found.`), when it can place none, with the text of `setLocus`, for a list that opens regions in a view too narrow for 100 px columns (`3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.`), and for 2 or more regions whose widest locus text passes 2,400 characters.
    */
   setLoci(list:(string|Locus)[]):void{this.openLoci(list);}
   /** `setLoci`. With `wide`, a list that opens regions is taken at any width, as a resize keeps the regions it finds. A region takes the name of an entry that is no locus text. */
   private openLoci(list:(string|Locus)[],wide=false,names?:(string|undefined)[]):void{
-    if(this.dead)return;const n=list.length,W=this.ruler.clientWidth,nm=(l:string|Locus)=>typeof l==='string'?l:l.contig;
+    if(this.dead)return;let n=list.length;const W=this.ruler.clientWidth,nm=(l:string|Locus)=>typeof l==='string'?l:l.contig;
     if(!n)throw new Error(`No regions given; the list takes 1 to ${PANES_MAX} entries.`);
     if(n>PANES_MAX)throw new Error(`At most ${PANES_MAX} regions; remove ${n-PANES_MAX}.`);
     const ls=list.map(l=>this.locusOf(l)),bad=ls.indexOf(undefined),found=ls.filter(x=>x).length;
     if(!found)throw new Error(`No contig or feature named ${list.map(nm).join(' ')}`);
     if(bad>=0)throw new Error(`${nm(list[bad])} is not a contig or a name; ${found} of ${n} regions found.`);
+    const w=n>1?this.widest((ls as Locus[]).map(l=>l.contig)):0;
+    if(w>MAXTEXT){if(!wide)throw new Error(longText(n,w));list=list.slice(0,1);ls.length=1;names=names?.slice(0,1);n=1;}
     const old=this.panes;if(!wide&&n>old.length&&W<need(n))throw new Error(narrowText(n,W));
     const vs=(ls as Locus[]).map(fromLocus),ps=vs.map((v,i)=>old[i]??this.pane(v)),grew=n!==old.length;if(grew)this.setPanes(ps);
-    const ch=ps.map((p,i)=>{const l=list[i],m=this.put(vs[i],p),k=names?names[i]:typeof l==='string'&&!parseLocus(l,this.asm)?l:undefined;if(k!==undefined)p.name=k;else if(m)p.name=undefined;return m;});this.ends();if(grew||ch.includes(true))this.went(ch[0]);else this.chrome();
+    const ch=ps.map((p,i)=>{const l=list[i],t=formatLocus(toLocus(p.view)),m=this.put(vs[i],p),k=names?names[i]:typeof l==='string'&&!parseLocus(l,this.asm)?l:undefined;if(k!==undefined)p.name=k;else if(m&&formatLocus(toLocus(p.view))!==t)p.name=undefined;return m;});this.ends();if(grew||ch.includes(true))this.went(ch[0]);else this.chrome();
   }
   /** The first hit of the name index whose name equals `text` in any ASCII case and whose contig the assembly has. */
   private async byName(text:string):Promise<NameHit|undefined>{const k=fold(text.trim());return k?(await this.search(k,NAMES.LIMIT)).find(x=>fold(x.name)===k&&!x.missing):undefined;}
@@ -810,10 +826,10 @@ export class GenomeBrowser{
     if(!r||typeof r==='string')r=await this.resolve(p,text);
     if(!r||typeof r==='string'||this.dead)return undefined;try{this.land(r);}catch{return undefined;}return r.ls[0];
   }
-  /** Moves the view to the extent of a `search` hit, clamped to its contig, and shows its track when that is hidden. Resolves with the locus, or `undefined` for a `missing` hit and for a contig the assembly lacks. */
+  /** Moves the view to the extent of a `search` hit, clamped to its contig, and shows its track when that is hidden. Resolves with the locus, or `undefined` for a `missing` hit and for a contig the assembly lacks. It also resolves `undefined` when the move would pass 2,400 characters of locus text. */
   async goToHit(h:NameHit):Promise<Locus|undefined>{
     const l=this.dead?undefined:this.hitLocus(h);if(!l)return undefined;
-    const p=this.cur;this.showHit(h);this.setView(fromLocus(l),p);p.name=h.name;this.chrome();return l;
+    const p=this.cur;if(!this.fits(p,l.contig))return undefined;this.showHit(h);this.setView(fromLocus(l),p);p.name=h.name;this.chrome();return l;
   }
   /** The extent of a hit clamped to its contig, or `undefined` for a `missing` hit and a contig the assembly lacks. */
   private hitLocus(h:NameHit):Locus|undefined{

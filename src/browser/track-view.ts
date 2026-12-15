@@ -74,7 +74,7 @@ export class TrackView{
   resetCells(f:(c:Cell)=>void):void{this.cells.forEach(f);}
   /** False for a track with `visible: false`: it is kept and neither shown nor loaded. */
   shown=true;
-  /** No contig of the file is a contig of the assembly. `errFor` is the contig the shown contig error names. */
+  /** No contig of the file is a contig of the assembly. `errFor` is the contigs of all regions joined by a space, the key of the shown contig error, which names the contig of the active region. */
   nomap=false;errFor?:string;
   /** The file name of a track that could not be placed, when its input names one. */
   file?:string;
