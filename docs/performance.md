@@ -166,6 +166,22 @@ Size rows, gzip bytes under Node 22.14, before and after each task, read from it
 
 Final rows at the head of the release: `index.js` 91,967, `react.js` 93,228, `svelte.js` 92,999, `vue.js` 93,392, `element.js` 93,687, `formats.js` 25,879, `jbrowse.js` 5,643, `cli.js` 26,696, `browser-worker.js` 39,221, `genome-browser.global.js` 124,377, `style.css` 6,193. The user caps hold: the five entries at most 93,687 of 94,208, `browser-worker.js` 39,221 of 41,984, `style.css` 6,193 of 14,336. Rows raised in `size-budget.json`, each to the next KiB above its Node 22 size: `index.js` 92,160, `react.js` 94,208, `svelte.js` 93,184, `vue.js` 94,208, `element.js` 94,208 and `cli.js` 27,648. Task 1 raised `index.js` to 82,944 and `react.js` and `svelte.js` to 83,968. The `browser-worker.js` row stayed at 39,936, and `formats.js`, `jbrowse.js` and `genome-browser.global.js` keep their rows.
 
+### Release 2c ideogram rows
+
+Recorded 2026-12-14 on the machine of the 2b gates, headed Chromium, viewport 1440 x 900, display refresh 8.3 ms. The 22 gates of `npm run benchmark:genome-browser` passed in the same run. The 2 rows below have no limit.
+
+| Row | Measured | Band width |
+|---|---:|---:|
+| ideogram 20,000 bands, 1 region 1,286 px wide, mean of 300 head paints | 0.135 ms | 0.0635 px |
+| ideogram 1,000,000 bands, 8 regions 153 px wide each, pan p95 (599 frames) | 9.7 ms | 0.00014 px |
+
+Method and limits:
+
+- Both files are seeded synthetic cytoBand files on `chr1` (248,956,422 bp) with 1 `acen` pair in the middle: 20,000 rows and 1,000,000 rows, the row cap of the reader. The band width is (column width - 16) / rows.
+- The ideogram of a contig is cached per contig length and column width (16 keys per file), so a paint replays at most 1 rect per pixel of width. The first paint at a new width walks every band once.
+- The 1,000,000-row pan runs the 8-region scenario of the 2b gate with the ideogram on. Its p95 is 9.7 ms against 9.6 ms for the gate scenario without the file, and the display interval is 8.3 ms.
+- The 862-row gate (`chr1`, 70 rows) measured 0.036 ms in this run, against 0.035 ms in 2b.
+
 ## Synteny atlas
 
 Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made by `msa-canvas synteny prep` without `--keep-cigar`). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.

@@ -5,6 +5,7 @@ import {CanvasPainter,drawGlyph,drawTrack,SvgPainter,type Painter,type TextOpts,
 import {tickLabel} from '../src/synteny/axis';
 import {drawRuler} from '../src/browser/draw/ruler';
 import {parseCytobands,type Cyto} from '../src/browser/cytobands';
+import {runs} from '../src/browser/draw/ruler';
 import {rrect} from '../src/browser/draw/util';
 import {arc,maxDepth} from '../src/browser/draw/alignment';
 import {signalRange} from '../src/browser/draw/signal';
@@ -340,7 +341,7 @@ describe('ruler: ideogram',()=>{
   });
   it('repaints the corners of the round ends in the row color, then strokes the arms again over an end band',()=>{
     const p=go(cy('0 100000 p13 gvar\n100000 984000 p12 gpos50')),i=(f:(q:Call)=>boolean)=>p.calls.findIndex(f),w=p.paths.filter(q=>q.fill===c.panel);
-    expect(w.map(q=>q.pts.slice(0,2))).toEqual([[8,5],[8,12],[992,5],[992,12]]);expect(w[0].pts).toEqual([8,5,11.5,5,9.025,6.025,8,8.5]);
+    expect(w.map(q=>q.pts.slice(0,2))).toEqual([[8,5],[8,12],[992,5],[992,12]]);expect(w[0].pts).toHaveLength(16);expect(w[0].pts.slice(0,4)).toEqual([8,5,11.5,5]);expect(w[0].pts.slice(-2)).toEqual([8,8.5]);
     const o=i(q=>q.k==='path'&&q.stroke===c.lineStrong);expect(o).toBeGreaterThan(i(q=>q.k==='rect'&&q.fill===c.bandVar));expect(o).toBeGreaterThan(p.calls.indexOf(w[3]));
     expect(p.paths.filter(q=>q.stroke===c.lineStrong).map(q=>q.pts)).toEqual([rrect(8,5,984,7,3.5)]);
   });
@@ -397,6 +398,39 @@ describe('ruler: ideogram',()=>{
   it('an acen pair under 1 px a side joins the run, and the 2 arms stay',()=>{
     const p=go(cy('0 300000 a gneg\n300000 300400 p1 acen\n300400 300800 q1 acen\n300800 984000 d gneg'));
     expect(p.paths.some(q=>q.fill===c.bandAcen)).toBe(false);expect(top(p).map(r=>[r.x,r.w,r.y,r.h,r.fill])).toEqual([[308,1,5,7,c.bandAcen]]);expect(p.paths.filter(q=>q.stroke===c.lineStrong)).toHaveLength(2);
+  });
+  /** Every wedge of a recording as its corner, its inward direction and its points. */
+  const wedges=(p:Rec)=>p.paths.filter(q=>q.fill===c.panel).map(q=>({x:q.pts[0],y:q.pts[1],u:q.pts[0]<500?1:-1,v:q.pts[1]===5?1:-1,pts:q.pts}));
+  it('the centromere ends stay round when the acen rows are under 1 px',()=>{
+    // 248 Mb on 584 px: the 2 acen rows of 100 bp are 0.0002 px each, so they draw as a run and the 2 inner ends of the arms need wedges as the 2 outer ends do.
+    const rows='0 100000000 p1 gpos50\n100000000 100000100 p11 acen\n100000100 100000200 q11 acen\n100000200 248000000 q1 gpos50',w=win(0,248e6,600),p=go(cy(rows),{},248e6,w);
+    expect(p.paths.some(q=>q.fill===c.bandAcen)).toBe(false);expect(wedges(p)).toHaveLength(8);
+    expect(wedges(p).map(q=>q.x).sort((a,b)=>a-b).map(x=>+x.toFixed(1))).toEqual([8,8,243.5,243.5,243.5,243.5,592,592]);
+  });
+  it('a corner wedge draws only at an end whose band is stained, outside the 3.5 px arc',()=>{
+    expect(wedges(go(cy('0 100000 p13 gneg\n100000 200000 p12 gpos50\n200000 984000 q gneg')))).toEqual([]);
+    const one=wedges(go(cy('0 100000 p13 gpos50\n100000 984000 q gneg')));expect(one.map(q=>[q.x,q.y])).toEqual([[8,5],[8,12]]);
+    const all=wedges(go(cy('0 100000 p13 gvar\n100000 984000 p12 gpos50')));expect(all).toHaveLength(4);
+    for(const q of [...all,...wedges(go(cy('0 100000000 p1 gpos50\n100000000 100000100 p11 acen\n100000100 100000200 q11 acen\n100000200 248000000 q1 gpos50'),{},248e6,win(0,248e6,600)))])
+      for(let i=0;i<q.pts.length;i+=2)expect(Math.hypot(q.pts[i]-(q.x+3.5*q.u),q.pts[i+1]-(q.y+3.5*q.v))).toBeGreaterThanOrEqual(3.5-1e-9);
+  });
+  it('runs is cached per contig length and width, and a new width, contig or file computes again',()=>{
+    const a=cy('0 100000 p13 gpos50\n100000 984000 q gneg'),b=cy('0 100000 p13 gpos50\n100000 984000 q gneg'),r=runs(a,L,600);
+    expect(runs(a,L,600)).toBe(r);expect(runs(a,L,601)).not.toBe(r);expect(runs(a,L+1,600)).not.toBe(r);expect(runs(b,L,600)).not.toBe(r);expect(runs(b,L,600)).toEqual(r);
+    // 16 keys at most: the oldest goes.
+    for(let i=0;i<16;i++)runs(a,L,700+i);expect(runs(a,L,600)).not.toBe(r);
+    const k=runs(a,L,715);expect(runs(a,L,715)).toBe(k);
+  });
+  it('the cached drawing equals the uncached drawing',()=>{
+    const rows='0 100000 p13 gvar\n100000 150000 p12 gpos25\n150000 150300 x gpos100\n150300 150600 y gpos50\n150600 300000 p11 acen\n300000 350000 q11 acen\n350000 984000 q12 gpos75';
+    const a=cy(rows),cold=go(a),warm=go(a),fresh=go(cy(rows));expect(warm.calls).toEqual(cold.calls);expect(fresh.calls).toEqual(cold.calls);expect(cold.paths.some(q=>q.fill===c.panel)).toBe(true);
+  });
+  it('a theme switch with a warm cache draws in the new colors',()=>{
+    const dark={...c,...Object.fromEntries(Object.entries(c).filter(([,x])=>typeof x==='string').map(([k,x])=>[k,'dark '+x]))} as typeof c,fills=(p:Rec)=>new Set(p.calls.map(q=>q.k==='rect'||q.k==='path'?q.fill:null));
+    const a=new Rec(),b=new Rec();drawRuler(a,v,44,c,{contigLength:L,cyto:full});drawRuler(b,v,44,dark,{contigLength:L,cyto:full});
+    expect(fills(a)).toContain(c.band);expect(fills(b)).toContain(dark.band);expect(fills(b)).toContain(dark.bandVar);expect(fills(b)).toContain(dark.bandAcen);
+    for(const k of [c.band,c.bandVar,c.bandAcen,c.panel,c.bg])expect(fills(b)).not.toContain(k);
+    expect(b.calls.filter(q=>q.k==='path'&&q.stroke===c.lineStrong)).toEqual([]);
   });
   it('every rect starts at or after the end of the one before and all but the last are 1 px wide or more, so the width bounds the count',()=>{
     // 1 px of gpos25 and 0.01 px of gpos100 in turn: 974 wide bands and 974 runs.
