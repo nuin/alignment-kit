@@ -433,7 +433,7 @@ Several loci in one field open up to 8 regions in columns. Each column has its o
 - A column needs 100 px: 3 regions need 316 px, and the field refuses a list that does not fit. The refusal reads `3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.` A resize never closes a region.
 - The field refuses more than 8 regions with `At most 8 regions; remove 1.`
 - It refuses a token that finds nothing with `BRCA3 is not a contig or a name; 2 of 3 regions found.`
-- It refuses text over 2,400 characters. After any refusal nothing changes.
+- It refuses text over 2,400 characters. It also refuses regions whose widest text passes 2,400, with start and end at the contig length, so a later pan or zoom cannot break the link. A link or saved state that passes the cap opens its first region alone. After any refusal nothing changes.
 - The state and the shared link hold every region as coordinates, so a link opens without the name index. A read grouping keeps its contig in `groupContig`, so it follows the region on that contig.
 - An alignment track splits its read budget across the columns, so 8 regions hold no more reads in memory than 1.
 

@@ -779,7 +779,7 @@ export class GenomeBrowser{
   /**
    * Shows the regions of `list` side by side, in order, 1 to 8 of them. An entry is what `setLocus` takes: a locus text, the name or ID of a feature a shown track holds, or a `Locus`. Each view is clamped to its contig. Emits `loci`, and `locus` when the first region changed.
    *
-   * Throws and changes nothing for more than 8 entries (`At most 8 regions; remove 1.`), for an entry the browser cannot place (`zz is not a contig or a name; 1 of 2 regions found.`), when it can place none, with the text of `setLocus`, and for a list that opens regions in a view too narrow for 100 px columns (`3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.`).
+   * Throws and changes nothing for more than 8 entries (`At most 8 regions; remove 1.`), for an entry the browser cannot place (`zz is not a contig or a name; 1 of 2 regions found.`), when it can place none, with the text of `setLocus`, for a list that opens regions in a view too narrow for 100 px columns (`3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.`), and for 2 or more regions whose widest locus text, with start and end at each contig length, passes 2,400 characters (`8 regions need 2,500 characters of locus text; a link holds at most 2,400. Close a region or open fewer.`).
    */
   setLoci(list:(string|Locus)[]):void{this.openLoci(list);}
   /** `setLoci`. With `wide`, a list that opens regions is taken at any width, as a resize keeps the regions it finds. A region takes the name of an entry that is no locus text. */
@@ -826,7 +826,7 @@ export class GenomeBrowser{
     if(!r||typeof r==='string')r=await this.resolve(p,text);
     if(!r||typeof r==='string'||this.dead)return undefined;try{this.land(r);}catch{return undefined;}return r.ls[0];
   }
-  /** Moves the view to the extent of a `search` hit, clamped to its contig, and shows its track when that is hidden. Resolves with the locus, or `undefined` for a `missing` hit and for a contig the assembly lacks. */
+  /** Moves the view to the extent of a `search` hit, clamped to its contig, and shows its track when that is hidden. Resolves with the locus, or `undefined` for a `missing` hit and for a contig the assembly lacks. At 2 or more regions it also resolves `undefined`, and changes nothing, when the move to the hit's contig would push the locus text of all regions past 2,400 characters at their widest. */
   async goToHit(h:NameHit):Promise<Locus|undefined>{
     const l=this.dead?undefined:this.hitLocus(h);if(!l)return undefined;
     const p=this.cur;if(!this.fits(p,l.contig))return undefined;this.showHit(h);this.setView(fromLocus(l),p);p.name=h.name;this.chrome();return l;
