@@ -6,7 +6,6 @@ import { gzipSync } from 'node:zlib';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prepNotice } from '../bin/msa-canvas.mjs';
-import { stripDeprecation } from '../scripts/build-packages.mjs';
 const dir = mkdtempSync(join(tmpdir(), 'split-packages-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const newest = (d: string): number => readdirSync(d, { withFileTypes: true }).reduce((a, e) => Math.max(a, e.isDirectory() ? newest(join(d, e.name)) : statSync(join(d, e.name)).mtimeMs), 0);
@@ -55,44 +54,15 @@ describe('synteny-canvas prep', () => {
     expect(unknown.status).toBe(1); expect(unknown.stderr).toContain('unknown command "view"');
   });
 });
-describe('deprecation tags', () => {
-  const tags = (file: string): Map<string, string[]> => {
-    const program = ts.createProgram([file], { target: ts.ScriptTarget.ES2022, moduleResolution: ts.ModuleResolutionKind.Bundler, module: ts.ModuleKind.ESNext, skipLibCheck: true, types: [] }), checker = program.getTypeChecker(), source = program.getSourceFile(file)!;
-    const out = new Map<string, string[]>();
-    for (const symbol of checker.getExportsOfModule(checker.getSymbolAtLocation(source)!)) {
-      const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-      out.set(symbol.name, target.getJsDocTags(checker).filter(t => t.name === 'deprecated').map(t => ts.displayPartsToString(t.text)));
-    }
-    return out;
-  };
-  const entries: [string, string, string[]][] = [
-    ['dist/genome.d.ts', '@nuin/genome-canvas', ['GenomeViewer', 'createGenomeViewer', 'GenomeViewerOptions', 'GenomeCell', 'GenomeEvents', 'GenomeState', 'SortKey', 'GenomeSources', 'CoverageEntry', 'Cohort', 'Column', 'Interval', 'Transcript', 'PedRow', 'parseBed', 'parseRegions', 'parseThresholds', 'parseWide', 'parseGenes', 'parsePed']],
-    ['dist/genome-react.d.ts', '@nuin/genome-canvas', ['GenomeViewer', 'GenomeViewerProps', 'GenomeProps']],
-    ['dist/genome-svelte.d.ts', '@nuin/genome-canvas', ['genomeViewer', 'GenomeProps']],
-    ['dist/genome-vue.d.ts', '@nuin/genome-canvas', ['GenomeViewer', 'GenomeProps']],
-    ['dist/genome-element.d.ts', '@nuin/genome-canvas', ['MsaGenomeElement', 'MsaGenomeEventMap', 'MsaGenomeEvents', 'GenomeProps']],
-    ['dist/synteny.d.ts', '@nuin/synteny-canvas', ['SyntenyViewer', 'createSyntenyViewer', 'SyntenyViewerOptions', 'SyntenyState', 'SyntenyLoad', 'SyntenyRecord', 'SyntenyEvents', 'SyntenyDataset', 'OpenResult', 'SyntenySources', 'parseBed9', 'BedFeature']],
-    ['dist/synteny-react.d.ts', '@nuin/synteny-canvas', ['SyntenyViewer', 'SyntenyViewerProps', 'SyntenyProps']],
-    ['dist/synteny-svelte.d.ts', '@nuin/synteny-canvas', ['syntenyViewer', 'SyntenyProps']],
-    ['dist/synteny-vue.d.ts', '@nuin/synteny-canvas', ['SyntenyViewer', 'SyntenyProps']],
-    ['dist/synteny-element.d.ts', '@nuin/synteny-canvas', ['MsaSyntenyElement', 'MsaSyntenyEventMap', 'MsaSyntenyEvents', 'SyntenyProps']],
-    ['dist/synteny-msa.d.ts', '@nuin/synteny-canvas', ['openBlock', 'blockToAlignment', 'revComp', 'MAX_COLS', 'BlockRec', 'BlockCig', 'BlockOpts', 'BlockTarget', 'parseFai', 'readSlice', 'FaiEntry']]
-  ];
-  it.each(entries)('marks every public export of %s deprecated in favour of %s', (file, name, symbols) => {
-    const found = tags(file);
-    for (const symbol of symbols) expect(found.get(symbol), `${file} ${symbol}`).toEqual([`Use \`${name}\`; this entry is removed in 0.8.0.`]);
-    expect([...found.keys()].filter(k => !symbols.includes(k) && !found.get(k)!.length)).toEqual([]);
-  });
-  it('removes the notice from the declarations of the new packages', () => {
+describe('removed entries', () => {
+  it('leaves the new packages without a deprecation notice in their declarations', () => {
     for (const pkg of ['genome-canvas', 'synteny-canvas']) {
       const files = readdirSync(`packages/${pkg}/dist`, { recursive: true }).map(String).filter(f => f.endsWith('.d.ts'));
       expect(files.length).toBeGreaterThan(10);
       for (const f of files) expect(readFileSync(`packages/${pkg}/dist/${f}`, 'utf8'), f).not.toContain('@deprecated');
     }
-    expect(stripDeprecation('/** @deprecated Use `@nuin/genome-canvas`; this entry is removed in 0.8.0. */\nexport declare const a: 1;\n/**\n * Text.\n * @deprecated Use `@nuin/synteny-canvas`; this entry is removed in 0.8.0.\n */\nexport declare const b: 2;\n')).toBe('export declare const a: 1;\n/**\n * Text.\n */\nexport declare const b: 2;\n');
   });
 });
-
 describe('genome-browser worker bundle', () => {
   it('is one file without the config checkers or their messages', () => {
     const f = 'packages/genome-browser/dist/browser-worker.js';
