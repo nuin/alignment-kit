@@ -32,7 +32,7 @@ Every other choice below is marked "(my call)".
 | 3b | Base modifications (MM/ML) | now | none | 3a, 3c |
 | 3c | Multi-signal tracks | now | none | 3a, 3b |
 | 3d | SV arcs, VCF SV fields, BEDPE | after 3c merges | 3c (legend keys with color) | none |
-| 3e | Sample genotypes | after 3d merges | 3c (`Painter.pixels`, readout), 3d (variant row model) | none |
+| 3e | Sample genotypes | after 3d merges | 3c (`Painter.pixels`, readout, packed transfer), 3d (variant row model) | none |
 | 3f | Breakpoint split view, read links | after 3e merges | 3d (mate and orientation fields) | none |
 | 3g | CRAM | after a size prototype | none in code; last by priority | can start during 3d to 3f |
 
@@ -40,6 +40,7 @@ Every other choice below is marked "(my call)".
 - Specs for 3d to 3g are written once the code they build on exists, so they cite real interfaces (my call).
 - 3g waits on a prototype: a gzipped rANS4x16 decoder plus container parse, built in a scratch worktree, measured, then thrown away. Its size settles the 19,000 to 32,000 byte range before any size row is set.
 - One branch and one PR per release (my call). Branch names: `feat/genome-browser-r3a` and so on.
+- `npm run benchmark:genome-browser` has 22 gates at `9f33f33`. 3a adds 5 (27), 3b adds none (27) and 3c adds `multi50` and `multi12` (29). Each branch head must pass all gates present after its rebase.
 
 ## Owner of each shared piece
 
@@ -47,13 +48,14 @@ A shared piece is built once, by the release named here. Later releases reuse it
 
 | Piece | Owner | Used by |
 |---|---|---|
-| Legend keys that carry a label and a color (today `LegendKey` is a closed union, `painter.ts:26`; footer items have no color) | 3c | 3d (arc and link keys), 3e (call classes) |
+| Legend keys that carry a label and a color for any track (today `LegendKey` is a closed union, `painter.ts:26`, and only the tag values of `LegendGroup.values`, `footer.ts:15`, pair a label with a color) | 3c | 3d (arc and link keys), 3e (call classes) |
 | `Painter.pixels`: an `ImageData` blit on canvas, run-merged rects in SVG | 3c | 3e |
-| A pointer readout for tracks other than alignments (today the tip shows alignment coverage only, `browser.ts:259-276`) | 3c | 3e |
-| A fetch concurrency limit in the host (`formats/source.ts` has none) | 3c | 3e, 3g, 3a "Show all" |
+| A pointer readout for tracks other than alignments (today the tip shows alignment coverage only, `browser.ts:259-273`) | 3c | 3e |
+| A fetch concurrency limit per origin (`formats/source.ts` has none). Only tracks with `sources` take it in 3c; every other track fetches as at `9f33f33` (my call) | 3c | 3e and 3g decide in their specs; 3a "Show all" does not take it |
 | Packed typed arrays across the worker boundary (`transferList` skips arrays of arrays, `host-util.ts:33`) | 3c | 3e |
-| `--ak-series-1..8` tokens | 3c | 3d if it needs series colors |
-| `--ak-mod-*` tokens and fixed legend keys for modification codes | 3b | none |
+| `--ak-series-1..8` data tokens in `src/browser/style.css` and `colors.ts` | 3c | 3d if it needs series colors |
+| `--ak-mod-*` data tokens in `src/browser/style.css` and `colors.ts`, and fixed legend keys for modification codes | 3b | none |
+| The change to `tests/docs-genome-browser.test.ts:141-143` that allows a `## Unreleased` heading above the version heading | 3a | 3b and 3c write their changelog lines after rebasing onto 3a |
 | B-array tag reader in `src/formats/tags.ts` | 3b | 3g (CRAM tags written in BAM layout) |
 | `category` and `metadata` on `TrackConfig` | 3a | none |
 | VCF SV fields (BND orientation, MATEID, CIPOS, CIEND) and the variant row model (marks strip, arc band) | 3d | 3e, 3f |
@@ -61,7 +63,12 @@ A shared piece is built once, by the release named here. Later releases reuse it
 | Cross-pane link pass after the column loop | 3f | none |
 | Lazy-chunk build path in `scripts/build-packages.mjs` | 3g, or pick 1 if an entry would pass its cap | none |
 
-Files that every parallel release edits get rebased by hand: `src/tokens.json`, `src/browser/msgs.ts`, `src/browser/config.ts`, `src/browser/session.ts`, `src/browser/jbrowse.ts`, `src/formats/limits.ts`, `packages/genome-browser/size-budget.json`, `docs/performance.md`, `docs/reference/genome-browser.md` and `CHANGELOG.md`.
+Files that 2 or 3 of the parallel releases edit, rebased by hand (no release edits `src/tokens.json`; data tokens live in `src/browser/style.css`):
+
+- All of 3a, 3b and 3c: `src/browser/msg.ts`, `msgs.ts`, `types.ts`, `browser.ts`, `config.ts`, `src/browser/style.css`, `packages/genome-browser/size-budget.json`, `docs/performance.md`, `docs/reference/genome-browser.md`, the UI spec `docs/superpowers/specs/2026-12-06-genome-browser-ui.md`, `CHANGELOG.md`.
+- 3a and 3c: `src/browser/jbrowse.ts` (both rewrite `ORD.trk`; 3c holds the merged order), `src/browser-cli/check.ts`, `selector.ts`, `docs/reference/genome-browser-guide.md`, `docs/reference/genome-browser-cli.md`, `tests/jbrowse-import.test.ts`.
+- 3b and 3c: `session.ts`, `src/formats/limits.ts`, `painter.ts`, `footer.ts`, `track-view.ts`, `colors.ts`, `menu.ts`, `host.ts`, `data/types.ts`.
+- Each spec lists its own shared files with the hunks it owns.
 
 ## Byte ledger
 
@@ -77,19 +84,27 @@ Measured on `9f33f33` on 2026-12-17 under Node 22.14.0 (gzip level 9 of the stat
 | `formats.js` | 22,179 | none (row 22,528) |
 | `jbrowse.js` | 5,254 | none (row 6,144) |
 
-Estimates per release (recon, corrected for shipped whitespace-free code; guesses, range plus or minus 30%):
+Cost per release. The 3a and 3b figures come from scratch prototypes built the way `scripts/build-packages.mjs` builds, then summed with `sizeRows`. The 3c figure is a per-line ratio estimate (range 2,800 to 5,700). The 3d to 3g figures are the recon's guesses:
 
-| Release | Entry | Worker | `element.js` after |
-|---|---:|---:|---:|
-| 3a | 2,650 | 0 | 80,646 |
-| 3b | 1,200 | 900 | 81,846 |
-| 3c | 2,400 | 500 | 84,246 |
-| 3d | 1,350 | 1,300 | 85,596 |
-| 3e | 2,600 | 900 | 88,196 |
-| 3f | 2,400 | 500 | 90,596 |
-| 3g | 250 | 300 | 90,846, plus `cram.js` 19,000 to 32,000 in its own row |
+| Release | Recon guess, entry | Spec figure, entry | Worker | `element.js` after |
+|---|---:|---:|---:|---:|
+| 3a | 2,650 | 3,965 (measured) | 0 | 81,961 |
+| 3b | 1,200 | 3,128 (measured) | 1,384 | 85,089 |
+| 3c | 2,400 | 3,980 (estimate) | 820 | 89,069 |
+| 3d | 1,350 | not written | 1,300 | 90,419 at the guess |
+| 3e | 2,600 | not written | 900 | 93,019 at the guess |
+| 3f | 2,400 | not written | 500 | 95,419 at the guess, 187 over |
+| 3g | 250 | not written | 300 | 95,669 at the guess, plus `cram.js` 19,000 to 32,000 in its own row |
 
-- Reader and data-shaping code lives in the `host-*.js` chunk that only `import('./host')` loads (`worker-client.ts:41`). The size check counts it against the worker and against no entry.
+- The recon guesses for 3a to 3c ran low by 50%, 161% and 66% (1.77 times overall). At that ratio, 3d to 3g add about 11,700, and `element.js` ends near 100,759, about 5,500 over 95,232.
+- `browser-worker.js` reaches 35,425 after 3c and about 38,425 after 3g, under 41,984.
+- Levers measured on 2026-12-17 against `element.js`:
+  - The selector with folders behind `import()` (pick 1) saves 2,633 (3a prototype).
+  - 3b's `draw/mods.ts` behind `import()` saves 1,180, and the first frame then draws without marks.
+  - esbuild `minifySyntax` on top of `minifyWhitespace` saves 1,206 (77,996 to 76,790) and keeps names. The worker drops from 33,221 to 32,691.
+  - Full `minify` saves 5,687 (77,996 to 72,309) and renames locals, which undoes the readable names that `db11401` kept.
+- `jbrowse.js` grows about 464 in 3a and 524 in 3c, to about 6,242, so its row rises to 7,168 (no cap). `cli.js` reaches about 27,541 of its 27,648 row. `formats.js` reaches about 22,293 of its 22,528 row.
+- Reader and data-shaping code lives in the `host-*.js` chunk that only `import('./host')` loads (`worker-client.ts:42`). The size check counts it against the worker and against no entry.
 - Each release measures its rows before its PR and writes them into `size-budget.json` and the `docs/performance.md` table.
 - An entry over 95,232 stops the release, and pick 1 applies. A worker over 41,984 also stops it; that is a question for the maintainer, since no pick covers it.
 - `formats.js` grows in 3d and 3e (`vcf.ts` ships there). Its row rises with the code; it has no cap.
@@ -99,11 +114,18 @@ Estimates per release (recon, corrected for shipped whitespace-free code; guesse
 - Inputs may be patient data. A release adds no fetch target beyond URLs and `File`s the caller passes: track URLs, `sources`, `trackMeta`, index files beside them. CRAM takes no `@SQ UR` reference and no remote reference service.
 - Colors and thresholds choose colors only. Genotype cells never dim or hide by FILTER, GQ or DP. The base-modification cutoff never labels a call as passed or failed. Variant colors mark class only.
 - Clean room: no igv.js, JBrowse, `@gmod`, htslib, htscodecs, modkit or pysam source is opened. Format behavior comes from the published specs (SAMv1, SAMtags, VCFv4.3, CRAMv3, CRAMcodecs, UCSC bigWig and bedGraph pages, JBrowse 2 public config docs).
-- Every message a user sees is a `Msg` in `src/browser/msg.ts`, listed in `msgs.ts`, in the 3-part style.
+- Every error and refusal a user sees is a `Msg` in `src/browser/msg.ts`, listed in `msgs.ts`, in the 3-part style. Status counts, notices, legend notes, chips and menu notes may be plain text, as the legend note at `browser.ts:394` is today (my call).
+- Each release records its tokens, menu rows and keys in the UI spec, `docs/superpowers/specs/2026-12-06-genome-browser-ui.md`, because `tests/docs-genome-browser.test.ts:211-214` keeps that spec current.
+- `scripts/similarity-audit.mjs` runs on new format parsers only. 3b's MM/ML parser qualifies; 3a reuses the existing table reader and 3c adds no format reader (my call). The 3b run waits on the maintainer (see Pending maintainer).
 - No new track type (pick 3). New behavior is an option on `alignment`, `signal`, `variant` or `feature` tracks.
 - Selector state, metadata TSV rows and per-source file names never go into the `gb` hash or the share link.
 - Changelog: each release adds its lines under `## Unreleased`. No version bump is part of release 3 (my call). The maintainer picks the version, and 0.8.0 is still untagged.
 - Gates for each PR: the acceptance gates of the r2c spec (`2026-12-14-genome-browser-r2c-design.md`), plus the release's own gates.
+
+## Pending maintainer
+
+- The entry-cap policy for release 3 as a whole. Pick 1 was approved when the projection ended about 4,400 under 95,232. The measured 3a to 3c figures project about 5,500 over after 3g. 3a to 3c fit either way (89,069 after 3c) and keep their static design until the answer.
+- Approval to run `scripts/similarity-audit.mjs` on 3b's MM/ML parser, which uses the clones in `../audit-corpora`.
 
 ## Process for each release
 
