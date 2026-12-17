@@ -1,0 +1,119 @@
+# Genome browser release 3: overview
+
+## Intent
+
+On 2026-12-16 the maintainer asked what `@nuin/genome-browser` lacks against JBrowse 2. The constraint stays: nothing leaves the browser except fetches of URLs the caller passes. From the gap list the maintainer chose 6 features: CRAM, sample genotypes, structural variant arcs with a breakpoint split view, base modifications (MM/ML), multi-signal tracks, and track folders with metadata facets.
+
+A read-only recon (workflow `wf_81d7d63f-32a`, 2026-12-17, on `9f33f33`) split the 6 features into 7 releases. This page holds what the 7 share: the order, the owner of each shared piece, the byte ledger and the rules every release follows. Each release has its own spec, written in the order below.
+
+## Decisions (user)
+
+- 2026-12-16: keep "nothing leaves the browser". No server, no remote reference lookup, no telemetry.
+- 2026-12-17: "do this list, ultracode". All 6 features get built, through multi-agent workflows.
+- 2026-12-17: "picks are fine". The 8 ranked picks of the recon page are approved:
+  1. Entry cap: measure each release. If a release would push an entry past 95,232, move the selector (with folders) behind `import()` so it leaves the static closure.
+  2. CRAM: a lazy `cram.js` chunk that the existing worker loads, with its own size row. It reads CRAM 3.0 and the 3.1 default codecs (gzip, rANS4x8, rANS4x16, tok3). The recon gave this pick only for the case where first users hold CRAM; that question is still open.
+  3. Genotypes, BEDPE and multi-signal become options of existing track types. No new track types.
+  4. More samples than fit 1,000 px: rows scroll inside the track. No binning.
+  5. CRAM with no reference or a mismatched one: refuse the track with a `Msg`. The reference comes from the assembly track only.
+  6. Multi-signal: overlay, stacked and heatmap behind `layout`, defaulting by count (overlay up to 4, stacked up to 12, heatmap above).
+  7. Folder metadata: inline on `TrackConfig`, plus a `trackMeta` TSV by URL or `File`.
+  8. Base modifications: one probability cutoff (default 0.5, 0.1 steps), a 14 px fraction strip between coverage and reads, strands merged per reference base.
+- Accepted by reference: the per-report picks under "Questions from this report" on the recon page (listed in the appendix). They were on the page the maintainer approved but were not discussed one by one, so each release spec repeats the ones it uses and review can reopen them.
+- Standing: zero runtime dependencies, clean-room code, no pathogenicity or pass/fail logic, gates under Node 22.14.0.
+
+Every other choice below is marked "(my call)".
+
+## Order and parallel work
+
+| Release | Feature | Spec written | Depends on | Builds in parallel with |
+|---|---|---|---|---|
+| 3a | Track folders, metadata facets, `trackMeta` TSV | now | none | 3b, 3c |
+| 3b | Base modifications (MM/ML) | now | none | 3a, 3c |
+| 3c | Multi-signal tracks | now | none | 3a, 3b |
+| 3d | SV arcs, VCF SV fields, BEDPE | after 3c merges | 3c (legend keys with color) | none |
+| 3e | Sample genotypes | after 3d merges | 3c (`Painter.pixels`, readout), 3d (variant row model) | none |
+| 3f | Breakpoint split view, read links | after 3e merges | 3d (mate and orientation fields) | none |
+| 3g | CRAM | after a size prototype | none in code; last by priority | can start during 3d to 3f |
+
+- 3a, 3b and 3c build in 3 worktrees at once (my call). They merge in the order 3a, 3b, 3c. Before merging, each later branch rebases onto master and re-measures its size rows.
+- Specs for 3d to 3g are written once the code they build on exists, so they cite real interfaces (my call).
+- 3g waits on a prototype: a gzipped rANS4x16 decoder plus container parse, built in a scratch worktree, measured, then thrown away. Its size settles the 19,000 to 32,000 byte range before any size row is set.
+- One branch and one PR per release (my call). Branch names: `feat/genome-browser-r3a` and so on.
+
+## Owner of each shared piece
+
+A shared piece is built once, by the release named here. Later releases reuse it unchanged or extend it in their own spec.
+
+| Piece | Owner | Used by |
+|---|---|---|
+| Legend keys that carry a label and a color (today `LegendKey` is a closed union, `painter.ts:26`; footer items have no color) | 3c | 3d (arc and link keys), 3e (call classes) |
+| `Painter.pixels`: an `ImageData` blit on canvas, run-merged rects in SVG | 3c | 3e |
+| A pointer readout for tracks other than alignments (today the tip shows alignment coverage only, `browser.ts:259-276`) | 3c | 3e |
+| A fetch concurrency limit in the host (`formats/source.ts` has none) | 3c | 3e, 3g, 3a "Show all" |
+| Packed typed arrays across the worker boundary (`transferList` skips arrays of arrays, `host-util.ts:33`) | 3c | 3e |
+| `--ak-series-1..8` tokens | 3c | 3d if it needs series colors |
+| `--ak-mod-*` tokens and fixed legend keys for modification codes | 3b | none |
+| B-array tag reader in `src/formats/tags.ts` | 3b | 3g (CRAM tags written in BAM layout) |
+| `category` and `metadata` on `TrackConfig` | 3a | none |
+| VCF SV fields (BND orientation, MATEID, CIPOS, CIEND) and the variant row model (marks strip, arc band) | 3d | 3e, 3f |
+| `--ak-gt-*` tokens | 3e | none |
+| Cross-pane link pass after the column loop | 3f | none |
+| Lazy-chunk build path in `scripts/build-packages.mjs` | 3g, or pick 1 if an entry would pass its cap | none |
+
+Files that every parallel release edits get rebased by hand: `src/tokens.json`, `src/browser/msgs.ts`, `src/browser/config.ts`, `src/browser/session.ts`, `src/browser/jbrowse.ts`, `src/formats/limits.ts`, `packages/genome-browser/size-budget.json`, `docs/performance.md`, `docs/reference/genome-browser.md` and `CHANGELOG.md`.
+
+## Byte ledger
+
+Measured on `9f33f33` on 2026-12-17 under Node 22.14.0 (gzip level 9 of the static closure, `scripts/check-size.mjs`):
+
+| File | Now | Cap |
+|---|---:|---:|
+| `element.js` (largest entry) | 77,996 | 95,232 |
+| `index.js` | 76,599 | 95,232 |
+| `browser-worker.js` | 33,221 | 41,984 |
+| `style.css` | 6,193 | 14,336 |
+| `genome-browser.global.js` | 125,602 | 204,800 |
+| `formats.js` | 22,179 | none (row 22,528) |
+| `jbrowse.js` | 5,254 | none (row 6,144) |
+
+Estimates per release (recon, corrected for shipped whitespace-free code; guesses, range plus or minus 30%):
+
+| Release | Entry | Worker | `element.js` after |
+|---|---:|---:|---:|
+| 3a | 2,650 | 0 | 80,646 |
+| 3b | 1,200 | 900 | 81,846 |
+| 3c | 2,400 | 500 | 84,246 |
+| 3d | 1,350 | 1,300 | 85,596 |
+| 3e | 2,600 | 900 | 88,196 |
+| 3f | 2,400 | 500 | 90,596 |
+| 3g | 250 | 300 | 90,846, plus `cram.js` 19,000 to 32,000 in its own row |
+
+- Reader and data-shaping code lives in the `host-*.js` chunk that only `import('./host')` loads (`worker-client.ts:41`). The size check counts it against the worker and against no entry.
+- Each release measures its rows before its PR and writes them into `size-budget.json` and the `docs/performance.md` table.
+- An entry over 95,232 stops the release, and pick 1 applies. A worker over 41,984 also stops it; that is a question for the maintainer, since no pick covers it.
+- `formats.js` grows in 3d and 3e (`vcf.ts` ships there). Its row rises with the code; it has no cap.
+
+## Rules every release follows
+
+- Inputs may be patient data. A release adds no fetch target beyond URLs and `File`s the caller passes: track URLs, `sources`, `trackMeta`, index files beside them. CRAM takes no `@SQ UR` reference and no remote reference service.
+- Colors and thresholds choose colors only. Genotype cells never dim or hide by FILTER, GQ or DP. The base-modification cutoff never labels a call as passed or failed. Variant colors mark class only.
+- Clean room: no igv.js, JBrowse, `@gmod`, htslib, htscodecs, modkit or pysam source is opened. Format behavior comes from the published specs (SAMv1, SAMtags, VCFv4.3, CRAMv3, CRAMcodecs, UCSC bigWig and bedGraph pages, JBrowse 2 public config docs).
+- Every message a user sees is a `Msg` in `src/browser/msg.ts`, listed in `msgs.ts`, in the 3-part style.
+- No new track type (pick 3). New behavior is an option on `alignment`, `signal`, `variant` or `feature` tracks.
+- Selector state, metadata TSV rows and per-source file names never go into the `gb` hash or the share link.
+- Changelog: each release adds its lines under `## Unreleased`. No version bump is part of release 3 (my call). The maintainer picks the version, and 0.8.0 is still untagged.
+- Gates for each PR: the acceptance gates of the r2c spec (`2026-12-14-genome-browser-r2c-design.md`), plus the release's own gates.
+
+## Process for each release
+
+Spec, builder check, maintainer approval, plan, then build through subagent-driven development in a Workflow. Each lane runs in its own worktree with its own `AK_PORT`. Sonnet implements and reviews tasks, and Opus does the final review of the whole branch. Caps per Workflow run: 8 concurrent agents and 40 in total.
+
+## Appendix: per-report picks accepted by reference
+
+- 3a: a "Show all" button per folder, limited to 24 tracks with a notice above that. TSV: the first column is the track id, and a column named `category` holds a `/` path. JBrowse metadata: strings, numbers and booleans are kept as text, and nested values are skipped with one `Msg` per kind. Folder open state and the filter are memory only.
+- 3b: codes m, h and a, with other ChEBI codes shown as "other". A `modCode` option picks one code to show. Switching `colorBy` to modifications refetches. The fraction detail lists modified, unmodified and no-call counts per strand. A benchmark gate is added only when real long-read data exists.
+- 3c: scale `shared` or `each`, shared by default in overlay and heatmap and each in stacked. A `sources` list on a signal track, with `url` kept for the single case. At most 64 sources, and heatmap is forced above 12. Each source can set its own `color`. The tip lists every source up to 12; above 12 it shows only the source under the pointer. JBrowse `MultiQuantitativeTrack` maps subadapters to `sources`.
+- 3d and 3f: BEDPE rows map onto the variant record. An indexed BEDPE finds a pair from either anchor, with a mirrored file as the documented route for large files. A split-view pane opens at 1 kb, widened to cover CIPOS or CIEND plus 100 bp. Links draw only in the track that holds the data. Read links draw for every read whose target is in another open pane, capped, and are on by default with 2 or more panes.
+- 3e: columns sit at genomic positions. At most 16 M cells per track across all panes. No sample grouping; sort by name or by the call at the selected variant. A marks strip stays on top of the matrix.
+- 3g: the codec set grows past the 3.1 defaults only for methods that a maintainer's `samtools cram-size -v` output shows.
