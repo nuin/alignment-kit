@@ -228,7 +228,7 @@ describe('genome browser release 2a docs',()=>{
   });
   it('keeps the UI spec current with the toolbar, tokens, rows and keys',()=>{
     const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
-    for(const t of ['10 controls','the More menu holds 5 items','245 to 299 px','a single position highlights 100 bp','touch cannot add a highlight','| `--ak-codon-start` |','| `--ak-codon-stop` |','| `--ak-read-fwd` |','| `--ak-read-rev` |','| `--ak-pair-short` |','| `--ak-pair-other` |','| `--ak-tag-1` |','| `--ak-tag-8` |','role=combobox','Shift+drag','`h` now means highlight','`"highlights"`','Read filters and tag values','Sample columns of VCF files','First-of-pair strand','Allele at a position','Shade by base quality','Show junctions','shared change','single-read change','read:{fwd:string;rev:string}','pairBody:Record','tag:string[]','1.5 px cap','`g` on a focused alignment track'])expect(u,t).toContain(t);
+    for(const t of ['10 controls','the More menu holds 5 items','245 to 299 px','a single position highlights 100 bp','touch cannot add a highlight','| `--ak-codon-start` |','| `--ak-codon-stop` |','| `--ak-read-fwd` |','| `--ak-read-rev` |','| `--ak-pair-short` |','| `--ak-pair-other` |','| `--ak-tag-1` |','| `--ak-tag-8` |','role=combobox','Shift+drag','`h` now means highlight','`"highlights"`','Read filters and tag values','Sample columns of VCF files','First-of-pair strand','Allele at a position','Shade by base quality','Show junctions','shared change','single-read change','read:{fwd:string;rev:string}','pairBody:Record','tag:string[]','1.5 px cap','`g` on a focused alignment track','Filter tracks','Clear filter and facets','Show 200 more','Esc in the filter field'])expect(u,t).toContain(t);
     expect(u).not.toContain('a 5 px point at 10 px rows');
   });
   it('gives the measured ratio of every mark on each of the 20 bodies, and the letter of a 60% tile by the decision of 21:00',()=>{
@@ -320,8 +320,12 @@ describe('genome browser release 2b docs',()=>{
     expect(ui).toMatch(/Ruler head \|[^\n]*region header/i);
     expect(ui).toMatch(/Export figure[\s\S]*\(64 px with 2 or more regions/);
   });
+  it('documents track folders, metadata and trackMeta',()=>{
+    const ref=read('docs/reference/genome-browser.md');
+    for(const t of ['## Track folders and metadata','| `trackMeta` |','`category`','`metadata`','`trackId` `trackMeta`','at most 1,000 tracks','10,000 rows','give explicit IDs'])expect(ref,t).toContain(t);
+  });
   it('names the new browser modules in CLAUDE.md',()=>{
-    const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts'])expect(md,t).toContain('`'+t+'`');
+    const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts','trackmeta.ts','folders.ts','drop.ts'])expect(md,t).toContain('`'+t+'`');
   });
   it('says which path reads the name index for the locus prop, and names the redirect code',()=>{
     const guide=read('docs/reference/genome-browser-guide.md'),log=read('CHANGELOG.md'),u=log.slice(log.indexOf('## 0.8.0'),log.indexOf('## 0.7.0'));

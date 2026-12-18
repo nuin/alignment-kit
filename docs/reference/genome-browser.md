@@ -39,6 +39,7 @@ The container needs a height. `createBrowser` resolves after the contig list loa
 | `locus` | Start view. Default: the whole first contig. With `names` set it may be a feature name; it resolves after the browser is ready, and without a match the default view stays. Several loci or names separated by spaces open up to 8 regions side by side. See Regions side by side |
 | `names` | A gene-name index for search across tracks that are not loaded. See Name search |
 | `highlights` | Regions to mark on the ruler and under the data. See Highlights |
+| `trackMeta` | A URL or a `File` of a tab-separated table of folders and metadata per track ID. Optional. See Track folders and metadata |
 | `theme` | `'auto'` (follows `prefers-color-scheme`), `'light'` or `'dark'`. Not part of the state |
 | `size` | `'compact'` (default) or `'large'`. Any other value gives `'compact'`. See Appearance. Not part of the state, the session or the address |
 | `hash` | Default `false`. `true` writes the view to the page address. See Session and sharing |
@@ -47,6 +48,8 @@ The container needs a height. `createBrowser` resolves after the contig list loa
 | `state` | A `BrowserState` to start from. A state that holds the `highlights` key replaces `highlights` of the config; a state without it keeps them |
 
 Fetches use `redirect: 'manual'`. A redirect becomes the `redirect` error.
+
+`getState`, `setState` and share links cover at most 1,000 tracks.
 
 ### Assembly
 
@@ -72,7 +75,7 @@ Fetches use `redirect: 'manual'`. A redirect becomes the `redirect` error.
 
 ## Tracks
 
-A track is a URL string or an object with `url`, `file` or `text`, and optional `index`, `gzi`, `type`, `format`, `name`, `id`, `color`, `height`, `visible` and the display options below.
+A track is a URL string or an object with `url`, `file` or `text`, and optional `index`, `gzi`, `type`, `format`, `name`, `id`, `color`, `height`, `visible`, `category`, `metadata` and the display options below.
 
 The track `id` is the one you pass, else an 8-hex hash of the URL without its query string, or of a local file's name and size. A rotated signature in a signed URL keeps the same ID. Give explicit IDs when links must survive a rename.
 
@@ -117,6 +120,8 @@ CRLF and LF text files give the same records. Plain or gzip.
 | `min`, `max` | signal | Fixed scale. Default: autoscale to the visible maximum |
 | `color` | feature, signal, variant | CSS color |
 | `height` | all | px, 24 to 1,000 |
+| `category` | all | The folder path in the track selector: a list of 1 to 8 names. See Track folders and metadata |
+| `metadata` | all | An object of at most 32 keys with text values, which the selector filters by. See Track folders and metadata |
 | `hideSecondary`, `hideSupplementary` | alignment | Default `false` |
 | `minMapq` | alignment | Default 0 |
 | `sortBy` | alignment | `'base'`, `'strand'`, `'mapq'`, at the center line. Not used beside `group` or `groupBy` |
@@ -146,6 +151,9 @@ Each row gives the type, the default, an example and the message that `checkConf
 | `filterTag` | alignment | `TAG:value` or `TAG:value1,value2`, at most 200 characters | none | `filterTag: 'RG:sample1'` | `tracks[0].filterTag: "RG" is not a tag and its values, as TAG:value or TAG:value1,value2, in at most 200 characters` |
 | `insertMin` | alignment | A whole number of 0 or more, in bp | measured from 1,000 proper pairs | `insertMin: 250` | `tracks[0].insertMin: -1 is not a whole number of 0 or more` |
 | `insertMax` | alignment | A whole number of 0 or more, in bp | measured from 1,000 proper pairs | `insertMax: 450` | `tracks[0].insertMax: 1.5 is not a whole number of 0 or more` |
+| `trackMeta` | config | A URL or a `File` | none | `trackMeta: 'https://data.example.org/tracks.tsv'` | `trackMeta: 5 is not a URL or a File` |
+| `category` | all | A list of 1 to 8 names of 1 to 64 characters without a slash | none: the track sits at the top of the list | `category: ['Reads', 'Tumor']` | `tracks[0].category: "Reads/Tumor" is not a list of 1 to 8 names of 1 to 64 characters without a slash` |
+| `metadata` | all | An object of at most 32 keys with text values of at most 200 characters | none | `metadata: { tissue: 'liver' }` | `tracks[0].metadata.tissue: 5 is not a text of at most 200 characters` |
 
 Combined rules, each reported with its own message:
 
@@ -312,6 +320,57 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 
 The root holds one `aria-live=polite` region. Each `]` or `[` step writes `<name>, <type>, <locus>, item <i> of <n>` there, for example `SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4`. Export and Keyboard shortcuts are modal sheets: `aria-modal="true"`, focus trapped, scrim. The track menu, the selector, Share and the detail panel are not modal. Esc clears the current item when no panel is open, and closing the detail panel returns focus to the track. The name list announces `<n> names found` (`1 name found` for one) in the same region, and `Name search unavailable` while the index cannot be read. `h` writes `Highlighted chr1:1,001-2,000`. `g` writes the grouping lines under Reads track.
 
+## Track folders and metadata
+
+A track can carry a folder path and text metadata. The track selector shows the paths as folders and filters the list by the metadata. Folders and filters change which rows the selector lists. They never change what a track draws: only `visible` does.
+
+Rules for the inline keys, checked by `checkConfig`:
+
+- `category` is a list of 1 to 8 names. A name has 1 to 64 characters, at least 1 of them not a space, and no `/`.
+- `metadata` has at most 32 keys. A key has 1 to 64 characters. A value is text of at most 200 characters. `''` is no value and gives no error.
+- A wrong value is reported once, as a `format` error with `trackId` `config`, and the track drops it. An inline value that the rules drop counts as missing, so the table's value for that key shows.
+- Keys and values reach the page as text, never as markup. A key named `__proto__` is a plain key.
+
+### The trackMeta table
+
+`trackMeta` is a URL or a `File` of a tab-separated table, plain or gzip. It is read through the same reader as `assembly.cytobands`, with `fetchInit`, `allowOrigins` and `redirect: 'manual'`, and a track with `visible: false` is never fetched because of it. The reader holds the table in memory; the table never enters `getState`, `exportSession` or a share link.
+
+- The header is the first line that is not blank and does not start with `##`. One leading `#` is removed from it.
+- After the header, blank lines and lines that start with `#` are skipped. Cells split at each tab and are trimmed. An empty cell is no value.
+- Column 1 is the track ID. Its header name is free.
+- From column 2 on, the first column whose header is `category`, in any case, holds the path. The cell splits at `/`, each name is trimmed, and empty names drop: `Reads//Tumor/` gives `['Reads', 'Tumor']`. The path follows the rules above.
+- Every other column is a metadata key named by its header.
+- At most 10,000 rows are read.
+
+Each of the 7 kinds of problem gives one `format` error with `trackId` `trackMeta`. It names the first line of that kind and the count of further lines. The other rows load.
+
+| Kind | Effect |
+|---|---|
+| A header column with an empty name, over 64 characters, a repeated name, or past the 32nd metadata column | the column is skipped |
+| A row with an empty ID | the row is skipped |
+| A repeated ID | the first row wins, later rows are skipped |
+| A row with more cells than the header | the extra cells are skipped, the row loads |
+| A value over 200 characters | that cell is skipped, the row loads |
+| A `category` cell that fails the rules | that cell is skipped, the row loads |
+| More than 10,000 rows | the rows from the 10,001st on are skipped |
+
+A file with no header line, or one that cannot be read, gives one `error` event with `trackId` `trackMeta` and the message `Track metadata unavailable for <file>`. The browser then runs with no folders from the table. A row whose ID no track has gives no message.
+
+The ID in column 1 is the track `id`: the one you pass, else a hash of the URL. For tracks that a table names, give explicit IDs, because a hashed ID changes when the URL does.
+
+### Merge
+
+Inline values win, key by key. A valid inline `category` replaces the table's path. For `metadata`, the inline keys come first and the table adds the keys the inline object lacks, up to 32 keys in all. A conflict gives no message. The table never writes into the track options, so `exportSession` carries only the inline values.
+
+### The track selector
+
+- A track with no `category` sits at the top of the list, as the Sequence row does. Folders follow, in order of first use, with their own tracks first and then their subfolders.
+- A folder row shows its last name and its track count. Folders start open when the list holds 50 tracks or fewer, and closed above 50.
+- The list shows at most 200 track rows per folder or per result list, and a `Show 200 more` button adds the next 200. Folder rows do not count toward the 200.
+- `Show all` on a folder opens its hidden tracks at every depth, at most 24 per press, and a notice says how many stayed hidden. One press gives one `state` event.
+- The filter field and the `Metadata` facets appear when the list holds 10 tracks or more, or when any track has a path or metadata. Words in the filter must all match the name, the path or a value. A facet chip narrows by its key: picks of one key combine with OR, and keys combine with AND. A chip shows the count of tracks that hold the value, never counting the picks of its own key. At most 8 keys and 24 values per key are shown. A filter or a pick shows one flat list of results, each row with its folder path.
+- Folder open state, the filter text, facet picks and the table rows are never saved in the state, the address or the session.
+
 ## Errors
 
 Each track shows its own error in place, with the fix. `on('error')` reports the same `BrowserTrackError`: `code`, `trackId`, `message` and `fix`. `fix` holds the instruction on line 1 and the command on the lines after it; the error row splits it at the first newline. Commands are for a POSIX shell. Every URL and file name is in single quotes, and a `'` inside one is written `'\''`. Checks use GET with a 100-byte range, because a presigned URL signs the method and answers 403 to HEAD.
@@ -327,7 +386,7 @@ Each track shows its own error in place, with the fix. `on('error')` reports the
 | `format` | Cannot read `<file>` | `Line <n> has <k> columns. BED needs at least 3.` or the byte offset | Look at the line: | `sed -n '<n>p' '<file>'` |
 | `http` | Request failed | `<url> answered <status> <text>.` | Check that the URL is public and that its signature has not expired. This must print 206: | `curl -s -o /dev/null -w '%{http_code}\n' -r 0-99 '<url>'` |
 
-A wrong config value is a `format` error with `trackId` `config`, and a name index that fails is an error with `trackId` `names`. Both carry a message in 3 parts: what failed, why, and a fix with the config line or command to copy. `http` covers a 404 or 500 on a data file, and `redirect` is a redirect answer, which fetches never follow. A rejected fetch is reported as `cors`, because a CORS failure and a network failure look the same to the page. When the page passed `aliases` as a file, the `contig` command is one tab-separated line for that file: `<name>`, a tab, then the placeholder. The `contig` command keeps the placeholder `<contig name in <file>>` as text: the browser never picks one of the file's contigs, because a wrong pick draws another chromosome's records. The `-r 0-99` in the redirect command keeps `curl -L` from downloading the whole file.
+A wrong config value is a `format` error with `trackId` `config`, and a name index that fails is an error with `trackId` `names`. A `trackMeta` file that cannot be read gives one error with `trackId` `trackMeta`, and the browser then runs with no folders from the table. A row of the table with a problem is reported once per kind as a `format` error with `trackId` `trackMeta`, naming the file, the line and the count of further lines, and the other rows load (see Track folders and metadata). Both carry a message in 3 parts: what failed, why, and a fix with the config line or command to copy. `http` covers a 404 or 500 on a data file, and `redirect` is a redirect answer, which fetches never follow. A rejected fetch is reported as `cors`, because a CORS failure and a network failure look the same to the page. When the page passed `aliases` as a file, the `contig` command is one tab-separated line for that file: `<name>`, a tab, then the placeholder. The `contig` command keeps the placeholder `<contig name in <file>>` as text: the browser never picks one of the file's contigs, because a wrong pick draws another chromosome's records. The `-r 0-99` in the redirect command keeps `curl -L` from downloading the whole file.
 
 `too-large` commands, with `<f>` the file name. Each keeps header lines first, splits on tabs and sorts in the C locale:
 
@@ -359,6 +418,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 - The hash never holds URLs, file names or name-index text, because signed URLs and sample names would leak into every shared link. The values of `filterTag`, `colorTag` and `groupTag` come from file content, such as a read group or a sample, so they are in the link, and the Share panel lists them as `Read filters and tag values`. The decoded text of the link adds a `"highlights"` line after `"tracks"`. A page that wants shareable links maps track IDs to its own config.
 - Without `hash`, the Share panel hides the link field and says `This page does not put the view in its address.`
 - `exportSession()` returns JSON that includes URLs. A user saves it on purpose, so it must be treated as a file that holds the same access as the URLs it lists, including any signature in a query. `File` tracks appear as `{ local: name }` and must be opened again.
+- Folder open state, the filter text, facet picks and the rows of a `trackMeta` table are never saved in the state, the address or the session. `exportSession()` keeps `trackMeta` when it is a URL and leaves out a `File`.
 - `getState()` holds no URLs and no file names. It always writes `highlights`. A link from release 1 has no such key, and the config highlights stay.
 
 ## Appearance
