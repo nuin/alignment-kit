@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a|reads] <outdir>
+# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a|reads|mods] <outdir>
 # Needs node, samtools, bcftools, bgzip, tabix and the UCSC tools faToTwoBit, twoBitToFa, bedGraphToBigWig, bigWigToBedGraph, bedToBigBed, bigBedToBed.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" LC_ALL=C
-mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads] <outdir>}
-need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"; [ "$mode" = reads ] && need="node samtools"
+mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods] <outdir>}
+need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"; { [ "$mode" = reads ] || [ "$mode" = mods ]; } && need="node samtools"
 for t in $need; do command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 1; }; done
 root=$(cd "$(dirname "$0")/.." && pwd); flag=; [ "$mode" = test ] || flag=--$mode
 mkdir -p "$out"; out=$(cd "$out" && pwd)
@@ -19,6 +19,19 @@ if [ "$mode" = reads ]; then
   samtools depth -a -g SECONDARY -r chr1:5951-6050 reads.bam > expected/depth-ins.txt
   samtools depth -a -g SECONDARY -r chr1:8951-9064 reads.bam > expected/depth-del.txt
   rm reads.sam
+  exit 0
+fi
+if [ "$mode" = mods ]; then
+  # base modification fixture: BAM without @PG, sorted, BAI; mpileup of the modified bases for the cross-check
+  node "$root/scripts/browser-fixtures.mjs" "$out" --mods "$root/tests/fixtures/browser/ref.fa"
+  cd "$out"; mkdir -p expected
+  for b in mods mods-other; do
+    samtools view --no-PG -b -o "$b.unsorted.bam" "$b.sam"; samtools sort --no-PG -o "$b.bam" "$b.unsorted.bam"; rm "$b.unsorted.bam"
+    samtools index "$b.bam"
+  done
+  shasum -a 256 mods.sam mods-other.sam > expected/sam.sha256
+  samtools mpileup -M --no-output-ins-mods -B -Q 0 -A --output-QNAME -f "$root/tests/fixtures/browser/ref.fa" mods.bam > expected/mpileup.txt
+  rm mods.sam mods-other.sam
   exit 0
 fi
 node "$root/scripts/browser-fixtures.mjs" "$out" $flag

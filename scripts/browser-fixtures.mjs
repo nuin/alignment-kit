@@ -1,10 +1,10 @@
 // Writes the text inputs of the genome browser fixtures. Deterministic: seeded PRNG, no timestamps.
-// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--reads <ref.fa>]
+// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--reads <ref.fa>|--mods <ref.fa>]
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
-const args=process.argv.slice(2),rv=args.includes('--reads')?args.indexOf('--reads')+1:-1,out=args.find((a,i)=>!a.startsWith('--')&&i!==rv),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
-if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--reads <ref.fa>]');process.exit(2)}
+const args=process.argv.slice(2),rv=args.includes('--reads')?args.indexOf('--reads')+1:args.includes('--mods')?args.indexOf('--mods')+1:-1,out=args.find((a,i)=>!a.startsWith('--')&&i!==rv),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
+if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--reads <ref.fa>|--mods <ref.fa>]');process.exit(2)}
 const P={test:{len:[40000,12000],cov:20,amp:1000,genes:[8,3],snv:40,bins:100},demo:{len:[200000,60000],cov:8,amp:300,genes:[40,12],snv:400,bins:200},bench:{len:[30000,12000],cov:100,amp:10000,genes:[8,3],snv:200,bins:100}}[mode];
 const names=['chr1','chr2'],L=Object.fromEntries(names.map((n,i)=>[n,P.len[i]]));
 let st=20261205>>>0;
@@ -140,6 +140,31 @@ if(args.includes('--reads')){
     qualStar:{region:'chr1:10501-10950',reads:qr},
     zfzb:{region:'chr1:1001-1910',tags:['ZF:f:0.5','ZB:B:c,1,2'],reads:zr},
     noShared:{locus:'chr1:4001-4200',reads:ns}},null,2)+'\n');
+  process.exit(0);
+}
+if(args.includes('--mods')){
+  // base modification fixture: mods.sam and mods-other.sam, fixed text, no PRNG; the reference is only read
+  const fa=args[rv];if(!fa||fa.startsWith('--')){console.error('usage: browser-fixtures.mjs <outdir> --mods <ref.fa>');process.exit(2)}
+  const fai=readFileSync(fa+'.fai','utf8').trim().split('\n').map(l=>l.split('\t'));let u='',cur='';
+  for(const l of readFileSync(fa,'utf8').split('\n')){if(l[0]==='>')cur=l.slice(1).split(/\s/)[0];else if(cur==='chr1')u+=l.trim().toUpperCase()}
+  const R=(a,b)=>u.slice(a-1,b),hd=['@HD\tVN:1.6\tSO:unsorted',...fai.map(f=>`@SQ\tSN:${f[0]}\tLN:${f[1]}`)];
+  const rd=(n,f,p,cg,sq,...tg)=>[n,f,'chr1',p,60,cg,'*',0,0,sq,sq==='*'?'*':'I'.repeat(sq.length),...tg].join('\t');
+  const sam=a=>hd.join('\n')+'\n'+[...a].join('\n')+'\n';
+  const m=[
+    rd('m01',0,20011,'40M',R(20011,20050),'MM:Z:C+m?,2,0,2;','ML:B:C,230,40,128'),
+    rd('m02',16,20016,'40M',R(20016,20055),'MM:Z:C+m?,5,0,0;','ML:B:C,250,20,180'),
+    rd('m03',0,20021,'3S10M2I10M3D15M','AAA'+R(20021,20030)+'CC'+R(20031,20040)+R(20044,20058),'MM:Z:C+m.,1,2,0,3;','ML:B:C,200,90,140,60'),
+    rd('m04',16,20031,'20M50N20M1S',R(20031,20050)+R(20101,20120)+'C','MM:Z:G-m?,0,6,1,1;','ML:B:C,210,100,150,30'),
+    rd('m05',0,20021,'5H30M',R(20021,20050),'MN:i:30','MM:Z:C+mh?,1,3;','ML:B:C,60,170,220,30'),
+    rd('m06',0,20061,'30M',R(20061,20090),'MM:Z:C+h?,1;C+m?,0,3;','ML:B:C,190,30,140'),
+    rd('m07',0,20061,'40M',R(20061,20100),'MM:Z:C+m,1,2;C+76792?,0;A+a?,0,6;','ML:B:C,150,100,240,210,70'),
+    rd('m08',0,20081,'30M',R(20081,20110),'MM:Z:N+n?,4;C+C?,2;','ML:B:C,11,22'),
+    rd('m09',0,20091,'20M',R(20091,20110),'Mm:Z:C+m?,1;','Ml:B:C,245'),
+    rd('m10',0,20091,'20M',R(20091,20110),'MM:Z:C+m?;C+h?,0;','ML:B:C,120'),
+    rd('m11',0,20101,'10M','*','MM:Z:C+m?,0;','ML:B:C,200')];
+  const o=(n,...tg)=>rd(n,0,20011,'20M',R(20011,20030),...tg);
+  const x=[o('x1','MN:i:21','MM:Z:C+m?,0;','ML:B:C,200'),o('x2','MM:Z:C+m?,9;','ML:B:C,200'),o('x3','MM:Z:C+m?,x;','ML:B:C,200'),o('x4','MM:Z:C+m?,0;','ML:B:S,200'),o('x5','MM:Z:C+m?,0,0;','ML:B:C,200'),o('y1','MM:Z:C+m?,0;')];
+  w('mods.sam',sam(m));w('mods-other.sam',sam(x));
   process.exit(0);
 }
 const ci=n=>names.indexOf(n);
