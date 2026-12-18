@@ -7,7 +7,7 @@ import type {BrowserState,Highlight} from './types';
 /** The shortcuts of UI spec section 7 as the sheet lists them: group, then rows of a label and its keys. A key of 6 or more lower-case letters is a gesture and shows as text. */
 const KEYS:[string,string[][]][]=[
   ['Move',[['Pan','←','→'],['Previous or next region',',','.'],['Zoom in, zoom out','+','-'],['Type a locus or a feature name','/'],['Zoom to a region','drag on the ruler'],['Zoom in 2x at a point','double-click'],['Highlight the selected item, or the view','h'],['Highlight a region','Shift','drag on the ruler']]],
-  ['Tracks',[['Next control or track','Tab'],['Move the focused track up or down','Alt','↑','↓'],['Previous or next item in the focused track','[',']'],['Open the detail of that item','Enter'],['Group reads at the nearest shared change','g']]],
+  ['Tracks',[['Next control or track','Tab'],['Move the focused track up or down','Alt','↑','↓'],['Previous or next item in the focused track','[',']'],['Open the detail of that item, or read the values of a multi-signal track','Enter'],['Group reads at the nearest shared change','g']]],
   ['Panels',[['Close a menu, a panel or this sheet','Esc'],['Show this sheet','?']]]
 ];
 /** The head of a dialog: its title and a close button. */

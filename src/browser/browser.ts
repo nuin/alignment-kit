@@ -12,7 +12,7 @@ import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} fro
 import {DetailPanel,type DetailFor} from './detail';
 import {exportDialog,highlightPopover,highlightsPanel,sharePanel} from './dialogs';
 import {bandOn,changeAt,countsText,groupLabel,maxDepth,tagKey} from './draw/alignment';
-import {layoutOf,scaleOf,signalRange} from './draw/signal';
+import {layoutOf,lineTexts,scaleOf,signalRange} from './draw/signal';
 import {drawRuler} from './draw/ruler';
 import type {Band} from './draw/util';
 import {footer,type Footer,type LegendGroup} from './footer';
@@ -23,7 +23,7 @@ import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from 
 import {trackMenu} from './menu';
 import {cytobandRead,err,namesUnavailable,sourceFailed} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
-import {CanvasPainter,drawTrack,lastHit,shift,type DrawOpts,type ViewWindow} from './painter';
+import {CanvasPainter,drawTrack,lastHit,shift,readout,type DrawOpts,type ViewWindow} from './painter';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
 import {filesOf,isFiles,selector,type LocalFile} from './selector';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
@@ -75,7 +75,7 @@ export class GenomeBrowser{
   private root:HTMLElement;private lane:HTMLElement;private list:HTMLElement;private ruler:HTMLElement;private ov:HTMLElement;private head:HTMLCanvasElement;
   /** The region header row: in the page above the overview row while there are 2 or more regions. */
   private regs:HTMLElement;
-  private tb:Toolbar;private ft:Footer;private panels:Panels;private cursor?:[HTMLElement,HTMLElement,HTMLElement,HTMLElement];
+  private tb:Toolbar;private ft:Footer;private panels:Panels;private cursor?:[HTMLElement,HTMLElement,HTMLElement,HTMLElement,HTMLElement];
   private worker:BrowserWorker;private asm:Assembly;private taken:Set<string>;private tracks:TrackView[]=[];
   /** The windows side by side, and the index of the one that keys, the toolbar and the chrome act on. */
   private panes:Pane[];private active=0;private colors:Colors;private theme:Theme;private large:boolean;
@@ -264,12 +264,14 @@ export class GenomeBrowser{
       if(o&&!off){const n=q.view.contig,r=Math.min(Math.floor(this.ovAt(x,q)),this.length(q)-1),b=cytoAt(this.asm.cyto.get(n),r);t=`${n}:${num(r+1)}${b?' '+b:''}`;}
       this.ft.pos(t);return;
     }
-    if(!this.cursor){const b=h('b',''),n=h('span','gb:text-muted');this.cursor=[h('div','ak-cursor gb:@max-narrow:hidden'),h('div','ak-tip gb:@max-narrow:hidden',{role:'tooltip'},b,n),b,n];this.lane.append(this.cursor[0],this.cursor[1]);}
-    const at=String((this.box(q).left+x)/this.ruler.clientWidth),v=q.view,p0=Math.min(Math.floor(v.start+(v.end-v.start)*x/W),Math.ceil(v.end)-1),p=num(p0+1),[line,tip,b,n]=this.cursor;
+    if(!this.cursor){const b=h('b',''),n=h('span','gb:text-muted'),r=h('div','',{'data-read':true});this.cursor=[h('div','ak-cursor gb:@max-narrow:hidden'),h('div','ak-tip gb:@max-narrow:hidden',{role:'tooltip'},b,n,r),b,n,r];this.lane.append(this.cursor[0],this.cursor[1]);}
+    const at=String((this.box(q).left+x)/this.ruler.clientWidth),v=q.view,p0=Math.min(Math.floor(v.start+(v.end-v.start)*x/W),Math.ceil(v.end)-1),p=num(p0+1),[line,tip,b,n,rd]=this.cursor;
     line.style.setProperty('--ak-at',at);tip.style.setProperty('--ak-at',at);tip.style.top=e.clientY-this.lane.getBoundingClientRect().top+12+'px';b.textContent=p;this.ft.pos(`${v.contig}:${p}`);
     // Over the coverage of an alignment track: the depth and the A, C, G, T, insertion and deletion counts of the column.
     const tv=this.tracks.find(t=>t.el===(e.target as Element).closest?.('.ak-track')),d=tv&&this.reads(tv,q),c=tv?.cells[this.panes.indexOf(q)].hits[0],j=d?p0-d.cov.start:-1;
     n.textContent=d&&c?.key==='c'&&e.clientY-tv.body.getBoundingClientRect().top<=c.h&&j>=0&&j<d.cov.depth.length?countsText(d.cov,j):'';
+    const ci=tv?this.panes.indexOf(q):-1,k=tv?.cells[ci],ls=k?.last&&k.drawn?readout(k.last,{...v,width:W},tv!.height,k.drawn,this.colors,x,e.clientY-tv!.body.getBoundingClientRect().top):[];
+    rd.replaceChildren(...ls.map(l=>h('div','',undefined,...(l.color?[(()=>{const s=h('span','gb:inline-block gb:size-2 gb:mr-1');s.style.background=l.color;return s;})()]:[]),l.text)));
   }
   /** The highlights of a list that this assembly can place, in order: of its first 100 entries, each with a locus in coordinates on a contig of the assembly, without exact duplicates. */
   private marksOf(list:unknown):Mark[]{
@@ -617,8 +619,15 @@ export class GenomeBrowser{
     i=i<0?nearest(list,(p.view.start+p.view.end)/2):Math.max(0,Math.min(list.length-1,i+d));
     this.pick(tv,list[i],i,list.length,p);
   }
+  /** Enter on a focused multi-signal track: the value of every source at the center of the active region, in the live region. */
+  private readAt(tv:TrackView):void{
+    const p=this.cur,v=p.view,k=tv.cells[this.panes.indexOf(p)],d=k?.last,o=k?.drawn;if(d?.type!=='signal'||!o||(d.series??1)<2)return;
+    const c=Math.floor((v.start+v.end)/2),w=d.values.length/d.series!,i=Math.floor((c-d.start)*w/Math.max(d.end-d.start,1));
+    this.sr.textContent=`${tv.name} at ${v.contig}:${num(c+1)}: ${lineTexts(d,o,i).join(', ')}`;
+  }
   /** Enter on a focused track: the detail of the current item, or of the first item in view. */
   private enter(tv:TrackView):void{
+    if(tv.t?.sources){this.readAt(tv);return;}
     const p=this.selAt(tv),list=this.itemsFor(tv,p);if(!list.length)return;
     let i=this.sel?.tv===tv?list.findIndex(x=>this.same(x,this.sel!.it)):-1;if(i<0)i=0;
     this.pick(tv,list[i],i,list.length,p);this.openDetail(tv,list[i],true,p);

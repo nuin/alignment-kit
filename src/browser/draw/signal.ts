@@ -1,6 +1,6 @@
 import {LIGHT,rgb,type Colors} from '../colors';
 import type {SignalData} from '../data/types';
-import type {Drawn,DrawOpts,Painter,ViewWindow} from '../painter';
+import type {Drawn,DrawOpts,Painter,ReadLine,ViewWindow} from '../painter';
 import {plate,scaleLabel,num} from './util';
 import {rowOf} from '../data/pack';
 import type {SignalLayout} from '../types';
@@ -95,4 +95,17 @@ export function drawSignal(p:Painter,d:SignalData,v:ViewWindow,h:number,o:DrawOp
     const nm=o.series?.[k]?.name??'';
     if(bh>=28)plate(p,`${nm}  ${num(mn)} to ${num(mx)}`,0,y0,c);else if(bh>=16)plate(p,nm,0,y0,c);
   }
+}
+/** The most lines a readout returns (the limit of the spec's Limits table). */
+export const TIP_MAX=12;
+/** `<name> <value>` of every source at bin i, in config order: valText, or `not loaded` for a failed source. */
+export function lineTexts(d:SignalData,o:DrawOpts,i:number):string[]{
+  const m=d.series??1,w=d.values.length/m;
+  return Array.from({length:m},(_,k)=>{const s=o.series?.[k];return `${s?.name??''} ${s?.bad?'not loaded':valText(i>=0&&i<w?d.values[k*w+i]:NaN)}`;});
+}
+/** The lines of `readout` for signal data of 2 or more series: one per source up to `TIP_MAX`, else the row under y. `readout` calls it, so `painter.ts` imports it as it imports `drawSignal`. */
+export function readSignal(d:SignalData,v:ViewWindow,h:number,o:DrawOpts,x:number,y:number):ReadLine[]{
+  const m=d.series??1,w=d.values.length/m,s=v.width/(v.end-v.start),x0=(d.start-v.start)*s,sx=(d.end-d.start)*s/Math.max(w,1),i=Math.floor((x-x0)/sx),t=lineTexts(d,o,i);
+  if(m<=TIP_MAX)return t.map((text,k)=>({text,color:o.series?.[k]?.color}));
+  const k=Math.max(0,Math.min(m-1,Math.floor(y*m/h)));return [{text:t[k],color:o.series?.[k]?.color}];
 }

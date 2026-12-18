@@ -746,7 +746,7 @@ The root is often taller than the screen: 8 tracks on a phone are about 1,000 px
 | Enter in the locus field | go to the locus or feature | design spec |
 | Tab, Shift+Tab | toolbar controls, then each track (the track, then its menu button), then the detail panel | design spec: focusable tracks |
 | `]`, `[` on a focused track | in the column of the selection, else the active column, make the next or previous item in view the current item: features, variants or reads, ordered by start, then row. The first press takes the item nearest the center line. The view does not move, and the keys stop at the ends | (my call), WCAG 2.1.1 |
-| Enter on a focused track | open the detail panel for the current item and move focus to it. With no current item, take the first item in view of the column of the selection, else of the active column | (my call) |
+| Enter on a focused track | open the detail panel for the current item and move focus to it. With no current item, take the first item in view of the column of the selection, else of the active column. On a track with 2 or more sources, Enter writes `<track> at <contig>:<pos>: <name> <value>, ...` for the center of the active region to the live region, in config order. A single-source signal track does nothing. | (my call) |
 | Enter or Space on a track's menu button | open its menu | native button |
 | Alt+Up, Alt+Down on a focused track | move the track | design spec |
 | Tab in the track menu; Left, Right in a segmented control | Tab moves through the controls of the menu; a segmented control is one Tab stop and a segment is selected as it gets focus | WAI-ARIA dialog and radiogroup |

@@ -4,7 +4,7 @@ import type {TrackConfig} from './types';
 import {drawAlignment} from './draw/alignment';
 import {drawFeatures} from './draw/feature';
 import {drawSequence} from './draw/sequence';
-import {drawSignal} from './draw/signal';
+import {drawSignal,readSignal} from './draw/signal';
 import {bands,type Band} from './draw/util';
 import {drawVariants,variantGlyph} from './draw/variant';
 /** `alpha` is 1 when absent. `font` is a CSS font shorthand: `600 12px family`. */
@@ -112,6 +112,11 @@ export class SvgPainter implements Painter{
 export function shift(p:Painter,x:number,y:number,fn:()=>void,tag?:string):void{
   if(p instanceof SvgPainter){p.group(x,y,fn,tag);return;}
   const c=(p as CanvasPainter).ctx;c.save();c.translate(x,y);fn();c.restore();
+}
+export interface ReadLine{text:string;color?:string}
+/** The values under x,y of one drawn cell, for the pointer tip. [] for a type without a readout. `x` and `y` are CSS pixels from the column's left edge and the track body's top; `h` is the track height. */
+export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number):ReadLine[]{
+  return d.type==='signal'&&(d.series??1)>1?readSignal(d,v,h,o,x,y):[];
 }
 /** Draws one track's data into the box 0,0 to `v.width`,`h`, over the highlights of `o`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. */
 export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors):Drawn{

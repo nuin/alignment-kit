@@ -5,7 +5,7 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {pack,rowOf} from '../src/browser/data/pack';
 import {transferList} from '../src/browser/host-util';
 import {checkConfig,resolveTrack} from '../src/browser/config';
-import {layoutOf,scaleOf,signalRange,styleOf,valText,drawSignal,rgbOf} from '../src/browser/draw/signal';
+import {layoutOf,scaleOf,signalRange,styleOf,valText,drawSignal,rgbOf,lineTexts,TIP_MAX} from '../src/browser/draw/signal';
 import {LIGHT} from '../src/browser/colors';
 import type {Drawn,Painter,TextOpts,ViewWindow} from '../src/browser/painter';
 import {layoutForced,line,manySources,sourceFormat} from '../src/browser/msg';
@@ -15,7 +15,7 @@ import {TabixFile} from '../src/formats/tabix-file';
 import {abortError,BrowserTrackError,FIX} from '../src/formats/errors';
 import type {SourceConfig,TrackConfig} from '../src/browser/types';
 import type {Budget} from '../src/formats/limits';
-import {CanvasPainter,SvgPainter,SVG_CELLS} from '../src/browser/painter';
+import {CanvasPainter,SvgPainter,SVG_CELLS,readout} from '../src/browser/painter';
 import {exportDialog} from '../src/browser/dialogs';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
 import {sigHeight} from '../src/browser/track-view';
@@ -465,5 +465,61 @@ describe('legend',{timeout:30000},()=>{
     const c=await keys('Heat',srcs(13));expect(c.ks.map(k=>[k.label,k.mark])).toEqual([['above zero','ramp'],['below zero','ramp']]);
     const d=await keys('Bad',bad10(),'stacked');expect(d.ks.map(k=>k.label)[3]).toBe('bad, not loaded');
     expect([...d.m.el.querySelectorAll<HTMLElement>('.ak-legend [data-tag]')].map(x=>x.textContent)[3]).toBe('bad, not loaded');
+  });
+});
+
+describe('readout',{timeout:30000},()=>{
+  const sd=(rows:number[][]):SignalData=>({type:'signal',start:0,end:rows[0].length,truncated:false,how:'mean',values:pack(rows.map(r=>Float32Array.from(r)),n=>new Float32Array(n)),series:rows.length});
+  const v:ViewWindow={contig:'chr1',start:0,end:5,width:50};
+  it('readout lists one line per source up to 12, with color, in config order',()=>{
+    const d=sd([[1,1,1,1,1],[2,2,2,2,2],[3,3,3,3,3]]);
+    expect(readout(d,v,60,{series:S3} as any,LIGHT,5,30)).toEqual([{text:'a 1',color:'#111111'},{text:'b 2',color:'#222222'},{text:'c 3',color:'#333333'}]);
+    expect(lineTexts(d,{series:S3} as any,0)).toEqual(['a 1','b 2','c 3']);
+  });
+  it('above 12 it gives the line of the row under the pointer',()=>{
+    const rows=Array.from({length:13},(_,k)=>[k,k,k,k,k]),d=sd(rows),o={series:rows.map((_,k)=>({name:'r'+k,color:'#'+String(k).padStart(2,'0').repeat(3)}))} as any;
+    expect(TIP_MAX).toBe(12);
+    expect(readout(d,v,130,o,LIGHT,5,15).map(x=>x.text)).toEqual(['r1 1']);
+    expect(readout(d,v,130,o,LIGHT,5,129.9).map(x=>x.text)).toEqual(['r12 12']);
+    expect(readout(d,v,130,o,LIGHT,5,0).map(x=>x.text)).toEqual(['r0 0']);
+  });
+  it('NaN reads no data and a failed source not loaded',()=>{
+    const d=sd([[NaN,NaN,NaN,NaN,NaN],[2,2,2,2,2]]);
+    expect(readout(d,v,60,{series:[{name:'a',color:'#111111'},{name:'b',color:'#222222',bad:true}]} as any,LIGHT,5,30).map(x=>x.text)).toEqual(['a no data','b not loaded']);
+    expect(readout(sd([[1,1,1,1,1],[2,2,2,2,2]]),v,60,{series:S3.slice(0,2)} as any,LIGHT,-5,30).map(x=>x.text)).toEqual(['a no data','b no data']);
+  });
+  it('readout gives [] for a single-source signal track and other types',()=>{
+    const one:SignalData={type:'signal',start:0,end:5,truncated:false,how:'mean',values:new Float32Array([1,2,3,4,5])};
+    expect(readout(one,v,60,{} as any,LIGHT,5,30)).toEqual([]);
+    expect(readout({type:'feature',start:0,end:5,truncated:false,items:[]} as any,v,60,{} as any,LIGHT,5,30)).toEqual([]);
+  });
+  beforeEach(stubDom);afterEach(unstubDom);
+  const ptr=(el:Element,type:string,o:{x?:number;y?:number}={})=>{
+    const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:o.x??0,clientY:o.y??0,button:0});
+    Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'mouse'},isPrimary:{value:true}});el.dispatchEvent(e);return e;
+  };
+  it('the tip shows the readout lines after the position, each with an 8 x 8 swatch',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set');
+    ptr(tv.body,'pointermove',{x:400,y:20});
+    const tip=m.el.querySelector('.ak-tip')!,rows=tip.querySelectorAll('[data-read] > div');
+    expect(rows.length).toBe(3);const sw=rows[0].querySelector('span') as HTMLElement;
+    expect(sw.className).toBe('gb:inline-block gb:size-2 gb:mr-1');expect(sw.style.background).not.toBe('');
+    expect(rows[1].textContent).toMatch(/^s2 /);
+    ptr(tv.body,'pointermove',{x:400,y:20});expect(tip.querySelectorAll('[data-read] > div').length).toBe(3);
+    const one=await mk({tracks:[{url:H+'signal.bw',name:'One'}]}),t1=await drawn(one,'One');ptr(t1.body,'pointermove',{x:400,y:20});
+    expect(one.el.querySelectorAll('.ak-tip [data-read] > div').length).toBe(0);
+  });
+  it('Enter on a focused multi-signal track writes every value to the live region',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)}],locus:'chr1:1-2,000'}),tv=await drawn(m,'Set');
+    tv.el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    expect(m.el.querySelector('.ak-sr')!.textContent).toMatch(/^Set at chr1:1,001: s1 (-?[\d.]+|no data), s2 .+, s3 .+$/);
+  });
+  it('Enter on a single-source signal track writes nothing',async()=>{
+    const m=await mk({tracks:[{url:H+'signal.bw',name:'One'}],locus:'chr1:1-2,000'}),tv=await drawn(m,'One');
+    tv.el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+    expect(m.el.querySelector('.ak-sr')!.textContent).toBe('');
+  });
+  it('the shortcuts sheet names the multi-signal Enter',()=>{
+    expect(readFileSync('src/browser/dialogs.ts','utf8')).toContain("'Open the detail of that item, or read the values of a multi-signal track'");
   });
 });
