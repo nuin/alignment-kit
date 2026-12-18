@@ -282,7 +282,7 @@ export class GenomeBrowser{
     line.style.setProperty('--ak-at',at);tip.style.setProperty('--ak-at',at);tip.style.top=e.clientY-this.lane.getBoundingClientRect().top+12+'px';b.textContent=p;this.ft.pos(`${v.contig}:${p}`);
     // Over the coverage of an alignment track: the depth and the A, C, G, T, insertion and deletion counts of the column.
     const tv=this.tracks.find(t=>t.el===(e.target as Element).closest?.('.ak-track')),d=tv&&this.reads(tv,q),c=tv?.cells[this.panes.indexOf(q)].hits[0],j=d?p0-d.cov.start:-1;
-    n.textContent=d&&c?.key==='c'&&e.clientY-tv.body.getBoundingClientRect().top<=(d.mods?58:c.h)&&j>=0&&j<d.cov.depth.length?countsText(d.cov,j)+(d.mods?'; '+modsText(d,j,modView(tv.options)):''):'';
+    const md=!!d&&d.mods&&tv.options.colorBy==='modifications';n.textContent=d&&c?.key==='c'&&e.clientY-tv.body.getBoundingClientRect().top<=(md?58:c.h)&&j>=0&&j<d.cov.depth.length?countsText(d.cov,j)+(md?'; '+modsText(d,j,modView(tv.options)):''):'';
   }
   /** The highlights of a list that this assembly can place, in order: of its first 100 entries, each with a locus in coordinates on a contig of the assembly, without exact duplicates. */
   private marksOf(list:unknown):Mark[]{
@@ -483,7 +483,7 @@ export class GenomeBrowser{
       if(this.gsay?.tv===tv&&(!this.gsay.p||this.gsay.p===p)){
         const a=d.type==='alignment'?d:undefined,L=a?.layout,G=L?.groups,tag=options.groupBy==='tag'?options.groupTag:undefined;this.gsay=undefined;
         // An allele grouping says its groups and the counts of its column, which the pointer readout gives too; a tag grouping says the tag and the number of groups, never a value.
-        if(G&&L!.groupAt!==undefined){const at=`${v.contig}:${num(L!.groupAt+1)}`;this.sr.textContent=G.length?`Grouped at ${at}: ${G.map(g=>groupLabel(g,L!.groupKind!).replace(': ',' ')).join(', ')}; ${countsText(a!.cov,L!.groupAt-a!.cov.start)}${a!.mods?'; '+modsText(a!,L!.groupAt-a!.cov.start,modView(options)):''}`:`No reads at ${at}`;}
+        if(G&&L!.groupAt!==undefined){const at=`${v.contig}:${num(L!.groupAt+1)}`;this.sr.textContent=G.length?`Grouped at ${at}: ${G.map(g=>groupLabel(g,L!.groupKind!).replace(': ',' ')).join(', ')}; ${countsText(a!.cov,L!.groupAt-a!.cov.start)}${a!.mods&&tv.options.colorBy==='modifications'?'; '+modsText(a!,L!.groupAt-a!.cov.start,modView(options)):''}`:`No reads at ${at}`;}
         else if(G&&tag)this.sr.textContent=`Grouped by ${tag}: ${G.length} group${G.length===1?'':'s'}`;
       }
       this.refresh();

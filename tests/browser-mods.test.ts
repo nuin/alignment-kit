@@ -173,6 +173,14 @@ describe('mods: browser',()=>{
     ptr(body(m),'pointermove',{x:437,y:50});expect(tip(m)).toBe('depth 4, A 0, C 4, G 0, T 0, ins 0, del 0; 5hmC: 1 of 1 called bases at or above 0.5');
     const q=await mk({tracks:[mdt],locus:MODS});ptr(body(q),'pointermove',{x:437,y:50});expect(tip(q)).toBe('');
   });
+  it('after Base modifications then Strand, the readout and g carry no share',async()=>{
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS}),mn=await menu(m);
+    pick(mn,'Color by','Strand');await m.settle();
+    ptr(body(m),'pointermove',{x:437,y:50});expect(tip(m)).not.toContain('called bases');expect(tip(m)).toBe('');
+    const g=await mk({tracks:[{...rdt,colorBy:'modifications'}],locus:'chr1:2,901-3,100'}),gm=await menu(g);
+    pick(gm,'Color by','Strand');await g.settle();const t=g.track();t.focus();key(t,'g');
+    await until(()=>live(g).startsWith('Grouped at'));expect(live(g)).not.toContain('no calls');expect(live(g)).not.toContain('called bases');
+  });
   it('a click on the strip opens the coverage detail, also at a shared column (P12)',async()=>{
     const m=await mk({tracks:[{...rdt,colorBy:'modifications'}],locus:'chr1:2,901-3,100'});
     click(m,437,50);await until(()=>m.$('.ak-detail'));expect(m.$('.ak-detail')!.textContent).toContain('Coverage');expect('group' in m.st()).toBe(false);
