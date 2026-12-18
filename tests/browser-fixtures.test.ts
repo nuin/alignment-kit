@@ -36,7 +36,7 @@ describe('browser fixtures',()=>{
       for(const f of names.filter(f=>f!=='multi.gff3.gz'))expect(ex,f).toContain(`sorted-${f}.txt`);
       expect(ex.filter(f=>f.startsWith('tabix-')).length).toBeGreaterThan(15);
       expect(walk(d).reduce((a,f)=>a+statSync(f).size,0)).toBeLessThan(600*1024);
-      expect(readdirSync(join(fx,'jbrowse')).sort()).toEqual(['baseuri.json','full.json','session.json','shorthand.json','skips.json','suffix.json','two-assemblies.json']);
+      expect(readdirSync(join(fx,'jbrowse')).sort()).toEqual(['baseuri.json','full.json','multi.json','session.json','shorthand.json','skips.json','suffix.json','two-assemblies.json']);
     }finally{rmSync(t,{recursive:true,force:true})}
   },60000);
   it('regenerates the reads inputs',()=>{

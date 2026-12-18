@@ -163,7 +163,7 @@ function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[];bad:Msg[];in
   if(typeof sq==='string')trk({url:sq},'fasta');else if(sc)trk(sc,'fasta');
   add(a?.chromSizes,{kind:'plain'});add(typeof a?.aliases==='string'?a.aliases:undefined,{kind:'plain'});add(typeof a?.cytobands==='string'?a.cytobands:undefined,{kind:'plain'});
   const n=c.names,nb=n===undefined?undefined:namesBad(n);if(nb)badk.push(badKey(...nb));else if(typeof n==='string')add(n,{kind:'names'});else if(n&&typeof n==='object'&&!(typeof File!=='undefined'&&n instanceof File))add(n.url,{kind:'names'},n.index);
-  for(const x of c.tracks??[])trk(typeof x==='string'?{url:x}:x);
+  for(const x of c.tracks??[]){trk(typeof x==='string'?{url:x}:x);if(typeof x!=='string')for(const q of Array.isArray(x.sources)?x.sources:[])if(q&&typeof q.url==='string')trk({url:q.url,format:q.format,index:q.index});}
   return {t,rel,bad:badk,inv};
 }
 async function loadConfig(src:string,io:Io,o:O):Promise<BrowserConfig>{

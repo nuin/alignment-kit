@@ -1,0 +1,263 @@
+{
+  "assemblies": [
+    {
+      "name": "hg38",
+      "sequence": {
+        "type": "ReferenceSequenceTrack",
+        "trackId": "hg38-ref",
+        "adapter": {
+          "type": "BgzipFastaAdapter",
+          "fastaLocation": {
+            "uri": "https://example.org/data/ref.fa.gz",
+            "locationType": "UriLocation"
+          },
+          "faiLocation": {
+            "uri": "https://example.org/data/ref.fa.gz.fai",
+            "locationType": "UriLocation"
+          },
+          "gziLocation": {
+            "uri": "https://example.org/data/ref.fa.gz.gzi",
+            "locationType": "UriLocation"
+          }
+        }
+      },
+      "cytobands": {
+        "adapter": {
+          "type": "CytobandAdapter",
+          "cytobandLocation": {
+            "uri": "https://example.org/data/cytoBand.txt",
+            "locationType": "UriLocation"
+          }
+        }
+      },
+      "geneticCodes": {
+        "chrM": 2
+      }
+    }
+  ],
+  "tracks": [
+    {
+      "type": "MultiQuantitativeTrack",
+      "trackId": "multi",
+      "name": "multi",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "MultiWiggleAdapter",
+        "subadapters": [
+          {
+            "type": "BigWigAdapter",
+            "bigWigLocation": {
+              "uri": "https://example.org/data/a.bw",
+              "locationType": "UriLocation"
+            },
+            "name": "A",
+            "color": "#123456"
+          },
+          {
+            "type": "BedGraphTabixAdapter",
+            "bedGraphGzLocation": {
+              "uri": "https://example.org/data/b.bedgraph.gz",
+              "locationType": "UriLocation"
+            },
+            "name": "B",
+            "index": {
+              "location": {
+                "uri": "https://example.org/data/b.bedgraph.gz.tbi",
+                "locationType": "UriLocation"
+              }
+            }
+          },
+          {
+            "type": "BamAdapter",
+            "bamLocation": {
+              "uri": "https://example.org/data/r.bam",
+              "locationType": "UriLocation"
+            },
+            "name": "R"
+          },
+          {
+            "type": "BigWigAdapter",
+            "bigWigLocation": {
+              "uri": "https://example.org/data/c.bw",
+              "locationType": "UriLocation"
+            },
+            "name": "C",
+            "color": "url(x)",
+            "group": "g1"
+          }
+        ],
+        "samplesTsvLocation": {
+          "uri": "https://example.org/data/samples.tsv",
+          "locationType": "UriLocation"
+        }
+      },
+      "displays": [
+        {
+          "type": "LinearWiggleDisplay",
+          "mark": "rect"
+        }
+      ]
+    },
+    {
+      "type": "MultiQuantitativeTrack",
+      "trackId": "bw",
+      "name": "bw",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "MultiWiggleAdapter",
+        "bigWigs": [
+          "https://example.org/data/x.bw",
+          "https://example.org/data/y.bw"
+        ]
+      },
+      "displays": [
+        {
+          "type": "LinearWiggleDisplay",
+          "rows": ""
+        }
+      ]
+    },
+    {
+      "type": "MultiQuantitativeTrack",
+      "trackId": "rel",
+      "name": "rel",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "MultiWiggleAdapter",
+        "baseUri": "https://example.org/data/",
+        "bigWigs": [
+          "z1.bw",
+          "z2.bw"
+        ]
+      }
+    },
+    {
+      "type": "MultiQuantitativeTrack",
+      "trackId": "rowsf",
+      "name": "rowsf",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "MultiWiggleAdapter",
+        "bigWigs": [
+          "https://example.org/data/r1.bw",
+          "https://example.org/data/r2.bw"
+        ]
+      },
+      "displays": [
+        {
+          "type": "LinearWiggleDisplay",
+          "rows": {
+            "field": "group"
+          }
+        }
+      ]
+    },
+    {
+      "type": "MultiQuantitativeTrack",
+      "trackId": "marks",
+      "name": "marks",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "MultiWiggleAdapter",
+        "bigWigs": [
+          "https://example.org/data/p1.bw",
+          "https://example.org/data/p2.bw"
+        ]
+      },
+      "displays": [
+        {
+          "type": "LinearWiggleDisplay",
+          "mark": "point"
+        }
+      ]
+    },
+    {
+      "type": "MultiQuantitativeTrack",
+      "trackId": "many",
+      "name": "many",
+      "assemblyNames": [
+        "hg38"
+      ],
+      "adapter": {
+        "type": "MultiWiggleAdapter",
+        "bigWigs": [
+          "https://example.org/data/m0.bw",
+          "https://example.org/data/m1.bw",
+          "https://example.org/data/m2.bw",
+          "https://example.org/data/m3.bw",
+          "https://example.org/data/m4.bw",
+          "https://example.org/data/m5.bw",
+          "https://example.org/data/m6.bw",
+          "https://example.org/data/m7.bw",
+          "https://example.org/data/m8.bw",
+          "https://example.org/data/m9.bw",
+          "https://example.org/data/m10.bw",
+          "https://example.org/data/m11.bw",
+          "https://example.org/data/m12.bw",
+          "https://example.org/data/m13.bw",
+          "https://example.org/data/m14.bw",
+          "https://example.org/data/m15.bw",
+          "https://example.org/data/m16.bw",
+          "https://example.org/data/m17.bw",
+          "https://example.org/data/m18.bw",
+          "https://example.org/data/m19.bw",
+          "https://example.org/data/m20.bw",
+          "https://example.org/data/m21.bw",
+          "https://example.org/data/m22.bw",
+          "https://example.org/data/m23.bw",
+          "https://example.org/data/m24.bw",
+          "https://example.org/data/m25.bw",
+          "https://example.org/data/m26.bw",
+          "https://example.org/data/m27.bw",
+          "https://example.org/data/m28.bw",
+          "https://example.org/data/m29.bw",
+          "https://example.org/data/m30.bw",
+          "https://example.org/data/m31.bw",
+          "https://example.org/data/m32.bw",
+          "https://example.org/data/m33.bw",
+          "https://example.org/data/m34.bw",
+          "https://example.org/data/m35.bw",
+          "https://example.org/data/m36.bw",
+          "https://example.org/data/m37.bw",
+          "https://example.org/data/m38.bw",
+          "https://example.org/data/m39.bw",
+          "https://example.org/data/m40.bw",
+          "https://example.org/data/m41.bw",
+          "https://example.org/data/m42.bw",
+          "https://example.org/data/m43.bw",
+          "https://example.org/data/m44.bw",
+          "https://example.org/data/m45.bw",
+          "https://example.org/data/m46.bw",
+          "https://example.org/data/m47.bw",
+          "https://example.org/data/m48.bw",
+          "https://example.org/data/m49.bw",
+          "https://example.org/data/m50.bw",
+          "https://example.org/data/m51.bw",
+          "https://example.org/data/m52.bw",
+          "https://example.org/data/m53.bw",
+          "https://example.org/data/m54.bw",
+          "https://example.org/data/m55.bw",
+          "https://example.org/data/m56.bw",
+          "https://example.org/data/m57.bw",
+          "https://example.org/data/m58.bw",
+          "https://example.org/data/m59.bw",
+          "https://example.org/data/m60.bw",
+          "https://example.org/data/m61.bw",
+          "https://example.org/data/m62.bw",
+          "https://example.org/data/m63.bw",
+          "https://example.org/data/m64.bw"
+        ]
+      }
+    }
+  ]
+}

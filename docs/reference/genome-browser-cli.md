@@ -125,7 +125,7 @@ genome-browser check [options] [<url|path>...]
 |---|---|---|
 | `--origin <url>` | an http or https origin | The origin of the page that loads the files. Default `https://example.com`, and the report names the origin used. A host that allows only listed origins fails with the wrong one |
 | `--header <header>`, `-H` | `name: value`, repeatable | A request header, for a host that needs authentication. It goes only to the origins (scheme, host and port) of the URLs named on the command line, `--base` and `--config`. Values are never printed |
-| `--config <file or url>` | a browser config | Check every URL in it: assembly sequence, `.fai`, `.gzi`, aliases, chromSizes, cytobands, names and `.idx`, tracks and their indexes |
+| `--config <file or url>` | a browser config | Check every URL in it: assembly sequence, `.fai`, `.gzi`, aliases, chromSizes, cytobands, names and `.idx`, tracks and their indexes, and the URLs of `sources` |
 | `--base <url>` | an http or https folder URL | The folder that relative URLs of `--config` resolve against. A relative URL without it fails, with the fix naming `--base` |
 | `--json` | none | Print the results as JSON |
 | `--help`, `-h` | none | Print the options and examples |
@@ -168,7 +168,7 @@ genome-browser import [options] <config.json|url>
 | `--out <file>`, `-o` | a file | Write the JSON here. Default: print it on stdout |
 | `--help`, `-h` | none | Print the options and examples |
 
-`import` reads one config of at most 16 MiB and 10,000 tracks. It follows no redirect and waits 30 seconds at most. The skipped parts and notes go to stderr, one line each, as `skipped <what>: <reason>`. The output is JSON with 2-space indent and one key order, `assembly`, `names`, `locus`, `tracks`, and in a track `id`, `name`, `type`, `format`, `url`, `index`, then display options, so a diff of 2 imports reads well. The exit code is 1 when no track and no sequence came out.
+`import` reads one config of at most 16 MiB and 10,000 tracks. It follows no redirect and waits 30 seconds at most. The skipped parts and notes go to stderr, one line each, as `skipped <what>: <reason>`. The output is JSON with 2-space indent and one key order, `assembly`, `names`, `locus`, `tracks`, and in a track `id`, `name`, `type`, `sources`, `layout`, `scale`, `format`, `url`, `index`, then display options, so a diff of 2 imports reads well. The exit code is 1 when no track and no sequence came out.
 
 What maps:
 
@@ -182,6 +182,7 @@ What maps:
 | `VcfTabixAdapter`, `VcfAdapter` | a variant track |
 | `Gff3TabixAdapter`, `Gff3Adapter`, `GtfTabixAdapter`, `GtfAdapter`, `BedTabixAdapter`, `BedAdapter`, `BigBedAdapter` | a feature track, with `format` set from the adapter |
 | `BigWigAdapter`, `BedGraphTabixAdapter`, `BedGraphAdapter` | a signal track |
+| `MultiQuantitativeTrack` with `MultiWiggleAdapter` | a signal track with `sources`, a `layout` from its `LinearWiggleDisplay` or `MultiLinearWiggleDisplay`, and up to 64 sources |
 | A track `uri` with no adapter | a track whose type the file suffix gives |
 | `defaultSession` with a `LinearGenomeView` | `locus`, and `visible: false` on the tracks the view does not list |
 

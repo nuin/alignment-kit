@@ -567,7 +567,6 @@ skipped track hic (HicTrack): Hi-C tracks have no counterpart in the browser; ke
 skipped track gwas (GWASTrack): GWAS tracks have no counterpart in the browser; keep this track in JBrowse 2
 skipped track ld (LDTrack): linkage disequilibrium tracks have no counterpart in the browser; keep this track in JBrowse 2
 skipped track maf (MafTrack): MAF alignment tracks have no counterpart in the browser; keep this track in JBrowse 2
-skipped track multi (MultiQuantitativeTrack): multi-signal tracks have no counterpart in the browser; keep this track in JBrowse 2
 skipped track syn (SyntenyTrack): synteny tracks have no counterpart in the browser; open the PAF file in @nuin/synteny-canvas
 skipped track gc (GCContentTrack): GC content tracks have no counterpart in the browser; keep this track in JBrowse 2
 skipped track unk (MadeUpAdapter): the browser has no reader for this adapter; convert the data to BAM, VCF, GFF3, GTF, BED, bedGraph, BigWig or BigBed
@@ -575,7 +574,7 @@ skipped category of track cat: the browser has no track folders; name the tracks
 skipped displays of track cat: display settings do not map; set color, height and mode on each track of the browser config
 skipped displayDefaults of track cat: display settings do not map; set color, height and mode on each track of the browser config
 skipped textSearching of track cat: names are searched through an index file; run genome-browser prep -o out genes.gff3
-wrote skipped.json (2 tracks, 22 skipped parts)
+wrote skipped.json (2 tracks, 21 skipped parts)
 ```
 
 Skipped parts include CRAM tracks, local paths, blob and login locations, other track types such as Hi-C and GWAS, unknown adapters, plugins and connections. The reasons come from the same table that `@nuin/genome-browser/jbrowse` exports as `SKIP`.

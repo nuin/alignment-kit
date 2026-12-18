@@ -50,6 +50,8 @@ beforeAll(async()=>{
   add('/bad.bw',TXT);
   add('/h/genome.fa',TXT,{},['.fai']);add('/h/sizes.txt',TXT);add('/h/aliases.txt',TXT);add('/h/cyto.txt',TXT);add('/h/names.tsv.bgz',BG,{},['.idx']);add('/h/t.bed.gz',BG,{},['.tbi']);
   R.set('/h/browser.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:'genome.fa',chromSizes:'sizes.txt',aliases:'aliases.txt',cytobands:'cyto.txt'},names:'names.tsv.bgz',tracks:['t.bed.gz']})),{}));
+  add('/h/s1.bw',Uint8Array.of(0x26,0xfc,0x8f,0x88,0,0,0,0));add('/h/s2.bw',Uint8Array.of(0x26,0xfc,0x8f,0x88,0,0,0,0));
+  R.set('/h/multi.json',file(new TextEncoder().encode(JSON.stringify({tracks:[{sources:[{url:'s1.bw'},{url:'s2.bw'}]}]})),{}));
   add('/err500.bed.gz',BG,{status:500});
   R.set('/off.bed.gz',(q,s)=>{s.writeHead(206,{...CORS,'Content-Range':'bytes 10-19/100','Content-Length':10});s.end(Buffer.alloc(10));});
   R.set('/chunk.bed.gz',(q,s)=>{s.writeHead(200,CORS);s.write(Buffer.alloc(100000));});
@@ -141,6 +143,10 @@ describe('check',()=>{
     const r=JSON.parse(t.o.join('')) as CheckResult[],u=r.map(x=>x.url);
     expect(u).toEqual(['genome.fa','sizes.txt','aliases.txt','cyto.txt','names.tsv.bgz','t.bed.gz'].map(x=>`${base}/h/${x}`));
     for(const x of r)expect(x.checks.every(c=>c.status!=='fail'),x.url).toBe(true);
+  });
+  it('--config probes the url of each source',async()=>{
+    const t=io();await check(['--config',U('/h/multi.json'),'--base',`${base}/h/`,'--json'],t.io);
+    expect((JSON.parse(t.o.join('')) as CheckResult[]).map(x=>x.url)).toEqual([`${base}/h/s1.bw`,`${base}/h/s2.bw`]);
   });
   it('--config names the status of a config URL that answers 404 in words the message audit accepts',async()=>{
     const t=io();await expect(check(['--config',U('/h/missing.json')],t.io)).rejects.toMatchObject({m:{cause:'answers with status 404'}});
