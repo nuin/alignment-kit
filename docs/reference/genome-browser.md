@@ -367,6 +367,19 @@ The package takes its look from `--ak-*` custom properties on `.ak-browser`. `sr
 
 The 3 band tokens `--ak-band`, `--ak-band-acen` and `--ak-band-var` belong to this package. They sit in the data-token groups of its stylesheet, beside `--ak-codon-start`, and are not in `src/tokens.json`.
 
+The 8 tokens `--ak-series-1` to `--ak-series-8` color the sources of a multi-signal track. They sit in the data-token groups, are not in `src/tokens.json`, and series 1 equals `--ak-signal-pos`. From source 9 on the colors repeat and names tell sources apart.
+
+| Token | Light | Dark |
+|---|---|---|
+| `--ak-series-1` | `#167f8c` | `#45c4cf` |
+| `--ak-series-2` | `#15068a` | `#5761ff` |
+| `--ak-series-3` | `#ed5f18` | `#db2a3d` |
+| `--ak-series-4` | `#7b2bcf` | `#7b6e8d` |
+| `--ak-series-5` | `#7581e6` | `#d9daff` |
+| `--ak-series-6` | `#53446e` | `#a183ea` |
+| `--ak-series-7` | `#0a5e14` | `#6fb511` |
+| `--ak-series-8` | `#482204` | `#d6a58a` |
+
 `--ak-font` is only read, never set, so a value on `.ak-browser` or on any ancestor such as `body` changes the interface font. The other properties are set on `.ak-browser` itself; override them there, in a rule after the package stylesheet.
 
 The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`, `large`) and `data-pointer` (`fine`, `coarse`). Controls are 28 px high, and 44 px when the pointer is coarse in either size. The smallest text is 11 px. Every CSS rule starts with `.ak-browser`, so the stylesheet does not restyle the host page.

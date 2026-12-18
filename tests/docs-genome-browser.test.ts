@@ -330,3 +330,10 @@ describe('genome browser release 2b docs',()=>{
     expect(ref).toMatch(/`http` covers a 404 or 500[^\n]*`redirect` is a redirect answer/);
   });
 });
+
+describe('genome browser release 3c docs',()=>{
+  it('gives the UI spec the 8 series token rows',()=>{
+    const ui=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
+    for(const t of ['| `--ak-series-1` |','| `--ak-series-8` |'])expect(ui,t).toContain(t);
+  });
+});

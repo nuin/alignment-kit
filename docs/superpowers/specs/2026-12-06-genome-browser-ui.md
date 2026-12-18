@@ -59,6 +59,14 @@ All values are custom properties on `.ak-browser`. The first row group has the s
 | `--ak-softclip` | `#8794a5` | `#7688a0` | Soft-clipped read ends (hidden by default) | 3.08 on bg | 4.38 on bg |
 | `--ak-signal-pos` | `#167f8c` | `#45c4cf` | Signal above zero | 4.72 on bg | 7.59 on bg |
 | `--ak-signal-neg` | `#b05e18` | `#f09a55` | Signal below zero | 4.71 on bg | 7.14 on bg |
+| `--ak-series-1` | `#167f8c` | `#45c4cf` | Source 1 of a multi-signal track | 4.72 on bg | 7.59 on bg |
+| `--ak-series-2` | `#15068a` | `#5761ff` | Source 2 of a multi-signal track | 14.74 on bg | 3.44 on bg |
+| `--ak-series-3` | `#ed5f18` | `#db2a3d` | Source 3 of a multi-signal track | 3.36 on bg | 3.33 on bg |
+| `--ak-series-4` | `#7b2bcf` | `#7b6e8d` | Source 4 of a multi-signal track | 6.80 on bg | 3.36 on bg |
+| `--ak-series-5` | `#7581e6` | `#d9daff` | Source 5 of a multi-signal track | 3.48 on bg | 11.64 on bg |
+| `--ak-series-6` | `#53446e` | `#a183ea` | Source 6 of a multi-signal track | 8.68 on bg | 5.25 on bg |
+| `--ak-series-7` | `#0a5e14` | `#6fb511` | Source 7 of a multi-signal track | 8.00 on bg | 6.26 on bg |
+| `--ak-series-8` | `#482204` | `#d6a58a` | Source 8 of a multi-signal track | 13.94 on bg | 7.25 on bg |
 | `--ak-var-snv` | `#0682f8` | `#7ea9fc` | Variant class SNV, tick | 3.78 on bg | 6.77 on bg |
 | `--ak-var-mnv` | `#309f9b` | `#85c4b2` | Variant class MNV, double tick | 3.20 on bg | 7.95 on bg |
 | `--ak-var-ins` | `#6d1ebb` | `#995cf6` | Variant class insertion, caret | 8.22 on bg | 3.94 on bg |
