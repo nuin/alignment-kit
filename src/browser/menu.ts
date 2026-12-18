@@ -61,7 +61,7 @@ function insertNote(tv:TrackView):string{
 function top(tv:TrackView):number{
   let m=0;for(const{data:d}of tv.cells)if(d?.type==='signal')for(const v of d.values)if(v>m)m=v;return m>0?+m.toPrecision(3):1;
 }
-const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pairs:'Insert size and orientation',tag:'Tag'},SORT={base:'Base',strand:'Strand',mapq:'MAPQ'};
+const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pairs:'Insert size and orientation',tag:'Tag',modifications:'Base modifications'},SORT={base:'Base',strand:'Strand',mapq:'MAPQ'};
 /**
  * The menu of a track (UI spec section 4): a `dialog` that is not modal, with segmented controls, checkbox buttons, fields and plain buttons. `file` is the name of the track's file.
  * Every change goes to `hk`, and the controls show the state they set. `contig` is the contig in view, which the line of an allele grouping names.

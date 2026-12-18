@@ -346,7 +346,18 @@ describe('genome browser release 2b docs',()=>{
     expect(ref).toMatch(/`http` covers a 404 or 500[^\n]*`redirect` is a redirect answer/);
   });
 });
+const OPT3B:[string,object,string][]=[['modThreshold',T({url:'x.bam',modThreshold:0.55}),'modThreshold: 0.7'],['modCode',T({url:'x.bam',modCode:'x'}),"modCode: 'm'"]];
 describe('genome browser release 3b docs',()=>{
+  const ref=read('docs/reference/genome-browser.md'),rows=(t:string,k:string)=>t.split('\n').filter(l=>l.startsWith('| `'+k+'`'));
+  it('gives modThreshold and modCode a row with type, default, example and the checkConfig message',()=>{
+    for(const [k,c,ex] of OPT3B){
+      const r=rows(ref.slice(ref.indexOf('### Options of release 3b')),k);expect(r.length,k).toBe(1);expect(r[0].split(' | ').length,k).toBeGreaterThanOrEqual(6);
+      expect(r[0],k).toContain('`'+ex+'`');const e=checkConfig(c as never);expect(e.length,k).toBeGreaterThan(0);expect(r[0],k).toContain('`'+e[0].message+'`');
+    }
+  });
+  it("lists 'modifications' in the colorBy row and the guide, and the 2 keys in Session",()=>{
+    expect(rows(ref,'colorBy')[0]).toContain("`'modifications'`");expect(read('docs/reference/genome-browser-guide.md')).toContain("`'modifications'`");expect(ref).toContain('`modThreshold` and `modCode`');
+  });
   it('states the base modification call cap in Limits',()=>{
     expect(read('docs/reference/genome-browser.md')).toContain('4,000,000 base modification calls per alignment fetch');
   });

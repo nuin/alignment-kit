@@ -9,7 +9,7 @@ import {bands} from './draw/util';
 import {cell,type Cell} from './pane';
 import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendKey,type ViewWindow} from './painter';
 import {bandOn,JKEYS} from './draw/alignment';
-import {ALLOWED,okContig,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
+import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
@@ -91,7 +91,7 @@ export class TrackView{
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
     // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort, and a tag grouping of an allele grouping.
-    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(!okCut(o.modThreshold))delete o.modThreshold;if(!ALLOWED.modCode.includes(o.modCode!))delete o.modCode;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
     if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
     if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
     if(o.group===undefined||!okContig(o.groupContig))delete o.groupContig;

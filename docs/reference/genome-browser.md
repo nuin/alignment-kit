@@ -138,7 +138,7 @@ Each row gives the type, the default, an example and the message that `checkConf
 | `names` | config | A URL, `{ url, index }` or `{ file, index }` | none, so no name search | `names: 'https://data.example.org/names.tsv.bgz'` | `names: 5 is not a URL or file` |
 | `highlights` | config | A list of loci or `{ locus, color }`, at most 100 | none | `highlights: ['chr1:1,000-2,000']` | `highlights: "chr1:1-2" is not a list of loci` |
 | `frames` | sequence | `0`, `3` or `6` | `0` | `frames: 3` | `tracks[0].frames: 4 is not 0, 3 or 6` |
-| `colorBy` | alignment | `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'` or `'tag'` | none: quiet reads | `colorBy: 'strand'` | `tracks[0].colorBy: "red" is not 'strand' or 'firstOfPair' or 'mapq' or 'pairs' or 'tag'` |
+| `colorBy` | alignment | `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'`, `'tag'` or `'modifications'` | none: quiet reads | `colorBy: 'strand'` | `tracks[0].colorBy: "red" is not 'strand' or 'firstOfPair' or 'mapq' or 'pairs' or 'tag' or 'modifications'` |
 | `colorTag` | alignment | A tag of 2 characters | none | `colorTag: 'HP'` | `tracks[0].colorTag: "H" is not a tag of 2 characters, a letter and a letter or digit` |
 | `group` | alignment | A whole number of 1 or more: the 1-based position on the contig in view | none: no allele grouping | `group: 3001` | `tracks[0].group: 0 is not a whole number of 1 or more` |
 | `groupKind` | alignment | `'ins'` or `'del'` | a base change | `groupKind: 'ins'` | `tracks[0].groupKind: "snv" is not 'ins' or 'del'` |
@@ -162,6 +162,15 @@ Combined rules, each reported with its own message:
 - `sortBy` beside `group` gives `tracks[0].sortBy: "base" is not used beside group, which takes the place of Sort at center`.
 - `insertMin` above `insertMax` gives `tracks[0].insertMin: 500 is not at most the insertMax of 450`.
 - Precedence when several are set: tag grouping, then allele grouping, then Sort at center.
+
+### Options of release 3b
+
+Each row reads like the rows of release 2a. A wrong value is reported once, as a `format` error with `trackId` `config`. Both options apply with `colorBy: 'modifications'`. On a track without that mode they stay and do nothing. They change colors only, so a change fetches nothing.
+
+| Option | Applies to | Type | Default | Example | Error when wrong |
+|---|---|---|---|---|---|
+| `modThreshold` | alignment with `colorBy: 'modifications'` | A number from 0.1 to 0.9 in steps of 0.1 | `0.5` | `modThreshold: 0.7` | `tracks[0].modThreshold: 0.55 is not 0.1 to 0.9 in steps of 0.1` |
+| `modCode` | alignment with `colorBy: 'modifications'` | `'m'` (5mC), `'h'` (5hmC), `'a'` (6mA) or `'other'` | all codes | `modCode: 'm'` | `tracks[0].modCode: "x" is not 'm' or 'h' or 'a' or 'other'` |
 
 ### Alignment rules
 
@@ -413,7 +422,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 
 ## Session and sharing
 
-- `hash: true` writes the view to the page address under the `gb` key: the locus, the highlights and, for each track, its ID, visibility, height and display options. It reads the same key on load. Without it the address is never read or written. The default is `false`.
+- `hash: true` writes the view to the page address under the `gb` key: the locus, the highlights and, for each track, its ID, visibility, height and display options, `modThreshold` and `modCode` among them. It reads the same key on load. Without it the address is never read or written. The default is `false`.
 - One browser on a page owns the `gb` key. Browsers on one page share it, so pass `hash: true` to one of them.
 - The hash never holds URLs, file names or name-index text, because signed URLs and sample names would leak into every shared link. The values of `filterTag`, `colorTag` and `groupTag` come from file content, such as a read group or a sample, so they are in the link, and the Share panel lists them as `Read filters and tag values`. The decoded text of the link adds a `"highlights"` line after `"tracks"`. A page that wants shareable links maps track IDs to its own config.
 - Without `hash`, the Share panel hides the link field and says `This page does not put the view in its address.`

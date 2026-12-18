@@ -331,7 +331,7 @@ describe('tags: the fixture through the host',()=>{
 describe('tags: menu, state, config, share',()=>{
   it('the menu: Color by gains Tag last with a Color tag field, Group by gains Tag with Group tag, the filters a Tag field',async()=>{
     const m=await mk({tracks:[rdt],locus:PAIRS}),menu=await m.open();
-    expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','First-of-pair strand','MAPQ','Insert size and orientation','Tag']);expect(radios(menu,'Group by').map(x=>x.textContent)).toEqual(['None','Allele at a position','Tag']);
+    expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','First-of-pair strand','MAPQ','Insert size and orientation','Tag','Base modifications']);expect(radios(menu,'Group by').map(x=>x.textContent)).toEqual(['None','Allele at a position','Tag']);
     expect(input(menu,'Color tag')).toBeNull();expect(input(menu,'Group tag')).toBeNull();
     const ft=input(menu,'Tag')!;expect(ft.placeholder).toBe('RG:sample1');expect(ft.value).toBe('');
     // Color by Tag shows its field; a 2-character tag is stored.

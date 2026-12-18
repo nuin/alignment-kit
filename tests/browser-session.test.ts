@@ -495,7 +495,9 @@ describe('2b state: locus cap and groupContig',()=>{
     // The 2b build keeps the key of the same link.
     expect(cleanState(link)!.tracks[0]).toEqual(tracks[0]);
     // Every value the 2b build accepts is one the pinned 0.7.0 reads the same way, so a later widening of a list or bound shows here.
-    const live=[...Object.entries(ALLOWED).flatMap(([k,vs])=>vs.map(v=>tr({id:`${k}-${v}`,[k]:v,...k==='groupKind'?{group:5}:{}}))),...READ_H.map(n=>tr({id:`rh${n}`,readHeight:n})),...[HEIGHT_MIN-1,HEIGHT_MAX+1].map(h=>tr({id:`h${h}`,height:h}))];
+    const live=[...Object.entries(ALLOWED).flatMap(([k,vs])=>vs.filter(v=>k!=='modCode'&&v!=='modifications').map(v=>tr({id:`${k}-${v}`,[k]:v,...k==='groupKind'?{group:5}:{}}))),...READ_H.map(n=>tr({id:`rh${n}`,readHeight:n})),...[HEIGHT_MIN-1,HEIGHT_MAX+1].map(h=>tr({id:`h${h}`,height:h}))];
+    // 0.7.0 knows neither 'modifications' nor modCode, so it drops all 3 keys of a 3b link (P22).
+    expect(clean070(JSON.parse(JSON.stringify({v:1,locus:'chr1:1-5',tracks:[tr({colorBy:'modifications',modThreshold:0.7,modCode:'m'})]})))!.tracks[0]).toEqual(tr({}));
     const wide={v:1,locus:'chr1:1-5',tracks:live,highlights:Array.from({length:HL_MAX+1},(_,i)=>({locus:`chr1:${i+1}-${i+2}`}))};
     expect(cleanState(JSON.parse(JSON.stringify(wide)))).toEqual(clean070(JSON.parse(JSON.stringify(wide))));expect(clean070(wide)!.highlights).toHaveLength(100);
     // A link of 8 regions is past the 500 characters 0.7.0 reads, so that build opens with its own config.

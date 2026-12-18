@@ -87,13 +87,15 @@ export const namesBad=(n:unknown):Bad|undefined=>namesOf(n,u=>new URL(u,'https:/
 export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?:string}=>n===undefined?{}:namesOf(n);
 /** The allowed values of the enumerated track options, one table for the config check, the track view, the saved state and the menu. */
 export const READ_H:readonly number[]=[10,4,1];
-export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']} as const satisfies Record<string,readonly string[]>;
+export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag','modifications'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del'],modCode:['m','h','a','other']} as const satisfies Record<string,readonly string[]>;
 /** True for the `group` of an alignment track: a whole number of 1 or more. */
 export const okGroup=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>0;
 /** True for the `groupContig` of an alignment track: a contig name of 1 to 200 characters. */
 export const okContig=(x:unknown):x is string=>typeof x==='string'&&!!x&&x.length<=200;
 /** True for the `insertMin` or `insertMax` of an alignment track: a whole number of 0 or more. */
 export const okInsert=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>=0;
+/** True for the `modThreshold` of an alignment track: 0.1 to 0.9 in steps of 0.1. */
+export const okCut=(x:unknown):x is number=>typeof x==='number'&&x>=0.1&&x<=0.9&&Math.round(x*10)/10===x;
 /** True for the `colorTag` or `groupTag` of an alignment track: a letter and a letter or digit. */
 export const okTag=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z][A-Za-z0-9]$/.test(x);
 /** True for the `filterTag` of an alignment track: a tag, a colon and 1 or more values split at commas, as `parseTagFilter` takes them, in at most 200 characters. */
@@ -133,7 +135,7 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
     if(t.metadata!==undefined){const b=okMeta(t.metadata).bad;if(b)no(p+'metadata'+b[0],b[1],b[2],"tracks: [{ url: 'https://data.example.org/reads.bam', metadata: { tissue: 'liver' } }]");}
     if(t.group!==undefined&&!okGroup(t.group))no(p+'group',t.group,'a whole number of 1 or more',B+'group: 3001 }]');
     if(t.groupContig!==undefined&&!okContig(t.groupContig))no(p+'groupContig',t.groupContig,'a contig name of 1 to 200 characters',B+"group: 3001, groupContig: 'chr17' }]");
-    en(t.groupKind,p+'groupKind',ALLOWED.groupKind,"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',ALLOWED.colorBy,"colorBy: 'strand'");if(t.readHeight!==undefined&&t.readHeight!=='auto'&&!READ_H.includes(t.readHeight as number))no(p+'readHeight',t.readHeight,"'auto', 10, 4 or 1",B+"readHeight: 4 }]");en(t.junctions,p+'junctions',ALLOWED.junctions,"junctions: 'on'");en(t.groupBy,p+'groupBy',ALLOWED.groupBy,"groupBy: 'tag', groupTag: 'HP'");
+    en(t.groupKind,p+'groupKind',ALLOWED.groupKind,"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',ALLOWED.colorBy,"colorBy: 'strand'");if(t.readHeight!==undefined&&t.readHeight!=='auto'&&!READ_H.includes(t.readHeight as number))no(p+'readHeight',t.readHeight,"'auto', 10, 4 or 1",B+"readHeight: 4 }]");en(t.junctions,p+'junctions',ALLOWED.junctions,"junctions: 'on'");if(t.modThreshold!==undefined&&!okCut(t.modThreshold))no(p+'modThreshold',t.modThreshold,'0.1 to 0.9 in steps of 0.1',B+"colorBy: 'modifications', modThreshold: 0.7 }]");en(t.modCode,p+'modCode',ALLOWED.modCode,"colorBy: 'modifications', modCode: 'm'");en(t.groupBy,p+'groupBy',ALLOWED.groupBy,"groupBy: 'tag', groupTag: 'HP'");
     // A grouping takes the place of the one after it: tag grouping, then allele grouping, then Sort at center.
     const tg=t.groupBy==='tag',GT=" which takes the place of ";
     if(t.groupKind!==undefined&&t.group===undefined&&ALLOWED.groupKind.includes(t.groupKind))no(p+'groupKind',t.groupKind,'used without a group position',B+"group: 3001, groupKind: 'ins' }]");
