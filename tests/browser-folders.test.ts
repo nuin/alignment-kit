@@ -299,6 +299,12 @@ describe('selector filter and facets',()=>{
     expect(q(el,'Show all results').textContent).toBe('Show all 10');q(el,'Show all results').click();expect(ids[1]).toHaveLength(10);
     expect(status(el)).toBe('34 of 500 tracks match');expect(q(el,'Show all results').closest('li')!.hidden).toBe(true);
   });
+  it('Show all results keeps focus inside the panel when the last batch hides the button',()=>{
+    const {el}=mkSel(gen(500));type(el,'tissue4 tumor');
+    q(el,'Show all results').focus();q(el,'Show all results').click();q(el,'Show all results').focus();q(el,'Show all results').click();
+    expect(q(el,'Show all results').closest('li')!.hidden).toBe(true);
+    const a=document.activeElement!;expect(el.contains(a)).toBe(true);expect(a.getAttribute('role')).toBe('checkbox');
+  });
   it('chips: OR within a key, AND across keys, counts ignore their own key',()=>{
     const {el}=mkSel(gen(500));q(el,'Metadata').click();
     expect(el.querySelectorAll('[data-facets] [role=group]')).toHaveLength(4);expect(el.querySelectorAll('[data-facets] button')).toHaveLength(45);

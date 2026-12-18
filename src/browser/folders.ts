@@ -80,7 +80,7 @@ export function listView(rs:SelRow[],v:SelView,e:ListEnv):Found{
   if(res){
     const hid=()=>match(e.hk.rows(),v.q??'',v.pick??new Map(),[]).hits.filter(r=>!r.shown),
       b=h('button','ak-btn',{type:'button','data-size':'sm','data-variant':'outline','aria-label':'Show all results'},''),li=h('li','gb:px-3 gb:py-1',undefined,b),ids=new Set(m.hits.map(r=>r.id)),
-      sync=(rows:SelRow[])=>{const n=rows.filter(r=>ids.has(r.id)&&!r.shown).length;b.textContent=`Show all ${num(n)}`;li.hidden=n===0;};
+      sync=(rows:SelRow[])=>{const n=rows.filter(r=>ids.has(r.id)&&!r.shown).length;b.textContent=`Show all ${num(n)}`;if(n===0&&li.contains(document.activeElement))li.parentElement?.querySelector<HTMLElement>('[role=checkbox]')?.focus();li.hidden=n===0;};
     b.addEventListener('click',()=>{
       const x=hid();if(!x.length)return;
       e.hk.showAll(x.slice(0,ALL).map(r=>r.id));sync(e.hk.rows());e.say(x.length>ALL?`Opened ${ALL} of ${num(x.length)} hidden results. Press Show all again for the next ${ALL}.`:base);
