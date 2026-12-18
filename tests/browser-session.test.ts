@@ -131,6 +131,18 @@ describe('hash',()=>{
 });
 
 describe('session file',()=>{
+  it('exportSession keeps inline category and metadata and a trackMeta URL, and drops a trackMeta File',async()=>{
+    files['t.tsv']='trackmeta.tsv';
+    const a=await mk({tracks:[{url:H+'signal.bw',id:'a',category:['Reads'],metadata:{tissue:'liver'}}],trackMeta:H+'t.tsv'}),s=a.b.exportSession();
+    expect(s.tracks![0]).toMatchObject({category:['Reads'],metadata:{tissue:'liver'}});expect(s.trackMeta).toBe(H+'t.tsv');
+    const c=await mk({tracks:[{url:H+'signal.bw',id:'a'}],trackMeta:new File(['id\n'],'t.tsv')});expect('trackMeta' in c.b.exportSession()).toBe(false);
+  });
+  it('exportSession never carries a value from the trackMeta table',async()=>{
+    files['trackmeta.tsv']='trackmeta.tsv';
+    const d=await mk({trackMeta:H+'trackmeta.tsv',tracks:[{url:H+'signal.bw',id:'t01',visible:false}]});
+    await until(()=>((d.b as any).selRows() as {id:string;path:string[]}[]).find(r=>r.id==='t01')?.path.join('/')==='Reads/Tumor');
+    const t=d.b.exportSession().tracks!.find(x=>(x as {id?:string}).id==='t01') as Record<string,unknown>;expect('category' in t).toBe(false);expect('metadata' in t).toBe(false);
+  });
   it('exportSession includes URLs and gives File tracks as {local:name}',async()=>{
     const file=new File([raw('bed3.bed')],'peaks.bed'),{b}=await mk({tracks:[genes,{file,name:'Peaks',height:90}],fetchInit:{headers:{Authorization:'Bearer abc'}},allowOrigins:['https://x.test']});
     b.setLocus('chr1:101-600');const s=b.exportSession(),j=JSON.stringify(s);

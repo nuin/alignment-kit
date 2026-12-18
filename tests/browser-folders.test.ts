@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import {readFileSync} from 'node:fs';
-import {describe,expect,it} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {gzipSync} from 'node:zlib';
+import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
+import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
+import type {BrowserTrackError} from '../src/formats/errors';
+vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 import {mergeMeta,okMeta,okPath,parseTrackMeta} from '../src/browser/trackmeta';
 import {keys,match,tree,under,type SelRow,type SelView} from '../src/browser/folders';
 describe('trackmeta rules',()=>{
@@ -92,5 +97,92 @@ describe('folder functions',()=>{
     const rs=gen(500),fs=keys(rs),p=new Map([['tissue',new Set(['tissue4','tissue5'])],['assay',new Set(['assay4'])]]),m=match(rs,'',p,fs);
     expect(m.hits).toHaveLength(42);expect(m.counts.get('tissue')!.get('tissue4')).toBe(42);expect(m.counts.get('assay')!.get('assay5')).toBe(42);
     expect(match(rs,'tissue4 tumor',new Map(),fs).hits).toHaveLength(34);
+  });
+});
+
+const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),te=new TextEncoder(),FX=readFileSync(dir+'trackmeta.tsv','utf8'),H='https://h.test/';
+let files:Record<string,Uint8Array>={},gate:Promise<void>|undefined,calls:string[]=[],made:{b:GenomeBrowser;el:HTMLElement}[]=[];
+const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+beforeEach(()=>{
+  files={'chrom.sizes':raw('chrom.sizes'),'trackmeta.tsv':raw('trackmeta.tsv'),'empty.tsv':te.encode('## x\n')};calls=[];gate=undefined;
+  vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+    const u=new URL(String(url)),b=files[u.pathname.slice(1)];calls.push(u.href);
+    if(u.pathname.startsWith('/slow/'))await gate;
+    if(b===undefined)return new Response('',{status:404});
+    const m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
+    const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
+    return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
+  });
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>ctx() as never);
+  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>870);
+});
+afterEach(()=>{for(const m of made){m.b.destroy();m.el.remove();}made=[];vi.unstubAllGlobals();vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);vi.restoreAllMocks();document.body.replaceChildren();});
+const D='https://data.example.org/',tk=(id:string,o:object={})=>({url:D+id+'.bw',id,visible:false,...o});
+/** A browser over chrom.sizes; the errors are those emitted after createBrowser resolves. */
+async function mk(config:BrowserConfig){
+  const el=document.createElement('div');document.body.append(el);
+  const b=await createBrowser(el,{worker:false,assembly:{chromSizes:H+'chrom.sizes'},...config});made.push({b,el});
+  const errors:BrowserTrackError[]=[];b.on('error',e=>errors.push(e));await new Promise(r=>setTimeout(r,5));
+  const rows=()=>(b as any).selRows() as SelRow[],row=(id:string)=>rows().find(r=>r.id===id)!;
+  return {b,el,errors,rows,row};
+}
+const T8=Array.from({length:8},(_,i)=>tk('t0'+(i+1))),mine=(e:BrowserTrackError[])=>e.filter(x=>x.trackId==='trackMeta');
+const ready=(d:{row(id:string):SelRow})=>vi.waitFor(()=>{if(!d.row('t01').path.length)throw new Error('no table yet');},{timeout:30000,interval:5});
+describe('browser trackMeta',()=>{
+  it('reads trackMeta from a URL and merges it with inline values',async()=>{
+    const d=await mk({trackMeta:H+'trackmeta.tsv',tracks:[...T8.slice(0,2),tk('t03',{metadata:{tissue:'lung',assay:''}}),tk('t04',{category:['a/b']}),...T8.slice(4)]});
+    await ready(d);
+    expect(d.row('t01')).toMatchObject({path:['Reads','Tumor'],meta:{assay:'WGS',tissue:'liver'}});
+    expect(d.row('t03').meta).toEqual({tissue:'lung',assay:'ChIP-seq'});expect(d.row('t04').path).toEqual(['Reads']);
+  });
+  it('reads trackMeta from a gzip File with a byte order mark and CRLF',async()=>{
+    const f=new File([gzipSync(Buffer.from('\uFEFF'+FX.replace(/\n/g,'\r\n')))],'trackmeta.tsv.gz'),d=await mk({trackMeta:f,tracks:T8});
+    await ready(d);
+    expect(d.row('t01')).toMatchObject({path:['Reads','Tumor'],meta:{assay:'WGS',tissue:'liver'}});expect(d.row('t03').meta).toEqual({assay:'ChIP-seq',tissue:'liver'});
+  });
+  it('emits one trackMeta error per kind and none for an unknown ID',async()=>{
+    const d=await mk({trackMeta:H+'trackmeta.tsv',tracks:T8});await ready(d);
+    const e=mine(d.errors);expect(e).toHaveLength(5);
+    e.forEach((x,i)=>expect(x.message.startsWith(`trackmeta.tsv line ${i+6}`)).toBe(true));
+    expect(e.some(x=>x.message.includes('unknown-9'))).toBe(false);
+  });
+  it('a track added later picks up its row, and a wrong inline value added at run time is dropped with no error',async()=>{
+    const d=await mk({trackMeta:H+'trackmeta.tsv',tracks:T8});await ready(d);const n=d.errors.length;
+    await d.b.addTrack(tk('unknown-9'));expect(d.row('unknown-9').path).toEqual(['Reads']);
+    await d.b.addTrack({url:D+'v.bw',id:'v1',visible:false,category:['a/b'],metadata:{k:5 as never}});
+    expect(d.row('v1')).toMatchObject({path:[],meta:{}});expect(d.errors.length).toBe(n);
+  });
+  it('a failed read keeps its code, emits one error and shows its line in the selector',async()=>{
+    const d=await mk({trackMeta:H+'missing.tsv',tracks:T8});
+    await vi.waitFor(()=>{if(!mine(d.errors).length)throw new Error('no error yet');},{timeout:30000,interval:5});
+    expect(mine(d.errors)).toHaveLength(1);expect(mine(d.errors)[0]).toMatchObject({code:'http',trackId:'trackMeta'});
+    d.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')?.click();
+    const ul=d.el.querySelector('[role=dialog][aria-label=Tracks] ul')!,p=ul.previousElementSibling!;
+    expect(p.tagName).toBe('P');expect(p.textContent).toBe(mine(d.errors)[0].message);
+  });
+  it('a file with no header line fails with metaRead',async()=>{
+    const d=await mk({trackMeta:H+'empty.tsv',tracks:T8});
+    await vi.waitFor(()=>{if(!mine(d.errors).length)throw new Error('no error yet');},{timeout:30000,interval:5});
+    expect(mine(d.errors)).toHaveLength(1);expect(mine(d.errors)[0]).toMatchObject({code:'format',trackId:'trackMeta',message:'Track metadata unavailable for empty.tsv: the file has no header line'});
+  });
+  it('a bad trackMeta starts no read and takes no ID; a good one takes trackMeta',async()=>{
+    const a=await mk({trackMeta:5 as never,tracks:[tk('trackMeta')]});
+    expect(calls.filter(u=>u.includes('trackmeta'))).toEqual([]);expect(a.rows().map(r=>r.id)).toEqual(['trackMeta']);
+    const b=await mk({trackMeta:H+'trackmeta.tsv',tracks:[tk('trackMeta')]});expect(b.rows().map(r=>r.id)).toEqual(['trackMeta-2']);
+  });
+  it('hidden tracks are never fetched',async()=>{
+    await mk({tracks:Array.from({length:500},(_,i)=>tk('h'+i))});
+    expect(calls.filter(u=>u.startsWith(D))).toHaveLength(0);
+  });
+  it('showAll toggles the tracks on with one state event',async()=>{
+    const d=await mk({tracks:T8});let n=0;d.b.on('state',()=>n++);
+    (d.b as any).showAll(['t01','t02']);
+    const on=d.b.getState().tracks.filter(t=>t.visible).map(t=>t.id);expect(on).toEqual(expect.arrayContaining(['t01','t02']));expect(on).toHaveLength(2);expect(n).toBe(1);
+  });
+  it('a read that ends after destroy emits nothing',async()=>{
+    let go!:()=>void;gate=new Promise<void>(r=>{go=r;});files['slow/trackmeta.tsv']=raw('trackmeta.tsv');
+    const {b,errors}=await mk({trackMeta:H+'slow/trackmeta.tsv',tracks:[tk('t01')]});
+    b.destroy();go();await new Promise(r=>setTimeout(r,5));
+    expect(errors).toEqual([]);expect((b as unknown as {meta:Map<string,unknown>}).meta.size).toBe(0);
   });
 });
