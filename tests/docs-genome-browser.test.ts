@@ -396,4 +396,20 @@ describe('genome browser release 3b docs',()=>{
   it('names the Base modifications sections of the coverage and read details in the UI spec',()=>{
     const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');expect(u).toContain('Base modifications, cutoff 0.5');expect(u).toContain('Base modifications, from MM and ML');
   });
+  it('records the release 3b screening: 10 corpora, no byte-identical file, every 3b span named',()=>{
+    const a=read('docs/source-similarity-audit.md'),r=JSON.parse(read('docs/source-similarity-results-browser-3b.json'));
+    type Co={name:string;byteIdenticalFiles:number;exact:{matches:number;distinctLocalSpans:number;in3bFiles:{span:string}[]};normalized:{matches:number;distinctLocalSpans:number;in3bFiles:{span:string}[]}};
+    const cs=r.corpora as Co[];expect(cs).toHaveLength(10);expect(cs.every(c=>c.byteIdenticalFiles===0)).toBe(true);
+    expect(a).toContain('### Release 3b files');expect(a).toContain('source-similarity-results-browser-3b.json');
+    expect(r.method.files3b).toEqual(['src/browser/data/mods.ts','src/browser/draw/mods.ts','src/formats/tags.ts']);
+    const sec=a.slice(a.indexOf('### Release 3b files')),cell=(n:number,d:number)=>n.toLocaleString('en-US')+(n?` (${d})`:'');
+    const rowOf=(label:string)=>{const l=sec.split('\n').find(x=>x.startsWith('| '+label+' |'));if(!l)throw new Error('no row for '+label);return l.split('|').slice(2,4).map(x=>x.trim());};
+    const big=['igv.js','jbrowse-components','cram-js','pileup.js'];
+    for(const n of big){const c=cs.find(x=>x.name===n)!;expect(rowOf(n),n).toEqual([cell(c.exact.matches,c.exact.distinctLocalSpans),cell(c.normalized.matches,c.normalized.distinctLocalSpans)]);}
+    const rest=cs.filter(x=>!big.includes(x.name));expect(rest).toHaveLength(6);
+    expect(rest.every(c=>c.exact.matches===0&&c.normalized.matches===0)).toBe(true);expect(rowOf('bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle')).toEqual(['0','0']);
+    const spans=cs.flatMap(c=>[...c.exact.in3bFiles,...c.normalized.in3bFiles].map(x=>x.span));
+    for(const s of spans){expect(s).toMatch(/^src\/(browser\/data\/mods|browser\/draw\/mods|formats\/tags)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
+    expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
+  });
 });
