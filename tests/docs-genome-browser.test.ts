@@ -389,4 +389,8 @@ describe('genome browser release 3b docs',()=>{
     const er=ref.slice(ref.indexOf('## Errors'),ref.indexOf('## Content Security Policy'));
     expect(er).toContain('reads of <file>: their MM and ML cannot be read');expect(er).toContain('Base modifications from <locus>');
   });
+  it('names the Cutoff and Modification rows of the reads track menu',()=>{
+    expect(ref).toContain('Modification (All codes, 5mC, 5hmC, 6mA, Other codes)');expect(ref).toContain('Base modifications');
+    const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');expect(u).toContain('Lower cutoff');expect(u).toContain('Cutoff, 0.1 to 0.9');
+  });
 });

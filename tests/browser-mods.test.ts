@@ -160,6 +160,47 @@ describe('mods: browser',()=>{
     pick(mn,'Color by','Strand');await m.settle();expect(jobs(m)).toHaveLength(2);
     pick(mn,'Color by','Base modifications');await m.settle();expect(jobs(m)).toHaveLength(3);
   });
+  const inp=(mn:HTMLElement)=>mn.querySelector<HTMLInputElement>('input[aria-label="Cutoff, 0.1 to 0.9"]')!,btn=(mn:HTMLElement,l:string)=>mn.querySelector<HTMLElement>(`button[aria-label="${l}"]`)!;
+  const type=(mn:HTMLElement,v:string)=>{const i=inp(mn);i.value=v;i.dispatchEvent(new Event('change'));return i.value;};
+  const NOTE='The cutoff picks the color of each call. It hides no read and no call.';
+  it('shows Cutoff, Modification and the note under Color by while the mode is on',async()=>{
+    const m=await mk({tracks:[rdt],locus:MODS}),mn=await menu(m);
+    expect(inp(mn)).toBeNull();expect(btn(mn,'Lower cutoff')).toBeNull();expect(mn.textContent).not.toContain(NOTE);
+    pick(mn,'Color by','Base modifications');await m.settle();
+    expect(btn(mn,'Lower cutoff')).not.toBeNull();expect(btn(mn,'Raise cutoff')).not.toBeNull();expect(inp(mn).value).toBe('0.5');expect(inp(mn).closest('label')!.style.width).toBe('52px');
+    expect([...mn.querySelectorAll('[role=radiogroup][aria-label=Modification] [role=radio]')].map(x=>x.textContent)).toEqual(['All codes','5mC','5hmC','6mA','Other codes']);
+    expect(mn.textContent).toContain(NOTE);
+    pick(mn,'Color by','Strand');await m.settle();
+    expect(inp(mn)).toBeNull();expect(mn.querySelector('[aria-label=Modification]')).toBeNull();expect(mn.textContent).not.toContain(NOTE);
+  });
+  it('steps the cutoff by 0.1 within 0.1 to 0.9, and 0.5 stores as undefined',async()=>{
+    const m=await mk({tracks:[rdt],locus:MODS}),mn=await menu(m);pick(mn,'Color by','Base modifications');await m.settle();
+    const go=(l:string,n:number)=>{for(let i=0;i<n;i++)btn(mn,l).click();};
+    go('Raise cutoff',1);expect(m.st().modThreshold).toBe(0.6);expect(inp(mn).value).toBe('0.6');
+    go('Lower cutoff',2);expect(m.st().modThreshold).toBe(0.4);expect(inp(mn).value).toBe('0.4');
+    go('Lower cutoff',5);expect(m.st().modThreshold).toBe(0.1);expect(inp(mn).value).toBe('0.1');
+    go('Raise cutoff',4);expect('modThreshold' in m.st()).toBe(false);expect(inp(mn).value).toBe('0.5');
+    go('Raise cutoff',9);expect(m.st().modThreshold).toBe(0.9);expect(inp(mn).value).toBe('0.9');
+  });
+  it('rounds a typed cutoff to the nearest tenth and reverts outside 0.1 to 0.9 (Review Focus 5)',async()=>{
+    const m=await mk({tracks:[rdt],locus:MODS}),mn=await menu(m);pick(mn,'Color by','Base modifications');await m.settle();
+    expect(type(mn,'0.55')).toBe('0.6');expect(m.st().modThreshold).toBe(0.6);
+    expect(type(mn,'abc')).toBe('0.6');expect(m.st().modThreshold).toBe(0.6);
+    expect(type(mn,'0.95')).toBe('0.6');expect(m.st().modThreshold).toBe(0.6);
+    expect(type(mn,'0.04')).toBe('0.6');expect(m.st().modThreshold).toBe(0.6);
+    expect(type(mn,'0.06')).toBe('0.1');expect(m.st().modThreshold).toBe(0.1);
+    expect(type(mn,'0.5')).toBe('0.5');expect('modThreshold' in m.st()).toBe(false);
+  });
+  it('the Modification radios set modCode, and All codes stores undefined',async()=>{
+    const m=await mk({tracks:[rdt],locus:MODS}),mn=await menu(m);pick(mn,'Color by','Base modifications');await m.settle();
+    for(const [t,c] of [['5mC','m'],['5hmC','h'],['6mA','a'],['Other codes','other']]){pick(mn,'Modification',t);expect(m.st().modCode,t).toBe(c);}
+    pick(mn,'Modification','All codes');expect('modCode' in m.st()).toBe(false);expect(jobs(m)).toHaveLength(2);
+  });
+  it('the Modification radios are one Tab stop',async()=>{
+    const m=await mk({tracks:[rdt],locus:MODS}),mn=await menu(m);pick(mn,'Color by','Base modifications');await m.settle();
+    const tabs=()=>[...mn.querySelectorAll<HTMLElement>('[role=radiogroup][aria-label=Modification] [role=radio]')].map(x=>x.tabIndex);
+    expect(tabs()).toEqual([0,-1,-1,-1,-1]);pick(mn,'Modification','6mA');expect(tabs()).toEqual([-1,-1,-1,0,-1]);
+  });
   it('setState into the mode fetches once, and a hash link into the mode fetches once at start',async()=>{
     const m=await mk({tracks:[rdt],locus:MODS}),n=jobs(m).length,s=m.b.getState();
     m.b.setState({...s,tracks:s.tracks.map(t=>({...t,colorBy:'modifications'}))} as never);await m.settle();expect(jobs(m)).toHaveLength(n+1);expect(jobs(m)[n].options.colorBy).toBe('modifications');
