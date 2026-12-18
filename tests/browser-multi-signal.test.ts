@@ -568,6 +568,23 @@ describe('menu',{timeout:30000},()=>{
     [...d.querySelectorAll<HTMLElement>('button')].find(b=>b.textContent==='Retry failed sources')!.click();expect(sp.mock.calls.length).toBe(n+1);
     const ok=await mk({tracks:[{name:'Set',sources:srcs(3)}]});expect([...(await open(ok)).querySelectorAll('button')].some(b=>b.textContent==='Retry failed sources')).toBe(false);
   });
+  it('an open menu shows a source that fails, and Retry updates the rows and moves focus to the menu',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set'),d=await open(m),retry=()=>[...d.querySelectorAll<HTMLElement>('button')].find(b=>b.textContent==='Retry failed sources'),li=()=>[...d.querySelectorAll('ul li')];
+    expect(retry()).toBeUndefined();expect(d.querySelector('ul .ak-chip')).toBeNull();
+    (m.b as any).srcFail(tv,[{i:1,code:'http',message:'Request failed (500)',fix:'Retry'}]);
+    expect(li()[1].querySelector('.ak-chip')!.textContent).toBe('http');expect(li()[1].textContent).toContain('Request failed (500)');expect(retry()).toBeDefined();
+    const by1=by(d,'Overlay');by1.focus();expect(document.activeElement).toBe(by1);
+    (m.b as any).srcFail(tv,[{i:2,code:'format',message:'bad bytes',fix:'Fix'}]);
+    expect(li()[2].querySelector('.ak-chip')!.textContent).toBe('format');expect(document.activeElement).toBe(by1);
+    retry()!.focus();retry()!.click();
+    expect(retry()).toBeUndefined();expect(d.querySelector('ul .ak-chip')).toBeNull();expect(document.activeElement).toBe(d);
+  });
+  it('a Layout pick shows the new height in the Height field and keeps focus on the Layout control',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set'),d=await open(m),hf=d.querySelector<HTMLInputElement>('input[aria-label="Height in px"]')!,st=by(d,'Stacked');
+    const was=hf.value;st.focus();st.click();
+    expect(tv.height).toBe(108);expect(was).not.toBe('108');expect(hf.value).toBe('108');expect(document.activeElement).toBe(st);
+    by(d,'Heatmap').click();expect(hf.value).toBe(String(tv.height));
+  });
 });
 describe('session',{timeout:30000},()=>{
   beforeEach(stubDom);afterEach(unstubDom);

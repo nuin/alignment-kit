@@ -78,10 +78,10 @@ const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pair
 /**
  * The menu of a track (UI spec section 4): a `dialog` that is not modal, with segmented controls, checkbox buttons, fields and plain buttons. `file` is the name of the track's file.
  * Every change goes to `hk`, and the controls show the state they set. `contig` is the contig in view, which the line of an allele grouping names.
- * `renote` of the result draws the insert note again, for a fetch that sets `tv.insert` while the menu is open.
+ * `renote` of the result draws the insert note again, for a fetch that sets `tv.insert` while the menu is open. `refresh` shows the height and the sources of the track again.
  */
-export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors:Colors=LIGHT):HTMLElement&{renote?:()=>void}{
-  const o=tv.options,type=tv.type,kids:HTMLElement[]=[];let renote:(()=>void)|undefined;
+export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors:Colors=LIGHT):HTMLElement&{renote?:()=>void;refresh():void}{
+  const o=tv.options,type=tv.type,kids:HTMLElement[]=[];let renote:(()=>void)|undefined,again:(()=>void)|undefined;
   kids.push(h('div','gb:flex gb:items-baseline gb:gap-2 gb:px-2 gb:pt-1.5 gb:pb-1.5',undefined,h('div','gb:semibold gb:text-md',{role:'heading','aria-level':2},tv.name),h('span','gb:text-xs gb:text-muted gb:truncate',undefined,tv.info?.index?`${file}, ${tv.info.index}`:file)));
   // Height: minus, field, plus.
   const [hf,hbox]=field('Height in px',String(tv.height),'68px',n=>{if(n!==undefined)hk.height(n);},()=>String(tv.height),'px',`${HEIGHT_MIN} to ${HEIGHT_MAX} px`);
@@ -115,7 +115,7 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors
   }else if(type==='feature'){
     kids.push(S('Display',[['expanded','Expanded'],['collapsed','Collapsed'],['density','Density']],o.mode??'expanded','mode'),note('Density replaces the rows above 5,000 features in view.'));
   }else if(type==='signal'){
-    const ns=tv.t?.sources?.length,lay=()=>ns?layoutOf(ns,tv.options.layout):undefined,rest=h('div','');
+    const ns=tv.t?.sources?.length,lay=()=>ns?layoutOf(ns,tv.options.layout):undefined,rest=h('div',''),src=h('div','');
     const fixed=o.min!==undefined||o.max!==undefined,hi=()=>String(tv.options.max??top(tv));
     const [a,abox]=field('Scale minimum',String(o.min??0),'56px',n=>{if(n!==undefined)hk.set({min:n});},()=>String(tv.options.min??0));
     const [z,zbox]=field('Scale maximum',String(o.max??top(tv)),'56px',n=>{if(n!==undefined)hk.set({max:n});},hi);
@@ -129,18 +129,29 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors
     if(!ns)kids.push(sum,S('Style',[['bars','Bars'],['line','Line'],['points','Points']],o.style??'bars','style'),mrow('Scale',seg('Scale',[['auto','Auto'],['fixed','Fixed']],fixed?'fixed':'auto',v=>range(v))),slot);
     else{
       // The rows below Layout follow the layout: Style hides in a heatmap and the default Scale changes.
+      // The Sources rows follow `tv.bad`, so they draw again while the menu is open.
+      const srcs=()=>{
+        const sc=tv.series(colors)!,ul=h('ul','gb:max-h-[288px] gb:overflow-y-auto gb:px-2',undefined,...sc.map((x,k)=>{const f=tv.bad.get(k),w=h('span','gb:inline-block gb:size-2 gb:mr-1');w.style.background=x.color;return h('li','gb:text-xs',undefined,w,x.name,...f?[' ',h('span','ak-chip',{'data-tone':'danger'},f.code),' '+f.message]:[]);}));
+        src.replaceChildren(rule(),h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Sources'),ul,...tv.bad.size?[item('Retry failed sources',()=>hk.retry())]:[]);
+      };
+      again=srcs;
       const draw=()=>{
         const l=lay()!,ls:HTMLElement[]=[sum];
         if(l!=='heatmap')ls.push(S('Style',[['bars','Bars'],['line','Line'],['points','Points']],styleOf(l,tv.options.style),'style'));
         ls.push(mrow('Scale',seg('Scale',[['shared','Shared'],['each','Each'],['fixed','Fixed']],tv.options.min!==undefined||tv.options.max!==undefined?'fixed':scaleOf(l,tv.options.scale),v=>range(v,true))),slot);
-        const sc=tv.series(colors)!,ul=h('ul','gb:max-h-[288px] gb:overflow-y-auto gb:px-2',undefined,...sc.map((x,k)=>{const f=tv.bad.get(k),w=h('span','gb:inline-block gb:size-2 gb:mr-1');w.style.background=x.color;return h('li','gb:text-xs',undefined,w,x.name,...f?[' ',h('span','ak-chip',{'data-tone':'danger'},f.code),' '+f.message]:[]);}));
-        ls.push(rule(),h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Sources'),ul,...tv.bad.size?[item('Retry failed sources',()=>hk.retry())]:[]);
-        rest.replaceChildren(...ls);
+        ls.push(src);rest.replaceChildren(...ls);srcs();
       };
       const big=ns>STACK_MAX;
       kids.push(mrow('Layout',seg('Layout',[['overlay','Overlay'],['stacked','Stacked'],['heatmap','Heatmap']],lay()!,v=>{hk.set({layout:v as 'overlay'});draw();},big?['overlay','stacked']:[],big?'ak-layout-note':undefined)),...big?[note('Heatmap above 12 sources','ak-layout-note')]:[],rest);draw();
     }
   }
   kids.push(rule(),item('Move up',()=>hk.move(-1),['Alt','↑']),item('Move down',()=>hk.move(1),['Alt','↓']),item('Remove track',()=>hk.remove(),[],'danger'));
-  return Object.assign(h('div','ak-pop ak-sheet gb:p-1 gb:@narrow:w-[324px]',{role:'dialog','aria-label':`${tv.name} track menu`},h('span','ak-grab'),...kids),{renote});
+  // The sources and the height change while the menu is open (a failed source, Retry, a Layout pick): the rows and the Height field show them. Focus that sat in the Sources rows goes to the menu when the row is gone.
+  const refresh=()=>{
+    if(document.activeElement!==hf)hf.value=String(tv.height);
+    if(!again)return;const a=document.activeElement,had=!!a&&root.contains(a);again();
+    if(had&&!root.contains(document.activeElement)){root.tabIndex=-1;root.focus();}
+  };
+  const root=Object.assign(h('div','ak-pop ak-sheet gb:p-1 gb:@narrow:w-[324px]',{role:'dialog','aria-label':`${tv.name} track menu`},h('span','ak-grab'),...kids),{renote,refresh});
+  return root;
 }
