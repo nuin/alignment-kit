@@ -2,8 +2,12 @@ import {describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {BamFile,type ReadBatch} from '../src/formats/bam';
 import {budget} from '../src/formats/limits';
-import {readCalls,parseMods} from '../src/browser/data/mods';
-import {readName} from '../src/browser/host-util';
+import {readCalls,parseMods,readMods} from '../src/browser/data/mods';
+import {TrackHost} from '../src/browser/host';
+import {resolveTrack} from '../src/browser/config';
+import {readName,readKey,transferList,type FetchJob} from '../src/browser/host-util';
+import type {AlignmentData} from '../src/browser/data/types';
+import type {TrackConfig} from '../src/browser/types';
 import {mkb,type R} from './bam-helpers';
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),text=(n:string)=>readFileSync(dir+n,'utf8');
 const win=(f:string)=>new BamFile(raw(`mods/${f}.bam`),raw(`mods/${f}.bam.bai`)).read('chr1',20000,20200,{budget:budget()});
@@ -101,5 +105,46 @@ describe('MM and ML parser',()=>{
   it('parseMods returns exact-size arrays',async()=>{
     const b=await win('mods'),m=parseMods(b,all(b),1e6,20000,20200);
     for(const a of [m.off,m.pos,m.p,m.k])expect(a.buffer.byteLength).toBe(a.byteLength);
+  });
+});
+
+describe('mods: the host',()=>{
+  const file=(n:string,as=n)=>new File([raw(n)],as),sig=()=>new AbortController().signal,MOD={colorBy:'modifications'} as unknown as TrackConfig;
+  const job=(track:string,start:number,end:number,options:TrackConfig={},share?:number):FetchJob=>({track,contig:'chr1',start,end,bpPerPx:1,options,...(share?{share}:{})});
+  const open=async(f='mods',H:typeof TrackHost=TrackHost)=>{const h=new H(),t=resolveTrack({file:file(`mods/${f}.bam`,`${f}.bam`),index:file(`mods/${f}.bam.bai`,`${f}.bam.bai`)});await h.open(t,{});return {h,t};};
+  const rec=async(h:TrackHost,id:string,d:AlignmentData,n:string,f=0)=>{const b=d.batch;for(let i=0;i<b.n;i++)if(readName(b,i)===n)return await h.detail(id,{start:b.start[i],end:b.end[i],key:readKey(b,i)},sig());throw new Error('no read '+n+f);};
+  it('adds mods only with colorBy modifications, from the reads coverage counts',async()=>{
+    const {h,t}=await open(),d=await h.fetch(job(t.id,20000,20200,MOD),sig()) as AlignmentData;
+    expect(d.mods!.tagged).toBe(11);expect(d.mods!.pos).toHaveLength(42);
+    expect('mods' in await h.fetch(job(t.id,20000,20200),sig())).toBe(false);
+    expect((await h.fetch(job(t.id,20000,20200,{...MOD,minMapq:61}),sig()) as AlignmentData).mods!.tagged).toBe(0);
+    const z=await h.fetch(job(t.id,0,1_500_000,MOD),sig()) as AlignmentData;expect(z.zoom).toBe(true);expect('mods' in z).toBe(false);
+  });
+  it('divides the call cap by the share (Review Focus 3)',async()=>{
+    class Low extends TrackHost{protected modCalls(){return 40;}}
+    const {h,t}=await open('mods',Low),a=(await h.fetch(job(t.id,20000,20200,MOD,1),sig()) as AlignmentData).mods!,c=(await h.fetch(job(t.id,20000,20200,MOD,2),sig()) as AlignmentData).mods!;
+    expect([a.cut,a.pos.length]).toEqual([20090,40]);expect([c.cut,c.pos.length]).toEqual([20030,18]);
+  });
+  it('transfers the 4 arrays of mods',async()=>{
+    const {h,t}=await open(),d=await h.fetch(job(t.id,20000,20200,MOD),sig()) as AlignmentData,l=transferList(d);
+    for(const k of ['off','pos','p','k'] as const)expect(l).toContain(d.mods![k].buffer);
+  });
+  it('gives the read record its mods in every color mode, and none to a read without MM',async()=>{
+    const {h,t}=await open();
+    for(const o of [MOD,{colorBy:'strand'} as TrackConfig]){
+      const d=await h.fetch(job(t.id,20000,20200,o),sig()) as AlignmentData;
+      expect((await rec(h,t.id,d,'m03') as {mods:unknown}).mods).toEqual({ent:[['C+m.',4]],calls:[[20025,false,'m',200],[-1,false,'m',90],[-1,false,'m',140],[20052,false,'m',60]],total:4});
+      expect((await rec(h,t.id,d,'m04') as {mods:{calls:unknown}}).mods.calls).toEqual([[-1,false,'m',210],[20101,false,'m',100],[20040,false,'m',150],[20030,false,'m',30]]);
+    }
+    const {h:g,t:u}=await open('mods-other'),e=await g.fetch(job(u.id,20000,20200),sig()) as AlignmentData;
+    expect((await rec(g,u.id,e,'x1') as {mods:unknown}).mods).toEqual({ent:[],calls:[],total:0,why:'MN is 21 and SEQ holds 20 bases'});
+    expect((await rec(g,u.id,e,'y1') as {mods:unknown}).mods).toEqual({ent:[['C+m?',1]],calls:[[20011,false,'m',-1]],total:1});
+    const r=resolveTrack({file:new File([raw('reads/reads.bam')],'reads.bam'),index:new File([raw('reads/reads.bam.bai')],'reads.bam.bai')}),k=new TrackHost();await k.open(r,{});
+    const d=await k.fetch(job(r.id,12000,12200),sig()) as AlignmentData,b=d.batch;
+    expect('mods' in await k.detail(r.id,{start:b.start[0],end:b.end[0],key:readKey(b,0)},sig())).toBe(false);
+  });
+  it('keeps 200 calls in the record and the total of all',()=>{
+    const b=mkb([{start:0,cigar:'250M',seq:'C'.repeat(250),tags:['MM:Z:C+m?'+',0'.repeat(250)+';','ML:B:C,'+Array(250).fill(100).join(',')]}]),m=readMods(b,0)!;
+    expect([m.calls.length,m.total]).toEqual([200,250]);
   });
 });

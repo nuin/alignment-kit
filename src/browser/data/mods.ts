@@ -73,3 +73,11 @@ export function parseMods(b:ReadBatch,keep:Uint32Array,cap:number,start:number,e
   for(let i=0;i<b.n;i++)m.off[i+1]=m.off[i]+cnt[i];
   return {...m,pos:Int32Array.from(P),p:Uint8Array.from(V),k:Uint8Array.from(K)};
 }
+export interface ReadMods{ent:[entry:string,listed:number][];calls:[pos:number,minus:boolean,code:string,byte:number][];total:number;why?:string}
+/** Undefined without MM and Mm. calls: the listed calls in MM order, at most 200; pos -1 inserted or clipped; byte -1 without ML. A bad read gives ent [], calls [], total 0 and why. */
+export function readMods(b:ReadBatch,i:number):ReadMods|undefined{
+  const calls:ReadMods['calls']=[];let total=0;
+  const r=readCalls(b,i,(pos,_e,code,p,k)=>{if(k&8)return;total++;if(calls.length<200)calls.push([pos,(k&4)!==0,code,p]);});
+  if(r===undefined)return undefined;
+  return typeof r==='string'?{ent:[],calls:[],total:0,why:r}:{ent:r,calls,total};
+}
