@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import {describe,expect,it,vi} from 'vitest';
+import {afterEach,describe,expect,it,vi} from 'vitest';
+import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {pack,rowOf} from '../src/browser/data/pack';
 import {transferList} from '../src/browser/host-util';
@@ -11,6 +12,7 @@ import type {SignalData} from '../src/browser/data/types';
 import {TabixFile} from '../src/formats/tabix-file';
 import {abortError,BrowserTrackError,FIX} from '../src/formats/errors';
 import type {TrackConfig} from '../src/browser/types';
+import type {Budget} from '../src/formats/limits';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 // jsdom has its own Uint8Array, so the node TextEncoder gives bytes that fail `instanceof Uint8Array` in `open`.
 vi.stubGlobal('TextEncoder',class{encode(s:string){return new Uint8Array(Buffer.from(s));}});
@@ -133,5 +135,47 @@ describe('host',()=>{
     const p={};await h.open(a,p);await h.open(m,p);expect(sh()).toBe(3);
     h.close(m.id);expect(sh()).toBe(1);await expect(h.fetch(J(a),sig())).resolves.toBeDefined();
     h.close(a.id);expect(sh()).toBe(0);
+  });
+});
+
+describe('host limits',()=>{
+  class Low extends TrackHost{constructor(private q:Budget){super();}protected quota(){return {...this.q};}}
+  const J=(t:{id:string})=>({track:t.id,contig:'chr1',start:0,end:30000,bpPerPx:30,options:{}}),sig=()=>new AbortController().signal;
+  const text=(k:number,n:number)=>({text:bg(k,n),format:'bedgraph' as const,name:'s'+k});
+  const low=(bytes:number,records:number)=>new Low({bytes,records,truncated:false});
+  const get=async(h:TrackHost,src:TrackConfig)=>{const t=resolveTrack(src);await h.open(t,{});return (await h.fetch(J(t),sig())) as SignalData;};
+  const F0=globalThis.fetch;afterEach(()=>{vi.restoreAllMocks();vi.stubGlobal('fetch',F0);});
+  it('a source past its share truncates the track although the total fits',async()=>{
+    const d=await get(low(2**30,3600),{sources:[text(0,3000),text(1,500)]}),e=await get(low(2**30,3600),{sources:[text(1,500),text(1,500)]});
+    expect(d.truncated).toBe(true);expect(e.truncated).toBe(false);
+    expect([...rowOf(d.values,2,1)]).toEqual([...rowOf(e.values,2,1)]);
+  });
+  it('the per-source budget is floor(quota/n)',async()=>{
+    const seen:{bytes:number;records:number}[]=[],orig=TabixFile.prototype.lines;
+    vi.spyOn(TabixFile.prototype,'lines').mockImplementation(function(this:TabixFile,...a:any[]){const b=a[3].budget;seen.push({bytes:b.bytes,records:b.records});return orig.apply(this,a as never);});
+    await get(low(2**30,99),{sources:[text(0,100),text(1,100)]});
+    expect(seen).toEqual([{bytes:2**29,records:49},{bytes:2**29,records:49}]);
+  });
+  it('whole-file bedGraph loads of one track share one pool of quota bytes',async()=>{
+    const a=text(0,1000),b=text(1,1000),n=new TextEncoder().encode(a.text).length+new TextEncoder().encode(b.text).length;
+    const t=resolveTrack({sources:[a,b]}),info=await low(n-1,1e6).open(t,{});
+    expect(info.bad).toHaveLength(1);expect(info.bad![0]).toMatchObject({code:'too-large'});
+    expect(info.bad![0].fix.split('\n')[0]).toBe('Compress and index each file, or convert it to BigWig:');
+    expect(info.bad![0].message).toBe(`the files without an index of this track pass ${n-1} bytes in all`);
+    for(const s of [a,b])await expect(low(n-1,1e6).open(resolveTrack(s),{})).resolves.toBeDefined();
+    await expect(low(n,1e6).open(resolveTrack({sources:[a,b]}),{})).resolves.toMatchObject({contigs:['chr1']});
+  });
+  it('a track with sources fetches through the gate and a track without sources takes no slot',async()=>{
+    const bw=new Uint8Array(readFileSync('tests/fixtures/browser/signal.bw')),held:{url:string;go:()=>void}[]=[];
+    vi.stubGlobal('fetch',(url:string,init?:RequestInit)=>new Promise<Response>(ok=>{
+      const m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'')!;
+      held.push({url,go:()=>{const s=+m[1],e=Math.min(+m[2]+1,bw.length);ok(s>=bw.length?new Response('',{status:416}):new Response(bw.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${bw.length}`}}));}});
+    }));
+    const h=new TrackHost(),m=resolveTrack({sources:Array.from({length:8},(_,i)=>({url:H+'signal.bw?k='+i}))}),s=resolveTrack({url:H+'signal.bw?k=99'});
+    let n=0;const all=Promise.all([h.open(m,{}),h.open(s,{})]).then(r=>{n=1;return r;}),tick=()=>new Promise(r=>setTimeout(r,0));
+    await tick();await tick();
+    expect(held.filter(x=>!x.url.endsWith('k=99'))).toHaveLength(6);expect(held.some(x=>x.url.endsWith('k=99'))).toBe(true);expect(n).toBe(0);
+    while(!n){held.splice(0).forEach(x=>x.go());await tick();}
+    await all;
   });
 });

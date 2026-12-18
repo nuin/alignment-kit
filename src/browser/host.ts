@@ -6,6 +6,7 @@ import {BigBed} from '../formats/bigbed';
 import {BigWig} from '../formats/bigwig';
 import {abortError,BrowserTrackError,FIX,isAbort} from '../formats/errors';
 import {IndexedFasta} from '../formats/fasta';
+import {Gate} from '../formats/gate';
 import {GffReader,type Feature} from '../formats/gff';
 import {budget,type Budget} from '../formats/limits';
 import {indexBytes,magic} from '../formats/hts-index';
@@ -195,7 +196,7 @@ interface Slot{t:ResolvedTrack;key:string;sh:Shared;rows:Map<string,Map<string,n
  * A track whose `open` fails with code `too-large` rejects every later query with that error and reads nothing, until `open` runs for it again. A `too-large` error from a query rejects that query only.
  */
 export class TrackHost{
-  private pages=new PageCache();private blocks=new BlockCache();
+  private pages=new PageCache();private blocks=new BlockCache();private gate=new Gate();
   private tracks=new Map<string,Slot>();private shared=new Map<string,Shared>();
   private ids=new WeakMap<object,number>();private nid=0;
   private refId?:string;private alias=new Map<string,string[]>();private ni?:NameIndex;
@@ -212,9 +213,18 @@ export class TrackHost{
     const key=t.sources?'multi\0'+t.sources.map(x=>kk(x.format,x.data,x.index,undefined)).join('\x01'):kk(t.format,t.data,t.index,t.gzi);
     const sh=this.join(key,()=>{
       if(!t.sources)return {p:make(t,{policy,pages,blocks,progress:meter(progress)}),n:0};
+      // The whole-file loads of the sources count against one pool of `max` bytes; a source counts once, and one that would pass the pool fails without adding.
+      const max=this.quota().bytes,mt=meter(progress);let tot=0;
+      const pool=(st:ResolvedTrack):Progress=>{let on=false;return {plan:n=>{
+        if(!on){
+          if(tot+n>max){const f=FIX.tooLarge(fileOf(st),'bedgraph').split('\n');f[0]='Compress and index each file, or convert it to BigWig:';throw new BrowserTrackError('too-large',`the files without an index of this track pass ${max} bytes in all`,f.join('\n'));}
+          on=true;tot+=n;
+        }
+        mt?.plan(n);
+      },got:n=>mt?.got(n)};};
       const sub:{key:string;sh:Shared}[]=[],ps=t.sources.map((x,k):Promise<Rd>=>{
         if(x.format!=='bigwig'&&x.format!=='bedgraph'){const m=sourceFormat(`sources[${k}]`,x.format??x.name);return Promise.reject(new BrowserTrackError('format',m.cause,m.fix));}
-        const st:ResolvedTrack={...t,id:t.id+'#'+k,data:x.data,index:x.index,gzi:undefined,format:x.format,indexTried:x.indexTried,sources:undefined},sk=kk(x.format,x.data,x.index,undefined),e=this.join(sk,()=>({p:make(st,{policy,pages,blocks}),n:0}));
+        const st:ResolvedTrack={...t,id:t.id+'#'+k,data:x.data,index:x.index,gzi:undefined,format:x.format,indexTried:x.indexTried,sources:undefined},sk=kk(x.format,x.data,x.index,undefined),e=this.join(sk,()=>({p:make(st,{policy,pages,blocks,gate:this.gate,progress:pool(st)}),n:0}));
         sub.push({key:sk,sh:e});return e.p;
       });
       return {p:this.multi(ps),n:0,sub};
@@ -254,9 +264,9 @@ export class TrackHost{
     return {
       info:{contigs:[...contigs],...(lens.size?{lengths:[...lens].map(([name,length])=>({name,length}))}:{}),...(bad.length?{bad}:{})},
       get:async(j,c)=>{
-        const fail:SourceFail[]=[],thrown:unknown[]=[],out=await Promise.all(rds.map(async(rd,i)=>{
+        const fail:SourceFail[]=[],thrown:unknown[]=[],bs:Budget[]=rds.map(()=>({bytes:Math.floor(c.budget.bytes/n),records:Math.floor(c.budget.records/n),truncated:false})),out=await Promise.all(rds.map(async(rd,i)=>{
           const nm=rd&&this.nameIn(rd,j.contig);if(!rd||nm===undefined)return undefined;
-          try{return ((await rd.get({...j,contig:nm},c)) as SignalData).values;}
+          try{return ((await rd.get({...j,contig:nm},{...c,budget:bs[i]})) as SignalData).values;}
           catch(e){
             if(isAbort(e)||c.signal.aborted)throw e;
             if(!coded(e,'contig')){thrown[i]=e;fail.push({i,code:(e as BrowserTrackError).code??'format',message:(e as Error).message,fix:(e as BrowserTrackError).fix??''});}
@@ -265,7 +275,7 @@ export class TrackHost{
         }));
         fail.sort((a,b)=>a.i-b.i);
         if(!out.some(x=>x)&&fail.length)throw thrown[fail[0].i];
-        const w=px(j);return {type:'signal',...span(j,c),how:j.options.summary??'mean',values:pack(out.map(x=>x??new Float32Array(w).fill(NaN)),k=>new Float32Array(k)),series:n,...(fail.length?{bad:fail}:{})};
+        c.budget.truncated=bs.some(b=>b.truncated);const w=px(j);return {type:'signal',...span(j,c),how:j.options.summary??'mean',values:pack(out.map(x=>x??new Float32Array(w).fill(NaN)),k=>new Float32Array(k)),series:n,...(fail.length?{bad:fail}:{})};
       },
       none,one:async()=>undefined
     };
