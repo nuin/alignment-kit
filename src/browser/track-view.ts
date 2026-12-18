@@ -10,6 +10,7 @@ import {cell,type Cell} from './pane';
 import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendKey,type ViewWindow} from './painter';
 import {bandOn,JKEYS} from './draw/alignment';
 import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
+import {line,type Msg} from './msg';
 import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
@@ -161,11 +162,11 @@ export class TrackView{
     if(box){m.style.left=box.left+'px';m.style.width=box.width+'px';m.style.overflow='hidden';}
     this.body.append(m);
   }
-  /** The truncation note of column `i` for `n` records drawn; `zoomIn` runs from its button. With `box` it sits in that column. */
-  setTruncated(n?:number,zoomIn?:()=>void,i=0,box?:{left:number;width:number}):void{
-    this.notes[i]?.remove();this.notes[i]=undefined;if(n===undefined)return;
+  /** The truncation note of column `i` for `n` records drawn, or for the message `m` (with its fix as the title) when `n` is unset; `zoomIn` runs from its button. With `box` it sits in that column. */
+  setTruncated(n?:number,zoomIn?:()=>void,i=0,box?:{left:number;width:number},m?:Msg):void{
+    this.notes[i]?.remove();this.notes[i]=undefined;if(n===undefined&&!m)return;
     const t=this.notes[i]=h('div','gb:absolute gb:right-1 gb:top-1 gb:flex gb:items-center gb:gap-2 gb:bg-bg gb:bd gb:rounded-sm gb:pl-1 gb:pr-0.5 gb:py-0.5 gb:max-w-[calc(100%-8px)]',undefined,
-      h('span','ak-chip',{'data-tone':'warn'},'truncated'),h('span','gb:truncate gb:@max-narrow:hidden',undefined,`${num(n)} records drawn. One query stops at 1,000,000 records or 256 MiB.`),sm('Zoom in',zoomIn!));
+      h('span','ak-chip',{'data-tone':'warn'},'truncated'),h('span','gb:truncate gb:@max-narrow:hidden',n===undefined?{title:m!.fix}:undefined,n===undefined?line(m!):`${num(n)} records drawn. One query stops at 1,000,000 records or 256 MiB.`),sm('Zoom in',zoomIn!));
     if(box){t.style.right=`calc(100% - ${box.left+box.width-4}px)`;t.style.maxWidth=box.width-8+'px';}
     this.body.append(t);
   }

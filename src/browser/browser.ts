@@ -22,7 +22,7 @@ import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
 import {trackMenu} from './menu';
-import {cytobandRead,err,metaRead,namesUnavailable} from './msg';
+import {cytobandRead,err,metaRead,modsBad,modsCut,namesUnavailable,type Msg} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,type DrawOpts,type ViewWindow} from './painter';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
@@ -87,7 +87,7 @@ export class GenomeBrowser{
   private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private meta=new Map<string,MetaRow>();private mgen=0;private metaErr?:string;private sv:SelView={};private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
-  private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private ndown=false;
+  private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private mbad=new Set<string>();private ndown=false;
   private hls:Mark[]=[];private hpanel?:{refresh():void};
   /** The track whose next grouped data the live region announces. */
   private gsay?:{tv:TrackView;p?:Pane};
@@ -431,7 +431,7 @@ export class GenomeBrowser{
   /** One column of a track: its fetch when the data no longer covers the view, its message and its truncation line. Returns the data to draw, if any. The sub line follows the active pane. */
   private col(tv:TrackView,p:Pane,i:number,b:{left:number;width:number},len:number):TrackData|undefined{
     const v=p.view,c=tv.cells[i],W=b.width,span=v.end-v.start,bpp=span/W,type=tv.type!,act=p===this.cur,bx=this.panes.length>1?b:undefined;
-    const msg=(t?:string,d?:string,k?:[string,()=>void])=>tv.setMessage(t,d,k,i,bx),cut=(n?:number,z?:()=>void)=>tv.setTruncated(n,z,i,bx);
+    const msg=(t?:string,d?:string,k?:[string,()=>void])=>tv.setMessage(t,d,k,i,bx),cut=(n?:number,z?:()=>void,m?:Msg)=>tv.setTruncated(n,z,i,bx,m);
     const idle=()=>{if(c.loading){this.worker.cancel(tv.id,p);c.job++;c.loading=false;c.pending=undefined;}tv.setLoading(tv.loading);};
     const none=type==='variant'?'0 records':type==='alignment'?'depth 0':'0 in view';
     const blank=(text:string,detail?:string,button?:[string,()=>void]):undefined=>{idle();cut();msg(text,detail,button);if(act)tv.setSub(detail===undefined?none:undefined);};
@@ -455,7 +455,9 @@ export class GenomeBrowser{
     if(!d){msg();cut();return;}
     const dens=d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density,n=this.count(d,p),counted=type==='feature'||type==='variant'||type==='alignment';
     msg(counted&&!dens&&!n?`No ${what} in ${locus}`:undefined);
-    cut(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p));
+    const mm=d.type==='alignment'&&tv.options.colorBy==='modifications'?d.mods:undefined;
+    cut(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p),mm?.cut!==undefined?modsCut(`${v.contig}:${num(mm.cut+1)}`):undefined);
+    if(mm?.bad&&!this.mbad.has(tv.id)){this.mbad.add(tv.id);this.emit('error',err('format',modsBad(tv.t?fileOf(tv.t):tv.file??tv.name,mm.bad,mm.why!),tv.id));}
     c.selected=this.selKey(tv,d,p);c.mate=this.mateKey(d,c.selected);
     let more:string|undefined;
     if(dens)more='density';

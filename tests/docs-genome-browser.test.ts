@@ -385,4 +385,8 @@ describe('genome browser release 3b docs',()=>{
     expect(ky).toContain('`; 2 of 3 called bases at or above 0.5`');
     expect(read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md')).toContain('2 of 3 called bases at or above 0.5');
   });
+  it('says in Errors what the modification messages mean',()=>{
+    const er=ref.slice(ref.indexOf('## Errors'),ref.indexOf('## Content Security Policy'));
+    expect(er).toContain('reads of <file>: their MM and ML cannot be read');expect(er).toContain('Base modifications from <locus>');
+  });
 });

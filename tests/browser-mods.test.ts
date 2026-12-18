@@ -2,7 +2,10 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
-import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
+import {createBrowser,GenomeBrowser,type BrowserConfig} from '../src/genome-browser';
+import {TrackHost} from '../src/browser/host';
+import {budget,type Budget} from '../src/formats/limits';
+import type {BrowserTrackError} from '../src/formats/errors';
 import {checkConfig,okCut} from '../src/browser/config';
 import {cleanState,writeHash} from '../src/browser/session';
 import type {TrackConfig} from '../src/browser/types';
@@ -207,5 +210,27 @@ describe('mods: browser',()=>{
     const m=await mk({tracks:[{...mdt,colorBy:'modifications',visibilityWindow:100}],locus:MODS});
     expect(m.track().textContent).toContain('Zoom in to see reads');expect(legend(m)).not.toContain('Cutoff');expect(legend(m)).not.toContain('No read in view');
     const t=m.b.getState();m.b.setState({...t,tracks:t.tracks.map(({visibilityWindow:_w,...x}:Record<string,unknown>)=>x)} as never);await m.settle();expect(legend(m)).toContain('Cutoff 0.5 picks colors only.');
+  });
+  it('modsCut shows in the column note, the fix as its title, Zoom in kept',async()=>{
+    vi.spyOn(TrackHost.prototype as unknown as {modCalls():number},'modCalls').mockReturnValue(20);
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS}),n=m.track().querySelector('.ak-chip[data-tone=warn]')!.parentElement!;
+    expect(n.querySelector('.ak-chip')!.textContent).toBe('truncated');expect(n.textContent).toContain('Base modifications from chr1:20,031: the window holds more calls');
+    expect(n.querySelector('[title]')!.getAttribute('title')).toBe('Zoom in, or narrow the reads window:\nvisibilityWindow: 20000');expect([...n.querySelectorAll('button')].map(x=>x.textContent)).toContain('Zoom in');
+  });
+  it('a records truncation takes the note when both apply',async()=>{
+    vi.spyOn(TrackHost.prototype as unknown as {modCalls():number},'modCalls').mockReturnValue(20);
+    vi.spyOn(TrackHost.prototype as unknown as {quota():Budget},'quota').mockImplementation(()=>({...budget(),records:5}));
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS}),n=m.track().querySelector('.ak-chip[data-tone=warn]')!.parentElement!;
+    expect(n.textContent).toContain('5 records drawn');expect(n.textContent).not.toContain('Base modifications from');
+  });
+  it('modsBad goes out once per track, as format with the track id',async()=>{
+    const errs:BrowserTrackError[]=[],emit=GenomeBrowser.prototype['emit' as never] as (t:string,v:unknown)=>void;
+    vi.spyOn(GenomeBrowser.prototype as unknown as {emit:typeof emit},'emit').mockImplementation(function(this:unknown,t,v){if(t==='error')errs.push(v as BrowserTrackError);return emit.call(this,t,v);});
+    const bad=()=>errs.filter(e=>e.message.includes('their MM and ML cannot be read'));
+    const m=await mk({tracks:[{...mot,colorBy:'modifications'}],locus:MODS});
+    expect(bad()).toHaveLength(1);expect(bad()[0].code).toBe('format');expect(bad()[0].trackId).toBe(m.track().dataset.id);
+    expect(bad()[0].message).toBe('5 reads of mo.bam: their MM and ML cannot be read (MN is 21 and SEQ holds 20 bases), so they draw without calls');
+    m.b.setLocus('chr1:19,927-20,126');await m.settle();expect(bad()).toHaveLength(1);
+    const d=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS}),o=await mk({tracks:[mot],locus:MODS});expect(d.b&&o.b&&bad()).toHaveLength(1);
   });
 });
