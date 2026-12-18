@@ -346,3 +346,8 @@ describe('genome browser release 2b docs',()=>{
     expect(ref).toMatch(/`http` covers a 404 or 500[^\n]*`redirect` is a redirect answer/);
   });
 });
+describe('genome browser release 3b docs',()=>{
+  it('states the base modification call cap in Limits',()=>{
+    expect(read('docs/reference/genome-browser.md')).toContain('4,000,000 base modification calls per alignment fetch');
+  });
+});

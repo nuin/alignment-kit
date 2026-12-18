@@ -190,7 +190,7 @@ Combined rules, each reported with its own message:
 
 ### Limits
 
-Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory.
+Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), 4,000,000 base modification calls per alignment fetch under `colorBy: 'modifications'`, divided among the regions in view (reads from the first one left out draw without calls), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory.
 
 ## Locus box and API
 
