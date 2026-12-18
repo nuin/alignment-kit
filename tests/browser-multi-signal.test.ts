@@ -1,11 +1,19 @@
 // @vitest-environment jsdom
-import {describe,expect,it} from 'vitest';
+import {describe,expect,it,vi} from 'vitest';
+import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {pack,rowOf} from '../src/browser/data/pack';
 import {transferList} from '../src/browser/host-util';
 import {checkConfig,resolveTrack} from '../src/browser/config';
 import {layoutOf,scaleOf} from '../src/browser/draw/signal';
-import {layoutForced,line,manySources} from '../src/browser/msg';
+import {layoutForced,line,manySources,sourceFormat} from '../src/browser/msg';
+import {TrackHost} from '../src/browser/host';
+import type {SignalData} from '../src/browser/data/types';
+import {TabixFile} from '../src/formats/tabix-file';
+import {abortError,BrowserTrackError,FIX} from '../src/formats/errors';
 import type {TrackConfig} from '../src/browser/types';
+vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
+// jsdom has its own Uint8Array, so the node TextEncoder gives bytes that fail `instanceof Uint8Array` in `open`.
+vi.stubGlobal('TextEncoder',class{encode(s:string){return new Uint8Array(Buffer.from(s));}});
 const H='https://h.test/';
 /** Seeded bedGraph of `chr`: n lines of 10 bp, value sin(i/37+k)*10 plus LCG noise in [-0.5,0.5). */
 const bg=(k:number,n=2000,chr='chr1'):string=>{let s=k*7919+1,o='';for(let i=0;i<n;i++){s=(Math.imul(s,1103515245)+12345)>>>0;o+=`${chr}\t${i*10}\t${i*10+10}\t${(Math.sin(i/37+k)*10+s/4294967296-0.5).toFixed(3)}\n`;}return o;};
@@ -64,5 +72,66 @@ describe('config',()=>{
   it('layoutOf and scaleOf give the defaults by count',()=>{
     expect([4,5,12,13].map(n=>layoutOf(n))).toEqual(['overlay','stacked','stacked','heatmap']);expect(layoutOf(13,'overlay')).toBe('heatmap');expect(layoutOf(3,'heatmap')).toBe('heatmap');
     expect([scaleOf('stacked'),scaleOf('overlay'),scaleOf('heatmap'),scaleOf('stacked','shared')]).toEqual(['each','shared','shared','shared']);
+  });
+});
+
+describe('host',()=>{
+  const J=(t:{id:string},contig='chr1')=>({track:t.id,contig,start:0,end:20000,bpPerPx:20,options:{}}),sig=()=>new AbortController().signal;
+  const one=async(src:TrackConfig,contig='chr1')=>{const h=new TrackHost(),s=resolveTrack(src);await h.open(s,{});return (await h.fetch(J(s,contig),sig())) as SignalData;};
+  const open=async(src:TrackConfig)=>{const h=new TrackHost(),t=resolveTrack(src);return {h,t,info:await h.open(t,{})};};
+  const rows=(d:SignalData,n:number,k:number)=>[...rowOf(d.values,n,k)];
+  it('3, 10 and 50 text sources give px*n values in series n, each row as its source alone',async()=>{
+    for(const n of [3,10,50]){
+      const {h,t}=await open({sources:srcs(n)}),d=(await h.fetch(J(t),sig())) as SignalData;
+      expect(d.values.length).toBe(1000*n);expect(d.series).toBe(n);
+      expect(rows(d,n,0)).toEqual([...(await one(srcs(n)[0])).values]);expect(rows(d,n,n-1)).toEqual([...(await one(srcs(n)[n-1])).values]);
+    }
+  });
+  it('union contigs keep source order and map chr1 to a source named 1',async()=>{
+    const a={text:bg(0),format:'bedgraph' as const},b={text:bg(1,2000,'1'),format:'bedgraph' as const},{h,t,info}=await open({sources:[a,b]});
+    expect(info.contigs).toEqual(['chr1','1']);
+    const d=(await h.fetch(J(t,'chr1'),sig())) as SignalData;expect(rows(d,2,1)).toEqual([...(await one(b,'1')).values]);
+  });
+  it('a source without the contig gives a NaN row and no bad entry',async()=>{
+    const {h,t}=await open({sources:[{text:bg(0),format:'bedgraph'},{text:bg(1,2000,'chr2'),format:'bedgraph'}]}),d=(await h.fetch(J(t),sig())) as SignalData;
+    expect(rows(d,2,1).every(Number.isNaN)).toBe(true);expect(rows(d,2,0).some(x=>!Number.isNaN(x))).toBe(true);expect(d.bad).toBeUndefined();
+  });
+  it('a source of another format fails alone at open with sourceFormat',async()=>{
+    const {h,t,info}=await open({sources:[...srcs(2),{text:'x',format:'bam' as never,name:'r'}]});
+    expect(info.bad).toEqual([{i:2,code:'format',message:'bam is not a signal format, so this source does not load',fix:sourceFormat('sources[2]','bam').fix}]);
+    const d=(await h.fetch(J(t),sig())) as SignalData;expect(d.series).toBe(3);expect(d.values.length).toBe(3000);expect(rows(d,3,2).every(Number.isNaN)).toBe(true);
+  });
+  it('a File with a wrong BigWig magic fails alone and the 9 others fetch',async()=>{
+    const l=srcs(10) as TrackConfig[] as any[];l[3]={file:new File([new Uint8Array(64)],'bad.bw')};
+    const {h,t,info}=await open({sources:l}),d=(await h.fetch(J(t),sig())) as SignalData;
+    expect(info.bad!.map(b=>b.i)).toEqual([3]);expect(rows(d,10,3).every(Number.isNaN)).toBe(true);
+    for(const k of [0,1,2,4,5,6,7,8,9])expect(rows(d,10,k).some(x=>!Number.isNaN(x))).toBe(true);
+  });
+  it('every source failing rejects open with the error of source 1',async()=>{
+    const t=resolveTrack({sources:[{file:new File([new Uint8Array(64)],'a.bw')},{file:new File([new Uint8Array(64)],'b.bw')}]});
+    await expect(new TrackHost().open(t,{})).rejects.toMatchObject({code:'format',trackId:t.id});
+  });
+  it('a query that throws gives a NaN row and a bad entry, and an abort rethrows',async()=>{
+    const {h,t}=await open({sources:[{text:bg(0),format:'bedgraph',name:'a'},{text:bg(1),format:'bedgraph',name:'b'}]});
+    const orig=TabixFile.prototype.lines,seen:object[]=[];let on=true,abort=false;
+    vi.spyOn(TabixFile.prototype,'lines').mockImplementation(function(this:TabixFile,...a:any[]){
+      if(!seen.includes(this))seen.push(this);
+      if(on&&seen.indexOf(this)===1)return Promise.reject(abort?abortError():new BrowserTrackError('http','Request failed (500): '+H+'b.bw',FIX.http(H+'b.bw')));
+      return orig.apply(this,a as never);
+    });
+    try{
+      const d=(await h.fetch(J(t),sig())) as SignalData;
+      expect(rows(d,2,1).every(Number.isNaN)).toBe(true);expect(rows(d,2,0).some(x=>!Number.isNaN(x))).toBe(true);
+      expect(d.bad).toEqual([{i:1,code:'http',message:'Request failed (500): '+H+'b.bw',fix:FIX.http(H+'b.bw')}]);
+      on=false;const e=(await h.fetch({...J(t),start:0,end:10000},sig())) as SignalData;
+      expect(rows(e,2,1).some(x=>!Number.isNaN(x))).toBe(true);expect(e.bad).toBeUndefined();
+      on=true;abort=true;await expect(h.fetch({...J(t),start:10000,end:20000},sig())).rejects.toMatchObject({name:'AbortError'});
+    }finally{vi.restoreAllMocks();}
+  });
+  it('closing the composite releases each source reader once, and a standalone track of source 1 keeps its reader',async()=>{
+    const f=new File([bg(0)],'a.bedgraph'),g=new File([bg(1)],'b.bedgraph'),a=resolveTrack({file:f}),m=resolveTrack({sources:[{file:f},{file:g}]}),h=new TrackHost(),sh=()=>(h as any).shared.size;
+    const p={};await h.open(a,p);await h.open(m,p);expect(sh()).toBe(3);
+    h.close(m.id);expect(sh()).toBe(1);await expect(h.fetch(J(a),sig())).resolves.toBeDefined();
+    h.close(a.id);expect(sh()).toBe(0);
   });
 });

@@ -27,7 +27,7 @@ type OnProgress=(read:number,total:number)=>void;
 interface Pending{kind:Kind;track:string;key?:object;resolve:(v:any)=>void;reject:(e:unknown)=>void;stop:()=>void;progress?:OnProgress}
 interface WireError{name:string;message:string;code?:ErrorCode;fix?:string;trackId?:string}
 /** Track options without the data inputs. The worker gets the data through `ResolvedTrack.data`, `index` and `gzi`, so a text track is not cloned twice on open and never on fetch. */
-const lean=(o:TrackConfig):TrackConfig=>{const {url:_u,file:_f,text:_t,index:_i,gzi:_g,...r}=o;return r;};
+const lean=(o:TrackConfig):TrackConfig=>{const {url:_u,file:_f,text:_t,index:_i,gzi:_g,sources:_s,...r}=o;return r;};
 const fromWire=(e:WireError):Error=>e.name==='AbortError'?abortError():e.code?new BrowserTrackError(e.code,e.message,e.fix??'',e.trackId):new Error(e.message);
 /**
  * One worker for the browser's life; it holds the open files, the caches and the parsed indexes. With `enabled` false, or where `Worker` is missing, the same `TrackHost` runs on the main thread.

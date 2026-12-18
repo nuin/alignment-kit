@@ -19,10 +19,12 @@ import {normContig} from '../genome/contigs';
 import {coverage,downsample,junctions,keepReads,layoutReads,gather,subset} from './data/alignment';
 import {chooseMode,density,DENSITY_ABOVE,featureKey,layoutFeatures} from './data/features';
 import {summarize} from './data/signal';
-import type {AlignmentData,FeatureData,SignalData,TrackData,VariantData} from './data/types';
+import type {AlignmentData,FeatureData,SignalData,SourceFail,TrackData,VariantData} from './data/types';
 import {variantArrays} from './data/variants';
 import {fileOf,isGzi,leaf} from './config';
+import {sourceFormat} from './msg';
 import {NameIndex,type NameLine} from './names';
+import {pack} from './data/pack';
 import type {ResolvedTrack} from './types';
 import {READS_MAX,variantKey,readName,readKey,type FetchJob,type TrackInfo,type HostAssembly,type DetailItem,type IndexType,type NameSource} from './host-util';
 interface Ctx{signal:AbortSignal;budget:Budget;progress?:Progress;rows?:Map<string,number>;ref:(contig:string,start:number,end:number)=>Promise<string|undefined>}
@@ -181,7 +183,8 @@ const meter=(f:OnProgress|undefined,off?:()=>boolean):Progress|undefined=>{
   if(!f)return undefined;let plan=0,got=0,last=0;const say=()=>{if(off?.())return;last=Math.max(last,plan?Math.min(got,plan):got);f(last,plan&&Math.max(plan,last));};
   return {plan:n=>{plan+=n;say();},got:n=>{got+=n;say();}};
 };
-interface Shared{p:Promise<Rd>;n:number}
+/** `sub` is the source entries of a composite reader. */
+interface Shared{p:Promise<Rd>;n:number;sub?:{key:string;sh:Shared}[]}
 /** `rows` holds one row cache per contig, for the 8 contigs fetched last; `shown` is the contig of the last fetch whose result was delivered. */
 interface Slot{t:ResolvedTrack;key:string;sh:Shared;rows:Map<string,Map<string,number>>;shown?:string;bad?:unknown}
 /**
@@ -205,12 +208,67 @@ export class TrackHost{
   /** Opens the track's file. `progress` gets the bytes read and the file size while a text file without an index loads whole; a track that joins a reader another track opened gets none. */
   async open(t:ResolvedTrack,policy:FetchPolicy,progress?:OnProgress):Promise<TrackInfo>{
     this.close(t.id);
-    const key=[t.format,t.data,t.index,t.gzi,policy].map(x=>this.idOf(x)).join('\0');
-    let sh=this.shared.get(key);
-    if(!sh){const n:Shared=sh={p:make(t,{policy,pages:this.pages,blocks:this.blocks,progress:meter(progress)}),n:0};this.shared.set(key,n);n.p.catch(()=>{if(this.shared.get(key)===n)this.shared.delete(key);});}
-    sh.n++;const s:Slot={t,key,sh,rows:new Map()};this.tracks.set(t.id,s);
-    try{const i=(await sh.p).info;return {contigs:[...i.contigs],...(i.lengths?{lengths:i.lengths.map(c=>({...c}))}:{}),...(i.index?{index:i.index}:{})};}
+    const kk=(f:unknown,d:unknown,i:unknown,g:unknown)=>[f,d,i,g,policy].map(x=>this.idOf(x)).join('\0'),pages=this.pages,blocks=this.blocks;
+    const key=t.sources?'multi\0'+t.sources.map(x=>kk(x.format,x.data,x.index,undefined)).join('\x01'):kk(t.format,t.data,t.index,t.gzi);
+    const sh=this.join(key,()=>{
+      if(!t.sources)return {p:make(t,{policy,pages,blocks,progress:meter(progress)}),n:0};
+      const sub:{key:string;sh:Shared}[]=[],ps=t.sources.map((x,k):Promise<Rd>=>{
+        if(x.format!=='bigwig'&&x.format!=='bedgraph'){const m=sourceFormat(`sources[${k}]`,x.format??x.name);return Promise.reject(new BrowserTrackError('format',m.cause,m.fix));}
+        const st:ResolvedTrack={...t,id:t.id+'#'+k,data:x.data,index:x.index,gzi:undefined,format:x.format,indexTried:x.indexTried,sources:undefined},sk=kk(x.format,x.data,x.index,undefined),e=this.join(sk,()=>({p:make(st,{policy,pages,blocks}),n:0}));
+        sub.push({key:sk,sh:e});return e.p;
+      });
+      return {p:this.multi(ps),n:0,sub};
+    });
+    const s:Slot={t,key,sh,rows:new Map()};this.tracks.set(t.id,s);
+    try{const i=(await sh.p).info;return {contigs:[...i.contigs],...(i.lengths?{lengths:i.lengths.map(c=>({...c}))}:{}),...(i.index?{index:i.index}:{}),...(i.bad?{bad:i.bad.map(x=>({...x}))}:{})};}
     catch(e){const x=tag(e,t.id);if(this.tracks.get(t.id)===s){if(coded(e,'too-large'))s.bad=x;else this.close(t.id);}throw x;}
+  }
+  /** The entry under `key`, made by `mk` when absent, with its count raised by 1. A failed entry leaves the map. */
+  private join(key:string,mk:()=>Shared):Shared{
+    let sh=this.shared.get(key);
+    if(!sh){const n:Shared=sh=mk();this.shared.set(key,n);n.p.catch(()=>{if(this.shared.get(key)===n)this.shared.delete(key);});}
+    sh.n++;return sh;
+  }
+  private drop(key:string,sh:Shared):void{
+    if(--sh.n>0)return;
+    if(this.shared.get(key)===sh)this.shared.delete(key);
+    for(const x of sh.sub??[])this.drop(x.key,x.sh);
+  }
+  /** The contig of `rd` that answers to `name`: the exact name, then a name of its alias row, then the first contig with the same `normContig` key. */
+  private nameIn(rd:Rd,name:string):string|undefined{
+    const cs=rd.info.contigs,l=this.look.get(rd)??{has:new Set(cs),norm:new Map(),hit:new Map()};
+    if(!this.look.has(rd)){this.look.set(rd,l);cs.forEach((c,i)=>{const k=normContig(c);if(!l.norm.has(k))l.norm.set(k,i);});}
+    // Of the contigs that match a name of the row by the chr prefix rule, the first in the file wins.
+    let n=l.hit.get(name);
+    if(!l.hit.has(name)){const k=[name,...this.alias.get(name)??[]];n=k.find(x=>l.has.has(x));if(n===undefined){let m=Infinity;for(const x of k)m=Math.min(m,l.norm.get(normContig(x))??m);n=cs[m];}l.hit.set(name,n);}
+    return n;
+  }
+  /** One reader over the source readers `ps`: contigs and lengths are the union in source order, and a window gives one row per source in one packed array. A source that fails to open or to answer gives a NaN row and a `bad` entry; the failure is not kept. */
+  private async multi(ps:Promise<Rd>[]):Promise<Rd>{
+    const r=await Promise.allSettled(ps),rds=r.map(x=>x.status==='fulfilled'?x.value:undefined),n=ps.length,bad:SourceFail[]=[];
+    r.forEach((x,i)=>{if(x.status==='rejected'){const e=x.reason as {code?:SourceFail['code'];message?:string;fix?:string};bad.push({i,code:e.code??'format',message:e.message??String(e),fix:e.fix??''});}});
+    if(bad.length===n)throw (r[0] as PromiseRejectedResult).reason;
+    const contigs=new Set<string>(),lens=new Map<string,number>();
+    for(const rd of rds)if(rd){for(const c of rd.info.contigs)contigs.add(c);for(const c of rd.info.lengths??[])if(!lens.has(c.name))lens.set(c.name,c.length);}
+    const none=(j:FetchJob,c:Ctx):SignalData=>({type:'signal',...span(j,c),how:j.options.summary??'mean',values:new Float32Array(px(j)*n).fill(NaN),series:n});
+    return {
+      info:{contigs:[...contigs],...(lens.size?{lengths:[...lens].map(([name,length])=>({name,length}))}:{}),...(bad.length?{bad}:{})},
+      get:async(j,c)=>{
+        const fail:SourceFail[]=[],thrown:unknown[]=[],out=await Promise.all(rds.map(async(rd,i)=>{
+          const nm=rd&&this.nameIn(rd,j.contig);if(!rd||nm===undefined)return undefined;
+          try{return ((await rd.get({...j,contig:nm},c)) as SignalData).values;}
+          catch(e){
+            if(isAbort(e)||c.signal.aborted)throw e;
+            if(!coded(e,'contig')){thrown[i]=e;fail.push({i,code:(e as BrowserTrackError).code??'format',message:(e as Error).message,fix:(e as BrowserTrackError).fix??''});}
+            return undefined;
+          }
+        }));
+        fail.sort((a,b)=>a.i-b.i);
+        if(!out.some(x=>x)&&fail.length)throw thrown[fail[0].i];
+        const w=px(j);return {type:'signal',...span(j,c),how:j.options.summary??'mean',values:pack(out.map(x=>x??new Float32Array(w).fill(NaN)),k=>new Float32Array(k)),series:n,...(fail.length?{bad:fail}:{})};
+      },
+      none,one:async()=>undefined
+    };
   }
   /** Runs `f` on the track's reader. A result for a track that was closed or opened again meanwhile is dropped as an abort. `ok` runs only for a result that is delivered. */
   private async run<T>(track:string,signal:AbortSignal,f:(rd:Rd,s:Slot,c:Ctx)=>Promise<T>,ok?:(s:Slot)=>void,progress?:Progress):Promise<T>{
@@ -237,11 +295,7 @@ export class TrackHost{
   private async ref(name:string,start:number,end:number,signal:AbortSignal):Promise<string|undefined>{
     const s=this.refId===undefined?undefined:this.tracks.get(this.refId);if(!s||s.bad)return undefined;
     try{
-      const rd=await until(s.sh.p,signal),cs=rd.info.contigs,l=this.look.get(rd)??{has:new Set(cs),norm:new Map(),hit:new Map()};
-      if(!this.look.has(rd)){this.look.set(rd,l);cs.forEach((c,i)=>{const k=normContig(c);if(!l.norm.has(k))l.norm.set(k,i);});}
-      // Of the contigs that match a name of the row by the chr prefix rule, the first in the file wins.
-      let n=l.hit.get(name);
-      if(!l.hit.has(name)){const k=[name,...this.alias.get(name)??[]];n=k.find(x=>l.has.has(x));if(n===undefined){let m=Infinity;for(const x of k)m=Math.min(m,l.norm.get(normContig(x))??m);n=cs[m];}l.hit.set(name,n);}
+      const rd=await until(s.sh.p,signal),n=this.nameIn(rd,name);
       return n===undefined||!rd.seq?undefined:await rd.seq(n,start,end,{signal,budget:budget()});
     }catch(e){if(isAbort(e))throw e;return undefined;}
   }
@@ -266,6 +320,6 @@ export class TrackHost{
   }
   close(track:string):void{
     const s=this.tracks.get(track);if(!s)return;this.tracks.delete(track);
-    if(--s.sh.n<=0&&this.shared.get(s.key)===s.sh)this.shared.delete(s.key);
+    this.drop(s.key,s.sh);
   }
 }
