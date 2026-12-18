@@ -1,6 +1,7 @@
 import type {ReadBatch} from '../../formats/bam';
 import type {BedRecord} from '../../formats/bed';
 import type {Feature} from '../../formats/gff';
+import type {ErrorCode} from '../../formats/errors';
 import type {VcfRecord} from '../../formats/vcf';
 /** Reads with 0x4, 0x200 or 0x400 never pass; these three options drop more, and `tag` keeps only the reads whose tag equals one of its values. */
 export interface ReadFilter{hideSecondary:boolean;hideSupplementary:boolean;minMapq:number;tag?:{tag:string;values:string[]}}
@@ -28,7 +29,13 @@ export interface AlignmentData extends Span{type:'alignment';tid:number;cov:Cove
 export interface FeatureData extends Span{type:'feature';mode:'expanded'|'collapsed'|'density';count?:number;features:Feature[]|BedRecord[];rows:Int32Array;density?:Float32Array}
 /** `at` holds `variantArrays` of the window's records; `density` is set in density mode (above 5,000 records, or when the track asks for it). Above 5,000 records `records` is empty and only `at` and `density` are sent. */
 export interface VariantData extends Span{type:'variant';records:VcfRecord[];at:{start:Int32Array;end:Int32Array;cls:Uint8Array};density?:Float32Array}
+/** A source of a multi-signal track whose query failed. `i` is the 0-based source index. */
+export interface SourceFail{i:number;code:ErrorCode;message:string;fix:string}
 /** One value per pixel from `summarize`, NaN where the file has no data. */
-export interface SignalData extends Span{type:'signal';how:'mean'|'max'|'min';values:Float32Array}
+export interface SignalData extends Span{type:'signal';how:'mean'|'max'|'min';values:Float32Array;
+  /** Rows packed in `values`: source k at [k*w,(k+1)*w), w=values.length/series. Absent means 1. */
+  series?:number;
+  /** Sources whose query failed in this window. Their rows are NaN. */
+  bad?:SourceFail[]}
 export interface SequenceData extends Span{type:'sequence';seq:string}
 export type TrackData=AlignmentData|FeatureData|VariantData|SignalData|SequenceData;
