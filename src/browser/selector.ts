@@ -1,7 +1,7 @@
 import {formatOf,indexCandidates,leaf,pairFiles,pairNames} from './config';
 import {h,icon} from './dom';
 import {filesOf,isFiles} from './drop';
-import {finds,listView,type SelRow,type SelView} from './folders';
+import {active,finds,listView,type Found,type SelRow,type SelView} from './folders';
 import type {TrackConfig} from './types';
 /** A track of a restored session that waits for its local file. `files` says which files to choose: `sampleC.bam with sampleC.bam.bai`. `config` carries the options to restore. `names` marks the row of the name index, which is no track. */
 export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig;names?:true}
@@ -10,6 +10,7 @@ export interface SelectorHooks{
   toggle(id:string,on:boolean):void;menu(id:string,opener:HTMLElement):void;
   addUrl(url:string):void;addFiles(files:File[]):void;reopen(id:string,files:File[]):void;close():void;
 }
+let sid=0;
 const sm={type:'button','data-variant':'outline','data-size':'sm'};
 /** `a.bam with a.bam.bai` for each track a drop would add, the first 3 of them, then the name index when its 2 files are in the drop. */
 const pairs=(fs:File[]):[HTMLElement[],number]=>{
@@ -59,20 +60,41 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
     b.addEventListener('click',()=>f.click());f.addEventListener('change',()=>{const fs=[...f.files??[]];f.value='';if(fs.length)hk.reopen(l.id,fs);});
     return h('li','gb:flex gb:items-center gb:gap-2',{'data-local':l.id},h('div','gb:flex-1 gb:min-w-0',undefined,h('p','gb:truncate',undefined,l.name),h('p','gb:text-xs gb:text-muted gb:truncate',undefined,l.files)),b,f);
   };
-  // The find block is made at the first refresh that qualifies and then kept; the filter and the facets join the status line in it.
-  const status=h('p','gb:text-xs gb:text-muted',{'aria-live':'polite'});let find:HTMLElement|undefined,sig:string|undefined,nl=-1,gn=-1;
+  // The find block is made at the first refresh that qualifies and then kept: the filter field, `Clear`, `Metadata` with its facets (only while a track holds metadata) and the status line. A redraw replaces the facet chips and the list only.
+  const status=h('p','gb:text-xs gb:text-muted',{'aria-live':'polite'}),ff=h('input','',{type:'text',placeholder:'Filter tracks','aria-label':'Filter tracks',spellcheck:'false',autocomplete:'off'}) as HTMLInputElement,
+    clear=h('button','ak-btn',{type:'button','data-size':'sm','aria-label':'Clear filter and facets',hidden:true},'Clear'),picked=h('span','gb:text-xs gb:text-muted',{id:'gb-picked-'+ ++sid}),fbox=h('div','gb:flex gb:flex-col gb:gap-2',{'data-facets':true}),
+    mbtn=h('button','ak-item',{type:'button','data-fold':true,'aria-expanded':'false','aria-label':'Metadata','aria-describedby':picked.id},icon('chev',14),h('span','gb:flex-1 gb:truncate gb:text-left',undefined,'Metadata'),picked);
+  let find:HTMLElement|undefined,last:Found|undefined,sig:string|undefined,nl=-1,gn=-1;
   const say=(t:string)=>{status.textContent=t;};
+  const facets=()=>fbox.replaceChildren(...hk.view.facets&&last?last.facets():[]);
+  const redo=(f?:string)=>{hk.view.more=undefined;draw(true,f);};
+  ff.addEventListener('input',()=>{hk.view.q=ff.value;redo();});
+  ff.addEventListener('keydown',e=>{
+    if(e.key!=='Escape')return;
+    if(e.isComposing||e.keyCode===229){e.stopPropagation();return;}
+    if(ff.value){e.stopPropagation();e.preventDefault();ff.value='';hk.view.q='';redo();}
+  });
+  clear.addEventListener('click',()=>{hk.view.q='';hk.view.pick=undefined;ff.value='';redo();ff.focus();});
+  mbtn.addEventListener('click',()=>{const v=hk.view;v.facets=!v.facets;mbtn.setAttribute('aria-expanded',String(v.facets));facets();});
   const draw=(force:boolean,focus?:string)=>{
     const a=document.activeElement,label=a instanceof HTMLElement&&el.contains(a)?a.getAttribute('aria-label'):null,rs=hk.rows(),ls=hk.locals(),v=hk.view;
     count.textContent=`${rs.filter(r=>r.shown).length} of ${rs.length+ls.length} shown`;
-    if(!find&&(v.find||finds(rs))){v.find=true;find=h('div','gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-2 gb:bd-b',{'data-find':true},status);head.after(find);}
+    if(!find&&(v.find||finds(rs))){
+      v.find=true;ff.value=v.q??'';mbtn.setAttribute('aria-expanded',String(!!v.facets));
+      find=h('div','gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-2 gb:bd-b',{'data-find':true},h('div','gb:flex gb:items-center gb:gap-1.5',undefined,h('label','ak-field gb:flex-1',{'data-size':'sm'},h('span','gb:text-muted',undefined,icon('search',14)),ff),clear),status);head.after(find);
+    }
     const s=rs.map(r=>r.id).join('\n'),g=hk.gen();
     if(force||s!==sig||ls.length!==nl||g!==gn){
-      sig=s;nl=ls.length;gn=g;made.clear();list.replaceChildren(...listView(rs,v,{hk,row,say,redraw:f=>draw(true,f)}));
-    }else for(const r of rs){
-      const x=made.get(r.id);if(!x)continue;
-      x.c.setAttribute('aria-checked',String(r.shown));x.n.toggleAttribute('data-off',!r.shown);if(x.f.textContent!==r.kind)x.f.textContent=r.kind;
+      sig=s;nl=ls.length;gn=g;made.clear();last=listView(rs,v,{hk,row,say,redraw:f=>draw(true,f)});list.replaceChildren(...last.items);
+      if(find){if(last.meta)status.before(mbtn,fbox);else{mbtn.remove();fbox.remove();}facets();}
+    }else{
+      last?.sync?.(rs);
+      for(const r of rs){
+        const x=made.get(r.id);if(!x)continue;
+        x.c.setAttribute('aria-checked',String(r.shown));x.n.toggleAttribute('data-off',!r.shown);if(x.f.textContent!==r.kind)x.f.textContent=r.kind;
+      }
     }
+    const n=[...v.pick?.values()??[]].reduce((t,x)=>t+x.size,0);picked.textContent=n?`${n} picked`:'';clear.hidden=!ff.value&&!n&&!active(v);
     const w=hk.warn();note.textContent=w??'';if(w)list.before(note);else note.remove();
     locals.replaceChildren(...ls.length?[h('div','gb:bd-t gb:px-3 gb:py-2.5 gb:flex gb:flex-col gb:gap-2 gb:bg-warn-bg',undefined,
       h('div','',undefined,h('p','gb:flex gb:items-center gb:gap-1.5 gb:text-warn gb:semibold',undefined,icon('file',14),`${ls.length} local file${ls.length===1?'':'s'} to reopen`),

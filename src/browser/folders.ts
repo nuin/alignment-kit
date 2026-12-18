@@ -49,21 +49,50 @@ export function match(rows:SelRow[],q:string,pick:Map<string,Set<string>>,fs:Fac
 export const finds=(rs:SelRow[]):boolean=>rs.length>=FIND_MIN||rs.some(r=>r.path.length>0||Object.keys(r.meta).length>0);
 /** What `listView` needs from the selector: the hooks `rows` and `showAll`, `row` for a track row, `say` for the status line, and `redraw` to rebuild the list and focus the element labeled `focus`. */
 export interface ListEnv{hk:{rows():SelRow[];showAll(ids:string[]):void};row(r:SelRow):HTMLElement;say(s:string):void;redraw(focus?:string):void}
+/** What `listView` makes: the `li` elements of the list, the facet groups to show while `Metadata` is open (built on call), whether any track holds metadata, and in result mode `sync`, which writes the count of hidden results into `Show all`. */
+export interface Found{items:HTMLElement[];facets():HTMLElement[];meta:boolean;sync?(rs:SelRow[]):void}
 let uid=0;
-/** The `li` elements of the list in tree mode: the root's track rows (at most 200), its `Show more` button, then its folders. An open folder holds its own rows, its button, then its subfolders. Folders start open at 50 tracks or fewer, decided once in `v.closed`. A folder opens and closes in place, so its button keeps focus. */
-export function listView(rs:SelRow[],v:SelView,e:ListEnv):HTMLElement[]{
+/** Whether the text holds a word or a pick exists: the list then shows results in place of folders. */
+export const active=(v:SelView):boolean=>!!v.q?.trim()||[...v.pick?.values()??[]].some(s=>s.size>0);
+/** The list in tree mode: the root's track rows (at most 200), its `Show more` button, then its folders. An open folder holds its own rows, its button, then its subfolders. Folders start open at 50 tracks or fewer, decided once in `v.closed`. A folder opens and closes in place, so its button keeps focus. In result mode (a word or a pick): `Show all <n>`, the matching rows with their paths (at most 200), `Show more results`. */
+export function listView(rs:SelRow[],v:SelView,e:ListEnv):Found{
+  const fs=keys(rs),pick=v.pick??new Map<string,Set<string>>(),m=match(rs,v.q??'',pick,fs),res=active(v),base=res?`${num(m.hits.length)} of ${num(rs.length)} tracks match`:'';
+  e.say(base);
+  const page=(rows:SelRow[],key:string,label:string,mk:(r:SelRow)=>HTMLElement):HTMLElement[]=>{
+    const shown=Math.min(v.more?.get(key)??ROWS,rows.length),out=rows.slice(0,shown).map(r=>mk(r));
+    if(shown<rows.length){
+      const b=h('button','ak-btn',{type:'button','data-size':'sm','aria-label':label},`Show ${ROWS} more`);
+      b.addEventListener('click',()=>{if(!v.more)v.more=new Map();v.more.set(key,Math.min(shown+ROWS,rows.length));e.say(base);e.redraw(`Show ${rows[shown].name}`);});
+      out.push(h('li','gb:px-3 gb:py-1',undefined,b));
+    }
+    return out;
+  };
+  const facets=()=>fs.map(f=>h('div','gb:flex gb:flex-wrap gb:items-center gb:gap-1',{role:'group','aria-label':f.key},h('span','gb:text-xs gb:text-muted gb:w-full',undefined,f.key),...f.values.map(val=>{
+    const id='gb-count-'+ ++uid,b=h('button','ak-btn',{type:'button','data-size':'sm','data-variant':'outline','aria-pressed':String(v.pick?.get(f.key)?.has(val)??false),'aria-label':`${f.key}: ${val}`,'aria-describedby':id},h('span','',undefined,val),h('span','gb:text-xs gb:text-muted',{id},num(m.counts.get(f.key)?.get(val)??0)));
+    b.addEventListener('click',()=>{
+      const p=v.pick??(v.pick=new Map()),s=p.get(f.key)??new Set<string>();
+      if(!s.delete(val))s.add(val);
+      if(s.size)p.set(f.key,s);else p.delete(f.key);
+      v.more=undefined;e.redraw(`${f.key}: ${val}`);
+    });
+    return b;
+  })));
+  if(res){
+    const hid=()=>match(e.hk.rows(),v.q??'',v.pick??new Map(),[]).hits.filter(r=>!r.shown),
+      b=h('button','ak-btn',{type:'button','data-size':'sm','data-variant':'outline','aria-label':'Show all results'},''),li=h('li','gb:px-3 gb:py-1',undefined,b),ids=new Set(m.hits.map(r=>r.id)),
+      sync=(rows:SelRow[])=>{const n=rows.filter(r=>ids.has(r.id)&&!r.shown).length;b.textContent=`Show all ${num(n)}`;li.hidden=n===0;};
+    b.addEventListener('click',()=>{
+      const x=hid();if(!x.length)return;
+      e.hk.showAll(x.slice(0,ALL).map(r=>r.id));sync(e.hk.rows());e.say(x.length>ALL?`Opened ${ALL} of ${num(x.length)} hidden results. Press Show all again for the next ${ALL}.`:base);
+    });
+    sync(rs);
+    const pathRow=(r:SelRow)=>{const li=e.row(r);if(r.path.length)li.querySelector('[data-name]')?.after(h('span','gb:text-xs gb:text-muted gb:truncate gb:max-w-[40%]',undefined,r.path.join('/')));return li;};
+    return {items:[li,...page(m.hits,'/results','Show more results',pathRow)],facets,meta:fs.length>0,sync};
+  }
   const root=tree(rs);
   if(v.closed===undefined&&root.subs.length)v.closed=rs.length>OPEN_MAX;
   const open=(f:Folder)=>v.open?.get(f.key)??!v.closed;
-  const own=(f:Folder,label:string):HTMLElement[]=>{
-    const shown=Math.min(v.more?.get(f.key)??ROWS,f.rows.length),out=f.rows.slice(0,shown).map(e.row);
-    if(shown<f.rows.length){
-      const b=h('button','ak-btn',{type:'button','data-size':'sm','aria-label':label},`Show ${ROWS} more`);
-      b.addEventListener('click',()=>{if(!v.more)v.more=new Map();v.more.set(f.key,Math.min(shown+ROWS,f.rows.length));e.say('');e.redraw(`Show ${f.rows[shown].name}`);});
-      out.push(h('li','gb:px-3 gb:py-1',undefined,b));
-    }
-    return [...out,...f.subs.map(folder)];
-  };
+  const own=(f:Folder,label:string):HTMLElement[]=>[...page(f.rows,f.key,label,e.row),...f.subs.map(folder)];
   const folder=(f:Folder):HTMLElement=>{
     const id='gb-folder-'+ ++uid,on=open(f),n=f.n,
       b=h('button','ak-item gb:flex-1 gb:min-w-0',{type:'button','data-fold':true,'aria-expanded':String(on),'aria-label':`${f.key} folder`,'aria-describedby':id},icon('chev',14),h('span','gb:flex-1 gb:truncate gb:text-left',undefined,f.name),h('span','gb:text-xs gb:text-muted',{id},`${num(n)} track${n===1?'':'s'}`)),
@@ -83,5 +112,5 @@ export function listView(rs:SelRow[],v:SelView,e:ListEnv):HTMLElement[]{
     });
     return li;
   };
-  return own(root,'Show more tracks');
+  return {items:own(root,'Show more tracks'),facets,meta:fs.length>0};
 }

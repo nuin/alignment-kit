@@ -161,6 +161,17 @@ describe('session file',()=>{
   });
 });
 
+describe('selector state',()=>{
+  it('selector state stays out of getState and the hash',async()=>{
+    const m={category:['Reads','Tumor'],metadata:{tissue:'liver'},visible:false},d=await mk({tracks:[{url:H+'signal.bw',id:'a',...m},{url:H+'signal.bw',id:'b',...m}]});
+    d.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();
+    const p=d.el.querySelector<HTMLElement>('[role=dialog][aria-label=Tracks]')!,f=p.querySelector<HTMLInputElement>('[aria-label="Filter tracks"]')!;
+    f.value='liver';f.dispatchEvent(new Event('input',{bubbles:true}));
+    p.querySelector<HTMLElement>('[aria-label="Metadata"]')!.click();p.querySelector<HTMLElement>('[aria-label="tissue: liver"]')!.click();p.querySelector<HTMLElement>('[aria-label="Reads folder"]')?.click();
+    const s=JSON.stringify(d.b.getState()),t=JSON.stringify(readHash(writeHash(d.b.getState(),'')));
+    for(const w of ['liver','Reads','Tumor','tissue']){expect(s).not.toContain(w);expect(t).not.toContain(w);}
+  });
+});
 describe('several regions in the state, the link and the session',()=>{
   const L3='chr1:101-600 chr1:1,001-1,500 chr2:1-300',regs=(r:HTMLElement)=>[...r.querySelectorAll<HTMLElement>('[data-regions]>*')];
   it('3 regions round-trip through the hash and setState, and one region keeps the 0.7.0 locus text',async()=>{

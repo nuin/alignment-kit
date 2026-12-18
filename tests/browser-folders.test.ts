@@ -275,6 +275,82 @@ describe('selector tree',()=>{
       const ls=[...s.el.querySelectorAll('[aria-label]')].map(e=>e.getAttribute('aria-label'));expect(new Set(ls).size).toBe(ls.length);
       ds.push(...[...s.el.querySelectorAll('[aria-describedby]')].map(e=>e.getAttribute('aria-describedby')!));
     }
-    expect(ds).toHaveLength(16);expect(new Set(ds).size).toBe(16);
+    expect(ds).toHaveLength(18);expect(new Set(ds).size).toBe(18);
+  });
+});
+describe('selector filter and facets',()=>{
+  afterEach(()=>{document.body.replaceChildren();});
+  const type=(el:HTMLElement,t:string)=>{const f=q(el,'Filter tracks') as HTMLInputElement;f.value=t;f.dispatchEvent(new Event('input',{bubbles:true}));return f;};
+  const desc=(b:HTMLElement)=>document.getElementById(b.getAttribute('aria-describedby')!)!.textContent;
+  it('filters by every word and says how many match',()=>{
+    const {el}=mkSel(gen(500));type(el,'tissue4 tumor');
+    expect(cb(el)).toHaveLength(34);for(const l of cb(el))expect([...l.querySelectorAll('span')].some(s=>s.textContent==='Reads/Tumor')).toBe(true);
+    expect(status(el)).toBe('34 of 500 tracks match');
+  });
+  it('result rows stop at 200 with Show more results',()=>{
+    const {el}=mkSel(gen(5000));type(el,'donor1');
+    expect(cb(el)).toHaveLength(200);expect(q(el,'Show more results')).not.toBeNull();expect(status(el)).toBe('1,375 of 5,000 tracks match');
+    q(el,'Show more results').click();expect(cb(el)).toHaveLength(400);expect(status(el)).toBe('1,375 of 5,000 tracks match');
+  });
+  it('Show all results opens at most 24 and writes the notice',()=>{
+    const {el,ids}=mkSel(gen(500));type(el,'tissue4 tumor');
+    expect(q(el,'Show all results').textContent).toBe('Show all 34');q(el,'Show all results').click();
+    expect(ids[0]).toHaveLength(24);expect(status(el)).toBe('Opened 24 of 34 hidden results. Press Show all again for the next 24.');
+    expect(q(el,'Show all results').textContent).toBe('Show all 10');q(el,'Show all results').click();expect(ids[1]).toHaveLength(10);
+    expect(status(el)).toBe('34 of 500 tracks match');expect(q(el,'Show all results').closest('li')!.hidden).toBe(true);
+  });
+  it('chips: OR within a key, AND across keys, counts ignore their own key',()=>{
+    const {el}=mkSel(gen(500));q(el,'Metadata').click();
+    expect(el.querySelectorAll('[data-facets] [role=group]')).toHaveLength(4);expect(el.querySelectorAll('[data-facets] button')).toHaveLength(45);
+    q(el,'tissue: tissue4').click();q(el,'tissue: tissue5').click();
+    expect(status(el)).toBe('84 of 500 tracks match');expect(desc(q(el,'tissue: tissue4'))).toBe('42');
+    q(el,'assay: assay4').click();
+    expect(status(el)).toBe('42 of 500 tracks match');expect(desc(q(el,'assay: assay5'))).toBe('42');
+    const m=q(el,'Metadata');expect(m.textContent).toContain('3 picked');expect(document.getElementById(m.getAttribute('aria-describedby')!)!.textContent).toBe('3 picked');
+    q(el,'assay: assay4').click();expect(q(el,'assay: assay4').getAttribute('aria-pressed')).toBe('false');expect(status(el)).toBe('84 of 500 tracks match');
+  });
+  it('Esc in the filter with text clears it and keeps the picks and focus; Esc with no text reaches the root',()=>{
+    const {el}=mkSel(gen(50));q(el,'Metadata').click();q(el,'tissue: tissue4').click();const f=type(el,'liv');
+    let n=0;const on=()=>n++;document.addEventListener('keydown',on);f.focus();
+    const esc=()=>f.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    esc();expect(f.value).toBe('');expect(q(el,'tissue: tissue4').getAttribute('aria-pressed')).toBe('true');expect(document.activeElement).toBe(f);expect(n).toBe(0);
+    esc();document.removeEventListener('keydown',on);expect(n).toBe(1);
+  });
+  it('Clear empties the text and picks and focuses the field; it is hidden while nothing is active',()=>{
+    const {el}=mkSel(gen(50));const c=q(el,'Clear filter and facets');
+    expect(c.hasAttribute('hidden')).toBe(true);const f=type(el,'a');q(el,'Metadata').click();q(el,'tissue: tissue4').click();expect(c.hasAttribute('hidden')).toBe(false);
+    c.click();expect(f.value).toBe('');expect(el.querySelector('[aria-pressed=true]')).toBeNull();expect(document.activeElement).toBe(f);expect(c.hasAttribute('hidden')).toBe(true);
+  });
+  it('the filter input and the status line are the same elements after 3 redraws',()=>{
+    const {el}=mkSel(gen(500)),f=q(el,'Filter tracks'),p=el.querySelector('[data-find] p[aria-live]');
+    type(el,'a');type(el,'ab');q(el,'Metadata').click();q(el,'tissue: tissue4').click();
+    expect(q(el,'Filter tracks')).toBe(f);expect(el.querySelector('[data-find] p[aria-live]')).toBe(p);
+  });
+  it('Metadata and the facet block exist only when a track holds metadata',()=>{
+    const {el}=mkSel(Array.from({length:12},(_,i)=>R('a'+i,{},['A'])));
+    expect(el.querySelector('[data-find]')).not.toBeNull();expect(el.querySelector('[aria-label="Metadata"]')).toBeNull();expect(el.querySelector('[data-facets]')).toBeNull();
+  });
+  it('a second selector over the same view keeps the text, the picks and the open folders',()=>{
+    const rs=gen(500),view:SelView={},a=mkSel(rs,{view});q(a.el,'Reads folder').click();q(a.el,'Metadata').click();q(a.el,'tissue: tissue4').click();type(a.el,'donor1');
+    a.el.remove();const {el}=mkSel(rs,{view});
+    expect((q(el,'Filter tracks') as HTMLInputElement).value).toBe('donor1');expect(q(el,'Metadata').getAttribute('aria-expanded')).toBe('true');expect(q(el,'tissue: tissue4').getAttribute('aria-pressed')).toBe('true');
+    q(el,'Clear filter and facets').click();expect(q(el,'Reads folder').getAttribute('aria-expanded')).toBe('true');
+    expect(mkSel(rs).el.querySelector('[aria-label=Metadata]')!.getAttribute('aria-expanded')).toBe('false');
+  });
+  it('metadata markup reaches the page as text',()=>{                 // Review Focus 1
+    const x='<img src=x onerror=alert(1)>',k='<b>k</b>',{el}=mkSel([R('x',{[k]:x},['<i>F</i>']),...gen(10)]);
+    q(el,'Metadata').click();expect(el.querySelector('img,b,i')).toBeNull();expect(q(el,`${k}: ${x}`).textContent).toContain(x);
+    type(el,'img');expect(el.querySelector('img,b,i')).toBeNull();expect(el.textContent).toContain('<i>F</i>');expect(status(el)).toBe('1 of 11 tracks match');
+  });
+  it('a new table while the user types keeps the input, its caret and the picks',()=>{   // Review Focus 3
+    const m=mkSel(gen(500)),{el}=m;q(el,'Metadata').click();q(el,'tissue: tissue4').click();
+    const f=type(el,'trac');f.focus();f.setSelectionRange(2,2);m.bump();m.refresh();
+    expect(q(el,'Filter tracks')).toBe(f);expect(f.value).toBe('trac');expect(f.selectionStart).toBe(2);expect(document.activeElement).toBe(f);
+    expect(q(el,'tissue: tissue4').getAttribute('aria-pressed')).toBe('true');
+  });
+  it('Esc while an input method composes leaves the text and the panel',()=>{   // Review Focus 4
+    const {el}=mkSel(gen(50)),seen:string[]=[],on=(e:KeyboardEvent)=>seen.push(e.key);document.addEventListener('keydown',on);
+    const f=type(el,'liv');f.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',isComposing:true,bubbles:true}));document.removeEventListener('keydown',on);
+    expect(f.value).toBe('liv');expect(seen).toEqual([]);
   });
 });
