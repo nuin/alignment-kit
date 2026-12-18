@@ -20,7 +20,7 @@ beforeEach(()=>{
     return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
   });
   vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(function(this:HTMLCanvasElement){
-    if(!ids.has(this))ids.set(this,nid++);const i=ids.get(this)!,store:Record<string,unknown>={};
+    if(!ids.has(this))ids.set(this,nid++);const i=ids.get(this)!,store:Record<string,unknown>={globalAlpha:1,lineWidth:1,textAlign:'left',font:'10px sans-serif'};
     return new Proxy(store,{
       get:(t,k:string)=>{
         if(k==='measureText')return (s:string)=>({width:s.length*6});
