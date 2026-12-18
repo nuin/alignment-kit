@@ -34,6 +34,11 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - `trackMeta` in the config: a TSV (URL or `File`, plain or gzip) with one row per track ID, a `category` column and any other columns as metadata. Inline values and the table merge, and the table fills only the keys a track lacks.
 - Each folder and the root list show at most 200 track rows. `Show all` opens at most 24 hidden tracks per press, and `Show 200 more` adds the next 200 rows.
 - `genome-browser import` keeps the JBrowse 2 `category` and `metadata` of a track. `genome-browser check` probes `trackMeta`.
+- `colorBy: 'modifications'` for alignment tracks. The worker reads the `MM` and `ML` tags (and the draft names `Mm` and `Ml`). Each called base takes the color of its code, and a 14 px strip under the coverage shows the share of called bases at or above the cutoff.
+- `modThreshold` (0.1 to 0.9, default 0.5) and `modCode` (`'m'`, `'h'`, `'a'` or `'other'`). Both redraw without a fetch.
+- Two detail sections: the coverage detail lists the called bases of a column, and the read detail lists the calls of a read.
+- Five tokens, `--ak-mod-m`, `--ak-mod-h`, `--ak-mod-a`, `--ak-mod-other` and `--ak-mod-low`, in light and dark themes.
+- Each alignment fetch reads at most 4,000,000 base modification calls, divided among the regions.
 
 ### Changed
 

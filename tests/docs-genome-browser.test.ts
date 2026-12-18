@@ -412,4 +412,19 @@ describe('genome browser release 3b docs',()=>{
     for(const s of spans){expect(s).toMatch(/^src\/(browser\/data\/mods|browser\/draw\/mods|formats\/tags)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
     expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
   });
+  it('records the release 3b size rows: size after <= row after <= the size-budget.json row <= cap',()=>{
+    const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3b size rows');expect(i).toBeGreaterThan(perf.indexOf('### Release 3a gates'));
+    const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+    for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js','formats.js']){
+      const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
+      const c=l.split('|').map(x=>x.trim()),cap=c[6]==='none'?Infinity:n(c[6]);
+      expect(n(c[5]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(budget[e]);expect(budget[e],e).toBeLessThanOrEqual(cap);
+      if(e!=='formats.js')expect(cap,e).toBe(caps[e]);expect(n(c[2]),e).toBeLessThanOrEqual(n(c[3]));
+    }
+  });
+  it('lists the 3b lines under Unreleased',()=>{
+    const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));
+    for(const k of ["colorBy: 'modifications'",'modThreshold','modCode','--ak-mod-m','4,000,000'])expect(sec,k).toContain(k);
+    expect(sec).not.toMatch(BAN);expect(sec.split('### Added: `@nuin/genome-browser`').length-1).toBe(1);
+  });
 });
