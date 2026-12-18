@@ -3,9 +3,10 @@ import type {Input} from '../formats/source';
 import type {Assembly} from './assembly';
 import {isLocus,parseLocus} from './locus';
 import {parseTagFilter} from '../formats/tags';
-import {badKey,badLocus,CYTO,err,manyHighlights,namesAlone,unknownLocus} from './msg';
+import {badKey,badLocus,CYTO,err,layoutForced,manyHighlights,manySources,namesAlone,unknownLocus} from './msg';
+import {STACK_MAX} from './draw/signal';
 import {idxUrl,type NamesConfig} from './names';
-import type {BrowserConfig,Format,Highlight,ResolvedTrack,TrackConfig,TrackInput,TrackType} from './types';
+import type {BrowserConfig,Format,Highlight,ResolvedSource,ResolvedTrack,SourceConfig,TrackConfig,TrackInput,TrackType} from './types';
 const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
 const TYPE:Record<Format,TrackType>={bam:'alignment',vcf:'variant',gff3:'feature',gtf:'feature',bed:'feature',bigbed:'feature',bedgraph:'signal',bigwig:'signal',fasta:'sequence',twobit:'sequence'};
 const path=(u:string)=>u.replace(/[?#].*$/,''),query=(u:string)=>{const i=u.search(/[?#]/);return i<0?'':u.slice(i);};
@@ -26,10 +27,40 @@ const abs=(u:string)=>{try{return new URL(u,base()).href;}catch{throw new Browse
 export const leaf=(u:string)=>{const q=path(u);let n=q.length;while(n>0&&q[n-1]==='/')n--;const p=q.slice(0,n);try{return decodeURIComponent(p.slice(p.lastIndexOf('/')+1))||p;}catch{return p.slice(p.lastIndexOf('/')+1)||p;}};
 const ext=(x:string|File|undefined,ab=abs):Input|undefined=>x===undefined?undefined:typeof x==='string'?ab(x):x;
 /** What the default ID hashes: the URL without its query, a file's name and size, or the start of a text. */
-const keyOf=(c:TrackConfig)=>{if(c.url!==undefined){try{return path(abs(c.url));}catch{return c.url;}}return c.file?`${c.file.name}:${c.file.size}`:c.text!==undefined?`text:${c.text.length}:${c.text.slice(0,64)}`:'';};
+const keyOf=(c:TrackConfig):string=>{if(c.sources!==undefined)return Array.isArray(c.sources)?c.sources.map(x=>typeof x==='object'&&x?keyOf(x as TrackConfig):'').join('\0'):'';if(c.url!==undefined){try{return path(abs(c.url));}catch{return c.url;}}return c.file?`${c.file.name}:${c.file.size}`:c.text!==undefined?`text:${c.text.length}:${c.text.slice(0,64)}`:'';};
+/** The most sources one track loads. */
+export const SRC_MAX=64;
+const S1="tracks: [{ name: 'Set 1', sources: [{ url: 'https://data.example.org/a.bw' }, { url: 'https://data.example.org/b.bw' }] }]";
+const isObj=(x:unknown):x is Record<string,unknown>=>typeof x==='object'&&x!==null&&!Array.isArray(x);
+const nIn=(s:{url?:unknown;file?:unknown;text?:unknown})=>[s.url,s.file,s.text].filter(x=>x!==undefined).length;
+/** A track with `sources`: one source is a plain track, 2 or more join in `sources` with source 1 in `data`. */
+function multi(c:TrackConfig,id:string):ResolvedTrack{
+  const ss:unknown=c.sources,bad=(p:string,v:unknown,a:string)=>err('format',badKey(p,v,a,S1));
+  if(!Array.isArray(ss)||!ss.length||!ss.every(isObj))throw bad('sources',ss,'a list of sources, each { url }');
+  if(c.type!==undefined&&c.type!=='signal')throw bad('type',c.type,"'signal' when sources is set");
+  const list=(ss as SourceConfig[]).slice(0,SRC_MAX);
+  list.forEach((s,k)=>{if(nIn(s)!==1)throw bad(`sources[${k}]`,s,'a source with exactly one of url, file or text');});
+  const src:ResolvedSource[]=list.map(s=>{
+    let data:Input,label:string,url:string|undefined;
+    if(s.url!==undefined){url=abs(s.url);data=url;label=leaf(url);}else if(s.file){data=s.file;label=s.file.name;}else{data=new TextEncoder().encode(s.text);label='text';}
+    const format=s.format??formatOf(label),index=ext(s.index);
+    return {data,index,format,name:typeof s.name==='string'?s.name:label,color:okColor(s.color)?s.color:undefined,indexTried:url&&index===undefined&&format?indexCandidates(url,format):[]};
+  });
+  const seen=new Map<string,number>(),dup=new Map<string,number>();
+  list.forEach((s,k)=>{if(typeof s.name!=='string')dup.set(src[k].name,(dup.get(src[k].name)??0)+1);});
+  list.forEach((s,k)=>{if(typeof s.name==='string'||dup.get(src[k].name)!<2)return;const r=(seen.get(src[k].name)??0)+1;seen.set(src[k].name,r);src[k].name+=` (${r})`;});
+  if(src.length===1){
+    const s=list[0],{sources:_,...o}=c,r:TrackConfig={...o};
+    for(const k of ['url','file','text','index','format'] as const)if(s[k]!==undefined)(r as Record<string,unknown>)[k]=s[k];
+    const nm=s.name??c.name,co=src[0].color??c.color;if(nm!==undefined)r.name=nm;if(co!==undefined)r.color=co;
+    return place(r,id);
+  }
+  return {id,type:'signal',format:src[0].format??'bigwig',name:c.name??`${src[0].name} and ${src.length-1} more`,data:src[0].data,index:src[0].index,indexTried:src[0].indexTried,options:c,sources:src};
+}
 function place(c:TrackConfig,id:string):ResolvedTrack{
-  const n=[c.url,c.file,c.text].filter(x=>x!==undefined).length;
-  if(n!==1)throw new BrowserTrackError('format',`A track needs exactly one of url, file or text${c.name?` (${c.name})`:''}.`,'Give each track one url, file or text.');
+  const n=[c.url,c.file,c.text,c.sources].filter(x=>x!==undefined).length;
+  if(n!==1)throw new BrowserTrackError('format',`A track needs exactly one of url, file, text or sources${c.name?` (${c.name})`:''}.`,'Give each track one url, file, text or sources.');
+  if(c.sources!==undefined)return multi(c,id);
   let data:Input,label:string,url:string|undefined;
   if(c.url!==undefined){url=abs(c.url);data=url;label=leaf(url);}
   else if(c.file){data=c.file;label=c.file.name;}
@@ -86,7 +117,7 @@ export const namesBad=(n:unknown):Bad|undefined=>namesOf(n,u=>new URL(u,'https:/
 export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?:string}=>n===undefined?{}:namesOf(n);
 /** The allowed values of the enumerated track options, one table for the config check, the track view, the saved state and the menu. */
 export const READ_H:readonly number[]=[10,4,1];
-export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']} as const satisfies Record<string,readonly string[]>;
+export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del'],layout:['overlay','stacked','heatmap'],scale:['shared','each']} as const satisfies Record<string,readonly string[]>;
 /** True for the `group` of an alignment track: a whole number of 1 or more. */
 export const okGroup=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>0;
 /** True for the `groupContig` of an alignment track: a contig name of 1 to 200 characters. */
@@ -127,6 +158,23 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
   const B="tracks: [{ url: 'https://data.example.org/reads.bam', ",en=(x:unknown,p:string,ok:readonly string[],e:string)=>{if(x!==undefined&&!ok.includes(x as string))no(p,x,ok.map(v=>`'${v}'`).join(' or '),B+e+' }]');};
   if(Array.isArray(c.tracks))c.tracks.forEach((t,i)=>{
     if(typeof t!=='object'||t===null)return;const p=`tracks[${i}].`;fr(t.frames,p+'frames');
+    const ens=(x:unknown,k:'layout'|'scale',e:string)=>{if(x!==undefined&&!(ALLOWED[k] as readonly string[]).includes(x as string))no(p+k,x,ALLOWED[k].map(v=>`'${v}'`).join(' or '),S1.slice(0,-3)+e+' }]');};
+    ens(t.layout,'layout',", layout: 'stacked'");ens(t.scale,'scale',", scale: 'each'");
+    if(t.sources!==undefined){
+      const ss:unknown=t.sources,S=(q:string,v:unknown,a:string)=>no(p+q,v,a,S1);
+      if(!Array.isArray(ss)||!ss.length||!ss.every(isObj))S('sources',ss,'a list of sources, each { url }');
+      else{
+        if(t.type!==undefined&&t.type!=='signal')S('type',t.type,"'signal' when sources is set");
+        if(ss.length>SRC_MAX)out.push(err('format',manySources(p+'sources',ss.length),'config'));
+        if((t.layout==='overlay'||t.layout==='stacked')&&ss.length>STACK_MAX)out.push(err('format',layoutForced(p+'layout',t.layout,ss.length),'config'));
+        (ss as Record<string,unknown>[]).slice(0,SRC_MAX).forEach((s,k)=>{
+          const q=`sources[${k}]`,m=nIn(s);
+          if(m!==1&&!(m===0&&typeof s.local==='string'))S(q,s,'a source with exactly one of url, file or text');
+          if(s.name!==undefined&&typeof s.name!=='string')S(q+'.name',s.name,'a name text');
+          if(s.color!==undefined&&!okColor(s.color))S(q+'.color',s.color,'a CSS color of at most 64 characters');
+        });
+      }
+    }
     if(t.group!==undefined&&!okGroup(t.group))no(p+'group',t.group,'a whole number of 1 or more',B+'group: 3001 }]');
     if(t.groupContig!==undefined&&!okContig(t.groupContig))no(p+'groupContig',t.groupContig,'a contig name of 1 to 200 characters',B+"group: 3001, groupContig: 'chr17' }]");
     en(t.groupKind,p+'groupKind',ALLOWED.groupKind,"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',ALLOWED.colorBy,"colorBy: 'strand'");if(t.readHeight!==undefined&&t.readHeight!=='auto'&&!READ_H.includes(t.readHeight as number))no(p+'readHeight',t.readHeight,"'auto', 10, 4 or 1",B+"readHeight: 4 }]");en(t.junctions,p+'junctions',ALLOWED.junctions,"junctions: 'on'");en(t.groupBy,p+'groupBy',ALLOWED.groupBy,"groupBy: 'tag', groupTag: 'HP'");

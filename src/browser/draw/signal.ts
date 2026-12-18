@@ -2,6 +2,10 @@ import type {Colors} from '../colors';
 import type {SignalData} from '../data/types';
 import type {Drawn,DrawOpts,Painter,ViewWindow} from '../painter';
 import {scaleLabel} from './util';
+import type {SignalLayout} from '../types';
+export const OVERLAY_MAX=4,STACK_MAX=12;
+export const layoutOf=(n:number,l?:SignalLayout):SignalLayout=>n>STACK_MAX?'heatmap':l??(n<=OVERLAY_MAX?'overlay':'stacked');
+export const scaleOf=(l:SignalLayout,s?:'shared'|'each'):'shared'|'each'=>s??(l==='stacked'?'each':'shared');
 /** The lowest and highest value of `d` in the window, `[Infinity,-Infinity]` with none. */
 export function signalRange(d:SignalData,v:ViewWindow):[number,number]{
   const n=d.values.length,s=v.width/(v.end-v.start),x0=(d.start-v.start)*s,sx=(d.end-d.start)*s/Math.max(n,1);let lo=Infinity,hi=-Infinity;

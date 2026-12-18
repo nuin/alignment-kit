@@ -760,7 +760,7 @@ describe('reads: config checks of the groupings',()=>{
     expect(chk({...t,group:3001,sortBy:'base'})).toHaveLength(2);expect(chk({...t})).toEqual([]);expect(chk({sortBy:'base'})).toEqual([]);
   });
   it('the allowed values come from one table that the track view, the state and the menu share',()=>{
-    expect(ALLOWED).toEqual({colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del']});
+    expect(ALLOWED).toEqual({colorBy:['strand','firstOfPair','mapq','pairs','tag'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del'],layout:['overlay','stacked','heatmap'],scale:['shared','each']});
     expect(chk({colorBy:'x'})[0][0]).toBe('tracks[0].colorBy: "x" is not \'strand\' or \'firstOfPair\' or \'mapq\' or \'pairs\' or \'tag\'');
   });
 });

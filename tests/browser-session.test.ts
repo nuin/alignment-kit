@@ -472,9 +472,11 @@ describe('2b state: locus cap and groupContig',()=>{
     // The 2b build keeps the key of the same link.
     expect(cleanState(link)!.tracks[0]).toEqual(tracks[0]);
     // Every value the 2b build accepts is one the pinned 0.7.0 reads the same way, so a later widening of a list or bound shows here.
-    const live=[...Object.entries(ALLOWED).flatMap(([k,vs])=>vs.map(v=>tr({id:`${k}-${v}`,[k]:v,...k==='groupKind'?{group:5}:{}}))),...READ_H.map(n=>tr({id:`rh${n}`,readHeight:n})),...[HEIGHT_MIN-1,HEIGHT_MAX+1].map(h=>tr({id:`h${h}`,height:h}))];
+    const live=[...Object.entries(ALLOWED).filter(([k])=>k!=='layout'&&k!=='scale').flatMap(([k,vs])=>vs.map(v=>tr({id:`${k}-${v}`,[k]:v,...k==='groupKind'?{group:5}:{}}))),...READ_H.map(n=>tr({id:`rh${n}`,readHeight:n})),...[HEIGHT_MIN-1,HEIGHT_MAX+1].map(h=>tr({id:`h${h}`,height:h}))];
     const wide={v:1,locus:'chr1:1-5',tracks:live,highlights:Array.from({length:HL_MAX+1},(_,i)=>({locus:`chr1:${i+1}-${i+2}`}))};
-    expect(cleanState(JSON.parse(JSON.stringify(wide)))).toEqual(clean070(JSON.parse(JSON.stringify(wide))));expect(clean070(wide)!.highlights).toHaveLength(100);
+    expect(cleanState(JSON.parse(JSON.stringify(wide)))).toEqual(clean070(JSON.parse(JSON.stringify(wide))));
+    // 0.7.0 opens a 3c link with the default layout and scale.
+    expect(clean070({v:1,locus:'chr1:1-5',tracks:[tr({id:'ms',layout:'heatmap',scale:'each'})]})!.tracks[0]).toEqual({id:'ms',visible:true,height:tr({id:'ms'}).height});expect(clean070(wide)!.highlights).toHaveLength(100);
     // A link of 8 regions is past the 500 characters 0.7.0 reads, so that build opens with its own config.
     const long={...link,locus:Array.from({length:8},(_,i)=>`chr1:${i+1},000,001-${i+1},100,000`.padEnd(70,' ')).join(' ').trim()};
     expect(long.locus.length).toBeGreaterThan(500);expect(clean070(long)).toBeUndefined();expect(cleanState(long)!.tracks).toHaveLength(2);

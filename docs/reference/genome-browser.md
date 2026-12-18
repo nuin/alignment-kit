@@ -101,7 +101,7 @@ A `.gz` or `.bgz` file without a tabix or CSI index loads whole if it is under t
 | Sequence | FASTA with `.fai` (and `.gzi`), 2bit | Letters at 7 px per base or more, colored blocks down to 0.5 px per base, forward and reverse complement rows. 2bit soft-mask shows as lowercase |
 | Feature | GFF3, GTF, BED3 to BED12, BigBed | Genes, transcripts, exons and CDS. GFF3 joins features by `ID` and `Parent`; GTF groups by `transcript_id`, then `gene_id`. BED12 blocks and thick ranges draw exons and CDS. BigBed extra fields show in the detail panel |
 | Variant | VCF | One mark per record, colored by class: SNV, MNV, insertion, deletion, symbolic SV, BND. The detail panel lists every INFO key with its `##INFO` description. Sample columns are not drawn |
-| Signal | BigWig, bedGraph | Bars, line or points. Negative values draw below the zero line |
+| Signal | BigWig, bedGraph | Bars, line or points. Negative values draw below the zero line. Give `url` or `sources`: 1 to 64 BigWig or bedGraph files in one track |
 | Alignment | BAM | Coverage and packed reads |
 
 CRLF and LF text files give the same records. Plain or gzip.
@@ -115,6 +115,9 @@ CRLF and LF text files give the same records. Plain or gzip.
 | `summary` | signal | `'mean'` (default), `'max'`, `'min'` per pixel |
 | `style` | signal | `'bars'` (default), `'line'`, `'points'` |
 | `min`, `max` | signal | Fixed scale. Default: autoscale to the visible maximum |
+| `sources` | signal | A list of 1 to 64 files, each `{ url }`, `{ file }` or `{ text }` with the optional `index`, `format`, `name` and `color`. 1 source reads as a plain track. A track `color` is ignored with 2 or more sources |
+| `layout` | signal with `sources` | `'overlay'`, `'stacked'`, `'heatmap'`. Default by count: overlay up to 4, stacked up to 12, heatmap above 12, and above 12 it is forced |
+| `scale` | signal with `sources` | `'shared'` or `'each'`. Default `'each'` in stacked, `'shared'` in overlay and heatmap. `min` and `max` override it |
 | `color` | feature, signal, variant | CSS color |
 | `height` | all | px, 24 to 1,000 |
 | `hideSecondary`, `hideSupplementary` | alignment | Default `false` |
@@ -182,7 +185,7 @@ Combined rules, each reported with its own message:
 
 ### Limits
 
-Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000, and 6 HTTP requests in flight per origin for tracks with sources. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory.
+Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000, and 6 HTTP requests in flight per origin for tracks with sources. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory. A signal track holds at most 64 sources.
 
 ## Locus box and API
 
