@@ -613,6 +613,13 @@ describe('session',{timeout:30000},()=>{
     (m.b as any).reopen(id,['a.bw','b.bw','c.bw','d.bw'].map(fl));await until(()=>tvOf(m,'Set'));
     expect(tvOf(m,'Set').options.sources).toHaveLength(5);expect(m.el.querySelector('[data-local]')).toBeNull();
   });
+  it('a pick for a session whose sources hold a null entry does not throw (reopen guard)',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:[null,{local:'a.bw'}] as never}]}),loc=(m.b as any).locals;
+    expect(loc).toHaveLength(1);
+    expect(()=>(m.b as any).reopen(loc[0].id,[fl('a.bw')])).not.toThrow();
+    await new Promise(r=>setTimeout(r,50));
+    expect((m.b as any).locals).toHaveLength(0);expect(m.errors.some((e:any)=>/is not a list of sources/.test(e.message??e))).toBe(true);
+  });
 });
 
 describe('export',()=>{

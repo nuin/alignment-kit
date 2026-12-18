@@ -554,7 +554,7 @@ export class GenomeBrowser{
       const miss=ls.filter(n=>!fs.some(f=>f.name===n));
       if(miss.length){l.note=line(sourcesMissing(l.name,miss));this.picker?.refresh();return;}
       this.locals=this.locals.filter(x=>x!==l);this.taken.delete(id);
-      void this.addTrack({...l.config,id:l.id,name:l.name,sources:l.config!.sources!.map(s=>{if(s.local===undefined)return s;const {local,...r}=s;return {...r,file:fs.find(f=>f.name===local)!};})});return;
+      void this.addTrack({...l.config,id:l.id,name:l.name,sources:l.config!.sources!.map(s=>{if(!s||typeof s!=='object'||s.local===undefined)return s;const {local,...r}=s;return {...r,file:fs.find(f=>f.name===local)!};})});return;
     }
     const c=pairFiles(fs)[0];if(!l||!c)return;
     this.locals=this.locals.filter(x=>x!==l);this.taken.delete(id);void this.addTrack({...l.config,...c,id:l.id,name:l.name});
