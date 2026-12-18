@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import {readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
-import {mergeMeta,okMeta,okPath} from '../src/browser/trackmeta';
+import {mergeMeta,okMeta,okPath,parseTrackMeta} from '../src/browser/trackmeta';
 describe('trackmeta rules',()=>{
   it('okPath takes 1 to 8 names of 1 to 64 characters without a slash',()=>{
     expect(okPath(['Reads','Tumor'])).toBe(true);expect(okPath(Array(8).fill('a'))).toBe(true);expect(okPath(['x'.repeat(64)])).toBe(true);
@@ -25,5 +26,39 @@ describe('trackmeta rules',()=>{
     expect(mergeMeta({category:['a/b'],metadata:{donor:5 as never}},row)).toEqual({path:['Reads','Tumor'],meta:{tissue:'liver',assay:'WGS',donor:'D1'}});
     expect(mergeMeta({},undefined)).toEqual({path:[],meta:{}});
     const in32=Object.fromEntries(Array.from({length:32},(_,i)=>['k'+i,'v']));expect(Object.keys(mergeMeta({metadata:in32},row).meta)).toHaveLength(32);
+  });
+});
+describe('parseTrackMeta',()=>{
+  const FX=readFileSync('tests/fixtures/browser/trackmeta.tsv','utf8');
+  it('reads the fixture: paths, metadata, and one warning per kind',()=>{
+    const {rows,warn}=parseTrackMeta(FX,'trackmeta.tsv');
+    expect([...rows.keys()]).toEqual(['t01','t02','t03','t04','t05','t06','t07','unknown-9','t08']);
+    expect(rows.get('t01')).toEqual({path:['Reads','Tumor'],meta:{assay:'WGS',tissue:'liver'}});
+    expect(rows.get('t02')!.path).toEqual(['Reads','Normal']);expect(rows.get('t03')!.path).toEqual(['Signal','ChIP','H3K27ac']);
+    expect(rows.get('t04')).toEqual({path:['Reads'],meta:{assay:'RNA-seq',tissue:'brain'}});
+    expect(rows.get('t05')!.meta).toEqual({assay:'WGS'});expect(rows.get('t06')!.path).toBeUndefined();
+    expect(rows.get('t07')).toEqual({meta:{assay:'RNA-seq'}});
+    expect(warn.map(m=>m.what)).toEqual([6,7,8,9,10].map(n=>`trackmeta.tsv line ${n}`));
+  });
+  it('drops a byte order mark and reads CRLF',()=>{
+    const a=parseTrackMeta('\uFEFF'+FX.replace(/\n/g,'\r\n'),'trackmeta.tsv'),b=parseTrackMeta(FX,'trackmeta.tsv');
+    expect([...a.rows]).toEqual([...b.rows]);expect(a.warn).toEqual(b.warn);
+  });
+  it('takes a category column in any case and skips bad header columns with one warning',()=>{
+    const head=['id','Category','','x','x','k'.repeat(65),...Array.from({length:33},(_,i)=>'m'+i)].join('\t');
+    const {rows,warn}=parseTrackMeta(head+'\nr1\tA/B\t1\t2\t3\t4\t'+Array(33).fill('v').join('\t')+'\n','h.tsv');
+    expect(rows.get('r1')!.path).toEqual(['A','B']);expect(Object.keys(rows.get('r1')!.meta)).toEqual(['x',...Array.from({length:31},(_,i)=>'m'+i)]);
+    expect(warn.map(m=>m.what)).toEqual(['h.tsv line 1']);expect(warn[0].cause).toMatch(/column 3.*4 more columns/);
+  });
+  it('keeps __proto__ and constructor headers as plain keys',()=>{        // Review Focus 2
+    const {rows}=parseTrackMeta('id\t__proto__\tconstructor\nr1\tx\ty\n','p.tsv');
+    expect(Object.keys(rows.get('r1')!.meta)).toEqual(['__proto__','constructor']);expect(Object.getPrototypeOf(rows.get('r1')!.meta)).toBe(Object.prototype);
+  });
+  it('reads 10,000 data rows and warns once at the 10,001st',()=>{
+    const t='id\tx\n'+Array.from({length:10001},(_,i)=>`r${i}\tv`).join('\n');const {rows,warn}=parseTrackMeta(t,'big.tsv');
+    expect(rows.size).toBe(10000);expect(warn.map(m=>m.what)).toEqual(['big.tsv line 10002']);expect(warn[0].cause).toContain('10,000');
+  });
+  it('throws metaRead for a file with no header line',()=>{
+    for(const t of ['','\n\n','## a\n## b\n'])expect(()=>parseTrackMeta(t,'e.tsv')).toThrow('Track metadata unavailable for e.tsv: the file has no header line');
   });
 });
