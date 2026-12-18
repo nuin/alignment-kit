@@ -27,6 +27,9 @@ type Surf=OffscreenCanvas|HTMLCanvasElement;
 let scratch:Surf|undefined;const kept=new WeakMap<object,{c:Surf;rgba:Uint8ClampedArray;cols:number;rows:number}>();
 const surf=(w:number,h:number):Surf=>{const c:Surf=typeof OffscreenCanvas==='undefined'?document.createElement('canvas'):new OffscreenCanvas(w,h);c.width=w;c.height=h;return c;};
 const up=(c:Surf,cols:number,rows:number,rgba:Uint8ClampedArray)=>{const g=c.getContext('2d') as CanvasRenderingContext2D|null;if(!g)return false;g.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>,cols,rows),0,0);return true;};
+/** A legend entry that draws a color: a resolved color, never `var()`. `mark` is `box` (the default, also for an unknown value), `line` or `ramp`. A color key never dedupes in the footer, and a `box` in the background color draws as a dashed outline. */
+export interface ColorKey{label:string;color:string;mark?:'box'|'line'|'ramp'}
+export type LegendItem=LegendKey|ColorKey;
 /** A window in CSS pixels: `start` and `end` are 0-based half-open positions on `contig`, `width` the pixels they span. `len` is the contig length, which the reverse frames of a translation need. */
 export interface ViewWindow{contig:string;start:number;end:number;width:number;len?:number}
 /** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. An alignment track also gives `c` for its coverage area and `@<0-based position>:<b|i|d>` for a shared base change, insertion or deletion, and `j<index>` for the arc of entry `index` of its junctions. */

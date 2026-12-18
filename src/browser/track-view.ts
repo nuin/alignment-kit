@@ -7,8 +7,8 @@ import type {TrackInfo} from './host-util';
 import {bytesText} from './nav';
 import {bands} from './draw/util';
 import {cell,type Cell} from './pane';
-import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendKey,type SeriesInfo,type ViewWindow} from './painter';
-import {layoutOf} from './draw/signal';
+import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendItem,type LegendKey,type SeriesInfo,type ViewWindow} from './painter';
+import {layoutOf,styleOf} from './draw/signal';
 import {bandOn,JKEYS} from './draw/alignment';
 import {ALLOWED,okContig,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import type {Format,ResolvedTrack,SignalLayout,TrackConfig,TrackType} from './types';
@@ -86,7 +86,12 @@ export class TrackView{
   /** The file name of a track that could not be placed, when its input names one. */
   file?:string;
   /** The legend keys of the footer, from the type, the display mode and the `frames` of a sequence track alone: the drawing in view, the loading and an error leave them as they are. The one exception is the junction band of an alignment track, whose 3 keys show with the band (`bandOn`) of the last drawing of any region: a track that drew a message or nothing, as after a contig change or zoomed out, lists none. Color by Tag with a color tag lists no quiet body, since its bodies take the tag tints. */
-  get legend():LegendKey[]{
+  legend(c:Colors):LegendItem[]{
+    const o=this.options,n=this.t?.sources?.length;
+    if(n){const l=layoutOf(n,o.layout);return l==='heatmap'?[{label:'above zero',color:c.signal.pos,mark:'ramp'},{label:'below zero',color:c.signal.neg,mark:'ramp'}]:this.series(c)!.map(s=>({label:s.name+(s.bad?', not loaded':''),color:s.color,mark:styleOf(l,o.style)==='line'?'line':'box'}));}
+    return this.keys_();
+  }
+  private keys_():LegendKey[]{
     const o=this.options,k=this.type?KEYS[this.type][o.mode==='density'?1:0]:[],j=!this.err&&this.cells.some(x=>{const d=x.last;return d?.type==='alignment'&&!d.zoom&&bandOn(o,d);})?JKEYS:[];
     return this.type==='sequence'&&o.frames?['seq','start','stop']:this.type==='alignment'&&o.mode!=='density'&&o.colorBy!=='mapq'?[...(o.colorBy==='strand'||o.colorBy==='firstOfPair'?['fwd','rev'] as const:o.colorBy==='tag'&&o.colorTag?[]:['quiet-fwd','quiet-rev'] as const),...(o.colorBy==='pairs'?PAIR:[]),...k,...j]:[...k,...j];
   }

@@ -391,7 +391,7 @@ export class GenomeBrowser{
       shift(hp,b.left,y,()=>hp.clip(0,0,b.width,44,()=>drawRuler(hp,{...v,width:b.width},44,this.colors,{contigLength:this.length(p),tag:p.tag.textContent??'',highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(se&&v.contig===sc?{selected:[se.start,se.end] as [number,number]}:{})})));
     });
     const groups:LegendGroup[]=[];
-    for(const t of this.tracks){if(!t.shown)continue;this.update(t);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
+    for(const t of this.tracks){if(!t.shown)continue;this.update(t);const rd=this.reads(t);const keys=[...t.legend(this.colors),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?tagKey(rd,t.options.colorTag,this.colors).map(v=>({...v,mark:'box' as const})):[])];if(keys.length)groups.push({name:t.name,keys,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{})});}
     this.ft.legend(groups,this.colors);
   }
   private count(d:TrackData,p:Pane):number{

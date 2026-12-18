@@ -19,6 +19,7 @@ import {CanvasPainter,SvgPainter,SVG_CELLS} from '../src/browser/painter';
 import {exportDialog} from '../src/browser/dialogs';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
 import {sigHeight} from '../src/browser/track-view';
+import {footer,type LegendGroup} from '../src/browser/footer';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 // jsdom has its own Uint8Array, so the node TextEncoder gives bytes that fail `instanceof Uint8Array` in `open`.
 vi.stubGlobal('TextEncoder',class{encode(s:string){return new Uint8Array(Buffer.from(s));}});
@@ -425,5 +426,44 @@ describe('partial failure',{timeout:30000},()=>{
   it('the chip moves down when the last column shows a truncation note',async()=>{
     const m=await mk({tracks:[{name:'Set',sources:bad10()}]}),tv=await drawn(m,'Set'),c=tv.el.querySelector('[data-sources]') as HTMLElement;
     tv.setTruncated(5,()=>{},0);expect(c.style.top).toBe('32px');tv.setTruncated(undefined,undefined,0);expect(c.style.top).toBe('');
+  });
+});
+
+describe('legend',{timeout:30000},()=>{
+  beforeEach(stubDom);afterEach(unstubDom);
+  /** Draws `groups` into a footer with a recording 2d context per canvas; returns the spans and the calls of each canvas. */
+  const run=(groups:LegendGroup[])=>{
+    const rec:{fill:[number,number,number,number,number][];dash:number[][];lines:number}[]=[];
+    vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(function(this:HTMLCanvasElement){
+      const r={fill:[] as [number,number,number,number,number][],dash:[] as number[][],lines:0};rec.push(r);
+      const g:any={globalAlpha:1,fillStyle:'',setTransform(){},clearRect(){},save(){},restore(){},beginPath(){},moveTo(){},lineTo(){},stroke(){r.lines++;},setLineDash(d:number[]){r.dash.push(d);},fillRect(x:number,y:number,w:number,hh:number){r.fill.push([x,y,w,hh,g.globalAlpha]);}};
+      return g;
+    } as never);
+    const f=footer();document.body.append(f.el);f.legend(groups,LIGHT);return {f,rec,tags:()=>[...f.el.querySelectorAll<HTMLElement>('[data-tag]')]};
+  };
+  it('box, line and ramp marks draw on the 16 px canvas',()=>{
+    const {rec,tags}=run([{name:'T',keys:[{label:'a',color:'#111111'},{label:'b',color:'#222222',mark:'line'},{label:'c',color:'#333333',mark:'ramp'}]}]);
+    expect(tags().map(x=>x.dataset.mark)).toEqual(['box','line','ramp']);expect(rec[0].fill).toEqual([[0,4,16,8,1]]);expect(rec[1].fill).toEqual([[0,7,16,2,1]]);
+    expect(rec[2].fill).toEqual(Array.from({length:8},(_,k)=>[k*2,4,2,8,(k+1)/8]));
+  });
+  it('color keys never dedupe across groups, legend keys still do',()=>{
+    const g=(n:string)=>({name:n,keys:['signal-pos' as const,{label:'a',color:'#111111'}]}),{f,tags}=run([g('A'),g('B')]);
+    expect(f.el.querySelectorAll('[data-key=signal-pos]')).toHaveLength(1);expect(tags()).toHaveLength(2);
+  });
+  it('a box in c.bg draws dashed and an unknown mark draws as box',()=>{
+    const {rec}=run([{name:'T',keys:[{label:'a',color:LIGHT.bg},{label:'b',color:'#222222',mark:'arc' as never}]}]);
+    expect(rec[0].dash).toContainEqual([2,2]);expect(rec[0].lines).toBe(4);expect(rec[1].fill).toEqual([[0,4,16,8,1]]);
+  });
+  it('a multi-signal track lists one key per source, line in overlay, box in stacked, 2 ramps in heatmap, and not loaded for a failed source',async()=>{
+    const keys=async(name:string,sources:SourceConfig[],layout?:'overlay'|'stacked'|'heatmap')=>{
+      const m=await mk({tracks:[{name,sources,...(layout?{layout}:{})}]}),tv=await drawn(m,name);await until(()=>tv.legend(LIGHT).length);
+      const ks=tv.legend(LIGHT) as {label:string;mark:string}[];return {ks,m};
+    };
+    const a=await keys('Over',srcs(3));expect(a.ks.map(k=>k.label)).toEqual(['s1','s2','s3']);expect(a.ks.map(k=>k.mark)).toEqual(['line','line','line']);
+    expect([...a.m.el.querySelectorAll<HTMLElement>('[data-tag]')].map(x=>x.dataset.mark)).toEqual(['line','line','line']);
+    const b=await keys('Stack',srcs(3),'stacked');expect(b.ks.map(k=>k.mark)).toEqual(['box','box','box']);
+    const c=await keys('Heat',srcs(13));expect(c.ks.map(k=>[k.label,k.mark])).toEqual([['above zero','ramp'],['below zero','ramp']]);
+    const d=await keys('Bad',bad10(),'stacked');expect(d.ks.map(k=>k.label)[3]).toBe('bad, not loaded');
+    expect([...d.m.el.querySelectorAll<HTMLElement>('.ak-legend [data-tag]')].map(x=>x.textContent)[3]).toBe('bad, not loaded');
   });
 });
