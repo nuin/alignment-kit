@@ -216,21 +216,6 @@
       }
     },
     {
-      "type": "MultiQuantitativeTrack",
-      "trackId": "multi",
-      "name": "multi",
-      "assemblyNames": [
-        "hg38"
-      ],
-      "adapter": {
-        "type": "MultiWiggleAdapter",
-        "bigWigs": [
-          "https://example.org/data/a.bw",
-          "https://example.org/data/b.bw"
-        ]
-      }
-    },
-    {
       "type": "SyntenyTrack",
       "trackId": "syn",
       "name": "syn",

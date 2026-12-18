@@ -414,6 +414,9 @@ it('posts track options to the worker without the data inputs',async()=>{
   // The caller's objects are left as they were.
   expect(t.options.text).toBe(text);
   w.destroy();await expect(f).rejects.toSatisfy(isAbort);
+  FakeWorker.made=[];const w2=new BrowserWorker(),m=tr({sources:[{text:'chr1\t0\t1\t1\n',format:'bedgraph'},{text:'chr1\t0\t1\t2\n',format:'bedgraph'}],color:'#0f0'}),o2=w2.open(m),s2=FakeWorker.made[0].sent[1];
+  expect(s2.track.options).toEqual({color:'#0f0'});expect(s2.track.sources).toHaveLength(2);expect(s2.track.sources[1].data).toBe(m.sources![1].data);
+  FakeWorker.made[0].reply({id:s2.id,result:{contigs:['chr1']}});await o2;w2.destroy();
 });
 it('rejects every pending job when the worker fails to start',async()=>{
   FakeWorker.made=[];vi.stubGlobal('Worker',FakeWorker);

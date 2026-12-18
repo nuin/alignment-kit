@@ -39,11 +39,20 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - Two detail sections: the coverage detail lists the called bases of a column, and the read detail lists the calls of a read.
 - Five tokens, `--ak-mod-m`, `--ak-mod-h`, `--ak-mod-a`, `--ak-mod-other` and `--ak-mod-low`, in light and dark themes.
 - Each alignment fetch reads at most 4,000,000 base modification calls, divided among the regions.
+- Multi-signal tracks: a `signal` track takes `sources`, 1 to 64 BigWig or bedGraph files, each with `url`, `file` or `text`, and optional `index`, `format`, `name` and `color`. `layout` is `'overlay'`, `'stacked'` or `'heatmap'`, and `scale` is `'shared'` or `'each'`. Both redraw without a fetch.
+- Eight tokens, `--ak-series-1` to `--ak-series-8`, in light and dark themes, and `Colors.series`.
+- The tip names each source with its value, and Enter on a focused track reads the sources at the center of the active region.
+- A source that fails to open or read fails alone: the other sources draw, the track fires one `error` event per failed source and per open, and a chip reads `1 source not loaded` with a `Retry failed sources` row in the track menu.
+- `FetchGate` and `OpenOptions.gate` in `formats.js`: a gate holds at most 6 requests in flight per origin and serves waiters in order. `Painter.pixels` draws raw RGBA rows, which the heatmap uses.
+- `genome-browser import` converts a JBrowse 2 `MultiQuantitativeTrack` to a track with `sources`, and `genome-browser check --config` probes the URL of each source.
 
 ### Changed
 
 - `@nuin/genome-browser`: the ESM files also shorten syntax (esbuild `minifySyntax`), and names stay readable. `element.js` goes from 77,996 to 76,790 gzip bytes.
 - `@nuin/genome-browser`: the 64 MiB cap message reads `byte cap for tables read whole` (it read `for assembly tables`), since `trackMeta` shares the reader with the chromSizes, alias and cytoband tables. Release 3a takes `element.js` from 76,790 to 81,459 gzip bytes (+4,669), and 5 size rows in `size-budget.json` rise.
+- `@nuin/genome-browser`: a track with none or several of `url`, `file`, `text` and `sources` is refused with `A track needs exactly one of url, file, text or sources`.
+- `@nuin/genome-browser`: `exportSvg()` throws for a heatmap of more than 200,000 cells.
+- `@nuin/genome-browser`: release 3c takes `element.js` from 85,232 to 91,860 gzip bytes (+6,628) and `browser-worker.js` from 34,779 to 36,281. The rows of the 5 entries, the worker, `jbrowse.js` and `cli.js` in `size-budget.json` rise to the next KiB; no entry passes its cap.
 
 ## 0.8.0 (2026-12-15)
 

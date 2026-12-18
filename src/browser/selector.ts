@@ -4,7 +4,7 @@ import {filesOf,isFiles} from './drop';
 import {active,finds,listView,type Found,type SelRow,type SelView} from './folders';
 import type {TrackConfig} from './types';
 /** A track of a restored session that waits for its local file. `files` says which files to choose: `sampleC.bam with sampleC.bam.bai`. `config` carries the options to restore. `names` marks the row of the name index, which is no track. */
-export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig;names?:true}
+export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig;names?:true;note?:string}
 export interface SelectorHooks{
   rows():SelRow[];locals():LocalFile[];view:SelView;gen():number;warn():string|undefined;showAll(ids:string[]):void;
   toggle(id:string,on:boolean):void;menu(id:string,opener:HTMLElement):void;
@@ -58,7 +58,7 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
   const local=(l:LocalFile)=>{
     const f=h('input','',{type:'file',multiple:true,hidden:true,tabindex:-1,'aria-hidden':'true'}) as HTMLInputElement,b=h('button','ak-btn',{...sm},'Choose file');
     b.addEventListener('click',()=>f.click());f.addEventListener('change',()=>{const fs=[...f.files??[]];f.value='';if(fs.length)hk.reopen(l.id,fs);});
-    return h('li','gb:flex gb:items-center gb:gap-2',{'data-local':l.id},h('div','gb:flex-1 gb:min-w-0',undefined,h('p','gb:truncate',undefined,l.name),h('p','gb:text-xs gb:text-muted gb:truncate',undefined,l.files)),b,f);
+    return h('li','gb:flex gb:items-center gb:gap-2',{'data-local':l.id},h('div','gb:flex-1 gb:min-w-0',undefined,h('p','gb:truncate',undefined,l.name),h('p','gb:text-xs gb:text-muted gb:truncate',undefined,l.files),...(l.note?[h('p','gb:text-xs gb:text-warn gb:truncate',{'data-note':true},l.note)]:[])),b,f);
   };
   // The find block is made at the first refresh that qualifies and then kept: the filter field, `Clear`, `Metadata` with its facets (only while a track holds metadata) and the status line. A redraw replaces the facet chips and the list only.
   const status=h('p','gb:text-xs gb:text-muted',{'aria-live':'polite'}),ff=h('input','',{type:'text',placeholder:'Filter tracks','aria-label':'Filter tracks',spellcheck:'false',autocomplete:'off'}) as HTMLInputElement,
@@ -83,7 +83,7 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
       v.find=true;ff.value=v.q??'';mbtn.setAttribute('aria-expanded',String(!!v.facets));
       find=h('div','gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-2 gb:bd-b',{'data-find':true},h('div','gb:flex gb:items-center gb:gap-1.5',undefined,h('label','ak-field gb:flex-1',{'data-size':'sm'},h('span','gb:text-muted',undefined,icon('search',14)),ff),clear),status);head.after(find);
     }
-    const s=rs.map(r=>r.id).join('\n'),g=hk.gen();
+    const s=rs.map(r=>r.id).join('\n')+'\0'+ls.map(l=>l.note??'').join('\0'),g=hk.gen();
     if(force||s!==sig||ls.length!==nl||g!==gn){
       sig=s;nl=ls.length;gn=g;made.clear();last=listView(rs,v,{hk,row,say,redraw:f=>draw(true,f)});list.replaceChildren(...last.items);
       if(find){if(last.meta)status.before(mrow,fbox);else{mrow.remove();fbox.remove();}facets();}

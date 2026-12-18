@@ -249,6 +249,15 @@ async function scenarios(page) {
   hiddenHits = 0; await page.exposeFunction('hiddenCount', () => hiddenHits);
   out.many = await page.evaluate(c => window.B.many(c), { assembly: asm, tracks: many });
   await page.evaluate(() => window.B.destroy());
+  // multi-signal: 50 sources in 8 regions (heatmap by count), 12 sources in 1 region (stacked); each source is its own URL, the server strips the query
+  const layoutOf = () => page.evaluate(() => { const k = window.b.tracks[0].legend(window.b.colors)[0]; return k?.mark === 'ramp' ? 'heatmap' : k?.mark === 'line' ? 'overlay' : 'stacked'; });
+  const multi = n => ({ assembly: asm, tracks: [{ name: `Multi ${n}`, sources: Array.from({ length: n }, (_, i) => ({ url: D + 'signal.bw?k=' + i })) }] });
+  cold = await page.evaluate(([c, k]) => window.B.open(c, k), [{ ...multi(50), locus: win(8, 3000) }, 8]);
+  out.multi50 = { cold: { loadMs: cold }, layout: await layoutOf(), pan: await pan(0, 30000) };
+  await page.evaluate(() => window.B.destroy());
+  cold = await page.evaluate(c => window.B.open(c), { ...multi(12), locus: 'chr1:5001-15000' });
+  out.multi12 = { cold: { loadMs: cold }, layout: await layoutOf(), pan: await pan(0, 30000) };
+  await page.evaluate(() => window.B.destroy());
   if (errors.length) throw new Error(errors.join('\n'));
   return out;
 }
@@ -343,6 +352,8 @@ gate('5,000 hidden tracks: selector open ms', H.many.selMs, GATES.selMs);
 gate('5,000 hidden tracks: filter keystroke ms', H.many.filterMs, GATES.filterMs);
 gate('5,000 hidden tracks: toggle in a folder of 200 rows ms', H.many.toggleMs, GATES.toggleMs, H.many.sameLi && H.many.rows === 200 && H.many.toggleMs <= GATES.toggleMs);
 gate('5,000 hidden tracks: requests to hidden track URLs', H.many.hiddenReq, GATES.hiddenReq);
+gate('multi-signal 50 sources heatmap 8 regions pan p95 ms', H.multi50.pan.p95FrameMs, lim, H.multi50.layout === 'heatmap' && H.multi50.pan.p95FrameMs <= lim);
+gate('multi-signal 12 sources stacked pan p95 ms', H.multi12.pan.p95FrameMs, lim, H.multi12.layout === 'stacked' && H.multi12.pan.p95FrameMs <= lim);
 gate('genome-browser.global.js gzip KB', gz / 1024, GATES.globalGzipKB);
 report.panLimitMs = lim;
 writeFileSync(output, JSON.stringify(report, null, 2) + '\n'); console.log(`Report: ${output}`);

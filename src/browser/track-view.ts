@@ -1,21 +1,24 @@
 import {prepareCanvas} from '../canvas';
 import type {BrowserTrackError,ErrorCode} from '../formats/errors';
 import type {Colors} from './colors';
-import type {TrackData} from './data/types';
+import type {SourceFail,TrackData} from './data/types';
 import {copier,h,icon,num,type Copier} from './dom';
 import type {TrackInfo} from './host-util';
 import {bytesText} from './nav';
 import {bands} from './draw/util';
 import {cell,type Cell} from './pane';
-import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendKey,type ViewWindow} from './painter';
+import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendItem,type LegendKey,type SeriesInfo,type ViewWindow} from './painter';
+import {layoutOf,styleOf} from './draw/signal';
 import {bandOn,JKEYS} from './draw/alignment';
 import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import {line,type Msg} from './msg';
-import type {Format,ResolvedTrack,TrackConfig,TrackType} from './types';
+import type {Format,ResolvedTrack,SignalLayout,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
 /** Default data heights by type: compact, then large (1.25 times, in whole px). */
 const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40},HEIGHT_LG:Record<TrackType,number>={sequence:30,feature:88,alignment:245,signal:72,variant:50};
+/** The default data height of a multi-signal track of `n` sources: 36 px a band stacked, 6 px a row of a heatmap (58 px at least), else the signal height; 1.25 times large. */
+export const sigHeight=(n:number,l:SignalLayout,large:boolean):number=>l==='overlay'?(large?HEIGHT_LG:HEIGHT).signal:Math.min(1000,Math.round((l==='stacked'?n*36:Math.max(58,Math.min(1000,n*6)))*(large?1.25:1)));
 /** The default height of a sequence track: 24 px, or 30 px large; with `frames` 3 or 6 the rows of the frames, the forward and the reverse strand at 16 px each, or 18 px large. */
 export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
 /** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its read bodies in front, by `colorBy`, and the 3 junction keys at the end while its junction band shows; under Auto that follows the data in hand. */
@@ -49,6 +52,8 @@ export const sm=(text:string,run:()=>void,label?:string):HTMLElement=>{const b=h
  */
 export class TrackView{
   readonly el:HTMLElement;readonly body:HTMLElement;readonly options:TrackConfig;readonly type?:TrackType;height:number;
+  /** The least data height: n px for a heatmap of n sources, so every row keeps 1 px, else 24. */
+  get min():number{const n=this.t?.sources?.length;return n&&layoutOf(n,this.options.layout)==='heatmap'?n:HEIGHT_MIN;}
   /** The drag handle of the label. */
   readonly grip:HTMLElement;
   /** What the track holds for each pane, in pane order. */
@@ -58,6 +63,8 @@ export class TrackView{
   /** The insert range that `colorBy: 'pairs'` colors sizes by: `insertMin` and `insertMax`, each alone bounding one side, else `insert`. */
   get range():{min:number;max:number}|undefined{const o=this.options;return o.insertMin!==undefined||o.insertMax!==undefined?{min:o.insertMin??0,max:o.insertMax??Infinity}:this.insert;}
   info?:TrackInfo;err?:BrowserTrackError;
+  /** The sources of a multi-signal track that failed, by 0-based index, and the indexes whose `error` event fired. Both clear when the track opens. */
+  bad=new Map<number,SourceFail>();said=new Set<number>();
   /** The number of the newest open; a result of an older one is dropped. A fetch counts in its cell. */
   job=0;opening=false;
   /** Bytes read and bytes planned of the running open, or of the fetch that reported last; a total of 0 is unknown. The sub line and the bar show it. */
@@ -80,12 +87,17 @@ export class TrackView{
   /** The file name of a track that could not be placed, when its input names one. */
   file?:string;
   /** The legend keys of the footer, from the type, the display mode and the `frames` of a sequence track alone: the drawing in view, the loading and an error leave them as they are. The one exception is the junction band of an alignment track, whose 3 keys show with the band (`bandOn`) of the last drawing of any region: a track that drew a message or nothing, as after a contig change or zoomed out, lists none. Color by Tag with a color tag lists no quiet body, since its bodies take the tag tints. */
-  get legend():LegendKey[]{
+  legend(c:Colors):LegendItem[]{
+    const o=this.options,n=this.t?.sources?.length;
+    if(n){const l=layoutOf(n,o.layout);return l==='heatmap'?[{label:'above zero',color:c.signal.pos,mark:'ramp'},{label:'below zero',color:c.signal.neg,mark:'ramp'}]:this.series(c)!.map(s=>({label:s.name+(s.bad?', not loaded':''),color:s.color,mark:styleOf(l,o.style)==='line'?'line':'box'}));}
+    return this.keys_();
+  }
+  private keys_():LegendKey[]{
     const o=this.options,md=this.type==='alignment'&&o.colorBy==='modifications',mk:LegendKey[]=md?o.modCode?['mod-'+o.modCode as LegendKey,'mod-low']:['mod-m','mod-h','mod-a','mod-other','mod-low']:[],k=this.type?md?[...mk,...KEYS.alignment[o.mode==='density'?1:0].filter(x=>x!=='single')]:KEYS[this.type][o.mode==='density'?1:0]:[],j=!this.err&&this.cells.some(x=>{const d=x.last;return d?.type==='alignment'&&!d.zoom&&bandOn(o,d);})?JKEYS:[];
     return this.type==='sequence'&&o.frames?['seq','start','stop']:this.type==='alignment'&&o.mode!=='density'&&o.colorBy!=='mapq'?[...(o.colorBy==='strand'||o.colorBy==='firstOfPair'?['fwd','rev'] as const:o.colorBy==='tag'&&o.colorTag?[]:['quiet-fwd','quiet-rev'] as const),...(o.colorBy==='pairs'?PAIR:[]),...k,...j]:[...k,...j];
   }
   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;
-  private bar?:HTMLElement;private skel?:HTMLElement[];private pill?:HTMLElement;private alert?:HTMLElement;private cp?:Copier;
+  private bar?:HTMLElement;private skel?:HTMLElement[];private pill?:HTMLElement;private alert?:HTMLElement;private cp?:Copier;private chip?:HTMLElement;
   /** The message and the truncation note of each column, and the key of what each message shows. */
   private msgs:(HTMLElement|undefined)[]=[];private notes:(HTMLElement|undefined)[]=[];private keys:string[]=[];
   /** `large` picks the default height of `size: 'large'` for a track with no `height`. */
@@ -96,7 +108,8 @@ export class TrackView{
     if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
     if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
     if(o.group===undefined||!okContig(o.groupContig))delete o.groupContig;
-    this.type=t?.type;this.height=clamp(options.height??(t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80));
+    if(!t?.sources||!ALLOWED.layout.includes(o.layout!))delete o.layout;if(!t?.sources||!ALLOWED.scale.includes(o.scale!))delete o.scale;
+    this.type=t?.type;const n=t?.sources?.length;this.height=Math.max(this.min,clamp(options.height??(n?sigHeight(n,layoutOf(n,o.layout),large):t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80)));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
     // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.
@@ -108,7 +121,7 @@ export class TrackView{
     this.canvas=h('canvas','gb:absolute gb:left-0 gb:top-0',{'aria-hidden':'true'}) as HTMLCanvasElement;
     this.body=h('div','ak-body',undefined,this.canvas);
     this.edge=h('div','ak-edge',{role:'separator','aria-orientation':'horizontal','aria-label':`Resize ${name}`});
-    this.el=h('div','ak-track',{role:'group',tabindex:0,'aria-label':`${name} track`,'data-id':id,'--h':this.height+'px'},label,this.body,this.edge);
+    this.el=h('div','ak-track',{role:'group',tabindex:0,'aria-label':this.lab(),'data-id':id,'--h':this.height+'px'},label,this.body,this.edge);
     this.resize();this.setSub();
   }
   /** The format as the sub line names it. */
@@ -125,13 +138,13 @@ export class TrackView{
   /** The color of the label stripe. */
   get swatch():string{return this.t?SWATCH[this.t.type]:'var(--ak-danger)';}
   /** Sets the data height, within 24 and 1,000 px. */
-  setHeight(n:number):void{this.height=clamp(n);if(!this.err)this.el.style.setProperty('--h',this.height+'px');this.hk.resized(this);}
+  setHeight(n:number):void{this.height=Math.max(this.min,clamp(n));if(!this.err)this.el.style.setProperty('--h',this.height+'px');this.hk.resized(this);}
   private resize():void{
     let from:{y:number;h:number}|undefined,tag:HTMLElement|undefined;const e=this.edge;
     const end=()=>{from=undefined;tag?.remove();tag=undefined;};
     e.addEventListener('pointerdown',ev=>{from={y:ev.clientY,h:this.height};try{e.setPointerCapture?.(ev.pointerId);}catch{/* no capture for a synthetic pointer */}ev.preventDefault();});
     e.addEventListener('pointermove',ev=>{
-      if(!from)return;this.height=clamp(from.h+ev.clientY-from.y);if(!this.err)this.el.style.setProperty('--h',this.height+'px');
+      if(!from)return;this.height=Math.max(this.min,clamp(from.h+ev.clientY-from.y));if(!this.err)this.el.style.setProperty('--h',this.height+'px');
       if(!tag)e.append(tag=h('span','gb:absolute gb:right-1 gb:bottom-[7px] gb:bg-accent gb:text-on-accent gb:rounded-sm gb:px-1.5 gb:text-xs'));
       tag.textContent=`${this.height} px`;this.hk.resized(this);
     });
@@ -164,11 +177,25 @@ export class TrackView{
   }
   /** The truncation note of column `i` for `n` records drawn, or for the message `m` (with its fix as the title) when `n` is unset; `zoomIn` runs from its button. With `box` it sits in that column. */
   setTruncated(n?:number,zoomIn?:()=>void,i=0,box?:{left:number;width:number},m?:Msg):void{
-    this.notes[i]?.remove();this.notes[i]=undefined;if(n===undefined&&!m)return;
+    this.notes[i]?.remove();this.notes[i]=undefined;
+    if(n!==undefined||m)this.note(n,zoomIn!,i,box,m);
+    this.setSources();
+  }
+  private note(n:number|undefined,zoomIn:()=>void,i:number,box?:{left:number;width:number},m?:Msg):void{
     const t=this.notes[i]=h('div','gb:absolute gb:right-1 gb:top-1 gb:flex gb:items-center gb:gap-2 gb:bg-bg gb:bd gb:rounded-sm gb:pl-1 gb:pr-0.5 gb:py-0.5 gb:max-w-[calc(100%-8px)]',undefined,
-      h('span','ak-chip',{'data-tone':'warn'},'truncated'),h('span','gb:truncate gb:@max-narrow:hidden',n===undefined?{title:m!.fix}:undefined,n===undefined?line(m!):`${num(n)} records drawn. One query stops at 1,000,000 records or 256 MiB.`),sm('Zoom in',zoomIn!));
+      h('span','ak-chip',{'data-tone':'warn'},'truncated'),h('span','gb:truncate gb:@max-narrow:hidden',n===undefined?{title:m!.fix}:undefined,n===undefined?line(m!):`${num(n)} records drawn. One query stops at 1,000,000 records or 256 MiB.`),sm('Zoom in',zoomIn));
     if(box){t.style.right=`calc(100% - ${box.left+box.width-4}px)`;t.style.maxWidth=box.width-8+'px';}
     this.body.append(t);
+  }
+  private lab():string{const n=this.t?.sources?.length,k=this.bad.size;return n?`${this.name} track, ${n} sources${k?`, ${k} not loaded`:''}`:`${this.name} track`;}
+  /** Shows or removes the chip of the failed sources and sets the label. The chip sits at the top right of the body, 32 px down while the last column shows a truncation note. */
+  setSources():void{
+    const k=this.bad.size;if(!this.t?.sources)return;
+    if(!this.err)this.el.setAttribute('aria-label',this.lab());
+    if(!k||this.err){this.chip?.remove();this.chip=undefined;return;}
+    if(!this.chip)this.body.append(this.chip=h('div','gb:absolute gb:right-1 gb:top-1 gb:flex gb:items-center gb:gap-2 gb:bg-bg gb:bd gb:rounded-sm gb:pl-1 gb:pr-0.5 gb:py-0.5 gb:max-w-[calc(100%-8px)]',{'data-sources':true},h('span','ak-chip',{'data-tone':'warn'})));
+    (this.chip.firstElementChild as HTMLElement).textContent=k===1?'1 source not loaded':`${k} sources not loaded`;
+    this.chip.style.top=this.notes[this.cells.length-1]?'32px':'';
   }
   /** Removes the message and the truncation note of every column. */
   clear():void{this.keys.forEach((_,i)=>this.setMessage(undefined,'',undefined,i));this.notes.forEach((_,i)=>this.setTruncated(undefined,undefined,i));}
@@ -180,7 +207,7 @@ export class TrackView{
   }
   /** Puts the track in its error state: the row of UI spec section 4 in place of the data. `contig` is the contig in view, for the title of a contig error; `file` the file name, for the title of a format error. */
   setError(e:BrowserTrackError,contig:string,file:string):void{
-    this.clearError();this.err=e;this.setLoading(false);this.clear();this.setHidden(0);
+    this.clearError();this.err=e;this.setLoading(false);this.clear();this.setHidden(0);this.setSources();
     const nl=e.fix.indexOf('\n'),fix=nl<0?e.fix:e.fix.slice(0,nl),cmd=nl<0?'':e.fix.slice(nl+1),status=h('span','ak-sr',{role:'status'});
     const title=TITLE[e.code]+(e.code==='contig'?contig:e.code==='format'?file:'');
     const acts:HTMLElement[]=[];
@@ -208,15 +235,17 @@ export class TrackView{
   dispose():void{this.cp?.dispose();this.cp=undefined;}
   clearError():void{
     this.dispose();if(!this.err)return;this.err=this.errFor=undefined;this.alert?.remove();this.alert=undefined;this.canvas.hidden=false;this.el.style.setProperty('--h',this.height+'px');this.body.removeAttribute('data-auto');
-    this.el.setAttribute('aria-label',`${this.name} track`);this.setSub();
+    this.el.setAttribute('aria-label',this.lab());this.setSources();this.setSub();
   }
+  /** The series of a multi-signal track: each source's name and its color, else the token `series[k mod 8]`. */
+  series(c:Colors):SeriesInfo[]|undefined{return this.t?.sources?.map((s,k)=>({name:s.name,color:s.color??c.series[k%8],...(this.bad.has(k)?{bad:true}:{})}));}
   /** Draws the columns on the one canvas, each from its left edge `left` and inside the width of its window `v`: its data `d`, or its highlights alone without data. `o` adds draw options of the column. Each cell keeps the hits of its drawing, in column coordinates; the pill shows the largest hidden row count. */
   draw(cs:{d?:TrackData;v:ViewWindow;left:number;o?:Partial<DrawOpts>}[],c:Colors):void{
-    const z=cs[cs.length-1],H=this.height,p=new CanvasPainter(prepareCanvas(this.canvas,z.left+z.v.width,H));let n=0;
+    const z=cs[cs.length-1],H=this.height,ser=this.series(c),p=new CanvasPainter(prepareCanvas(this.canvas,z.left+z.v.width,H));let n=0;
     cs.forEach((x,i)=>shift(p,x.left,0,()=>{
       const k=this.cells[i],d=k.last=x.d;
       if(!d){k.hits=[];k.hidden=0;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
-      const r=drawTrack(p,d,x.v,H,{...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,...x.o},c);k.hits=r.hits;n=Math.max(n,k.hidden=r.hidden);
+      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o},r=drawTrack(p,d,x.v,H,q,c);k.drawn=q;k.hits=r.hits;n=Math.max(n,k.hidden=r.hidden);
     }));
     this.setHidden(n,typeof this.options.readHeight==='number'?this.options.readHeight:1);
   }

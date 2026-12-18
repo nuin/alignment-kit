@@ -18,5 +18,5 @@ export {VcfReader,type VcfRecord,type VcfHeader,type VariantClass} from './forma
 export {GffReader,type Feature} from './formats/gff';
 export {BrowserTrackError,type ErrorCode} from './formats/errors';
 export {budget,type Budget} from './formats/limits';
-export type {Input,OpenOptions,FetchPolicy} from './formats/source';
+export type {Input,OpenOptions,FetchPolicy,FetchGate} from './formats/source';
 export type {Contig,QueryOptions} from './formats/types';

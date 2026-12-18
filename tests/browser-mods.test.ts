@@ -107,10 +107,11 @@ class Rec implements Painter{
   text(_s:string,_x:number,_y:number,_o:TextOpts){this.calls.push({k:'other'});}
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
   measure(s:string){return s.length*5;}
+  pixels(){}
   get rects(){return this.calls.filter((q):q is Extract<Call,{k:'rect'}>=>q.k==='rect');}
 }
 describe('mods: legend and tiles',()=>{
-  const lg=(m:Awaited<ReturnType<typeof mk>>)=>(m.b as unknown as {tracks:{id:string;legend:string[]}[]}).tracks.find(t=>t.id===m.track().dataset.id)!.legend;
+  const lg=(m:Awaited<ReturnType<typeof mk>>)=>(m.b as unknown as {tracks:{id:string;legend:(c:typeof LIGHT)=>string[]}[]}).tracks.find(t=>t.id===m.track().dataset.id)!.legend(LIGHT);
   it('draws no base-change tiles in the mode',async()=>{
     const m=await mk({tracks:[rdt],locus:'chr1:2,901-3,100'}),id=m.track().dataset.id,i=m.fetch.mock.calls.findIndex(x=>x[0].track===id),d=await m.fetch.mock.results[i].value as AlignmentData;
     const v:ViewWindow={contig:'chr1',start:2900,end:3100,width:1600},one=(o:object)=>{const p=new Rec(),r=drawTrack(p,d,v,300,o,LIGHT),y=Math.min(...r.hits.filter(x=>/^\d+$/.test(x.key)).map(x=>x.y));return {p,y};};

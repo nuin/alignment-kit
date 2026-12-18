@@ -5,7 +5,7 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
 import type {ReadBatch} from '../src/formats/bam';
 import {parseTagFilter} from '../src/formats/tags';
-import {LIGHT as c} from '../src/browser/colors';
+import {LIGHT as c,LIGHT} from '../src/browser/colors';
 import {checkConfig,resolveTrack} from '../src/browser/config';
 import {coverage,junctions,keepReads,layoutReads} from '../src/browser/data/alignment';
 import type {AlignmentData,Junctions} from '../src/browser/data/types';
@@ -81,6 +81,7 @@ class Rec implements Painter{
   text(s:string,x:number,y:number,o:TextOpts){this.calls.push({k:'text',s,x,y,o});}
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
   measure(s:string){return s.length*5;}
+  pixels(){}
   get rects(){return this.calls.filter((q):q is Extract<Call,{k:'rect'}>=>q.k==='rect');}
   get paths(){return this.calls.filter((q):q is Extract<Call,{k:'path'}>=>q.k==='path');}
   get texts(){return this.calls.filter((q):q is Extract<Call,{k:'text'}>=>q.k==='text');}
@@ -242,7 +243,7 @@ async function mk(config:BrowserConfig={}){
   const click=(x:number,y:number,name='Reads')=>{ptr(body(name),'pointerdown',{x,y});ptr(body(name),'pointerup',{x,y});};
   const open=async(name='Reads')=>{track(name).querySelector<HTMLElement>('.ak-more')!.click();await frame();return $<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
   const jobs=()=>fetch.mock.calls.map((x,i)=>({j:x[0],i})).filter(x=>x.j.track===track().dataset.id),data=async(k:number)=>await fetch.mock.results[jobs().at(k)!.i].value as AlignmentData;
-  const tv=()=>(b as unknown as {tracks:{id:string;options:TrackConfig;hits:Hit[];legend:string[]}[]}).tracks.find(t=>t.id===track().dataset.id)!;
+  const tv=()=>(b as unknown as {tracks:{id:string;options:TrackConfig;hits:Hit[];legend:(c:typeof LIGHT)=>(string|object)[]}[]}).tracks.find(t=>t.id===track().dataset.id)!;
   const go=async(l:string)=>{b.setLocus(l);await settle();};
   /** The legend keys of the footer that are junction keys, and the y of the first read row. */
   const jk=()=>$$('.ak-legend [data-key]').filter(x=>x.dataset.key!.startsWith('junction')).map(x=>x.textContent),top=()=>readY(tv());
@@ -319,7 +320,7 @@ describe('junctions: the browser',()=>{
     /** Holds the next fetch until the function it gives is called. */
     const hold=()=>{let go!:()=>void;const gate=new Promise<void>(r=>{go=r;});fetch.mockImplementationOnce(function(this:BrowserWorker,...a:Parameters<typeof real>){return gate.then(()=>real.apply(this,a));} as typeof real);return go;};
     // While the fetch of chr2 is out, the data in hand is of chr1 and it draws nothing: no band, no keys.
-    let go=hold();m.b.setLocus('chr2:1-2,000');await frame();await frame();expect(m.jobs().at(-1)!.j.contig).toBe('chr2');expect(m.sub()).toMatch(/Loading/);expect(m.jk()).toEqual([]);expect(m.tv().legend.some(k=>k.startsWith('junction'))).toBe(false);
+    let go=hold();m.b.setLocus('chr2:1-2,000');await frame();await frame();expect(m.jobs().at(-1)!.j.contig).toBe('chr2');expect(m.sub()).toMatch(/Loading/);expect(m.jk()).toEqual([]);expect(m.tv().legend(LIGHT).some(k=>typeof k==='string'&&k.startsWith('junction'))).toBe(false);
     // chr2 holds no junction, so Auto lists none once the fetch is back; chr1 lists them again.
     go();await m.settle();expect((await m.data(-1)).junctions.start).toHaveLength(0);expect(m.jk()).toEqual([]);await m.go(SPLICE);expect(m.jk()).toEqual(KEYS3);
     // On: none while the fetch is out, the 3 keys with the band once chr2 draws.

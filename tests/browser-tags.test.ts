@@ -83,6 +83,7 @@ class Rec implements Painter{
   text(s:string,x:number,y:number,o:TextOpts){this.calls.push({k:'text',s,x,y,o});}
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
   measure(s:string){return s.length*5;}
+  pixels(){}
   get rects(){return this.calls.filter((q):q is Extract<Call,{k:'rect'}>=>q.k==='rect');}
   get paths(){return this.calls.filter((q):q is Extract<Call,{k:'path'}>=>q.k==='path');}
   get lines(){return this.calls.filter((q):q is Extract<Call,{k:'line'}>=>q.k==='line');}

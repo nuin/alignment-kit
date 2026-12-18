@@ -3,13 +3,15 @@ import type {Input} from '../formats/source';
 import type {Contig} from '../formats/types';
 import type {VcfRecord} from '../formats/vcf';
 import {featureKey} from './data/features';
+import type {SourceFail} from './data/types';
 import type {TrackConfig,TrackType} from './types';
 export {featureKey};
 /** A window to load, 0-based half-open and already padded. `contig` is the name the track's file uses. `center` is the position alignment rows sort at (the middle of the window when absent). `share` is the number of regions an alignment track loads side by side: its query stops at 1/`share` of the byte and record budget. The host works in whole bases: it floors `start` and `center` and ceils `end`. */
 export interface FetchJob{track:string;contig:string;start:number;end:number;bpPerPx:number;options:TrackConfig;center?:number;share?:number}
 /** The kind of index a track's file was read through, from the magic bytes of the index and never from its suffix. */
 export type IndexType='BAI'|'CSI'|'tabix';
-export interface TrackInfo{contigs:string[];lengths?:Contig[];index?:IndexType}
+/** `bad` lists the sources whose open failed; `i` is the 0-based source index. */
+export interface TrackInfo{contigs:string[];lengths?:Contig[];index?:IndexType;bad?:SourceFail[]}
 /** The assembly as the host sees it: `ref` is the ID of the open sequence track that gives reference bases for mismatch and allele colors; `aliases` are the alias table rows, each naming one contig. */
 export interface HostAssembly{ref?:string;aliases?:string[][]}
 /** Widest alignment window the host reads (ruling R11), whatever `visibilityWindow` says: coverage costs 29 bytes per base. A wider job comes back with `zoom` set and no reads. */

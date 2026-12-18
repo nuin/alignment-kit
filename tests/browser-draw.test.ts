@@ -14,7 +14,7 @@ import type {BedRecord} from '../src/formats/bed';
 import type {Feature} from '../src/formats/gff';
 import type {VcfRecord} from '../src/formats/vcf';
 vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
-type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts};
+type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray};
 class Rec implements Painter{
   calls:Call[]=[];
   rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
@@ -23,6 +23,7 @@ class Rec implements Painter{
   text(s:string,x:number,y:number,o:TextOpts){this.calls.push({k:'text',s,x,y,o});}
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
   measure(s:string){return s.length*5;}
+  pixels(x:number,y:number,w:number,h:number,cols:number,rows:number,rgba:Uint8ClampedArray){this.calls.push({k:'pixels',x,y,w,h,cols,rows,rgba});}
   get rects(){return this.calls.filter((q):q is Extract<Call,{k:'rect'}>=>q.k==='rect');}
   get paths(){return this.calls.filter((q):q is Extract<Call,{k:'path'}>=>q.k==='path');}
   get texts(){return this.calls.filter((q):q is Extract<Call,{k:'text'}>=>q.k==='text');}

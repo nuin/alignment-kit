@@ -104,7 +104,7 @@ A `.gz` or `.bgz` file without a tabix or CSI index loads whole if it is under t
 | Sequence | FASTA with `.fai` (and `.gzi`), 2bit | Letters at 7 px per base or more, colored blocks down to 0.5 px per base, forward and reverse complement rows. 2bit soft-mask shows as lowercase |
 | Feature | GFF3, GTF, BED3 to BED12, BigBed | Genes, transcripts, exons and CDS. GFF3 joins features by `ID` and `Parent`; GTF groups by `transcript_id`, then `gene_id`. BED12 blocks and thick ranges draw exons and CDS. BigBed extra fields show in the detail panel |
 | Variant | VCF | One mark per record, colored by class: SNV, MNV, insertion, deletion, symbolic SV, BND. The detail panel lists every INFO key with its `##INFO` description. Sample columns are not drawn |
-| Signal | BigWig, bedGraph | Bars, line or points. Negative values draw below the zero line |
+| Signal | BigWig, bedGraph | Bars, line or points. Negative values draw below the zero line. Give `url` or `sources`: 1 to 64 BigWig or bedGraph files in one track |
 | Alignment | BAM | Coverage and packed reads |
 
 CRLF and LF text files give the same records. Plain or gzip.
@@ -118,6 +118,9 @@ CRLF and LF text files give the same records. Plain or gzip.
 | `summary` | signal | `'mean'` (default), `'max'`, `'min'` per pixel |
 | `style` | signal | `'bars'` (default), `'line'`, `'points'` |
 | `min`, `max` | signal | Fixed scale. Default: autoscale to the visible maximum |
+| `sources` | signal | A list of 1 to 64 files, each `{ url }`, `{ file }` or `{ text }` with the optional `index`, `format`, `name` and `color`. 1 source reads as a plain track. A track `color` is ignored with 2 or more sources |
+| `layout` | signal with `sources` | `'overlay'`, `'stacked'`, `'heatmap'`. Default by count: overlay up to 4, stacked up to 12, heatmap above 12, and above 12 it is forced |
+| `scale` | signal with `sources` | `'shared'` or `'each'`. Default `'each'` in stacked, `'shared'` in overlay and heatmap. `min` and `max` override it |
 | `color` | feature, signal, variant | CSS color |
 | `height` | all | px, 24 to 1,000 |
 | `category` | all | The folder path in the track selector: a list of 1 to 8 names. See Track folders and metadata |
@@ -200,7 +203,7 @@ Each row reads like the rows of release 2a. A wrong value is reported once, as a
 
 ### Limits
 
-Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), 4,000,000 base modification calls per alignment fetch under `colorBy: 'modifications'`, divided among the regions in view (reads from the first one left out draw without calls), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory.
+Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), 4,000,000 base modification calls per alignment fetch under `colorBy: 'modifications'`, divided among the regions in view (reads from the first one left out draw without calls), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000, and 6 HTTP requests in flight per origin for tracks with sources. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory. A signal track holds at most 64 sources. Each source of a track gets its own share of a query: bytes `256 MiB / n` and records `1,000,000 / n` for n sources, 4 MiB and 15,625 records at 64, with no lending between sources. One source past its share truncates the track. The bedGraph files of one track that load whole, without an index, share 256 MiB in all; the source that would pass it fails with `too-large` and the others draw. A source that shares its file with another track shares its reader, and the track that opened it first sets whether it waits for the 6-request gate.
 
 ## Locus box and API
 
@@ -219,7 +222,7 @@ The locus box takes one locus or one name as below, or several of them separated
 | `addTrack(t)`, `removeTrack(id)` | `addTrack` resolves with the track ID. `removeTrack` returns nothing |
 | `getState()`, `setState(s)` | `{ v: 1, locus, tracks: [{ id, visible, height, ...options }], highlights }`. `locus` holds every region as coordinates, separated by spaces. No URL or file name. `getState` always writes `highlights`, an empty list included. `setState` replaces the whole view state, so a state without the `highlights` key clears the highlights |
 | `exportSession()` | A `BrowserConfig` with the URLs, `names` and the state. See Session and sharing |
-| `exportSvg()`, `exportPng({ ratio })` | The view as drawn, every region with its header, overview and ruler. SVG uses the same draw code as the screen. The figure uses the text sizes of the current size |
+| `exportSvg()`, `exportPng({ ratio })` | The view as drawn, every region with its header, overview and ruler. SVG uses the same draw code as the screen. The figure uses the text sizes of the current size. `exportSvg()` throws a `RangeError` past 200,000 heatmap cells and names PNG; export such figures as PNG |
 | `setSize(size)` | `'compact'` or `'large'`; any other value gives `'compact'`. Sets `data-size`, reads the palette and text sizes again and redraws every track. Track heights stay, except a sequence track with `frames` at the default height of the old size, which takes the default of the new size; a track added later takes the default height of the new size. Not part of the state |
 | `on(type, fn)` | Types `locus`, `loci`, `select`, `error`, `state`. `loci` carries `Locus[]` on every change of any region. `locus` fires only when the first region changes, so a listener written for one region sees what it saw before. Returns an unsubscribe function |
 | `destroy()` | Removes the DOM, listeners and the worker |
@@ -252,7 +255,7 @@ Up to 8 regions show in columns. Each column has its own header, overview row, r
 - Typeahead: the name list completes the token at the caret. Picking a row replaces the token the list was asked for, also when the caret has moved to another token since, and applies the whole field. A picked name with a space goes in double quotes when the field holds other tokens.
 - Open beside: the detail panel of a feature, variant or read has `Open beside`, which adds a region on the item's extent to the right of the region the item sits in. At 8 regions the button is disabled and its title gives the reason.
 - Each column draws its own center line, its own messages and its own highlights. Shift+drag on a column's ruler adds a highlight there. A track has one height, shared by its columns. The `rows hidden` note shows the largest hidden count of its columns.
-- Y range: each track uses one range across its columns. A signal track's automatic range spans the lowest and highest value in view in all columns, an alignment track's coverage scale the deepest column and variant density the densest bin. `min` and `max` still fix the range.
+- Y range: each track uses one range across its columns. A signal track's automatic range spans the lowest and highest value in view in all columns, an alignment track's coverage scale the deepest column and variant density the densest bin. `min` and `max` still fix the range. A multi-signal track uses one range over all its sources and columns when its scale is `shared`, one range per source over all columns when `each`, and the `min` and `max` for every source when set.
 - Fetches: each track fetches once per column, and a pan or zoom refetches the column that moved. The query budget of an alignment track (256 MiB and 1,000,000 records) splits evenly across columns, so 8 regions hold no more reads than 1. A column at its share shows the truncation line. The worker keeps the feature rows of at most 8 contigs per feature track, and reads pack on every fetch as in 0.7.0.
 - Selection: a click selects in the column clicked. `[`, `]` and Enter step through the items of the focused track in the column of the selection, else in the active column. The detail panel uses the selection's column. The selected item's extent bar draws on the ruler of every column on its contig.
 - Allele grouping: `g` groups at the active region's center line. The grouping keeps its contig as the track option `groupContig` (a contig name of 1 to 200 characters), so a position cannot match the same number on another contig. A state without `groupContig` means the first region's contig. The grouping ends when no region shows that contig.
@@ -320,7 +323,7 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 | `g` on a focused alignment track | Group reads by allele at the shared change nearest the center line. `g` again clears the grouping |
 | Tab, Shift+Tab | Toolbar, then each track and its menu button, then the detail panel |
 | `]`, `[` on a focused track | Next or previous item in view (feature, variant or read) |
-| Enter on a focused track | Open the detail panel for the current item and move focus to it. With no current item, take the first item in view |
+| Enter on a focused track | Open the detail panel for the current item and move focus to it. With no current item, take the first item in view. On a track with 2 or more sources, Enter writes `<track> at <contig>:<pos>: <name> <value>, ...` for the center of the active region to the live region, in config order. A single-source signal track does nothing. |
 | Enter or Space on a track menu button | Open its menu |
 | Tab in the track menu | Move through the controls of the menu |
 | Left, Right in a segmented control | A segmented control is one Tab stop. A segment is selected as it gets focus |
@@ -385,6 +388,8 @@ Inline values win, key by key. A valid inline `category` replaces the table's pa
 
 Each track shows its own error in place, with the fix. `on('error')` reports the same `BrowserTrackError`: `code`, `trackId`, `message` and `fix`. `fix` holds the instruction on line 1 and the command on the lines after it; the error row splits it at the first newline. Commands are for a POSIX shell. Every URL and file name is in single quotes, and a `'` inside one is written `'\''`. Checks use GET with a 100-byte range, because a presigned URL signs the method and answers 403 to HEAD.
 
+Each failed source of a multi-signal track fires one `error` event, with the source's own code and the `trackId` of the track, once per open. A warn chip `N sources not loaded` shows on the track, and the track error shows only when every source fails.
+
 | Code | Title | Message | Fix line | Command |
 |---|---|---|---|---|
 | `cors` | Request blocked | `<host> sent no CORS headers, or the network failed.` | Send these headers from the file host: | `Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: Range`, `Access-Control-Expose-Headers: Content-Range, Content-Length` |
@@ -431,6 +436,8 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 - Without `hash`, the Share panel hides the link field and says `This page does not put the view in its address.`
 - `exportSession()` returns JSON that includes URLs. A user saves it on purpose, so it must be treated as a file that holds the same access as the URLs it lists, including any signature in a query. `File` tracks appear as `{ local: name }` and must be opened again.
 - Folder open state, the filter text, facet picks and the rows of a `trackMeta` table are never saved in the state, the address or the session. `exportSession()` keeps `trackMeta` when it is a URL and leaves out a `File`.
+- `layout` and `scale` of a multi-signal track are state keys, written only when set. Source URLs, file names and colors stay out of the hash and the share link.
+- A session file turns the `File` sources of a track into `{ local: name }` and drops a `File` index. URL and text sources stay. The track waits as one row in the track list, which names up to 3 files and then `and N more`. One `Choose file` pick must hold every named file. A missing name shows a note under the row and opens nothing.
 - `getState()` holds no URLs and no file names. It always writes `highlights`. A link from release 1 has no such key, and the config highlights stay.
 
 ## Appearance
@@ -440,6 +447,19 @@ The package takes its look from `--ak-*` custom properties on `.ak-browser`. `sr
 The 3 band tokens `--ak-band`, `--ak-band-acen` and `--ak-band-var` belong to this package. They sit in the data-token groups of its stylesheet, beside `--ak-codon-start`, and are not in `src/tokens.json`.
 
 The 5 modification tokens `--ak-mod-m`, `--ak-mod-h`, `--ak-mod-a`, `--ak-mod-other` and `--ak-mod-low` belong to this package beside the band tokens. They are not in `src/tokens.json`. Each is 3:1 or more on the quiet read bodies and on `bg` in light and dark.
+
+The 8 tokens `--ak-series-1` to `--ak-series-8` color the sources of a multi-signal track. They sit in the data-token groups, are not in `src/tokens.json`, and series 1 equals `--ak-signal-pos`. From source 9 on the colors repeat and names tell sources apart.
+
+| Token | Light | Dark |
+|---|---|---|
+| `--ak-series-1` | `#167f8c` | `#45c4cf` |
+| `--ak-series-2` | `#15068a` | `#5761ff` |
+| `--ak-series-3` | `#ed5f18` | `#db2a3d` |
+| `--ak-series-4` | `#7b2bcf` | `#7b6e8d` |
+| `--ak-series-5` | `#7581e6` | `#d9daff` |
+| `--ak-series-6` | `#53446e` | `#a183ea` |
+| `--ak-series-7` | `#0a5e14` | `#6fb511` |
+| `--ak-series-8` | `#482204` | `#d6a58a` |
 
 `--ak-font` is only read, never set, so a value on `.ak-browser` or on any ancestor such as `body` changes the interface font. The other properties are set on `.ak-browser` itself; override them there, in a rule after the package stylesheet.
 
@@ -458,7 +478,7 @@ The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`,
 
 Canvas text follows `--ak-text-xs` (ruler, feature and value labels) and `--ak-text-sm` (base letters), and the two sequence rows move with the letter size. A track with an explicit `height` keeps it, and heights stay within 24 to 1,000 px. Read rows follow `readHeight` the same way in both sizes. The export figure uses the same sizes as the screen. The SV length label inside its 10 px box stays at 11 px at most. A host that sets `--ak-text-xs` or `--ak-text-sm` on `.ak-browser`, in a rule after the package stylesheet, gives the screen and the canvas that size in both sizes; the canvas reads px values only.
 
-The footer legend lists fixed keys for each shown track, from its type and display mode: feature `CDS`, `UTR`; variant `SNV`, `MNV`, insertion, deletion, `SV`, `BND`; alignment `forward` and `reverse` (the quiet bodies, or the strand tints under Color by strand), `first-of-pair forward` and `first-of-pair reverse` under Color by first-of-pair strand, the 6 pair colors under Color by insert size and orientation, `shared change`, `single-read change`, insertion, deletion and soft clip, and the 3 junction keys while the junction band shows; under Color by base modifications the quiet bodies, `5mC`, `5hmC`, `6mA`, `other modification` (or the one code shown), `under the cutoff`, `shared change`, insertion, deletion and soft clip, without `single-read change`; sequence bases, with `start codon` and `stop codon` when `frames` is on; signal `mean signal` (or `max`, `min` as its summary) and below zero. A feature or variant track with `mode: 'density'` lists one per-bin key, and an alignment track with `mode: 'density'` lists `shared change`. A key shows once, under the first track that lists it. Under Color by base modifications the note of the group says `Cutoff 0.5 picks colors only. Reads without MM and ML draw plain.`, with the cutoff in view. It adds `5 reads have MM and ML that cannot be read.` for reads whose tags fail the rules and `1 read lists calls without ML probabilities and draws plain.` for reads with `MM` calls and no `ML`. It says `No read in view has MM and ML tags.` when no read in view has both tags, and it stays absent while the calls are loading or the view is too wide for reads. Panning, loading and errors leave the legend as it is. Two parts follow the data in hand: the junction keys follow the fetched window, and the tag values of Color by Tag follow the reads. Adding, removing, hiding or showing a track, or changing its mode, summary, `frames` or `colorBy`, changes it. The pointer position keeps the width of the longest position of the contig in view, so the legend keeps its width when the pointer moves or leaves.
+The footer legend lists fixed keys for each shown track, from its type and display mode: feature `CDS`, `UTR`; variant `SNV`, `MNV`, insertion, deletion, `SV`, `BND`; alignment `forward` and `reverse` (the quiet bodies, or the strand tints under Color by strand), `first-of-pair forward` and `first-of-pair reverse` under Color by first-of-pair strand, the 6 pair colors under Color by insert size and orientation, `shared change`, `single-read change`, insertion, deletion and soft clip, and the 3 junction keys while the junction band shows; under Color by base modifications the quiet bodies, `5mC`, `5hmC`, `6mA`, `other modification` (or the one code shown), `under the cutoff`, `shared change`, insertion, deletion and soft clip, without `single-read change`; sequence bases, with `start codon` and `stop codon` when `frames` is on; signal `mean signal` (or `max`, `min` as its summary) and below zero; a multi-signal track lists its sources by name with their colors, a line mark in the line style and a box otherwise, with `, not loaded` after a failed source, and a heatmap lists 2 ramp keys, `above zero` and `below zero`. A feature or variant track with `mode: 'density'` lists one per-bin key, and an alignment track with `mode: 'density'` lists `shared change`. A key shows once, under the first track that lists it. Under Color by base modifications the note of the group says `Cutoff 0.5 picks colors only. Reads without MM and ML draw plain.`, with the cutoff in view. It adds `5 reads have MM and ML that cannot be read.` for reads whose tags fail the rules and `1 read lists calls without ML probabilities and draws plain.` for reads with `MM` calls and no `ML`. It says `No read in view has MM and ML tags.` when no read in view has both tags, and it stays absent while the calls are loading or the view is too wide for reads. Panning, loading and errors leave the legend as it is. Two parts follow the data in hand: the junction keys follow the fetched window, and the tag values of Color by Tag follow the reads. Adding, removing, hiding or showing a track, or changing its mode, summary, `frames` or `colorBy`, changes it. The pointer position keeps the width of the longest position of the contig in view, so the legend keeps its width when the pointer moves or leaves.
 
 ## Browser support
 
@@ -482,7 +502,7 @@ Shared code is bundled into each package, so installing two packages duplicates 
 
 ## Readers
 
-`@nuin/genome-browser/formats` exports the readers without the UI: `BamFile`, `BigWig`, `BigBed`, `TwoBit`, `IndexedFasta`, `TabixFile`, `VcfReader` and `GffReader`, plus `BrowserTrackError` and `budget`. Each takes a URL, `File`, `Blob`, `ArrayBuffer` or `Uint8Array`. A query given a `budget` stops when it runs out and sets `budget.truncated`; a query without one throws `too-large` past 256 MiB decompressed or 1,000,000 records.
+`@nuin/genome-browser/formats` exports the readers without the UI: `BamFile`, `BigWig`, `BigBed`, `TwoBit`, `IndexedFasta`, `TabixFile`, `VcfReader` and `GffReader`, plus `BrowserTrackError` and `budget`, and the type `FetchGate` for the `gate` option of `OpenOptions`. Each takes a URL, `File`, `Blob`, `ArrayBuffer` or `Uint8Array`. A query given a `budget` stops when it runs out and sets `budget.truncated`; a query without one throws `too-large` past 256 MiB decompressed or 1,000,000 records.
 
 ## Entries
 

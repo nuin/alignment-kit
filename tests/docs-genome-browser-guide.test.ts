@@ -126,7 +126,7 @@ describe('genome browser guide',()=>{
     const bytes=(n:string)=>{for(const p of [join(dir,'out',n),FX+n])if(existsSync(p))return new Uint8Array(readFileSync(p));};
     let hits=0;
     vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
-      hits++;let n=decodeURIComponent(String(url).replace(/\?.*$/,'').replace(/^.*\//,''));
+      hits++;let n=decodeURIComponent(String(url).replace(/\?.*$/,'').replace(/^.*\//,''));if(/^(liver|lung|brain)\.bw$/.test(n))n='signal.bw';
       if(!String(url).startsWith('https://data.example.org/'))return new Response('',{status:404});
       const b=n==='sample-b.bam'?new Uint8Array(readFileSync(FX+'reads/reads.bam')):n==='sample-b.bam.bai'?new Uint8Array(readFileSync(FX+'reads/reads.bam.bai')):bytes(n);
       if(!b)return new Response('',{status:404});

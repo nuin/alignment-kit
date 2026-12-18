@@ -710,3 +710,49 @@ test.describe('regions in columns',()=>{
     });
   });
 });
+
+test.describe('release 3c in the demo',()=>{
+  /** 2,000 lines of 10 bp from `start` on `contig`, value sin(i/37+k)*10, or `v` when given. */
+  const bgText=(contig:string,start:number,k:number,v?:number)=>Array.from({length:2000},(_,i)=>`${contig}\t${start+i*10}\t${start+i*10+10}\t${v??Math.sin(i/37+k)*10}`).join('\n')+'\n';
+  const addMulti=async(page:Page,n:number,o:{layout?:'overlay'|'stacked'|'heatmap';min?:number;max?:number;values?:number[]}={})=>{
+    const l=await locus(page);
+    await page.evaluate(async([c,start,k,o,text])=>{
+      const sources=Array.from({length:k},(_,i)=>({text:text[i],format:'bedgraph' as const,name:`s${i+1}`}));
+      await window.browserDemo.browser!.addTrack({name:'Multi',sources,...o});
+    },[l.contig,Math.max(l.start-1,0),n,{layout:o.layout,min:o.min,max:o.max},Array.from({length:n},(_,i)=>bgText(l.contig,Math.max(l.start-1,0),i,o.values?.[i]))] as const);
+  };
+  const mt=(page:Page)=>page.getByRole('group',{name:/^Multi track, 10 sources|^Multi track, 2 sources/});
+  const bodyH=(page:Page)=>mt(page).locator('.ak-body').evaluate(e=>e.getBoundingClientRect().height);
+  const pick=async(page:Page,name:string)=>{await page.getByRole('button',{name:'Multi track menu'}).click();const m=dialog(page,'Multi track menu');await expect(m).toBeVisible();await m.getByRole('radio',{name,exact:true}).click();await page.keyboard.press('Escape');await expect(m).toBeHidden();await frames(page);};
+  test('10 text sources switch layouts, show 10 tip lines and read out on Enter',async({page})=>{
+    await open(page);await addMulti(page,10);await settle(page,7);
+    await pick(page,'Stacked');await expect.poll(()=>bodyH(page)).toBe(450);
+    await pick(page,'Heatmap');await expect.poll(()=>bodyH(page)).toBe(75);
+    await pick(page,'Overlay');await expect.poll(()=>bodyH(page)).toBe(72);
+    const b=await box(mt(page).locator('canvas').first());
+    await page.mouse.move(b.x+b.width/2,b.y+b.height/2);
+    await expect(page.locator('.ak-tip [data-read] > div')).toHaveCount(10);
+    await mt(page).focus();await page.keyboard.press('Enter');
+    const t=(await page.locator('[aria-live=polite]').allTextContents()).find(x=>x.startsWith('Multi at '))!;
+    expect(t).toBeTruthy();expect(t.split(', ')).toHaveLength(10);
+  });
+  test('heatmap canvas pixels of 2 rows read back within 2 per channel of the ramp',async({page})=>{
+    await open(page);await addMulti(page,2,{layout:'heatmap',min:-10,max:10,values:[10,-5]});await settle(page,7);await frames(page,4);
+    const r=await page.evaluate(()=>{
+      const root=document.querySelector('.ak-browser')!,css=getComputedStyle(root),hex=(n:string)=>{const v=css.getPropertyValue(n).trim(),x=v.startsWith('#')?v.slice(1):'';return x.length===3?[...x].map(c=>parseInt(c+c,16)):[0,2,4].map(i=>parseInt(x.slice(i,i+2),16));};
+      const c=document.querySelector<HTMLCanvasElement>('.ak-track[aria-label^="Multi track"] canvas')!,g=c.getContext('2d')!,dpr=devicePixelRatio,h=document.querySelector('.ak-track[aria-label^="Multi track"] .ak-body')!.getBoundingClientRect().height;
+      const at=(k:number)=>[...g.getImageData(Math.floor(c.width/2),Math.floor((k+0.5)*h/2*dpr),1,1).data];
+      return {px:[at(0),at(1)],pos:hex('--ak-signal-pos'),neg:hex('--ak-signal-neg'),bg:hex('--ak-bg')};
+    });
+    const over=(f:number[],a:number)=>f.map((x,i)=>x*a+r.bg[i]*(1-a));
+    const rows=[over(r.pos,1),over(r.neg,128/255)];
+    r.px.forEach((p,k)=>{const a=p[3]/255,got=[0,1,2].map(i=>p[i]*a+r.bg[i]*(1-a));got.forEach((x,i)=>expect(Math.abs(x-rows[k][i])).toBeLessThanOrEqual(2));});
+  });
+  test('axe finds no violation with a multi-signal track, its menu and the tip open',async({page})=>{
+    await open(page);await addMulti(page,10);await settle(page,7);
+    await mt(page).scrollIntoViewIfNeeded();const b=await box(mt(page).locator('canvas').first());
+    await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await expect(page.locator('.ak-tip [data-read] > div')).toHaveCount(10);
+    await page.getByRole('button',{name:'Multi track menu'}).click();await expect(dialog(page,'Multi track menu')).toBeVisible();
+    await audit(page);
+  });
+});

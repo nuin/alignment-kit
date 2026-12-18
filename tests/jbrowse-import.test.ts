@@ -144,8 +144,8 @@ describe('skips',()=>{
   it('CRAM, localPath, BlobLocation and internetAccountId name the track and give their reason',()=>{
     has('track cram (CramAdapter)',SKIP.CramAdapter);has('track local (LocalPathLocation)',SKIP.LocalPathLocation);has('track blob (BlobLocation)',SKIP.BlobLocation);has('track acct (internetAccountId)',SKIP.internetAccountId);
   });
-  it('the 7 other track types and an unknown adapter are skipped',()=>{
-    for(const [id,t] of [['hic','HicTrack'],['gwas','GWASTrack'],['ld','LDTrack'],['maf','MafTrack'],['multi','MultiQuantitativeTrack'],['syn','SyntenyTrack'],['gc','GCContentTrack']])has(`track ${id} (${t})`,SKIP[t]);
+  it('the 6 other track types and an unknown adapter are skipped',()=>{
+    for(const [id,t] of [['hic','HicTrack'],['gwas','GWASTrack'],['ld','LDTrack'],['maf','MafTrack'],['syn','SyntenyTrack'],['gc','GCContentTrack']])has(`track ${id} (${t})`,SKIP[t]);
     has('track unk (MadeUpAdapter)',SKIP.unknownAdapter);
   });
   it('the textSearching entry points to prep',()=>{
@@ -258,8 +258,8 @@ describe('odd shapes',()=>{
   });
 });
 describe('resolveTrack and orderConfig',()=>{
-  it('every output track passes resolveTrack for all 7 fixtures',()=>{
-    for(const n of ['full','shorthand','baseuri','skips','session','suffix','two-assemblies']){
+  it('every output track passes resolveTrack for all 8 fixtures',()=>{
+    for(const n of ['full','shorthand','baseuri','skips','session','suffix','two-assemblies','multi']){
       const r=imp(n,{base:'https://h.org/jb/'});expect((r.config.tracks as unknown[]).length).toBeGreaterThan(0);
       const taken=new Set<string>();for(const t of r.config.tracks as TrackConfig[])expect(()=>resolveTrack(t,taken),`${n} ${t.id}`).not.toThrow();
       const sq=r.config.assembly?.sequence;if(sq&&typeof sq==='object')expect(()=>resolveTrack(sq as TrackConfig),`${n} sequence`).not.toThrow();
@@ -365,5 +365,37 @@ describe('importer gaps',()=>{
   it('the CLI note says --base <url> and the library says base',()=>{
     expect(fromJBrowseConfig({tracks:[{trackId:'a',uri:'a.bw'}]}).notes[0]).toContain('pass base to resolve');
     expect(fromJBrowseConfig({tracks:[{trackId:'a',uri:'a.bw'}]},{baseFlag:'--base <url>'}).notes[0]).toContain('pass --base <url> to resolve');
+  });
+});
+describe('multi',()=>{
+  const r=imp('multi'),has=(w:string,reason:string)=>expect(r.skipped.some(s=>s.what===w&&s.reason===reason),`${w} -> ${reason}`).toBe(true),tk=r.config.tracks as TrackConfig[];
+  it('a MultiQuantitativeTrack imports as one signal track with its sources and layout',()=>{
+    expect(tk.slice(0,5)).toEqual([
+      {id:'multi',name:'multi',type:'signal',sources:[{url:D+'a.bw',format:'bigwig',name:'A',color:'#123456'},{url:D+'b.bedgraph.gz',index:D+'b.bedgraph.gz.tbi',format:'bedgraph',name:'B'},{url:D+'c.bw',format:'bigwig',name:'C'}],layout:'heatmap'},
+      {id:'bw',name:'bw',type:'signal',sources:[{url:D+'x.bw',format:'bigwig'},{url:D+'y.bw',format:'bigwig'}],layout:'overlay'},
+      {id:'rel',name:'rel',type:'signal',sources:[{url:D+'z1.bw',format:'bigwig'},{url:D+'z2.bw',format:'bigwig'}],layout:'stacked'},
+      {id:'rowsf',name:'rowsf',type:'signal',sources:[{url:D+'r1.bw',format:'bigwig'},{url:D+'r2.bw',format:'bigwig'}],layout:'stacked'},
+      {id:'marks',name:'marks',type:'signal',sources:[{url:D+'p1.bw',format:'bigwig'},{url:D+'p2.bw',format:'bigwig'}],layout:'stacked',style:'points'}]);
+  });
+  it('65 subadapters import 64 sources with one skip line and no layout',()=>{
+    expect(tk[5].sources!.length).toBe(64);expect('layout' in tk[5]).toBe(false);has('track many (65 sources)',SKIP.manySubadapters);
+  });
+  it('the parts that do not map are named once each',()=>{
+    has('track multi source 3 (BamAdapter)',SKIP.subadapterType);has('samplesTsvLocation of track multi',SKIP.samplesTsvLocation);has('group of track multi',SKIP.group);has('rows of track rowsf',SKIP.rowsField);
+    expect(r.skipped.some(s=>/^displays of /.test(s.what)&&s.reason===SKIP.displays)).toBe(true);
+    for(const k of ['subadapterType','samplesTsvLocation','group','manySubadapters','rowsField'])expect(SKIP[k],k).toMatch(/; \w/);
+  });
+  it('orderConfig puts sources, layout and scale after type, and source keys in the order url, index, format, name, color',()=>{
+    const o=orderConfig(r.config).tracks as TrackConfig[];
+    expect(JSON.stringify(o[0]).startsWith('{"id":"multi","name":"multi","type":"signal","sources":[{"url":')).toBe(true);
+    const s=JSON.stringify(o[0].sources![1]);expect(s.indexOf('"url"')).toBeLessThan(s.indexOf('"index"'));expect(s.indexOf('"index"')).toBeLessThan(s.indexOf('"format"'));expect(s.indexOf('"format"')).toBeLessThan(s.indexOf('"name"'));
+    expect(JSON.stringify(o[0].sources![0])).toBe('{"url":"'+D+'a.bw","format":"bigwig","name":"A","color":"#123456"}');
+  });
+  it('a multi track keeps its category and metadata, and a bad category or a search part gets its skip line',()=>{
+    const mk=(e:object)=>fromJBrowseConfig({tracks:[{type:'MultiQuantitativeTrack',trackId:'m',adapter:{type:'MultiWiggleAdapter',bigWigs:[D+'a.bw',D+'b.bw']},...e}]});
+    const a=mk({category:['Signal','ChIP'],metadata:{mark:'H3K27ac',n:3},textSearching:{}});
+    expect(a.config.tracks).toEqual([{id:'m',type:'signal',sources:[{url:D+'a.bw',format:'bigwig'},{url:D+'b.bw',format:'bigwig'}],layout:'stacked',category:['Signal','ChIP'],metadata:{mark:'H3K27ac',n:'3'}}]);
+    expect(a.skipped).toEqual([{what:'textSearching of track m',reason:SKIP.textSearching}]);
+    const b=mk({category:['a/b']});expect((b.config.tracks as TrackConfig[])[0].category).toBeUndefined();expect(b.skipped).toEqual([{what:'category of track m',reason:SKIP.category}]);
   });
 });
