@@ -596,6 +596,8 @@ All menus start with the name and `file name, index type`, then Height (minus, f
 - Feature: subtitle `<type> of gene <parent name>, <plus or minus> strand`. Rows Location, Length, CDS. Table `Children, all N` with Type, Start, End, bp, one row per child, 1-based inclusive. Then `Attributes, as given in <file>` with every attribute, keys and values in monospace.
 - Variant: subtitle `<class>, <REF> to <ALT>`. Rows Location, ID, QUAL, FILTER as given. Table of every INFO key with its `##INFO` description. A BND mate is a link that moves the view. Sample columns as text.
 - Read: subtitle `<length> bp read, <strand> strand`. Rows Position, MAPQ, CIGAR, Flag (decoded to words), Mate (link). Tags as given.
+- Coverage column of a reads track under Color by Base modifications: a section `Base modifications, cutoff 0.5` (the current cutoff) under the counts. A table with the header `At or above 0.5`, `Under 0.5`, `No call` and the rows `Forward reads` and `Reverse reads`, then the line `By code, at or above 0.5: 5mC 1, 5hmC 1, 6mA 0, Other codes 0` and the readout text. At or after the column where the call cap stopped, only `The call cap stopped before this column, so its calls were not read.`
+- Read with MM and ML: a section `Base modifications, from MM and ML` before Tags. One monospace line per entry (`C+m. 4`), then a table Position, Strand, Code, Probability (`0.781 to 0.785`, the byte range; `none` without ML; `insertion or clip` for a base the read does not align). `First 200 of 250 calls` when more calls exist. A read whose tags cannot be read shows `Not read: <cause>` only.
 - No field is interpreted. No pathogenicity, pass or fail cue.
 
 ### Share rules

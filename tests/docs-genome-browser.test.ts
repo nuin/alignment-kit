@@ -393,4 +393,7 @@ describe('genome browser release 3b docs',()=>{
     expect(ref).toContain('Modification (All codes, 5mC, 5hmC, 6mA, Other codes)');expect(ref).toContain('Base modifications');
     const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');expect(u).toContain('Lower cutoff');expect(u).toContain('Cutoff, 0.1 to 0.9');
   });
+  it('names the Base modifications sections of the coverage and read details in the UI spec',()=>{
+    const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');expect(u).toContain('Base modifications, cutoff 0.5');expect(u).toContain('Base modifications, from MM and ML');
+  });
 });

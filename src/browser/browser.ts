@@ -725,7 +725,7 @@ export class GenomeBrowser{
   /** The counts of coverage column `j`, from the data in hand: no item becomes current and nothing is read. */
   private coverage(tv:TrackView,d:AlignmentData,j:number,p:Pane):void{
     const v=p.view,pos=d.cov.start+j,f:DetailFor={name:`Coverage ${v.contig}:${num(pos+1)}`,what:'coverage',kind:tv.name,contig:v.contig,file:'',start:pos,end:pos+1,canonical:n=>this.asm.canonical(n)};
-    this.showDetail(tv,f,false,p)[0].coverage(f,d.cov,j);
+    this.showDetail(tv,f,false,p)[0].coverage(f,d.cov,j,d.mods&&tv.options.colorBy==='modifications'?{d,m:modView(tv.options)}:undefined);
   }
   /** Junction `i` of the data in hand: no item becomes current and nothing is read. */
   private junction(tv:TrackView,d:AlignmentData,i:number,p:Pane):void{

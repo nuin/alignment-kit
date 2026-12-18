@@ -274,4 +274,77 @@ describe('mods: browser',()=>{
     m.b.setLocus('chr1:19,927-20,126');await m.settle();expect(bad()).toHaveLength(1);
     const d=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS}),o=await mk({tracks:[mot],locus:MODS});expect(d.b&&o.b&&bad()).toHaveLength(1);
   });
+  const sect=(m:Awaited<ReturnType<typeof mk>>,t:string)=>[...m.$$('.ak-detail p')].find(x=>x.textContent===t)?.parentElement as HTMLElement|undefined;
+  const trs=(e:HTMLElement)=>[...e.querySelectorAll('tbody tr')].map(r=>[...r.querySelectorAll('td')].map(c=>c.textContent));
+  const CT='Base modifications, cutoff 0.5';
+  const cover=async(m:Awaited<ReturnType<typeof mk>>,x=437,y=50)=>{click(m,x,y);await until(()=>m.$('.ak-detail')?.textContent?.includes('Coverage'));};
+  const open=async(m:Awaited<ReturnType<typeof mk>>,name:string)=>{
+    const t=m.track();t.focus();for(let i=0;i<30&&!live(m).startsWith(name+',');i++)key(t,']');expect(live(m).startsWith(name+',')).toBe(true);key(t,'Enter');
+    await until(()=>m.$('.ak-detail')?.textContent?.includes('Tags, as given')&&m.$('.ak-detail [role=heading]')?.textContent===name);
+  };
+  it('the coverage detail at 20,026 counts by read strand',async()=>{
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS});await cover(m);
+    const s=sect(m,CT)!;expect(s).toBeDefined();
+    expect([...s.querySelectorAll('thead th')].map(x=>x.textContent)).toEqual(['','At or above 0.5','Under 0.5','No call']);
+    expect(trs(s)).toEqual([['Forward reads','2','1','0'],['Reverse reads','0','0','1']]);
+    expect(s.textContent).toContain('By code, at or above 0.5: 5mC 1, 5hmC 1, 6mA 0, Other codes 0');expect(s.textContent).toContain('2 of 3 called bases at or above 0.5');
+    expect(m.$('.ak-detail')!.textContent!.indexOf('Depth')).toBeLessThan(m.$('.ak-detail')!.textContent!.indexOf(CT));
+    m.b.setState({...m.b.getState(),tracks:m.b.getState().tracks.map(t=>({...t,modCode:'h',modThreshold:0.8}))} as never);await m.settle();await cover(m);
+    const h=sect(m,'Base modifications, cutoff 0.8')!;expect(h.textContent).toContain('By code, at or above 0.8: 5hmC 0');expect(h.textContent).not.toContain('6mA');expect(h.textContent).toContain('5hmC: 0 of 1 called bases at or above 0.8');
+    const q=await mk({tracks:[mdt],locus:MODS});await cover(q,437,20);expect(sect(q,CT)).toBeUndefined();
+  });
+  it('the coverage detail says the cap stopped before a column at or after cut',async()=>{
+    vi.spyOn(TrackHost.prototype as unknown as {modCalls():number},'modCalls').mockReturnValue(20);
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS});await cover(m,460);
+    const s=sect(m,CT)!;expect(s).toBeDefined();expect(s.querySelector('table')).toBeNull();
+    expect(s.textContent).toBe(CT+'The call cap stopped before this column, so its calls were not read.');
+  });
+  it('the read detail of m03 lists its entry and 4 calls with byte ranges',async()=>{
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS});await open(m,'m03');
+    const s=sect(m,'Base modifications, from MM and ML')!;expect(s).toBeDefined();expect(s.querySelector('code')!.textContent).toBe('C+m. 4');
+    expect([...s.querySelectorAll('thead th')].map(x=>x.textContent)).toEqual(['Position','Strand','Code','Probability']);
+    expect(trs(s)).toEqual([['20,026','+','m','0.781 to 0.785'],['insertion or clip','+','m','0.352 to 0.355'],['insertion or clip','+','m','0.547 to 0.551'],['20,053','+','m','0.234 to 0.238']]);
+    expect(s.textContent).not.toContain('First 200');
+    const t=m.$('.ak-detail')!.textContent!;expect(t.indexOf('Base modifications, from')).toBeLessThan(t.indexOf('Tags, as given'));
+  });
+  it('the read detail shows Not read for a bad read and none without ML',async()=>{
+    const m=await mk({tracks:[{...mot,colorBy:'modifications'}],locus:MODS});await open(m,'x1');
+    let s=sect(m,'Base modifications, from MM and ML')!;expect(s.textContent).toBe('Base modifications, from MM and MLNot read: MN is 21 and SEQ holds 20 bases');expect(s.querySelector('table')).toBeNull();
+    await open(m,'y1');s=sect(m,'Base modifications, from MM and ML')!;expect(trs(s).map(r=>r[3])).toContain('none');
+  });
+  it('the read detail notes the first 200 calls',async()=>{
+    const real=BrowserWorker.prototype.detail;
+    vi.spyOn(BrowserWorker.prototype,'detail').mockImplementationOnce(async function(this:BrowserWorker,...a:Parameters<typeof real>){
+      const r=await real.apply(this,a) as {mods:{calls:unknown[];total:number}};return {...r,mods:{...r.mods,calls:Array.from({length:200},(_,i)=>[20000+i,false,'m',i%256]),total:250}};
+    } as never);
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS});await open(m,'m03');
+    const s=sect(m,'Base modifications, from MM and ML')!;expect(trs(s)).toHaveLength(200);expect(s.textContent).toContain('First 200 of 250 calls');
+  });
+  it('only pixels change across the 9 cutoffs',async()=>{
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS}),t=m.track(),n0=jobs(m).length;
+    const snap=async()=>{
+      const res=await m.fetch.mock.results[m.fetch.mock.results.length-1].value as AlignmentData,pill=t.querySelector('[data-hidden]')?.textContent??'';
+      t.focus();key(t,']');const of=/of (\d+)$/.exec(live(m))?.[1];
+      await cover(m);const title=[...m.$$('.ak-detail p')].map(x=>x.textContent!).find(x=>x.startsWith('Base modifications, cutoff'))!;
+      return {sub:m.sub(),pill,of,rows:res.layout.rows,tab:trs(sect(m,title)!).map(r=>[+r[1]+ +r[2],r[3]])};
+    };
+    const base=await snap();expect(base.of).toBeDefined();expect(base.tab).toHaveLength(2);
+    for(let k=1;k<=9;k++){
+      m.b.setState({...m.b.getState(),tracks:m.b.getState().tracks.map(({modThreshold:_x,...x}:Record<string,unknown>)=>k===5?x:{...x,modThreshold:k/10})} as never);await m.settle();
+      expect(jobs(m)).toHaveLength(n0);expect(await snap(),String(k)).toEqual(base);
+    }
+  });
+  it('no text of the mode says pass, fail or filter',async()=>{
+    const BAD=/\b(pass|passes|passed|fail|fails|failed|filter|filters|filtered)\b/i;
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS}),mn=await menu(m);
+    ptr(body(m),'pointermove',{x:437,y:50});
+    const row=btn(mn,'Lower cutoff').parentElement!.parentElement!,texts=[m.$('.ak-legend')!.textContent!,tip(m),row.textContent!,mn.querySelector('[role=radiogroup][aria-label=Modification]')!.textContent!,NOTE,legend(m)];
+    expect(row.textContent).toContain('Cutoff');
+    await cover(m);texts.push(sect(m,CT)!.textContent!);m.b.destroy();m.el.remove();made=[];
+    const r=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS});await open(r,'m03');texts.push(sect(r,'Base modifications, from MM and ML')!.textContent!);r.b.destroy();r.el.remove();made=[];
+    const b=await mk({tracks:[{...mot,colorBy:'modifications'}],locus:MODS});await open(b,'x1');texts.push(sect(b,'Base modifications, from MM and ML')!.textContent!);b.b.destroy();b.el.remove();made=[];
+    vi.spyOn(TrackHost.prototype as unknown as {modCalls():number},'modCalls').mockReturnValue(20);
+    const c=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS});texts.push(c.track().textContent!);await cover(c,460);texts.push(sect(c,CT)!.textContent!);
+    for(const x of texts)expect(x).not.toMatch(BAD);expect(texts.every(x=>x.length>0)).toBe(true);
+  });
 });
