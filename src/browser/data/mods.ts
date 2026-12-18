@@ -18,8 +18,12 @@ function seqPos(b:ReadBatch,i:number,n:number){
   while(q<n)SP[q++]=-1;
 }
 interface Ent{base:number;minus:boolean;codes:string[];flag:string;nums:number[];head:string}
-/** Emits the base modification calls of read `i` through `f`, in MM order, after the whole read validates (SAMtags 1.7: MM and ML, or the draft names Mm and Ml when MM is absent). Returns undefined without MM and Mm, `[]` for SEQ `*`, a cause text for a bad read, else each entry's head as written with its listed call count. */
-export function readCalls(b:ReadBatch,i:number,f:Emit):[entry:string,listed:number][]|string|undefined{
+const LI:Record<number,number>={65:0,67:1,71:2,84:3};
+const IX:Int32Array[]=[0,1,2,3].map(()=>new Int32Array(256)),WX:Int32Array[]=[0,1,2,3,4].map(()=>new Int32Array(256));
+const put=(a:Int32Array,n:number,v:number)=>{if(n>=a.length){const g=new Int32Array(a.length*2);g.set(a);a=g;}a[n]=v;return a;};
+/** Emits the base modification calls of read `i` through `f`, in MM order, after the whole read validates (SAMtags 1.7: MM and ML, or the draft names Mm and Ml when MM is absent). Returns undefined without MM and Mm, `[]` for SEQ `*`, a cause text for a bad read, else each entry's head as written with its listed call count.
+ * o a window: only calls with start<=pos<end are emitted, counted first; over `limit` it emits nothing and returns the count. o 'listed': the listed calls only, no implicit loop. */
+export function readCalls(b:ReadBatch,i:number,f:Emit,o?:{start:number;end:number;limit:number}|'listed'):[entry:string,listed:number][]|string|number|undefined{
   const t=b.tags,from=b.tagOff[i],to=b.tagOff[i+1];
   let mm=tagText(t,from,to,'MM'),ml='ML';
   if(mm===undefined){mm=tagText(t,from,to,'Mm');ml='Ml';}
@@ -34,39 +38,51 @@ export function readCalls(b:ReadBatch,i:number,f:Emit):[entry:string,listed:numb
   }
   const ar=tagArray(t,from,to,ml);
   if(ar?ar.type!=='C':tagText(t,from,to,ml)!==undefined)return NOB;
-  const rev=(b.flag[i]&16)!==0,sq=b.seq,at=ar?ar.at:0,ob=(j:number)=>{const s=sq[sb+(rev?n-1-j:j)];return rev?COMP[s]??s:s;};
+  const rev=(b.flag[i]&16)!==0,sq=b.seq,at=ar?ar.at:0,w=typeof o==='object'?o:undefined,lo=w?w.start:-2,hi=w?w.end:2147483647;
+  seqPos(b,i,n);
+  const pos=(j:number)=>SP[rev?n-1-j:j],cn=[0,0,0,0],wn=[0,0,0,0,0];
+  for(let j=0;j<n;j++){
+    const s=sq[sb+(rev?n-1-j:j)],k=LI[rev?COMP[s]??s:s],p=pos(j);
+    if(k!==undefined)IX[k]=put(IX[k],cn[k]++,j);
+    if(p>=lo&&p<hi){WX[4]=put(WX[4],wn[4]++,j);if(k!==undefined)WX[k]=put(WX[k],wn[k]++,j);}
+  }
   const lists:number[][]=[];let listed=0;
   for(let e=0;e<ents.length;e++){
-    const en=ents[e],N=en.base===78,L:number[]=[],mt=(j:number)=>N||ob(j)===en.base;let j=0;
+    const en=ents[e],N=en.base===78,li=LI[en.base],ls=N?undefined:IX[li],len=N?n:cn[li],L:number[]=[];let k=0;
     for(const s of en.nums){
-      let skip=s;for(;j<n;j++)if(mt(j)){if(!skip)break;skip--;}
-      if(j>=n)return `MM entry ${e+1} lists a position past the end of SEQ`;
-      L.push(j++);
+      k+=s;if(k>=len)return `MM entry ${e+1} lists a position past the end of SEQ`;
+      L.push(ls?ls[k]:k);k++;
     }
     lists.push(L);listed+=L.length*en.codes.length;
   }
   if(ar&&ar.n!==listed)return `the counts differ: ML ${ar.n}, MM ${listed}`;
-  seqPos(b,i,n);
-  const pos=(j:number)=>SP[rev?n-1-j:j];let o=0;
+  const ret=()=>ents.map((en,e)=>[en.head,lists[e].length*en.codes.length] as [string,number]);
+  if(w&&!ar){if(listed)f(-1,0,'',-1,0);return ret();}
+  const imp=(en:Ent)=>ar&&o!=='listed'&&en.flag!=='?',wi=(en:Ent)=>en.base===78?4:LI[en.base];
+  if(w){let tot=0;
+    ents.forEach((en,e)=>{let lw=0;for(const j of lists[e]){const p=pos(j);if(p>=lo&&p<hi)lw++;}
+      tot+=(imp(en)?wn[wi(en)]:lw)*en.codes.length;});
+    if(tot>w.limit)return tot;}
+  let q=0;
   ents.forEach((en,e)=>{
     const L=lists[e],kb=rev!==en.minus?4:0,cl=en.codes.map(c=>CLS[c]??3);
-    for(const j of L)en.codes.forEach((c,x)=>f(pos(j),e,c,ar?t[at+o++]:-1,kb|cl[x]));
-    if(ar&&en.flag!=='?'){const N=en.base===78;let li=0;
-      for(let j=0;j<n;j++){if(li<L.length&&L[li]===j){li++;continue;}if(N||ob(j)===en.base)en.codes.forEach((c,x)=>f(pos(j),e,c,0,kb|8|cl[x]));}}
+    for(const j of L){const p=pos(j),x=p>=lo&&p<hi;en.codes.forEach((c,y)=>{const v=ar?t[at+q++]:-1;if(x)f(p,e,c,v,kb|cl[y]);});}
+    if(imp(en)){const wl=WX[wi(en)],wc=wn[wi(en)];let li=0;
+      for(let z=0;z<wc;z++){const j=wl[z];while(li<L.length&&L[li]<j)li++;if(li<L.length&&L[li]===j){li++;continue;}en.codes.forEach((c,y)=>f(pos(j),e,c,0,kb|8|cl[y]));}}
   });
-  return ents.map((en,e)=>[en.head,lists[e].length*en.codes.length]);
+  return ret();
 }
-/** The calls of the reads `keep` (ascending batch indices) with `start<=pos<end`, at most `cap` of them, whole reads only: the first read that would pass the cap and every later one are left out, and `cut` takes its start. */
+/** The calls of the reads `keep` (ascending batch indices) with `start<=pos<end`, at most `cap` of them, whole reads only, counted before any call is stored: the first read that would pass the cap and every later one are left out, and `cut` takes its start. */
 export function parseMods(b:ReadBatch,keep:Uint32Array,cap:number,start:number,end:number):ModCalls{
   const cnt=new Uint32Array(b.n),P:number[]=[],V:number[]=[],K:number[]=[],m:ModCalls={off:new Uint32Array(b.n+1),pos:new Int32Array(0),p:new Uint8Array(0),k:new Uint8Array(0),tagged:0,bad:0,noML:0};
   let tp:number[]=[],tv:number[]=[],tk:number[]=[],miss=false;
   const f:Emit=(pos,_e,_c,p,k)=>{if(p<0)miss=true;else if(pos>=start&&pos<end){tp.push(pos);tv.push(p);tk.push(k);}};
   const rank=(k:number)=>(k&4)<<1|(k&8)>>1|k&3;
   for(const i of keep){
-    tp=[];tv=[];tk=[];miss=false;const r=readCalls(b,i,f);if(r===undefined)continue;m.tagged++;
+    tp=[];tv=[];tk=[];miss=false;const r=readCalls(b,i,f,{start,end,limit:cap-P.length});if(r===undefined)continue;m.tagged++;
+    if(typeof r==='number'){m.cut=b.start[i];break;}
     if(typeof r==='string'){m.bad++;m.why??=r;continue;}
     if(miss){m.noML++;continue;}
-    if(P.length+tp.length>cap){m.cut=b.start[i];break;}
     const ix=tp.map((_,x)=>x).sort((x,y)=>tp[x]-tp[y]||rank(tk[x])-rank(tk[y])||x-y);
     for(const x of ix){P.push(tp[x]);V.push(tv[x]);K.push(tk[x]);}cnt[i]=ix.length;
   }
@@ -74,10 +90,10 @@ export function parseMods(b:ReadBatch,keep:Uint32Array,cap:number,start:number,e
   return {...m,pos:Int32Array.from(P),p:Uint8Array.from(V),k:Uint8Array.from(K)};
 }
 export interface ReadMods{ent:[entry:string,listed:number][];calls:[pos:number,minus:boolean,code:string,byte:number][];total:number;why?:string}
-/** Undefined without MM and Mm. calls: the listed calls in MM order, at most 200; pos -1 inserted or clipped; byte -1 without ML. A bad read gives ent [], calls [], total 0 and why. */
+/** Undefined without MM and Mm; runs no implicit loop. calls: the listed calls in MM order, at most 200; pos -1 inserted or clipped; byte -1 without ML. A bad read gives ent [], calls [], total 0 and why. */
 export function readMods(b:ReadBatch,i:number):ReadMods|undefined{
   const calls:ReadMods['calls']=[];let total=0;
-  const r=readCalls(b,i,(pos,_e,code,p,k)=>{if(k&8)return;total++;if(calls.length<200)calls.push([pos,(k&4)!==0,code,p]);});
-  if(r===undefined)return undefined;
+  const r=readCalls(b,i,(pos,_e,code,p,k)=>{total++;if(calls.length<200)calls.push([pos,(k&4)!==0,code,p]);},'listed');
+  if(r===undefined||typeof r==='number')return undefined;
   return typeof r==='string'?{ent:[],calls:[],total:0,why:r}:{ent:r,calls,total};
 }

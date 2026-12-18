@@ -148,3 +148,28 @@ describe('mods: the host',()=>{
     expect([m.calls.length,m.total]).toEqual([200,250]);
   });
 });
+describe('mods work bounds',()=>{
+  const D='C+'+'m'.repeat(50)+'.;';
+  const big=()=>mkb([{start:0,cigar:'100000M',seq:'C'.repeat(100000),name:'x',tags:['MM:Z:C+m,0;'+D.repeat(1000),'ML:B:C,200']}]);
+  it('a read of 1,000 dot entries with 50 codes each over 100,000 bases stops at the cap and emits nothing',()=>{
+    const b=big(),t=performance.now(),m=parseMods(b,all(b),4_000_000,0,100000);
+    expect(performance.now()-t).toBeLessThan(1000);
+    expect(m.cut).toBe(0);expect(m.pos.length).toBe(0);expect(m.tagged).toBe(1);
+  });
+  it('readMods on that read runs no implicit loop',()=>{
+    const b=big(),t=performance.now(),r=readMods(b,0)!;
+    expect(performance.now()-t).toBeLessThan(1000);
+    expect(r.total).toBe(1);expect(r.calls).toEqual([[0,false,'m',200]]);
+  });
+  it('2,000 entries that each skip to the last C walk each skip once',()=>{
+    const b=mkb([{start:0,cigar:'100000M',seq:'C'.repeat(100000),name:'y',tags:['MM:Z:'+'C+m?,99999;'.repeat(2000),'ML:B:C,'+Array(2000).fill(7).join(',')]}]);
+    const t=performance.now(),m=parseMods(b,all(b),4_000_000,0,100000);
+    expect(performance.now()-t).toBeLessThan(200);
+    expect(m.pos.length).toBe(2000);expect(m.cut).toBeUndefined();
+  });
+  it('calls outside the window do not count toward the limit',()=>{
+    const b=mkb([{start:0,cigar:'10M',seq:'CCCCCCCCCC',name:'z',tags:['MM:Z:C+m?,0,0,0,0,0,0,0,0,0,0;','ML:B:C,'+Array(10).fill(9).join(',')]}]);
+    const m=parseMods(b,all(b),5,5,10);
+    expect(m.cut).toBeUndefined();expect(Array.from(m.pos)).toEqual([5,6,7,8,9]);
+  });
+});

@@ -8,7 +8,7 @@ export function enc(spec:string):number[]{
   if(ty==='A')return [...o,65,v.charCodeAt(0)];
   const dv=new DataView(new ArrayBuffer(4));
   if(ty==='f'){dv.setFloat32(0,+v,true);return [...o,102,...new Uint8Array(dv.buffer)];}
-  if(ty==='B'){const [sub,...xs]=v.split(','),[w,sg]=sub==='f'?[4,0]:TY[sub];const out=[...o,66,sub.charCodeAt(0),xs.length,0,0,0];for(const x of xs){sub==='f'?dv.setFloat32(0,+x,true):sg?dv.setInt32(0,+x,true):dv.setUint32(0,+x,true);out.push(...new Uint8Array(dv.buffer).subarray(0,w));}return out;}
+  if(ty==='B'){const [sub,...xs]=v.split(','),[w,sg]=sub==='f'?[4,0]:TY[sub];const out=[...o,66,sub.charCodeAt(0),xs.length&255,xs.length>>8&255,xs.length>>16&255,xs.length>>>24];for(const x of xs){sub==='f'?dv.setFloat32(0,+x,true):sg?dv.setInt32(0,+x,true):dv.setUint32(0,+x,true);out.push(...new Uint8Array(dv.buffer).subarray(0,w));}return out;}
   const [w,sg]=TY[ty];sg?dv.setInt32(0,+v,true):dv.setUint32(0,+v,true);return [...o,ty.charCodeAt(0),...new Uint8Array(dv.buffer).subarray(0,w)];
 }
 export interface R{start:number;cigar:string;seq?:string;flag?:number;mapq?:number;name?:string;mref?:number;mpos?:number;tlen?:number;tags?:string[]}
