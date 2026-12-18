@@ -21,7 +21,7 @@ import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
 import {trackMenu} from './menu';
-import {cytobandRead,err,namesUnavailable,sourceFailed} from './msg';
+import {cytobandRead,err,line,namesUnavailable,sourceFailed,sourcesMissing} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,readout,type DrawOpts,type ViewWindow} from './painter';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
@@ -534,6 +534,13 @@ export class GenomeBrowser{
   private reopen(id:string,fs:File[]):void{
     const l=this.locals.find(x=>x.id===id);
     if(l?.names){const p=pairNames(fs).names;if(p)this.setNames(p);return;}
+    const ls=l?.config?.sources?.flatMap(s=>s.local===undefined?[]:[s.local]);
+    if(l&&ls?.length){
+      const miss=ls.filter(n=>!fs.some(f=>f.name===n));
+      if(miss.length){l.note=line(sourcesMissing(l.name,miss));this.picker?.refresh();return;}
+      this.locals=this.locals.filter(x=>x!==l);this.taken.delete(id);
+      void this.addTrack({...l.config,id:l.id,name:l.name,sources:l.config!.sources!.map(s=>{if(s.local===undefined)return s;const {local,...r}=s;return {...r,file:fs.find(f=>f.name===local)!};})});return;
+    }
     const c=pairFiles(fs)[0];if(!l||!c)return;
     this.locals=this.locals.filter(x=>x!==l);this.taken.delete(id);void this.addTrack({...l.config,...c,id:l.id,name:l.name});
   }
@@ -946,7 +953,7 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
     const seq=s===undefined?undefined:sequenceTrack(s,taken);
     if(seq&&!(typeof s==='object'&&!(s instanceof Blob)&&s.name))seq.name='Sequence';
-    const inputs=(config.tracks??[]).filter(t=>{if(typeof t==='object'&&t.local!==undefined){wait(t);return false;}return true;});
+    const inputs=(config.tracks??[]).filter(t=>{if(typeof t==='object'&&(t.local!==undefined||t.sources?.some(s=>s.local!==undefined))){wait(t);return false;}return true;});
     const open=(t:ResolvedTrack):Opening=>{const o={} as Opening;o.p=worker.open(t,(r,n)=>{o.at=[r,n];o.on?.(r,n);});o.p.catch(()=>{});return o;};
     const all:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput}[]=[...(seq?[{t:seq}]:[]),...resolveTracks(inputs,taken).map((t,i)=>({t,input:inputs[i]}))];
     // The assembly sequence always opens: the contigs come from it.

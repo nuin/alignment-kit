@@ -364,6 +364,8 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 - The hash never holds URLs, file names or name-index text, because signed URLs and sample names would leak into every shared link. The values of `filterTag`, `colorTag` and `groupTag` come from file content, such as a read group or a sample, so they are in the link, and the Share panel lists them as `Read filters and tag values`. The decoded text of the link adds a `"highlights"` line after `"tracks"`. A page that wants shareable links maps track IDs to its own config.
 - Without `hash`, the Share panel hides the link field and says `This page does not put the view in its address.`
 - `exportSession()` returns JSON that includes URLs. A user saves it on purpose, so it must be treated as a file that holds the same access as the URLs it lists, including any signature in a query. `File` tracks appear as `{ local: name }` and must be opened again.
+- `layout` and `scale` of a multi-signal track are state keys, written only when set. Source URLs, file names and colors stay out of the hash and the share link.
+- A session file turns the `File` sources of a track into `{ local: name }` and drops a `File` index. URL and text sources stay. The track waits as one row in the track list, which names up to 3 files and then `and N more`. One `Choose file` pick must hold every named file. A missing name shows a note under the row and opens nothing.
 - `getState()` holds no URLs and no file names. It always writes `highlights`. A link from release 1 has no such key, and the config highlights stay.
 
 ## Appearance

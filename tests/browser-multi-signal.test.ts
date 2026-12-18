@@ -8,7 +8,7 @@ import {checkConfig,resolveTrack} from '../src/browser/config';
 import {layoutOf,scaleOf,signalRange,styleOf,valText,drawSignal,rgbOf,lineTexts,TIP_MAX} from '../src/browser/draw/signal';
 import {LIGHT} from '../src/browser/colors';
 import type {Drawn,Painter,TextOpts,ViewWindow} from '../src/browser/painter';
-import {layoutForced,line,manySources,sourceFormat} from '../src/browser/msg';
+import {layoutForced,line,manySources,sourceFormat,sourcesMissing} from '../src/browser/msg';
 import {TrackHost} from '../src/browser/host';
 import type {SignalData} from '../src/browser/data/types';
 import {TabixFile} from '../src/formats/tabix-file';
@@ -21,6 +21,7 @@ import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome
 import {sigHeight} from '../src/browser/track-view';
 import {footer,type LegendGroup} from '../src/browser/footer';
 import {BrowserWorker} from '../src/browser/worker-client';
+import {portable,readHash,writeHash} from '../src/browser/session';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 // jsdom has its own Uint8Array, so the node TextEncoder gives bytes that fail `instanceof Uint8Array` in `open`.
 vi.stubGlobal('TextEncoder',class{encode(s:string){return new Uint8Array(Buffer.from(s));}});
@@ -565,5 +566,42 @@ describe('menu',{timeout:30000},()=>{
     const m=await mk({tracks:[{name:'Set',sources:bad10()}]}),tv=await drawn(m,'Set');await until(()=>tv.bad.size);const d=await open(m),sp=vi.spyOn(BrowserWorker.prototype,'open'),n=sp.mock.calls.length;
     [...d.querySelectorAll<HTMLElement>('button')].find(b=>b.textContent==='Retry failed sources')!.click();expect(sp.mock.calls.length).toBe(n+1);
     const ok=await mk({tracks:[{name:'Set',sources:srcs(3)}]});expect([...(await open(ok)).querySelectorAll('button')].some(b=>b.textContent==='Retry failed sources')).toBe(false);
+  });
+});
+describe('session',{timeout:30000},()=>{
+  beforeEach(stubDom);afterEach(unstubDom);
+  const L4=()=>[{local:'a.bw'},{local:'b.bw'},{local:'c.bw'},{local:'d.bw'},{url:H+'signal.bw'}];
+  const fl=(n:string)=>new File([new Uint8Array(raw('signal.bw'))],n);
+  const tracksBtn=async(m:{el:HTMLElement})=>{m.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();await frame();};
+  it('layout and scale round trip in the hash and the state holds no source data',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3),layout:'stacked',scale:'shared'}]});await drawn(m,'Set');
+    const st=m.b.getState();expect(st.tracks[0]).toMatchObject({layout:'stacked',scale:'shared'});
+    expect(readHash(writeHash(st,''))).toEqual(st);
+    const j=JSON.stringify(st);expect(j).not.toContain('s1');expect(j).not.toContain('text');expect(j).not.toContain('chr1\t');
+  });
+  it('exportSession turns File sources into local names and drops File indexes',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:[{file:new File([bg(0)],'a.bedgraph'),name:'a'},{text:bg(1),format:'bedgraph',name:'b',index:new File([''],'b.tbi')}]}]});
+    const s=(m.b.exportSession().tracks![0] as TrackConfig).sources!;
+    expect(s).toEqual([{local:'a.bedgraph',name:'a'},{text:bg(1),format:'bedgraph',name:'b'}]);
+    expect(portable({sources:[{url:'u'}]} as TrackConfig).sources).toEqual([{url:'u'}]);
+  });
+  it('a restored track with local sources waits as one row listing 3 names, then and N more',async()=>{
+    const config:BrowserConfig={tracks:[{name:'Set',sources:L4()}]},m=await mk(config);
+    await tracksBtn(m);const rows=m.el.querySelectorAll('[data-local]');expect(rows).toHaveLength(1);
+    expect(rows[0].querySelector('p:nth-of-type(2)')!.textContent).toBe('a.bw, b.bw, c.bw and 1 more');
+    expect(tvOf(m,'Set')).toBeUndefined();expect(checkConfig(config)).toEqual([]);expect(m.errors).toEqual([]);
+  });
+  it('setState with layout overlay on 50 sources keeps the value and draws heatmap',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(50)}]}),tv=await drawn(m,'Set'),sp=vi.spyOn(CanvasPainter.prototype,'pixels');
+    const st=m.b.getState();m.b.setState({...st,tracks:st.tracks.map(t=>t.id===tv.id?{...t,layout:'overlay'}:t)});
+    expect(tv.options.layout).toBe('overlay');await frame();await frame();
+    expect(sp.mock.calls.some(c=>c[5]===50)).toBe(true);
+  });
+  it('a pick with every named file opens the track, and one missing shows sourcesMissing and opens nothing',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:L4()}]}),id=(m.b as any).locals[0].id;
+    (m.b as any).reopen(id,[fl('a.bw'),fl('b.bw'),fl('c.bw')]);await tracksBtn(m);
+    expect(m.el.querySelector('[data-local] [data-note]')!.textContent).toBe(line(sourcesMissing('Set',['d.bw'])));expect(tvOf(m,'Set')).toBeUndefined();
+    (m.b as any).reopen(id,['a.bw','b.bw','c.bw','d.bw'].map(fl));await until(()=>tvOf(m,'Set'));
+    expect(tvOf(m,'Set').options.sources).toHaveLength(5);expect(m.el.querySelector('[data-local]')).toBeNull();
   });
 });

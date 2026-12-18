@@ -4,7 +4,7 @@ import type {TrackConfig} from './types';
 /** A row of the track list. `kind` is the format and the index type: `BAM, BAI`, `VCF, tabix`, `BigWig`. */
 interface SelRow{id:string;name:string;kind:string;swatch:string;shown:boolean}
 /** A track of a restored session that waits for its local file. `files` says which files to choose: `sampleC.bam with sampleC.bam.bai`. `config` carries the options to restore. `names` marks the row of the name index, which is no track. */
-export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig;names?:true}
+export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig;names?:true;note?:string}
 export interface SelectorHooks{
   rows():SelRow[];locals():LocalFile[];
   toggle(id:string,on:boolean):void;menu(id:string,opener:HTMLElement):void;
@@ -63,7 +63,7 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
   const local=(l:LocalFile)=>{
     const f=h('input','',{type:'file',multiple:true,hidden:true,tabindex:-1,'aria-hidden':'true'}) as HTMLInputElement,b=h('button','ak-btn',{...sm},'Choose file');
     b.addEventListener('click',()=>f.click());f.addEventListener('change',()=>{const fs=[...f.files??[]];f.value='';if(fs.length)hk.reopen(l.id,fs);});
-    return h('li','gb:flex gb:items-center gb:gap-2',{'data-local':l.id},h('div','gb:flex-1 gb:min-w-0',undefined,h('p','gb:truncate',undefined,l.name),h('p','gb:text-xs gb:text-muted gb:truncate',undefined,l.files)),b,f);
+    return h('li','gb:flex gb:items-center gb:gap-2',{'data-local':l.id},h('div','gb:flex-1 gb:min-w-0',undefined,h('p','gb:truncate',undefined,l.name),h('p','gb:text-xs gb:text-muted gb:truncate',undefined,l.files),...(l.note?[h('p','gb:text-xs gb:text-warn gb:truncate',{'data-note':true},l.note)]:[])),b,f);
   };
   const refresh=()=>{
     const a=document.activeElement,label=a instanceof HTMLElement&&el.contains(a)?a.getAttribute('aria-label'):null,rs=hk.rows(),ls=hk.locals();
