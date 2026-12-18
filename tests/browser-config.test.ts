@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import {describe,expect,it,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {fnv8,formatOf,indexCandidates,leaf,pairFiles,resolveTrack,resolveTracks as all} from '../src/browser/config';
+import {checkConfig,fnv8,formatOf,indexCandidates,leaf,pairFiles,resolveTrack,resolveTracks as all} from '../src/browser/config';
 import type {TrackInput} from '../src/browser/types';
 import {Assembly} from '../src/browser/assembly';
 import {MAXTEXT,formatLocus,isLocus,parseLocus,tokenAt,tokens} from '../src/browser/locus';
@@ -183,5 +183,20 @@ describe('locus tokens',()=>{
     expect(t.slice(...tokenAt(t,12))).toBe('"heat shock"');
     expect(tokenAt('a "b c',4)).toEqual([2,6]);expect(tokenAt('a "b c',6)).toEqual([2,6]);
     expect(tokenAt('',0)).toEqual([0,0]);expect(tokenAt('a  ',3)).toEqual([3,3]);expect(tokenAt('BRCA',2)).toEqual([0,4]);
+  });
+});
+
+describe('release 3a config',()=>{
+  it('reports a trackMeta that is not a non-blank URL or a File',()=>{
+    const [e]=checkConfig({trackMeta:5 as never});
+    expect(e).toMatchObject({code:'format',trackId:'config',message:'trackMeta: 5 is not a URL or a File'});expect(e.fix).toBe("Set trackMeta like this:\ntrackMeta: 'https://data.example.org/tracks.tsv'");
+    expect(checkConfig({trackMeta:new Blob(['x']) as never})[0].message).toBe('trackMeta: a Blob is not a URL or a File');
+    expect(checkConfig({trackMeta:'  '})[0].message).toBe('trackMeta: "  " is not a URL or a File');
+    expect(checkConfig({trackMeta:'tracks.tsv'})).toEqual([]);expect(checkConfig({trackMeta:new File(['x'],'t.tsv')})).toEqual([]);
+  });
+  it('reports a bad category once per track and names the first dropped metadata key',()=>{
+    const es=checkConfig({tracks:[{url:'a.bw',category:['a/b']},{url:'b.bw',metadata:{tissue:'liver',n:5 as never,m:6 as never}},{url:'c.bw',category:['A'],metadata:{t:'x'}}]});
+    expect(es.map(e=>e.message)).toEqual(['tracks[0].category: ["a/b"] is not a list of 1 to 8 names of 1 to 64 characters without a slash','tracks[1].metadata.n: 5 is not a text of at most 200 characters']);
+    expect(es.every(e=>e.trackId==='config'&&e.code==='format')).toBe(true);
   });
 });
