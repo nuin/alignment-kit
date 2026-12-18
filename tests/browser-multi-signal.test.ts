@@ -22,6 +22,7 @@ import {sigHeight} from '../src/browser/track-view';
 import {footer,type LegendGroup} from '../src/browser/footer';
 import {BrowserWorker} from '../src/browser/worker-client';
 import {portable,readHash,writeHash} from '../src/browser/session';
+import {figureSvg,labelWidth,type Figure} from '../src/browser/export';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 // jsdom has its own Uint8Array, so the node TextEncoder gives bytes that fail `instanceof Uint8Array` in `open`.
 vi.stubGlobal('TextEncoder',class{encode(s:string){return new Uint8Array(Buffer.from(s));}});
@@ -603,5 +604,27 @@ describe('session',{timeout:30000},()=>{
     expect(m.el.querySelector('[data-local] [data-note]')!.textContent).toBe(line(sourcesMissing('Set',['d.bw'])));expect(tvOf(m,'Set')).toBeUndefined();
     (m.b as any).reopen(id,['a.bw','b.bw','c.bw','d.bw'].map(fl));await until(()=>tvOf(m,'Set'));
     expect(tvOf(m,'Set').options.sources).toHaveLength(5);expect(m.el.querySelector('[data-local]')).toBeNull();
+  });
+});
+
+describe('export',()=>{
+  const fig=(n:number,h:number,layout?:string):Figure=>({contig:'chr1',length:20000,start:0,end:1000,label:labelWidth(1280),width:800,colors:LIGHT,danger:'#900',
+    tracks:[{name:'Set',sub:'signal',type:'signal',h,opts:{type:'signal',layout,series:Array.from({length:n},(_,k)=>({name:'abcdefghijklmnopqrstuvwxyz'[k]??'s'+k,color:`#${String(k+1).padStart(2,'0').repeat(3)}`}))} as any}]});
+  const texts=(svg:string)=>[...svg.matchAll(/<text [^>]*y="([\d.]+)"[^>]*>([^<]*)<\/text>/g)].map(m=>[+m[1],m[2]] as [number,string]);
+  const sw=(svg:string)=>[...svg.matchAll(/<rect x="12" y="([\d.]+)" width="8" height="8"/g)].map(m=>+m[1]);
+  it('the label column lists the sources under the track name with a swatch each',()=>{
+    const svg=figureSvg(fig(3,80)),t=texts(svg).filter(x=>['a','b','c'].includes(x[1]));
+    expect(t).toEqual([[46,'a'],[61,'b'],[76,'c']]);expect(sw(svg)).toHaveLength(3);
+  });
+  it('lines stop at the track height and the last reads and N more',()=>{
+    const svg=figureSvg(fig(10,80)),t=texts(svg).filter(x=>/^([a-j]|and \d+ more)$/.test(x[1]));
+    expect(t.map(x=>x[1])).toEqual(['a','b','and 8 more']);expect(sw(svg)).toHaveLength(2);
+  });
+  it('in heatmap with rows of 12 px or more each name sits beside its row',()=>{
+    const svg=figureSvg(fig(13,156,'heatmap')),t=texts(svg).filter(x=>/^[a-m]$/.test(x[1]));
+    expect(t.map(x=>x[1]).join('')).toBe('abcdefghijklm');expect(t.map(x=>x[0])).toEqual(Array.from({length:13},(_,k)=>12*k+11));expect(sw(svg)).toHaveLength(13);
+  });
+  it('the 3 px stripe keeps the signal swatch',()=>{
+    expect(figureSvg(fig(3,80))).toMatch(new RegExp(`<rect x="0" y="[\\d.]+" width="3" height="80" fill="${LIGHT.signal.pos}"`,'i'));
   });
 });

@@ -4,6 +4,7 @@ import type {TrackData} from './data/types';
 import {num} from './dom';
 import {drawRuler} from './draw/ruler';
 import {bands,type Band} from './draw/util';
+import {layoutOf} from './draw/signal';
 import {CanvasPainter,drawTrack,shift,SvgPainter,type DrawOpts,type Painter} from './painter';
 import type {Locus,TrackType} from './types';
 /** The height of the ruler head: the overview, then the ruler; 20 px more for the region headers at 2 or more regions. */
@@ -49,6 +50,12 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
       p.clip(0,1,W,t.h,()=>shift(p,0,1,()=>{
         p.rect(0,0,L,t.h,c.panel);p.rect(0,0,3,t.h,swatch(t,c,f.danger));p.line(L-0.5,0,L-0.5,t.h,c.line);
         p.text(fit(p,t.name,name,L-20),12,16,{fill:c.ink,font:name});p.text(fit(p,t.sub,small,L-20),12,31,{fill:c.muted,font:small});
+        const sr=t.opts.series;
+        if(sr&&sr.length>1){
+          const n=sr.length,g=c.textXs+4,sw=(k:number,b:number)=>{p.rect(12,b-8,8,8,sr[k].color);p.text(fit(p,sr[k].name,small,L-32),24,b,{fill:c.ink,font:small});};
+          if(layoutOf(n,t.opts.layout)==='heatmap'&&t.h/n>=12)sr.forEach((_,k)=>sw(k,Math.floor(k*t.h/n)+c.textXs));
+          else{const m=Math.floor((t.h-4-31)/g);for(let j=0;j<Math.min(n,m);j++){if(n>m&&j===m-1){p.text(`and ${n-j} more`,24,31+(j+1)*g,{fill:c.muted,font:small});break;}sw(j,31+(j+1)*g);}}
+        }
         cs.forEach((x,i0)=>shift(p,L+x.left,0,()=>{
           if(x.data[k])drawTrack(p,x.data[k]!,win(x),t.h,{...t.opts,selected:undefined,highlights:x.highlights},c);else if(!t.err)bands(p,win(x),0,t.h,x.highlights,c);
           const n=t.err?i0===0?t.note:undefined:x.notes[k];
