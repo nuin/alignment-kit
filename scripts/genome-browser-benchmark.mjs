@@ -8,10 +8,10 @@ import { gzipSync } from 'node:zlib';
 import { join, extname, normalize } from 'node:path';
 import os from 'node:os';
 
-const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = 4191;
+const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = +(process.env.AK_PORT || 4191);
 const env = { ...process.env, PATH: `${process.env.HOME}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` };
 const sh = (c, a, o = {}) => execFileSync(c, a, { env, encoding: 'utf8', maxBuffer: 1 << 28, ...o });
-const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
+const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1, manyMs: 3000, selMs: 100, filterMs: 50, toggleMs: 16, hiddenReq: 0 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
 
 // Timing gates need a quiet machine: wait until the 1-minute load average is at most LOAD_MAX, up to 10 minutes, and record it.
 const loads = [];
@@ -85,6 +85,7 @@ const prepT0 = performance.now(), prepRun = spawnSync(process.execPath, [join(ro
 if (prepRun.status !== 0) throw new Error(`prep exited ${prepRun.status}: ${prepRun.stderr}`);
 const prepOut = { lines: GENES + 1, seconds: prepS, node: process.version, gzBytes: statSync(join(gen, 'out/genes.gff3.gz')).size, namesBytes: statSync(join(gen, 'out/names.tsv.bgz')).size, idxBytes: statSync(join(gen, 'out/names.tsv.bgz.idx')).size, idxLines: readFileSync(join(gen, 'out/names.tsv.bgz.idx'), 'utf8').split('\n').length - 1 };
 console.log(`prep: ${GENES.toLocaleString('en-US')} lines in ${prepS.toFixed(1)} s`);
+let hiddenHits = 0; // requests to the URLs of the hidden tracks
 const served = []; // one entry per request for the names files: path, range, bytes sent
 
 // Server with Range support, one origin for the page, the built package and the data.
@@ -92,8 +93,9 @@ const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html
 const server = createServer((q, r) => {
   const u = decodeURIComponent(q.url.split('?')[0]);
   if (u === '/') { r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/dist/style.css"></head><body style="margin:0"><div id="host" style="width:1440px"></div><script src="/dist/genome-browser.global.js"></script></body></html>'); }
-  const base = u.startsWith('/dist/') ? dist : u.startsWith('/data/') ? data : u.startsWith('/gen/') ? gen : undefined;
-  const f = base && normalize(join(base, u.replace(/^\/(dist|data|gen)\//, '')));
+  const hid = u.startsWith('/hidden/'); if (hid) hiddenHits++;
+  const base = hid ? data : u.startsWith('/dist/') ? dist : u.startsWith('/data/') ? data : u.startsWith('/gen/') ? gen : undefined;
+  const f = base && normalize(join(base, hid ? 'signal.bw' : u.replace(/^\/(dist|data|gen)\//, '')));
   if (!f || !f.startsWith(base) || !existsSync(f) || !statSync(f).isFile()) { r.writeHead(404); return r.end(); }
   const size = statSync(f).size, h = { 'accept-ranges': 'bytes', 'content-type': MIME[extname(f)] ?? 'application/octet-stream' }, m = /^bytes=(\d*)-(\d*)$/.exec(q.headers.range ?? '');
   const note = n => { if (u.startsWith('/gen/') && /names\.tsv\.bgz/.test(u)) served.push({ path: u.replace('/gen/out/', ''), range: q.headers.range ?? null, bytes: n }); };
@@ -144,6 +146,22 @@ function lib() {
     info() { return window.b.tracks.map(t => ({ id: t.id, type: t.type, n: t.data?.batch?.n ?? t.data?.features?.length ?? t.data?.at?.start.length ?? t.data?.values?.length ?? null })); },
     // mean wall time of n head canvas paints (rulers, and the ideogram when cytobands are set); performance.now has 0.1 ms steps, so the batch is timed as one
     paint(n) { const t = performance.now(); for (let i = 0; i < n; i++) window.b.paint(); return { n, meanMs: (performance.now() - t) / n }; },
+    // 5,000 hidden tracks: boot, open the selector, type a filter, then toggle one track of a folder of 200 rows; each time runs from the event to a forced layout
+    async many(cfg) {
+      const el = document.getElementById('host'); el.textContent = '';
+      let t0 = performance.now(); window.b = await window.MsaBrowser.createBrowser(el, cfg); const bootMs = performance.now() - t0; await frame();
+      const q = (r, l) => r.querySelector(`[aria-label="${l}"]`), lay = e => e.getBoundingClientRect();
+      t0 = performance.now(); q(el, 'Tracks').click(); const dlg = el.querySelector('[role=dialog]'); lay(dlg); const selMs = performance.now() - t0; await frame();
+      const f = q(dlg, 'Filter tracks'), keys = []; f.focus();
+      for (const c of 'donor1') { t0 = performance.now(); f.value += c; f.dispatchEvent(new Event('input', { bubbles: true })); lay(dlg); keys.push(performance.now() - t0); await frame(); }
+      q(dlg, 'Clear filter and facets').click(); await frame(); await new Promise(r => setTimeout(r, 300));
+      const hiddenReq = await window.hiddenCount();
+      q(dlg, 'Reads folder').click(); await frame(); q(dlg, 'Reads/Normal folder').click(); await frame();
+      const ul = q(dlg, 'Reads/Normal folder').closest('li').querySelector(':scope > ul'), cb = ul.querySelector('[role=checkbox]'), li = cb.closest('li'), rows = ul.querySelectorAll('[role=checkbox]').length;
+      t0 = performance.now(); cb.click(); lay(dlg); const toggleMs = performance.now() - t0; await frame();
+      const after = q(dlg, cb.getAttribute('aria-label')), sameLi = !!after && after.closest('li') === li;
+      return { bootMs, selMs, filterMs: Math.max(...keys), keys, toggleMs, sameLi, rows, hiddenReq };
+    },
     destroy() { window.b?.destroy(); window.b = undefined; document.getElementById('host').textContent = ''; }
   };
 }
@@ -225,6 +243,12 @@ async function scenarios(page) {
   await page.evaluate(([c, k]) => window.B.open(c, k), [{ assembly: { chromSizes: D + 'hg38.chrom.sizes', cytobands: D + 'cyto1m.txt' }, tracks: [], locus: win(8, 3000) }, 8]); await page.waitForFunction(() => window.b.asm.cyto.size > 0, null, { timeout: 120000 });
   const w1m = await page.evaluate(() => Math.floor((window.b.head.getBoundingClientRect().width - 8 * 7) / 8));
   out.ideogram1m8 = { contig: 'chr1', rows: 1_000_000, regions: await page.evaluate(() => window.b.getLoci().length), widthPx: w1m, bandWidthPx: (w1m - 16) / 1_000_000, pan: await pan(0, 30000) }; await page.evaluate(() => window.B.destroy());
+  // 5,000 hidden tracks (the generator of tests/browser-folders.test.ts): folders, metadata and a filter, with no request for a hidden URL
+  const pad4 = i => String(i).padStart(4, '0'), PATHS = [['Reads', 'Tumor'], ['Reads', 'Normal'], ['Variants', 'Somatic'], ['Signal', 'ChIP', 'H3K27ac']];
+  const many = Array.from({ length: 5000 }, (_, i) => ({ url: '/hidden/t' + pad4(i) + '.bw', id: 't' + pad4(i), name: 'Track ' + i, visible: false, ...(i % 20 ? { category: PATHS[i % 4] } : {}), metadata: { assay: `assay${i % 6}`, tissue: `tissue${i % 12}`, donor: `donor${i % 40}`, status: `status${i % 3}` } }));
+  hiddenHits = 0; await page.exposeFunction('hiddenCount', () => hiddenHits);
+  out.many = await page.evaluate(c => window.B.many(c), { assembly: asm, tracks: many });
+  await page.evaluate(() => window.B.destroy());
   if (errors.length) throw new Error(errors.join('\n'));
   return out;
 }
@@ -314,6 +338,11 @@ const rows = [], row = (name, value, note) => { rows.push({ name, value, note })
 row('ideogram 20,000 bands', H.ideogram20k.paint.meanMs.toFixed(3) + ' ms per head paint', `1 region ${H.ideogram20k.widthPx.toFixed(0)} px wide, band width ${H.ideogram20k.bandWidthPx.toFixed(4)} px`);
 row('ideogram 1,000,000 bands at 8 regions', H.ideogram1m8.pan.p95FrameMs.toFixed(1) + ' ms pan p95', `${H.ideogram1m8.regions} regions ${H.ideogram1m8.widthPx.toFixed(0)} px wide, band width ${H.ideogram1m8.bandWidthPx.toFixed(5)} px`);
 report.rows = rows;
+gate('5,000 hidden tracks: createBrowser ms', H.many.bootMs, GATES.manyMs);
+gate('5,000 hidden tracks: selector open ms', H.many.selMs, GATES.selMs);
+gate('5,000 hidden tracks: filter keystroke ms', H.many.filterMs, GATES.filterMs);
+gate('5,000 hidden tracks: toggle in a folder of 200 rows ms', H.many.toggleMs, GATES.toggleMs, H.many.sameLi && H.many.rows === 200 && H.many.toggleMs <= GATES.toggleMs);
+gate('5,000 hidden tracks: requests to hidden track URLs', H.many.hiddenReq, GATES.hiddenReq);
 gate('genome-browser.global.js gzip KB', gz / 1024, GATES.globalGzipKB);
 report.panLimitMs = lim;
 writeFileSync(output, JSON.stringify(report, null, 2) + '\n'); console.log(`Report: ${output}`);
