@@ -92,6 +92,7 @@ export function parseMods(b:ReadBatch,keep:Uint32Array,cap:number,start:number,e
     P=big(P,nc+tn);V=big(V,nc+tn);K=big(K,nc+tn);
     for(let x=0;x<tn;x++){const y=ix[x];P[nc]=TP[y];V[nc]=TV[y];K[nc++]=TK[y];}cnt[i]=tn;
   }
+  if(TP.length>1<<20){TP=new Int32Array(256);TV=new Uint8Array(256);TK=new Uint8Array(256);}if(TS.length>1<<20)TS=new Uint32Array(256);
   for(let i=0;i<b.n;i++)m.off[i+1]=m.off[i]+cnt[i];
   return {...m,pos:P.slice(0,nc),p:V.slice(0,nc),k:K.slice(0,nc)};
 }

@@ -60,3 +60,17 @@ describe('parseMods output is unchanged by the typed-array accumulation',()=>{
     expect(m.pos.length).toBe(200000);expect(big).toBe(0);
   });
 });
+describe('parseMods does not keep the buffers of a huge read',()=>{
+  it('a read of 1,100,000 calls leaves each module buffer at 256 entries, and a short read after it parses the same',()=>{
+    const N=1100000,te=new TextEncoder(),mm=te.encode('MM'),mt=te.encode('C+m?'+',0'.repeat(N)+';'),tg=new Uint8Array(3+mt.length+1+2+2+4+N);
+    tg.set(mm);tg[2]=90;tg.set(mt,3);let o=3+mt.length+1;tg.set(te.encode('ML'),o);tg[o+2]=66;tg[o+3]=67;new DataView(tg.buffer).setUint32(o+4,N,true);tg.fill(7,o+8);
+    // One read built by hand: mkb spreads its arrays and overflows the stack at this size.
+    const big={...mkb([{start:0,cigar:'1M'}]),end:Int32Array.of(N),cigar:Uint32Array.of(N<<4),seq:new Uint8Array(N).fill(67),qual:new Uint8Array(N).fill(255),seqOff:Uint32Array.of(0,N),tags:tg,tagOff:Uint32Array.of(0,tg.length)},short=synth();
+    const G=globalThis as any,orig={I:G.Int32Array,U:G.Uint8Array,W:G.Uint32Array},made:Record<string,number[]>={I:[],U:[],W:[]};
+    for(const k of ['I','U','W'])G[{I:'Int32Array',U:'Uint8Array',W:'Uint32Array'}[k]!]=new Proxy(orig[k as 'I'],{construct(t,a,nt){if(typeof a[0]==='number')made[k].push(a[0]);return Reflect.construct(t,a,nt);}});
+    let m:ModCalls;try{m=parseMods(big,all(big),4e6,0,N);}finally{G.Int32Array=orig.I;G.Uint8Array=orig.U;G.Uint32Array=orig.W;}
+    expect(m.pos.length).toBe(N);
+    expect(made.I.filter(n=>n===256)).toHaveLength(1);expect(made.U.filter(n=>n===256)).toHaveLength(2);expect(made.W.filter(n=>n===256)).toHaveLength(1);
+    const s=parseMods(short,all(short),1e6,0,1000);expect(snap(s)).toEqual(EXPECTED['synthetic full']);
+  });
+});

@@ -579,6 +579,15 @@ describe('menu',{timeout:30000},()=>{
     retry()!.focus();retry()!.click();
     expect(retry()).toBeUndefined();expect(d.querySelector('ul .ak-chip')).toBeNull();expect(document.activeElement).toBe(d);
   });
+  it('a repeat failure of the same source keeps the focused Retry row and the list scroll; a second failing source keeps the focus',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(14)}]}),tv=await drawn(m,'Set'),d=await open(m),retry=()=>[...d.querySelectorAll<HTMLElement>('button')].find(b=>b.textContent==='Retry failed sources')!,ul=()=>d.querySelector('ul')!;
+    const f=(i:number)=>({i,code:'http',message:'Request failed (500)',fix:'Retry'});
+    (m.b as any).srcFail(tv,[f(1)]);const r=retry();r.focus();ul().scrollTop=40;
+    (m.b as any).srcFail(tv,[f(1)]);
+    expect(retry()).toBe(r);expect(document.activeElement).toBe(r);expect(ul().scrollTop).toBe(40);
+    (m.b as any).srcFail(tv,[f(2)]);
+    expect(document.activeElement).toBe(retry());expect(d.querySelectorAll('ul .ak-chip')).toHaveLength(2);
+  });
   it('a Layout pick shows the new height in the Height field and keeps focus on the Layout control',async()=>{
     const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set'),d=await open(m),hf=d.querySelector<HTMLInputElement>('input[aria-label="Height in px"]')!,st=by(d,'Stacked');
     const was=hf.value;st.focus();st.click();
@@ -634,7 +643,7 @@ describe('session',{timeout:30000},()=>{
     const m=await mk({tracks:[{name:'Set',sources:[null,{local:'a.bw'}] as never}]}),loc=(m.b as any).locals;
     expect(loc).toHaveLength(1);
     expect(()=>(m.b as any).reopen(loc[0].id,[fl('a.bw')])).not.toThrow();
-    await new Promise(r=>setTimeout(r,50));
+    await until(()=>!(m.b as any).locals.length);
     expect((m.b as any).locals).toHaveLength(0);expect(m.errors.some((e:any)=>/is not a list of sources/.test(e.message??e))).toBe(true);
   });
 });

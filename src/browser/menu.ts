@@ -81,7 +81,7 @@ const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pair
  * `renote` of the result draws the insert note again, for a fetch that sets `tv.insert` while the menu is open. `refresh` shows the height and the sources of the track again.
  */
 export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors:Colors=LIGHT):HTMLElement&{renote?:()=>void;refresh():void}{
-  const o=tv.options,type=tv.type,kids:HTMLElement[]=[];let renote:(()=>void)|undefined,again:(()=>void)|undefined;
+  const o=tv.options,type=tv.type,kids:HTMLElement[]=[];let renote:(()=>void)|undefined,again:(()=>void)|undefined,rb:HTMLElement|undefined;
   kids.push(h('div','gb:flex gb:items-baseline gb:gap-2 gb:px-2 gb:pt-1.5 gb:pb-1.5',undefined,h('div','gb:semibold gb:text-md',{role:'heading','aria-level':2},tv.name),h('span','gb:text-xs gb:text-muted gb:truncate',undefined,tv.info?.index?`${file}, ${tv.info.index}`:file)));
   // Height: minus, field, plus.
   const [hf,hbox]=field('Height in px',String(tv.height),'68px',n=>{if(n!==undefined)hk.height(n);},()=>String(tv.height),'px',`${HEIGHT_MIN} to ${HEIGHT_MAX} px`);
@@ -130,16 +130,18 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors
     else{
       // The rows below Layout follow the layout: Style hides in a heatmap and the default Scale changes.
       // The Sources rows follow `tv.bad`, so they draw again while the menu is open.
-      const srcs=()=>{
+      let sig:string|undefined;
+      const srcs=(force?:boolean)=>{
+        const g=[...tv.bad].map(([k,f])=>k+f.code).join();if(!force&&g===sig)return;sig=g;
         const sc=tv.series(colors)!,ul=h('ul','gb:max-h-[288px] gb:overflow-y-auto gb:px-2',undefined,...sc.map((x,k)=>{const f=tv.bad.get(k),w=h('span','gb:inline-block gb:size-2 gb:mr-1');w.style.background=x.color;return h('li','gb:text-xs',undefined,w,x.name,...f?[' ',h('span','ak-chip',{'data-tone':'danger'},f.code),' '+f.message]:[]);}));
-        src.replaceChildren(rule(),h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Sources'),ul,...tv.bad.size?[item('Retry failed sources',()=>hk.retry())]:[]);
+        src.replaceChildren(rule(),h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Sources'),ul,...(rb=tv.bad.size?item('Retry failed sources',()=>hk.retry()):undefined)?[rb]:[]);
       };
       again=srcs;
       const draw=()=>{
         const l=lay()!,ls:HTMLElement[]=[sum];
         if(l!=='heatmap')ls.push(S('Style',[['bars','Bars'],['line','Line'],['points','Points']],styleOf(l,tv.options.style),'style'));
         ls.push(mrow('Scale',seg('Scale',[['shared','Shared'],['each','Each'],['fixed','Fixed']],tv.options.min!==undefined||tv.options.max!==undefined?'fixed':scaleOf(l,tv.options.scale),v=>range(v,true))),slot);
-        ls.push(src);rest.replaceChildren(...ls);srcs();
+        ls.push(src);rest.replaceChildren(...ls);srcs(true);
       };
       const big=ns>STACK_MAX;
       kids.push(mrow('Layout',seg('Layout',[['overlay','Overlay'],['stacked','Stacked'],['heatmap','Heatmap']],lay()!,v=>{hk.set({layout:v as 'overlay'});draw();},big?['overlay','stacked']:[],big?'ak-layout-note':undefined)),...big?[note('Heatmap above 12 sources','ak-layout-note')]:[],rest);draw();
@@ -149,8 +151,8 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors
   // The sources and the height change while the menu is open (a failed source, Retry, a Layout pick): the rows and the Height field show them. Focus that sat in the Sources rows goes to the menu when the row is gone.
   const refresh=()=>{
     if(document.activeElement!==hf)hf.value=String(tv.height);
-    if(!again)return;const a=document.activeElement,had=!!a&&root.contains(a);again();
-    if(had&&!root.contains(document.activeElement)){root.tabIndex=-1;root.focus();}
+    if(!again)return;const a=document.activeElement,had=!!a&&root.contains(a),wasRetry=!!a&&a===rb;again();
+    if(wasRetry&&rb&&root.contains(rb))rb.focus();else if(had&&!root.contains(document.activeElement)){root.tabIndex=-1;root.focus();}
   };
   const root=Object.assign(h('div','ak-pop ak-sheet gb:p-1 gb:@narrow:w-[324px]',{role:'dialog','aria-label':`${tv.name} track menu`},h('span','ak-grab'),...kids),{renote,refresh});
   return root;
