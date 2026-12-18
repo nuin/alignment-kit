@@ -4,20 +4,20 @@ import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
 import {checkConfig,okCut} from '../src/browser/config';
-import {cleanState} from '../src/browser/session';
+import {cleanState,writeHash} from '../src/browser/session';
 import type {TrackConfig} from '../src/browser/types';
 import {BrowserWorker} from '../src/browser/worker-client';
 import {LIGHT,readColors} from '../src/browser/colors';
 import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
 import type {AlignmentData} from '../src/browser/data/types';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
-const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n));
+const REAL=BrowserWorker.prototype.fetch,dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n));
 const H='https://h.test/';
 let files:Record<string,string|Uint8Array>={},W=870,made:{b:GenomeBrowser;el:HTMLElement}[]=[];
 const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
 const reset=()=>history.replaceState(null,'',location.pathname+location.search);
 beforeEach(()=>{
-  files={'ref.fa':'ref.fa','ref.fa.fai':'ref.fa.fai','md.bam':'mods/mods.bam','md.bam.bai':'mods/mods.bam.bai','mo.bam':'mods/mods-other.bam','mo.bam.bai':'mods/mods-other.bam.bai','rd.bam':'reads/reads.bam','rd.bam.bai':'reads/reads.bam.bai'};W=870;reset();
+  files={'chrom.sizes':'chrom.sizes','ref.fa':'ref.fa','ref.fa.fai':'ref.fa.fai','md.bam':'mods/mods.bam','md.bam.bai':'mods/mods.bam.bai','mo.bam':'mods/mods-other.bam','mo.bam.bai':'mods/mods-other.bam.bai','rd.bam':'reads/reads.bam','rd.bam.bai':'reads/reads.bam.bai'};W=870;reset();
   vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
     const f=files[String(url).replace(H,'').replace(/\?.*$/,'')];if(f===undefined)return new Response('',{status:404});
     const b=typeof f==='string'?raw(f):f,m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
@@ -133,5 +133,71 @@ describe('mods: legend and tiles',()=>{
     const m=await mk({tracks:[{...mdt,colorBy:'modifications',junctions:'off'}],locus:MODS}),t=m.$('.ak-legend')!.textContent!;
     for(const s of ['5mC','5hmC','6mA','other modification','under the cutoff'])expect(t).toContain(s);
     expect(t).not.toContain('single-read change');
+  });
+});
+
+const ptr=(el:Element,type:string,o:{x?:number;y?:number}={})=>{
+  const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:o.x??0,clientY:o.y??0,button:0});
+  Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'mouse'},isPrimary:{value:true}});el.dispatchEvent(e);return e;
+};
+const key=(el:Element,k:string)=>{const e=new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true});el.dispatchEvent(e);return e;};
+describe('mods: browser',()=>{
+  const body=(m:Awaited<ReturnType<typeof mk>>)=>m.track().querySelector('.ak-body')!,tip=(m:Awaited<ReturnType<typeof mk>>)=>m.$('.ak-tip span')!.textContent!;
+  const live=(m:Awaited<ReturnType<typeof mk>>)=>m.$('div.ak-sr[aria-live=polite]')!.textContent!,legend=(m:Awaited<ReturnType<typeof mk>>)=>m.$('.ak-legend')!.textContent!;
+  const jobs=(m:Awaited<ReturnType<typeof mk>>)=>{const id=m.track().dataset.id;return m.fetch.mock.calls.filter(x=>x[0].track===id).map(x=>x[0]);};
+  const menu=async(m:Awaited<ReturnType<typeof mk>>)=>{m.track().querySelector<HTMLElement>('.ak-more')!.click();await frame();return m.$<HTMLElement>('[role=dialog][aria-label="Reads track menu"]')!;};
+  const pick=(mn:HTMLElement,g:string,t:string)=>[...mn.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)].find(x=>x.textContent===t)!.click();
+  const click=(m:Awaited<ReturnType<typeof mk>>,x:number,y:number)=>{ptr(body(m),'pointerdown',{x,y});ptr(body(m),'pointerup',{x,y});};
+  it('switching Color by to Base modifications fetches once; each modThreshold or modCode change fetches 0 times',async()=>{
+    const m=await mk({tracks:[rdt],locus:MODS}),mn=await menu(m);expect(jobs(m)).toHaveLength(1);
+    pick(mn,'Color by','Base modifications');await m.settle();expect(jobs(m)).toHaveLength(2);expect(jobs(m)[1].options.colorBy).toBe('modifications');
+    const s=m.b.getState(),tr=(o:object)=>({...s,tracks:s.tracks.map(t=>({...t,...o}))});
+    m.b.setState(tr({modThreshold:0.7}) as never);await m.settle();expect(jobs(m)).toHaveLength(2);
+    m.b.setState(tr({modThreshold:0.7,modCode:'h'}) as never);await m.settle();expect(jobs(m)).toHaveLength(2);
+    pick(mn,'Color by','Strand');await m.settle();expect(jobs(m)).toHaveLength(2);
+    pick(mn,'Color by','Base modifications');await m.settle();expect(jobs(m)).toHaveLength(3);
+  });
+  it('setState into the mode fetches once, and a hash link into the mode fetches once at start',async()=>{
+    const m=await mk({tracks:[rdt],locus:MODS}),n=jobs(m).length,s=m.b.getState();
+    m.b.setState({...s,tracks:s.tracks.map(t=>({...t,colorBy:'modifications'}))} as never);await m.settle();expect(jobs(m)).toHaveLength(n+1);expect(jobs(m)[n].options.colorBy).toBe('modifications');
+    m.b.destroy();m.el.remove();made=[];
+    const id='reads',g=await mk({tracks:[{...rdt,id}],locus:MODS}),st=g.b.getState();g.b.destroy();g.el.remove();made=[];
+    history.replaceState(null,'',location.pathname+location.search+writeHash({...st,tracks:st.tracks.map(t=>({...t,colorBy:'modifications'}))} as never,''));
+    const spy=vi.spyOn(BrowserWorker.prototype,'fetch'),k=spy.mock.calls.length;await mk({hash:true,tracks:[{...rdt,id}],locus:MODS});const js=spy.mock.calls.slice(k).map(x=>x[0]).filter(x=>x.track===id);expect(js).toHaveLength(1);expect(js[0].options.colorBy).toBe('modifications');
+  });
+  it('the readout over the coverage and the strip adds the share at 20,026',async()=>{
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS}),want='depth 4, A 0, C 4, G 0, T 0, ins 0, del 0; 2 of 3 called bases at or above 0.5';
+    for(const y of [20,50]){ptr(body(m),'pointermove',{x:437,y});expect(tip(m),String(y)).toBe(want);}
+    ptr(body(m),'pointermove',{x:437,y:100});expect(tip(m)).toBe('');
+    m.b.setState({...m.b.getState(),tracks:m.b.getState().tracks.map(t=>({...t,modCode:'h'}))} as never);await m.settle();
+    ptr(body(m),'pointermove',{x:437,y:50});expect(tip(m)).toBe('depth 4, A 0, C 4, G 0, T 0, ins 0, del 0; 5hmC: 1 of 1 called bases at or above 0.5');
+    const q=await mk({tracks:[mdt],locus:MODS});ptr(body(q),'pointermove',{x:437,y:50});expect(tip(q)).toBe('');
+  });
+  it('a click on the strip opens the coverage detail, also at a shared column (P12)',async()=>{
+    const m=await mk({tracks:[{...rdt,colorBy:'modifications'}],locus:'chr1:2,901-3,100'});
+    click(m,437,50);await until(()=>m.$('.ak-detail'));expect(m.$('.ak-detail')!.textContent).toContain('Coverage');expect('group' in m.st()).toBe(false);
+  });
+  it('g in the mode appends the readout part',async()=>{
+    const m=await mk({tracks:[{...rdt,colorBy:'modifications'}],locus:'chr1:2,901-3,100'}),t=m.track();t.focus();key(t,'g');
+    await until(()=>live(m).startsWith('Grouped at'));expect(live(m).endsWith('; no calls')).toBe(true);
+  });
+  it('the legend note says the cutoff picks colors only and counts bad and noML reads',async()=>{
+    const at=(o:object,t=mdt,x:BrowserConfig={})=>mk({tracks:[{...t,colorBy:'modifications',...o}],locus:MODS,...x});
+    let m=await at({});expect(legend(m)).toContain('Cutoff 0.5 picks colors only. Reads without MM and ML draw plain.');m.b.destroy();m.el.remove();made=[];
+    m=await at({modThreshold:0.7});expect(legend(m)).toContain('Cutoff 0.7 picks colors only.');m.b.destroy();m.el.remove();made=[];
+    m=await at({},mot);expect(legend(m)).toContain('Cutoff 0.5 picks colors only. Reads without MM and ML draw plain. 5 reads have MM and ML that cannot be read. 1 read lists calls without ML probabilities and draws plain.');m.b.destroy();m.el.remove();made=[];
+    m=await at({},rdt);expect(legend(m)).toContain('No read in view has MM and ML tags.');m.b.destroy();m.el.remove();made=[];
+    m=await at({},mdt,{assembly:{chromSizes:H+'chrom.sizes'}});expect(legend(m)).toContain('Load a sequence to mark shared base changes. Cutoff 0.5 picks colors only. Reads without MM and ML draw plain.');
+  });
+  it('shows no mods note before the calls arrive (Review Focus 1)',async()=>{
+    const m=await mk({tracks:[mdt],locus:MODS});let go!:()=>void;const gate=new Promise<void>(r=>{go=r;}),orig=REAL;
+    vi.spyOn(BrowserWorker.prototype,'fetch').mockImplementation(async function(this:BrowserWorker,...a:Parameters<typeof orig>){await gate;return orig.apply(this,a);});
+    pick(await menu(m),'Color by','Base modifications');await frame();await frame();
+    expect(legend(m)).not.toContain('No read in view');go();await m.settle();expect(legend(m)).toContain('Cutoff 0.5 picks colors only.');
+  });
+  it('shows no mods note while the track asks to zoom in',async()=>{
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications',visibilityWindow:100}],locus:MODS});
+    expect(m.track().textContent).toContain('Zoom in to see reads');expect(legend(m)).not.toContain('Cutoff');expect(legend(m)).not.toContain('No read in view');
+    const t=m.b.getState();m.b.setState({...t,tracks:t.tracks.map(({visibilityWindow:_w,...x}:Record<string,unknown>)=>x)} as never);await m.settle();expect(legend(m)).toContain('Cutoff 0.5 picks colors only.');
   });
 });

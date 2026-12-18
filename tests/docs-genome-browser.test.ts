@@ -378,4 +378,11 @@ describe('genome browser release 3b docs',()=>{
   it('names the base modification legend keys in the footer legend paragraph',()=>{
     const ref=read('docs/reference/genome-browser.md');expect(ref).toContain('`under the cutoff`');
   });
+  it('the Reads track, Appearance and Keyboard sections say what the cutoff does and the readout adds',()=>{
+    const ref=read('docs/reference/genome-browser.md'),rt=ref.slice(ref.indexOf('### Reads track'),ref.indexOf('### Limits')),ky=ref.slice(ref.indexOf('## Keyboard'),ref.indexOf('## Errors')),ap=ref.slice(ref.indexOf('## Appearance'),ref.indexOf('## Browser support'));
+    expect(rt).toContain('The cutoff only chooses a color. It hides no read and no call, and it never marks a call as passed or failed.');
+    for(const s of ['Cutoff 0.5 picks colors only. Reads without MM and ML draw plain.','No read in view has MM and ML tags.'])expect(ap).toContain(s);
+    expect(ky).toContain('`; 2 of 3 called bases at or above 0.5`');
+    expect(read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md')).toContain('2 of 3 called bases at or above 0.5');
+  });
 });
