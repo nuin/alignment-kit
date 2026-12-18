@@ -12,7 +12,7 @@ import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} fro
 import {DetailPanel,type DetailFor} from './detail';
 import {exportDialog,highlightPopover,highlightsPanel,sharePanel} from './dialogs';
 import {bandOn,changeAt,countsText,groupLabel,maxDepth,tagKey} from './draw/alignment';
-import {signalRange} from './draw/signal';
+import {layoutOf,scaleOf,signalRange} from './draw/signal';
 import {drawRuler} from './draw/ruler';
 import type {Band} from './draw/util';
 import {footer,type Footer,type LegendGroup} from './footer';
@@ -42,7 +42,7 @@ const COL_PX=7;
 /** The single keys of UI spec section 7 that this module handles. They act while focus is inside the root, outside a text field, with no panel open. Left and Right stay with a command box, which they scroll. */
 const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'|'mark'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys',h:'mark'};
 /** The options that only change how the data in hand is drawn; any other change loads the window again. */
-const DRAWN=new Set<string>(['colorBy','colorTag','style','min','max','color','softClips','quality','junctions','readHeight','insertMin','insertMax','height','frames','groupContig']);
+const DRAWN=new Set<string>(['colorBy','colorTag','style','min','max','color','softClips','quality','junctions','readHeight','insertMin','insertMax','height','frames','groupContig','layout','scale']);
 const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?matchMedia(q):undefined;
 type OnProgress=(read:number,total:number)=>void;
 /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
@@ -59,12 +59,12 @@ type Plan={ls:(Locus|undefined)[];toks:string[]}|string;
 interface Land{ls:Locus[];toks:string[];hits:NameHit[]}
 /** The one y range of a track across its columns, and the junction band on in every column when it is on in any. A column without data adds nothing. */
 const trackScale=(tv:TrackView,cs:{d?:TrackData;v:ViewWindow}[]):Partial<DrawOpts>=>{
-  let lo=1/0,hi=-lo,dp=0,dn=0,fm=0,am=0,jn=false;
-  for(const{d,v}of cs)if(d?.type==='signal'){const r=signalRange(d,v);lo=Math.min(lo,r[0]);hi=Math.max(hi,r[1]);}
+  let lo=1/0,hi=-lo,dp=0,dn=0,fm=0,am=0,jn=false;const ns=tv.t?.sources?.length,rs=ns&&scaleOf(layoutOf(ns,tv.options.layout),tv.options.scale)==='each'?Array.from({length:ns},()=>({min:1/0,max:-1/0})):undefined;
+  for(const{d,v}of cs)if(d?.type==='signal'){if(rs)rs.forEach((g,k)=>{const r=signalRange(d,v,k);g.min=Math.min(g.min,r[0]);g.max=Math.max(g.max,r[1]);});else{const r=signalRange(d,v);lo=Math.min(lo,r[0]);hi=Math.max(hi,r[1]);}}
   else if(d?.type==='alignment'){dp=Math.max(dp,maxDepth(d,v));if(bandOn(tv.options,d)){jn=true;for(const n of d.junctions.count)if(n>am)am=n;}}
   else if(d?.type==='feature'){if(tv.options.mode==='density'||d.mode==='density'||!d.features.length)for(const n of d.density??[])if(n>fm)fm=n;}
   else if(d?.type==='variant'&&(tv.options.mode==='density'||!d.records.length))dn=Math.max(dn,...d.density??[]);
-  return {range:hi>=lo?{min:lo,max:hi}:undefined,depthMax:dp||undefined,densityMax:dn||undefined,featureMax:fm||undefined,arcMax:am||undefined,...jn&&{junctions:'on' as const}};
+  return {range:hi>=lo?{min:lo,max:hi}:undefined,ranges:rs,depthMax:dp||undefined,densityMax:dn||undefined,featureMax:fm||undefined,arcMax:am||undefined,...jn&&{junctions:'on' as const}};
 };
 /** The refusal of `n` regions whose locus text, at its widest, takes `len` characters. */
 const longText=(n:number,len:number):string=>`${n} regions need ${num(len)} characters of locus text; a link holds at most ${num(MAXTEXT)}. Close a region or open fewer.`;
@@ -412,7 +412,7 @@ export class GenomeBrowser{
     const cs=this.panes.map((p,i)=>{
       const v=p.view,b=this.box(p),len=this.length(p);tv.cells[i].bands=this.bands(p);
       return {d:tv.opening?undefined:this.col(tv,p,i,b,len),v:{...v,width:b.width,len},left:b.left};
-    }),o=cs.length>1?trackScale(tv,cs):undefined;
+    }),o=cs.length>1||tv.t?.sources?trackScale(tv,cs):undefined;
     tv.draw(cs.map(x=>({...x,o})),this.colors);
   }
   /** One column of a track: its fetch when the data no longer covers the view, its message and its truncation line. Returns the data to draw, if any. The sub line follows the active pane. */
@@ -884,7 +884,7 @@ export class GenomeBrowser{
     const p=this.panes[0],v=p.view,c=this.colors,danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843',ts=this.tracks.filter(t=>t.shown),many=this.panes.length>1;
     const cols=many?this.panes.map((q,i)=>{const w=q.view,b=this.box(q);return {contig:w.contig,length:this.length(q),start:w.start,end:w.end,left:b.left,width:b.width,title:(q.name?q.name+' ':'')+formatLocus(toLocus(w)),highlights:this.bands(q),cyto:this.asm.cyto.get(w.contig),data:ts.map(t=>t.err?undefined:t.cells[i].last),notes:ts.map(t=>t.title(i))};}):undefined;
     return {contig:v.contig,length:this.length(p),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:many?this.ruler.clientWidth:this.width(p),colors:c,danger,highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(cols&&{cols}),
-      tracks:ts.map((tv,k)=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.cells[0].last,opts:{...tv.options,insert:tv.range,...cols&&trackScale(tv,cols.map(x=>({d:x.data[k],v:{...x,len:x.length}})))},note:tv.title(),err:!!tv.err}))};
+      tracks:ts.map((tv,k)=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.cells[0].last,opts:{...tv.options,insert:tv.range,...cols?trackScale(tv,cols.map(x=>({d:x.data[k],v:{...x,len:x.length}}))):tv.t?.sources?trackScale(tv,[{d:tv.cells[0].last,v:{...v,width:this.box(p).width,len:this.length(p)}}]):undefined},note:tv.title(),err:!!tv.err}))};
   }
   /** The ruler and the tracks that show, with the track names at the left, as an SVG document. Text stays text. */
   exportSvg():string{return figureSvg(this.figure());}

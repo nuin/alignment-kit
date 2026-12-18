@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {afterEach,describe,expect,it,vi} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {pack,rowOf} from '../src/browser/data/pack';
@@ -17,6 +17,8 @@ import type {TrackConfig} from '../src/browser/types';
 import type {Budget} from '../src/formats/limits';
 import {CanvasPainter,SvgPainter,SVG_CELLS} from '../src/browser/painter';
 import {exportDialog} from '../src/browser/dialogs';
+import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
+import {sigHeight} from '../src/browser/track-view';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 // jsdom has its own Uint8Array, so the node TextEncoder gives bytes that fail `instanceof Uint8Array` in `open`.
 vi.stubGlobal('TextEncoder',class{encode(s:string){return new Uint8Array(Buffer.from(s));}});
@@ -303,5 +305,81 @@ describe('draw',()=>{
       expect(rgbOf('rgb(1 2 3)','#000000')).toEqual([1,2,3]);expect(rgbOf('rgb(1 2 3)','#000000')).toEqual([1,2,3]);expect(gd).toHaveBeenCalledTimes(1);
       gc.mockReturnValue(null as never);expect(rgbOf('rgb(9 9 9)','#167f8c')).toEqual([22,127,140]);sp.mockRestore();
     });
+  });
+});
+
+// Browser harness: the stubs of tests/browser-frames.test.ts, with a chr1 of 20,000 bp.
+const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),te=new TextEncoder();
+let files:Record<string,string|Uint8Array>={},made:{b:GenomeBrowser;el:HTMLElement}[]=[];
+const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+const reset=()=>history.replaceState(null,'',location.pathname+location.search);
+function stubDom(){
+  vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);vi.stubGlobal('TextEncoder',class{encode(s:string){return new Uint8Array(Buffer.from(s));}});
+  files={'chr1.sizes':te.encode('chr1\t20000\n'),'signal.bw':'signal.bw'};reset();
+  vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+    const f=files[String(url).replace(H,'').replace(/\?.*$/,'')];if(f===undefined)return new Response('',{status:404});
+    const b=typeof f==='string'?raw(f):f,m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
+    const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
+    return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
+  });
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>ctx() as never);
+  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>870);
+}
+function unstubDom(){for(const m of made){m.b.destroy();m.el.remove();}made=[];vi.unstubAllGlobals();vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);vi.stubGlobal('TextEncoder',class{encode(s:string){return new Uint8Array(Buffer.from(s));}});vi.restoreAllMocks();document.body.replaceChildren();reset();}
+const SEQ={assembly:{chromSizes:H+'chr1.sizes'}};
+async function mk(config:BrowserConfig={}){
+  const el=document.createElement('div');document.body.append(el);
+  const b=await createBrowser(el,{worker:false,...SEQ,locus:'chr1:1-20,000',...config});made.push({b,el});return {b,el};
+}
+const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();const v=await f();if(!v)throw new Error('not yet');},{timeout:15000,interval:5});
+const tvOf=(m:{b:GenomeBrowser},name:string)=>(m.b as any).tracks.find((t:any)=>t.name===name);
+const drawn=async(m:{b:GenomeBrowser},name:string)=>{const tv=tvOf(m,name);await until(()=>tv.cells[0].drawn);return tv;};
+const minmax=(a:ArrayLike<number>)=>{let lo=Infinity,hi=-Infinity;for(let i=0;i<a.length;i++){const v=a[i];if(v!==v)continue;if(v<lo)lo=v;if(v>hi)hi=v;}return {min:lo,max:hi};};
+describe('track view',{timeout:30000},()=>{
+  beforeEach(stubDom);afterEach(unstubDom);
+  it('shared gives one range over all rows and columns, each one range per source',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3),layout:'overlay',scale:'shared'}]}),tv=await drawn(m,'Set'),d=tv.cells[0].last as SignalData;
+    expect(tv.cells[0].drawn.range).toEqual(minmax(d.values));expect(tv.cells[0].drawn.ranges).toBeUndefined();
+    const n=await mk({tracks:[{name:'Each',sources:srcs(3),layout:'overlay',scale:'each'}]}),tw=await drawn(n,'Each'),e=tw.cells[0].last as SignalData,r=tw.cells[0].drawn.ranges;
+    expect(r).toHaveLength(3);for(let k=0;k<3;k++)expect(r[k]).toEqual(minmax(rowOf(e.values,3,k)));expect(tw.cells[0].drawn.range).toBeUndefined();
+  });
+  it('a track with sources runs trackScale at 1 column, a track without sources does not',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)},{url:H+'signal.bw',name:'One'}]}),a=await drawn(m,'Set'),b=await drawn(m,'One');
+    expect(a.cells[0].drawn.range).toBeDefined();expect(b.cells[0].drawn.range).toBeUndefined();
+  });
+  it('series takes each source color, else series[k mod 8]',async()=>{
+    const ss=srcs(10);(ss[2] as any).color='#123456';
+    const m=await mk({tracks:[{name:'Set',sources:ss}]}),tv=await drawn(m,'Set'),s=tv.cells[0].drawn.series;
+    expect(s).toHaveLength(10);expect(s[0]).toMatchObject({name:'s1',color:LIGHT.series[0]});expect(s[1].color).toBe(LIGHT.series[1]);expect(s[2].color).toBe('#123456');
+    expect(s[8].color).toBe(LIGHT.series[0]);expect(s[9].color).toBe(LIGHT.series[1]);
+  });
+  it('default heights by layout, and 1.25 times for size large',async()=>{
+    const h=async(n:number,size?:'large')=>{const m=await mk({size,tracks:[{name:'Set',sources:srcs(n)}]});return tvOf(m,'Set').height;};
+    expect([await h(3),await h(12),await h(50),await h(64)]).toEqual([58,432,300,384]);
+    expect([await h(12,'large'),await h(50,'large')]).toEqual([540,375]);
+    expect([sigHeight(3,'overlay',false),sigHeight(3,'overlay',true),sigHeight(30,'stacked',false),sigHeight(40,'stacked',true)]).toEqual([58,72,1000,1000]);
+  });
+  it('a heatmap track is at least n px high',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(50),height:30}]}),tv=tvOf(m,'Set');
+    expect(tv.height).toBe(50);tv.setHeight(10);expect(tv.height).toBe(50);
+    const st=(m.b as any).getState();m.b.setState({...st,tracks:st.tracks.map((t:any)=>t.id===tv.id?{...t,height:24}:t)});expect(tv.height).toBe(50);
+    tv.setHeight(300);const e=tv.el.querySelector('.ak-edge') as HTMLElement,ev=(t:string,y:number)=>e.dispatchEvent(new MouseEvent(t,{clientY:y,bubbles:true}));
+    ev('pointerdown',0);ev('pointermove',-290);expect(tv.height).toBe(50);ev('pointerup',-290);
+    const k=await mk({tracks:[{name:'Few',sources:srcs(3)}]}),f=tvOf(k,'Few');f.setHeight(10);expect(f.height).toBe(24);
+  });
+  it('layout and scale are dropped on a track without sources',async()=>{
+    const m=await mk({tracks:[{url:H+'signal.bw',name:'One',layout:'heatmap',scale:'each'},{name:'Bad',sources:srcs(3),layout:'wide' as any,scale:'x' as any}]});
+    expect(tvOf(m,'One').options).not.toHaveProperty('layout');expect(tvOf(m,'One').options).not.toHaveProperty('scale');
+    expect(tvOf(m,'Bad').options).not.toHaveProperty('layout');expect(tvOf(m,'Bad').options).not.toHaveProperty('scale');
+  });
+  it('a layout or scale change sends 0 fetches',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set'),sp=vi.spyOn(TrackHost.prototype,'fetch'),n=sp.mock.calls.length;
+    (m.b as any).setOptions(tv,{layout:'stacked'});await frame();await frame();expect(sp.mock.calls.length).toBe(n);expect(tv.cells[0].drawn.layout).toBe('stacked');
+    (m.b as any).setOptions(tv,{scale:'each'});await frame();await frame();expect(sp.mock.calls.length).toBe(n);expect(tv.cells[0].drawn.ranges).toHaveLength(3);
+  });
+  it('figure() uses the same scale at 1 region',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set'),f=(m.b as any).figure();
+    expect(f.tracks.find((t:any)=>t.name==='Set').opts.range).toEqual(tv.cells[0].drawn.range);
   });
 });
