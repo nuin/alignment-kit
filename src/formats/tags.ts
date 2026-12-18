@@ -30,6 +30,16 @@ export function tagText(t:Uint8Array,from:number,to:number,tag:string):string|un
   }
   return undefined;
 }
+/** The B array tag `tag` among the BAM tag bytes t[from..to) (SAMv1 4.2.4): its subtype letter, element count and the offset in t of element 0. Undefined when the tag is absent, malformed or not a B array. Undefined also when the elements pass `to`. It copies nothing; callers read elements little-endian with the widths of `TAG_W`. */
+export function tagArray(t:Uint8Array,from:number,to:number,tag:string):{type:string;n:number;at:number}|undefined{
+  const a=tag.charCodeAt(0),b=tag.charCodeAt(1);
+  for(let p=from;p<to;){
+    const z=tagEnd(t,p,to);if(z<0)return undefined;
+    if(t[p]===a&&t[p+1]===b)return t[p+2]===66?{type:String.fromCharCode(t[p+3]),n:u32(t,p+4),at:p+8}:undefined;
+    p=z;
+  }
+  return undefined;
+}
 /** A tag filter such as `RG:sample1` or `HP:1,2`: a tag of a letter and a letter or digit, then values split at commas, each trimmed and not empty. Anything else gives undefined. */
 export function parseTagFilter(s:string):{tag:string;values:string[]}|undefined{
   if(!/^[A-Za-z][A-Za-z0-9]:/.test(s))return undefined;const values=s.slice(3).split(',').map(x=>x.trim());
