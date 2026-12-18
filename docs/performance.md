@@ -201,14 +201,14 @@ Size rows, gzip bytes under Node 22.14 after `npm run build` at the head of the 
 
 | Entry | Cap | Size | Row in `size-budget.json` | Release 2b size |
 |---|---:|---:|---:|---:|
-| `index.js` | 95,232 | 83,841 | 83,968 | 91,967 |
-| `react.js` | 95,232 | 84,919 | 84,992 | 93,228 |
-| `svelte.js` | 95,232 | 84,717 | 84,992 | 92,999 |
-| `vue.js` | 95,232 | 85,057 | 86,016 | 93,392 |
-| `element.js` | 95,232 | 85,228 | 86,016 | 93,687 |
-| `browser-worker.js` | 41,984 | 34,738 | 34,816 | 39,221 |
-| `style.css` | 14,336 | 6,337 | 14,336 | 6,193 |
-| `genome-browser.global.js` | 204,800 | 137,513 | 204,800 | 124,377 |
+| `index.js` | 95,232 | 90,473 | 91,136 | 91,967 |
+| `react.js` | 95,232 | 91,551 | 92,160 | 93,228 |
+| `svelte.js` | 95,232 | 91,349 | 92,160 | 92,999 |
+| `vue.js` | 95,232 | 91,690 | 92,160 | 93,392 |
+| `element.js` | 95,232 | 91,860 | 92,160 | 93,687 |
+| `browser-worker.js` | 41,984 | 36,281 | 36,864 | 39,221 |
+| `style.css` | 14,336 | 6,498 | 14,336 | 6,193 |
+| `genome-browser.global.js` | 204,800 | 146,431 | 204,800 | 124,377 |
 
 `formats.js` (21,702, row 22,528), `jbrowse.js` (5,779) and `cli.js` (27,147) have no cap from the maintainer. The ESM files ship without whitespace and comments since the last change of the release (`minifyWhitespace` in `scripts/build-packages.mjs`), and each row went down to the next KiB above its new size. Before that change the sizes were `index.js` 93,506, `react.js` 94,769, `svelte.js` 94,540, `vue.js` 94,931, `element.js` 95,226 (6 bytes under its cap), `browser-worker.js` 39,221 and `formats.js` 25,879. `element.js` had 17,236 bytes of room below its cap after that change. `minifySyntax` landed after 0.8.0 (esbuild shortens syntax, names stay readable): `element.js` went from 77,996 to 76,790 bytes (18,442 bytes of room) and `browser-worker.js` from 33,221 to 32,691 (9,293 bytes below its cap). `formats.js` went from 22,179 to 21,702. Rows raised in release 2c, each to the next KiB above its Node 22.14 size or to the cap: `index.js` 92,160 to 94,208, `svelte.js` 93,184 to 94,720, `react.js`, `vue.js` and `element.js` 94,208 to 95,232. No lane B item was reverted for size, so no item stays parked for it. Release 3a raised `index.js` from 75,776 to 80,896, `react.js`, `svelte.js` and `vue.js` from 76,800 to 81,920 and `element.js` from 76,800 to 81,920, and `element.js` went from 76,790 before 3a to 81,459 after it.
 
@@ -245,6 +245,35 @@ Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3b, o
 Rows raised, each to the next KiB above its Node 22.14.0 size: `index.js` 80,896 to 83,968, `react.js` 81,920 to 84,992, `svelte.js` 81,920 to 84,992, `vue.js` 81,920 to 86,016, `element.js` 81,920 to 86,016 and `browser-worker.js` 32,768 to 34,816. `style.css`, `genome-browser.global.js` and `formats.js` keep their rows.
 
 Release 3b takes `element.js` from 81,459 to 85,228 gzip bytes (+3,769). The plan measured +3,128 for 3b alone, and the build before the rebase measured +3,735. `browser-worker.js` goes from 32,691 to 34,738 (+2,047). The five entries stay at most 85,228 of 95,232 and the worker at 34,738 of 41,984.
+
+### Release 3c gates
+
+Recorded 2026-12-18 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms (as in the 3a run), at the head of the release 3c branch after the merge of 3a and 3b (the results file is dated 2026-12-18 15:05 UTC). Run `npm run benchmark:genome-browser`: 29 of 29 gates passed. The stages before `prep` and `names` waited 195 s and 15 s for the load to fall under 16. The 1-minute load before each stage was 14.07 (prep), 13.34 (headed), 15.23 (names) and 14.97 (headless). Each cell of the table is the value of `docs/genome-browser-benchmark-results-3c.json` (the frozen 3c run) at the precision shown, and `tests/docs-genome-browser.test.ts` checks it. The 29 gates include the 27 of the 3a run. The file `docs/genome-browser-benchmark-results.json` holds this run until a later release overwrites it.
+
+| Gate (headed Chromium) | Limit | Measured | Result |
+|---|---:|---:|---|
+| 50 sources as a heatmap, 8 regions (50 distinct BigWig URLs): pan p95 of the active region | 16 ms | 9.3 ms | met |
+| 12 sources stacked, 1 region (12 distinct BigWig URLs): pan p95 | 16 ms | 9.3 ms | met |
+
+Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3c, against the caps the maintainer set on 2026-12-14 (`packages/genome-browser/size-caps.json`). `formats.js`, `jbrowse.js` and `cli.js` have no cap. `check:size` and `tests/package-tools.test.ts` fail on a row above its cap.
+
+| Entry | Cap | Size | Row in `size-budget.json` |
+|---|---:|---:|---:|
+| `index.js` | 95,232 | 90,473 | 91,136 |
+| `react.js` | 95,232 | 91,551 | 92,160 |
+| `svelte.js` | 95,232 | 91,349 | 92,160 |
+| `vue.js` | 95,232 | 91,690 | 92,160 |
+| `element.js` | 95,232 | 91,860 | 92,160 |
+| `browser-worker.js` | 41,984 | 36,281 | 36,864 |
+| `style.css` | 14,336 | 6,498 | 14,336 |
+| `genome-browser.global.js` | 204,800 | 146,431 | 204,800 |
+| `formats.js` | none | 21,799 | 22,528 |
+| `jbrowse.js` | none | 6,694 | 7,168 |
+| `cli.js` | none | 28,850 | 29,696 |
+
+Rows raised, each to the next KiB above its size: `index.js` 83,968 to 91,136, `react.js` 84,992 to 92,160, `svelte.js` 84,992 to 92,160, `vue.js` 86,016 to 92,160, `element.js` 86,016 to 92,160, `browser-worker.js` 34,816 to 36,864, `jbrowse.js` 6,144 to 7,168 and `cli.js` 27,648 to 29,696. `formats.js`, `style.css` and `genome-browser.global.js` keep their rows.
+
+Release 3c takes `element.js` from 85,232 (master `a3891d4`) to 91,860 gzip bytes (+6,628) against the plan estimate of +3,980. The merged tree stays 3,372 bytes under the 95,232 cap and 928 bytes above the 90,932 line of ruling B17, where the task report says so. `browser-worker.js` goes from 34,779 to 36,281 (+1,502), 5,703 under its cap of 41,984. `jbrowse.js` measures 6,694 (the spec expected near 6,242), 474 bytes under its row.
 
 ## Synteny atlas
 

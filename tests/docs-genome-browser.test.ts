@@ -434,4 +434,28 @@ describe('genome browser release 3c docs',()=>{
     const ui=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
     for(const t of ['| `--ak-series-1` |','| `--ak-series-8` |'])expect(ui,t).toContain(t);
   });
+  it('records the 2 release 3c gates of the frozen results file in performance.md',()=>{
+    const perf=read('docs/performance.md'),res=JSON.parse(read('docs/genome-browser-benchmark-results-3c.json')),i=perf.indexOf('### Release 3c gates'),sec=perf.slice(i,perf.indexOf('\n## ',i));
+    expect(i).toBeGreaterThan(perf.indexOf('### Release 3b size rows'));expect((res.gates as {pass:boolean}[]).filter(g=>g.pass)).toHaveLength(29);expect(sec).toContain('29 of 29');
+    const cells=(label:string)=>{const l=sec.split('\n').find(x=>x.startsWith('| '+label));if(!l)throw new Error('no row for '+label);return l.split('|').map(x=>x.trim()).slice(1,5);};
+    const num=(t:string)=>+/[\d.]+/.exec(t)![0],dec=(t:string)=>(/\.(\d+)/.exec(t)?.[1]??'').length;
+    const gates:[string,string][]=[['50 sources as a heatmap','multi-signal 50 sources heatmap 8 regions pan p95 ms'],['12 sources stacked','multi-signal 12 sources stacked pan p95 ms']];
+    for(const [row,name] of gates){
+      const g=(res.gates as {name:string;value:number;limit:number;pass:boolean}[]).find(x=>x.name===name)!,[,limit,measured,result]=cells(row);
+      expect(g,name).toBeDefined();expect(g.pass,name).toBe(true);expect(num(limit),name).toBe(g.limit);expect(result,name).toBe('met');
+      expect(num(measured),name).toBe(+g.value.toFixed(dec(measured)));
+    }
+  });
+  it('records the release 3c size rows: size <= the size-budget.json row <= cap',()=>{
+    const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3c gates'),sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+    for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js','formats.js','jbrowse.js','cli.js']){
+      const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
+      const c=l.split('|').map(x=>x.trim());expect(n(c[3]),e).toBeLessThanOrEqual(n(c[4]));expect(n(c[4]),e).toBe(budget[e]);if(caps[e])expect(n(c[2]),e).toBe(caps[e]);expect(budget[e],e).toBeLessThanOrEqual(caps[e]??Infinity);
+    }
+  });
+  it('lists the 3c lines under Unreleased',()=>{
+    const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));
+    for(const k of ['sources','--ak-series-1','FetchGate','Painter.pixels','MultiQuantitativeTrack','A track needs exactly one of url, file, text or sources','more than 200,000 cells'])expect(sec,k).toContain(k);
+    expect(sec).not.toMatch(BAN);expect(sec.split('### Added: `@nuin/genome-browser`').length-1).toBe(1);expect(sec.split('### Changed').length-1).toBe(1);
+  });
 });
