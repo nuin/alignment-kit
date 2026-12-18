@@ -25,10 +25,11 @@ This page fixes the config, the worker path, the 3 layouts, the UI and the gates
 
 Every other choice below is marked "(my call)" and is open to correction at review.
 
-### Pending maintainer
+### Answered by the maintainer
 
-- Entry-cap policy for release 3 as a whole: measured 3a to 3c entry cost is 11,073 bytes against 6,250 planned, and the spec keeps its current design meanwhile (static modules; the `import()` move stays one change).
-- Running `scripts/similarity-audit.mjs` needs the maintainer's approval to use the `../audit-corpora` clones, and the spec keeps its current design meanwhile (static modules; the `import()` move stays one change).
+- 2026-12-17, "go": the entry cap gets option B now and option A later. A small prep PR turns on esbuild `minifySyntax` for the genome-browser build (measured: `element.js` 77,996 to 76,790, worker 33,221 to 32,691). It also lets `## Unreleased` sit above the version heading in `CHANGELOG.md`. The rest of the cap policy is decided when the 3d spec is written, with the measured 3a to 3c figures.
+- 2026-12-17, "go": `scripts/similarity-audit.mjs` runs on 3b's MM/ML parser against the `../audit-corpora` clones, which stay until 3b merges.
+- 2026-12-17, "go": this spec is approved.
 
 ## Goals
 
@@ -93,7 +94,7 @@ Every other choice below is marked "(my call)" and is open to correction at revi
 - Sonnet implements and reviews each task, and Opus reviews the whole branch.
 - Each Workflow run holds at most 8 concurrent agents and 40 in total.
 - There is no version bump, and changelog lines go under `## Unreleased`.
-- `tests/docs-genome-browser.test.ts:141-143` forbids that heading today, and 3a relaxes the test.
+- `tests/docs-genome-browser.test.ts:141-143` forbids that heading today, and the prep PR relaxes the test.
 - The changelog lines land in the closing task, after the rebase onto master holding 3a and 3b (my call). The worktree then runs `npm test` with 3a's test change in place.
 - 3c adds that heading if neither 3a nor 3b did.
 
@@ -759,7 +760,7 @@ Entry, planned code lines times ratio:
 - With the standalone ratio in all 13 modules, the total is about 4,410.
 - Line counts are guesses with about 30% error. The entry lands between about 2,800 and 5,700.
 - The contract rules for 3d and 3e add about 200 entry bytes (estimate). They are the `DRAWN` keys, the local row note, the heatmap height floor, the `pixels` cache and the SVG cap. That sits inside the range above, so 3,980 stays the point estimate.
-- The 3,980 entry estimate stands, pending the maintainer's cap answer (Pending maintainer, first line) (my call).
+- The 3,980 entry estimate stands (my call). The maintainer decides the rest of the cap policy when the 3d spec is written.
 - If room runs short, pick 1 applies first: the selector moves behind `import()`, which 3a measured at 2,633 bytes. Dropping the Sources menu list (about 390 bytes) comes second (my call).
 - `element.js` before 3c: 77,996 + 3,965 (3a, measured) + 3,128 (3b, measured) = 85,089.
 - After 3c: 85,089 + 3,980 = 89,069, which is 6,163 under the cap. The range is 87,889 to 90,789.

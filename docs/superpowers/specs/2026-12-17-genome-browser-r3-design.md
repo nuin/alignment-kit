@@ -20,6 +20,7 @@ A read-only recon (workflow `wf_81d7d63f-32a`, 2026-12-17, on `9f33f33`) split t
   7. Folder metadata: inline on `TrackConfig`, plus a `trackMeta` TSV by URL or `File`.
   8. Base modifications: one probability cutoff (default 0.5, 0.1 steps), a 14 px fraction strip between coverage and reads, strands merged per reference base.
 - Accepted by reference: the per-report picks under "Questions from this report" on the recon page (listed in the appendix). They were on the page the maintainer approved but were not discussed one by one, so each release spec repeats the ones it uses and review can reopen them.
+- 2026-12-17, "go": the entry cap gets option B now and option A later. A prep PR turns on esbuild `minifySyntax` for the genome-browser build, and the rest of the cap policy is decided when the 3d spec is written, with the measured 3a to 3c figures. The similarity screen runs on 3b's MM/ML parser, and `../audit-corpora` stays until 3b merges. The overview and the 3a, 3b and 3c specs are approved.
 - Standing: zero runtime dependencies, clean-room code, no pathogenicity or pass/fail logic, gates under Node 22.14.0.
 
 Every other choice below is marked "(my call)".
@@ -28,6 +29,7 @@ Every other choice below is marked "(my call)".
 
 | Release | Feature | Spec written | Depends on | Builds in parallel with |
 |---|---|---|---|---|
+| prep | esbuild `minifySyntax` for the genome-browser build, `## Unreleased` allowed in `CHANGELOG.md`, size rows | now | none | 3a, 3b, 3c (merges first) |
 | 3a | Track folders, metadata facets, `trackMeta` TSV | now | none | 3b, 3c |
 | 3b | Base modifications (MM/ML) | now | none | 3a, 3c |
 | 3c | Multi-signal tracks | now | none | 3a, 3b |
@@ -36,7 +38,7 @@ Every other choice below is marked "(my call)".
 | 3f | Breakpoint split view, read links | after 3e merges | 3d (mate and orientation fields) | none |
 | 3g | CRAM | after a size prototype | none in code; last by priority | can start during 3d to 3f |
 
-- 3a, 3b and 3c build in 3 worktrees at once (my call). They merge in the order 3a, 3b, 3c. Before merging, each later branch rebases onto master and re-measures its size rows.
+- The prep PR merges first. 3a, 3b and 3c build in 3 worktrees at once (my call) and merge in the order 3a, 3b, 3c. Before merging, each later branch rebases onto master and re-measures its size rows.
 - Specs for 3d to 3g are written once the code they build on exists, so they cite real interfaces (my call).
 - 3g waits on a prototype: a gzipped rANS4x16 decoder plus container parse, built in a scratch worktree, measured, then thrown away. Its size settles the 19,000 to 32,000 byte range before any size row is set.
 - One branch and one PR per release (my call). Branch names: `feat/genome-browser-r3a` and so on.
@@ -55,7 +57,7 @@ A shared piece is built once, by the release named here. Later releases reuse it
 | Packed typed arrays across the worker boundary (`transferList` skips arrays of arrays, `host-util.ts:33`) | 3c | 3e |
 | `--ak-series-1..8` data tokens in `src/browser/style.css` and `colors.ts` | 3c | 3d if it needs series colors |
 | `--ak-mod-*` data tokens in `src/browser/style.css` and `colors.ts`, and fixed legend keys for modification codes | 3b | none |
-| The change to `tests/docs-genome-browser.test.ts:141-143` that allows a `## Unreleased` heading above the version heading | 3a | 3b and 3c write their changelog lines after rebasing onto 3a |
+| The change to `tests/docs-genome-browser.test.ts:141-143` that allows a `## Unreleased` heading above the version heading | prep | 3a, 3b and 3c write their changelog lines after rebasing onto prep |
 | B-array tag reader in `src/formats/tags.ts` | 3b | 3g (CRAM tags written in BAM layout) |
 | `category` and `metadata` on `TrackConfig` | 3a | none |
 | VCF SV fields (BND orientation, MATEID, CIPOS, CIEND) and the variant row model (marks strip, arc band) | 3d | 3e, 3f |
@@ -116,16 +118,16 @@ Cost per release. The 3a and 3b figures come from scratch prototypes built the w
 - Clean room: no igv.js, JBrowse, `@gmod`, htslib, htscodecs, modkit or pysam source is opened. Format behavior comes from the published specs (SAMv1, SAMtags, VCFv4.3, CRAMv3, CRAMcodecs, UCSC bigWig and bedGraph pages, JBrowse 2 public config docs).
 - Every error and refusal a user sees is a `Msg` in `src/browser/msg.ts`, listed in `msgs.ts`, in the 3-part style. Status counts, notices, legend notes, chips and menu notes may be plain text, as the legend note at `browser.ts:394` is today (my call).
 - Each release records its tokens, menu rows and keys in the UI spec, `docs/superpowers/specs/2026-12-06-genome-browser-ui.md`, because `tests/docs-genome-browser.test.ts:211-214` keeps that spec current.
-- `scripts/similarity-audit.mjs` runs on new format parsers only. 3b's MM/ML parser qualifies; 3a reuses the existing table reader and 3c adds no format reader (my call). The 3b run waits on the maintainer (see Pending maintainer).
+- `scripts/similarity-audit.mjs` runs on new format parsers only. 3b's MM/ML parser qualifies; 3a reuses the existing table reader and 3c adds no format reader (my call). The maintainer approved the 3b run on 2026-12-17.
 - No new track type (pick 3). New behavior is an option on `alignment`, `signal`, `variant` or `feature` tracks.
 - Selector state, metadata TSV rows and per-source file names never go into the `gb` hash or the share link.
 - Changelog: each release adds its lines under `## Unreleased`. No version bump is part of release 3 (my call). The maintainer picks the version, and 0.8.0 is still untagged.
 - Gates for each PR: the acceptance gates of the r2c spec (`2026-12-14-genome-browser-r2c-design.md`), plus the release's own gates.
 
-## Pending maintainer
+## Answered by the maintainer
 
-- The entry-cap policy for release 3 as a whole. Pick 1 was approved when the projection ended about 4,400 under 95,232. The measured 3a to 3c figures project about 5,500 over after 3g. 3a to 3c fit either way (89,069 after 3c) and keep their static design until the answer.
-- Approval to run `scripts/similarity-audit.mjs` on 3b's MM/ML parser, which uses the clones in `../audit-corpora`.
+- The entry-cap policy (2026-12-17): `minifySyntax` now, the rest decided when the 3d spec is written. Measured on `9f33f33`, `minifySyntax` takes `element.js` from 77,996 to 76,790 and `browser-worker.js` from 33,221 to 32,691. The spec figures above count from 77,996, so each `element.js after` value drops by about 1,206 once prep merges.
+- The similarity screen on 3b's MM/ML parser (2026-12-17): approved.
 
 ## Process for each release
 

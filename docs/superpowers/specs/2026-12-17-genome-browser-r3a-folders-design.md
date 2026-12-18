@@ -24,10 +24,11 @@ Release 3a adds `category` and `metadata` to `TrackConfig` and a `trackMeta` tab
 
 Every other choice below is marked "(my call)".
 
-### Pending maintainer
+### Answered by the maintainer
 
-- Entry-cap policy for release 3 as a whole: the measured 3a to 3c entry cost is 11,073 bytes against 6,250 planned. The spec keeps its current design (static modules; the `import()` move stays one change) until the maintainer answers.
-- Running `scripts/similarity-audit.mjs` needs the maintainer's approval to use the `../audit-corpora` clones. The spec keeps its current design and runs no similarity screen meanwhile.
+- 2026-12-17, "go": the entry cap gets option B now and option A later. A small prep PR turns on esbuild `minifySyntax` for the genome-browser build (measured: `element.js` 77,996 to 76,790, worker 33,221 to 32,691). It also lets `## Unreleased` sit above the version heading in `CHANGELOG.md`. The rest of the cap policy is decided when the 3d spec is written, with the measured 3a to 3c figures.
+- 2026-12-17, "go": `scripts/similarity-audit.mjs` runs on 3b's MM/ML parser against the `../audit-corpora` clones, which stay until 3b merges.
+- 2026-12-17, "go": this spec is approved.
 
 ## Goals
 
@@ -46,7 +47,7 @@ Every other choice below is marked "(my call)".
 - `role=tree`, roving focus and arrow keys in the selector (approach C).
 - A fetch limit for `Show all`. The host fetch limit is 3c's piece (overview owner table).
 - Legend keys, `--ak-*` tokens and `Painter` changes. 3b and 3c own them.
-- Moving the selector behind `import()` in this release. The selector stays static (my call). Pick 1 moves it behind `import()` only when an entry would pass 95,232, pending the maintainer's answer on the cap policy.
+- Moving the selector behind `import()` in this release. The selector stays static (my call). Pick 1 moves it behind `import()` only when an entry would pass 95,232. The maintainer decides the rest of the cap policy when the 3d spec is written.
 
 ## Anti-goals
 
@@ -82,7 +83,7 @@ Every other choice below is marked "(my call)".
   - `docs/reference/genome-browser.md`, `docs/reference/genome-browser-cli.md`, `docs/superpowers/specs/2026-12-06-genome-browser-ui.md` and `CHANGELOG.md`.
 - 3c adds a note to the local rows of `selector.ts`. It widens the rebuild check of this design to take the note. 3c also adds the `sources` URLs at `check.ts:166`, 2 lines below the `trackMeta` line here.
 - The guide block at `docs/reference/genome-browser-guide.md:555-579` is shared with 3c too. 3a removes line `:574`, 3c removes line `:570`, and both change the count at `:578`. The second branch to merge recounts it.
-- `CHANGELOG.md`: the overview puts each release under `## Unreleased`. `tests/docs-genome-browser.test.ts:141-143` forbids that heading. It also wants the first heading after `## Upgrading` to name the package version. 3a merges first, so 3a changes the test (my call). An `## Unreleased` section may then sit above the version heading, and the version check reads the first numbered heading.
+- `CHANGELOG.md`: the overview puts each release under `## Unreleased`. `tests/docs-genome-browser.test.ts:141-143` forbids that heading. It also wants the first heading after `## Upgrading` to name the package version. The prep PR changes the test before 3a merges. An `## Unreleased` section may then sit above the version heading, and the version check reads the first numbered heading.
 - Clean room: no JBrowse source is opened. 3a adds no format reader, so the similarity screen does not run again (my call, as in r2c).
 
 ## Approaches
@@ -337,7 +338,7 @@ Every number in this table is (my call); none is measured against real sheets. U
 - `docs/reference/genome-browser-cli.md`: `:128` adds `trackMeta` to the URLs `check` probes. The import table (`:173-186`) gains a row for `category` and `metadata`. `:190` drops `category` from the skipped list and names the 2 new skip cases.
 - `docs/superpowers/specs/2026-12-06-genome-browser-ui.md`: the Track selector row (`:566`), the Esc behavior in section 7 (`:739-756`) and the roles line (`:772`). Earlier releases extended these rows the same way.
 - `docs/performance.md`: the size table (`:202-213`) and the 5 new benchmark rows.
-- `CHANGELOG.md`: lines under `## Unreleased`, with the relaxed test above. The import now keeps `category`, which is a visible change in its output.
+- `CHANGELOG.md`: lines under `## Unreleased`, which the prep PR allows. The import now keeps `category`, which is a visible change in its output.
 - `demo/public/guide/*.html` is rebuilt by `scripts/build-guide.mjs`.
 
 ### Tests and fixtures

@@ -26,10 +26,11 @@ It is release 3b of the plan in `docs/superpowers/specs/2026-12-17-genome-browse
 
 The maintainer approved these picks as a list, so review can reopen any of them. Every other choice below is marked "(my call)".
 
-### Pending maintainer
+### Answered by the maintainer
 
-- Entry-cap policy for release 3 as a whole: the measured 3a to 3c entry cost is 11,073 bytes against 6,250 planned, and the spec keeps its current design (static modules; the `import()` move stays one change).
-- Running `scripts/similarity-audit.mjs` needs the maintainer's approval to use the `../audit-corpora` clones, and the spec keeps its current design until then.
+- 2026-12-17, "go": the entry cap gets option B now and option A later. A small prep PR turns on esbuild `minifySyntax` for the genome-browser build (measured: `element.js` 77,996 to 76,790, worker 33,221 to 32,691). It also lets `## Unreleased` sit above the version heading in `CHANGELOG.md`. The rest of the cap policy is decided when the 3d spec is written, with the measured 3a to 3c figures.
+- 2026-12-17, "go": `scripts/similarity-audit.mjs` runs on 3b's MM/ML parser against the `../audit-corpora` clones, which stay until 3b merges.
+- 2026-12-17, "go": this spec is approved.
 
 ## Goals
 
@@ -70,11 +71,11 @@ The maintainer approved these picks as a list, so review can reopen any of them.
 - Parallel work: 3a, 3b and 3c build in 3 worktrees and merge in the order 3a, 3b, 3c. After 3a merges, 3b rebases onto master and measures every row again.
 - Files that 3a and 3c also edit get rebased by hand: `src/browser/msg.ts`, `msgs.ts`, `config.ts`, `types.ts`, `browser.ts`, `src/browser/style.css`, `tests/messages.test.ts`, `docs/reference/genome-browser-guide.md`, `docs/superpowers/specs/2026-12-06-genome-browser-ui.md`, `packages/genome-browser/size-budget.json`, `docs/performance.md`, `docs/reference/genome-browser.md` and `CHANGELOG.md`.
 - Files that only 3c also edits: `src/formats/limits.ts`, and in `src/browser/`: `session.ts`, `host.ts`, `data/types.ts`, `colors.ts`, `menu.ts`, `painter.ts`, `footer.ts` and `track-view.ts`.
-- The file that only 3a also edits: `tests/docs-genome-browser.test.ts`, at `:141-143` there and at `:211-214` here.
+- `tests/docs-genome-browser.test.ts`: the prep PR edits `:141-143`, and 3b edits `:211-214`.
 - 3b edits neither `src/tokens.json` nor `src/browser/jbrowse.ts` (my call). Browser data tokens live in `src/browser/style.css` (lines 63-73, 88-98, 108-118), and `tokens.json` holds family tokens only.
 - Size rows rise to the next KiB above the Node 22.14 size, the rule of `docs/performance.md:114` (R23).
 - No real long-read data exists in the repository, so every fixture is synthetic.
-- Similarity screen, pending the maintainer (see Pending maintainer): 3b writes a new parser, so `scripts/similarity-audit.mjs` would run on `src/browser/data/mods.ts`, `src/browser/draw/mods.ts` and `src/formats/tags.ts`. Using the corpora needs the maintainer's approval, as in 2a (`docs/source-similarity-audit.md:94`).
+- Similarity screen, approved by the maintainer on 2026-12-17: 3b writes a new parser, so `scripts/similarity-audit.mjs` runs on `src/browser/data/mods.ts`, `src/browser/draw/mods.ts` and `src/formats/tags.ts`. Using the corpora needs the maintainer's approval, as in 2a (`docs/source-similarity-audit.md:94`).
 
 ## Approaches
 
@@ -86,7 +87,7 @@ The recon (workflow `wf_81d7d63f-32a`, 3b section) weighed 3 approaches:
 
 Picked: A (my call), as the recon recommended. No accepted pick names an approach. The accepted pick "switching `colorBy` to modifications refetches" fits A and C. B would not refetch, since it parses tags already in hand. C refetches on every cutoff step, and A on none.
 
-A variant of A (my call to measure, not picked) loads `draw/mods.ts` through `import()` on first use. It measures 1,945 entry bytes instead of 3,125. The first frame after the switch draws plain reads until the chunk arrives. `draw/mods.ts` stays static, pending the maintainer's cap answer (see Pending maintainer). Pick 1 names the selector as the first lever when an entry would pass its cap. The measured lazy variant (`index.js` 1,180 fewer entry bytes, one frame drawn without marks) is the second lever, after the selector move.
+A variant of A (my call to measure, not picked) loads `draw/mods.ts` through `import()` on first use. It measures 1,945 entry bytes instead of 3,125. The first frame after the switch draws plain reads until the chunk arrives. `draw/mods.ts` stays static (my call; the maintainer decides the rest of the cap policy when the 3d spec is written). Pick 1 names the selector as the first lever when an entry would pass its cap. The measured lazy variant (`index.js` 1,180 fewer entry bytes, one frame drawn without marks) is the second lever, after the selector move.
 
 ## Design
 
@@ -371,8 +372,8 @@ No change. `jbrowse.ts:26-27` skips `displays` and `displayDefaults` with a note
   - Section 4: the menu rows and both detail sections.
   - Section 7: the `g` text.
 - `docs/performance.md`: a "Release 3b size rows" section with each row before and after.
-- `CHANGELOG.md`: lines under `## Unreleased`. Create the heading above the newest version if 3a has not.
-- `tests/docs-genome-browser.test.ts:141-143` forbids `## Unreleased` until 3a's test change merges. The changelog lines therefore land after the rebase onto master holding 3a (my call). The worktree's `npm test` then never meets the old test.
+- `CHANGELOG.md`: lines under `## Unreleased`. Create the heading above the newest version if no earlier release has.
+- The prep PR relaxes `tests/docs-genome-browser.test.ts:141-143`, so `## Unreleased` passes once 3b rebases onto it.
 - `docs/source-similarity-audit.md`: a 3b paragraph with the screen's counts and spans.
 - `tests/docs-genome-browser.test.ts:211-214`: pin the 5 token rows and the cutoff sentence. The `BAN` pattern (`:159`) applies to all new text.
 
@@ -439,7 +440,7 @@ This release's gates:
 - `parseMods` and `readCalls` appear in no file of the static closure of `index.js`, `react.js`, `svelte.js`, `vue.js` or `element.js`. They appear in the host chunk and in `browser-worker.js`.
 - Size rows rise per R23, every row stays under its cap, and `docs/performance.md` records both sizes.
 - No benchmark gate is added (accepted pick).
-- If the maintainer approves the corpora, the similarity screen runs on the 3 files. Its thresholds are 20 tokens exact and 40 normalized. Each match above them gets a note in `docs/source-similarity-audit.md`, as in 2a.
+- The similarity screen runs on the 3 files (approved 2026-12-17). Its thresholds are 20 tokens exact and 40 normalized. Each match above them gets a note in `docs/source-similarity-audit.md`, as in 2a.
 
 ## Left to the builder
 
