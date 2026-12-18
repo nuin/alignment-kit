@@ -80,7 +80,7 @@ export class TrackView{
   file?:string;
   /** The legend keys of the footer, from the type, the display mode and the `frames` of a sequence track alone: the drawing in view, the loading and an error leave them as they are. The one exception is the junction band of an alignment track, whose 3 keys show with the band (`bandOn`) of the last drawing of any region: a track that drew a message or nothing, as after a contig change or zoomed out, lists none. Color by Tag with a color tag lists no quiet body, since its bodies take the tag tints. */
   get legend():LegendKey[]{
-    const o=this.options,k=this.type?KEYS[this.type][o.mode==='density'?1:0]:[],j=!this.err&&this.cells.some(x=>{const d=x.last;return d?.type==='alignment'&&!d.zoom&&bandOn(o,d);})?JKEYS:[];
+    const o=this.options,md=this.type==='alignment'&&o.colorBy==='modifications',mk:LegendKey[]=md?o.modCode?['mod-'+o.modCode as LegendKey,'mod-low']:['mod-m','mod-h','mod-a','mod-other','mod-low']:[],k=this.type?md?[...mk,...KEYS.alignment[o.mode==='density'?1:0].filter(x=>x!=='single')]:KEYS[this.type][o.mode==='density'?1:0]:[],j=!this.err&&this.cells.some(x=>{const d=x.last;return d?.type==='alignment'&&!d.zoom&&bandOn(o,d);})?JKEYS:[];
     return this.type==='sequence'&&o.frames?['seq','start','stop']:this.type==='alignment'&&o.mode!=='density'&&o.colorBy!=='mapq'?[...(o.colorBy==='strand'||o.colorBy==='firstOfPair'?['fwd','rev'] as const:o.colorBy==='tag'&&o.colorTag?[]:['quiet-fwd','quiet-rev'] as const),...(o.colorBy==='pairs'?PAIR:[]),...k,...j]:[...k,...j];
   }
   private canvas:HTMLCanvasElement;private sub:HTMLElement;private edge:HTMLElement;

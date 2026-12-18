@@ -4,9 +4,9 @@ import type {ReadBatch} from '../src/formats/bam';
 import {coverage,junctions,layoutReads} from '../src/browser/data/alignment';
 import {parseMods} from '../src/browser/data/mods';
 import type {AlignmentData,ModCalls} from '../src/browser/data/types';
-import {cutByte,modCols,modCount,modsNote,modsText,modView,MOD_NAME,type ModView} from '../src/browser/draw/mods';
+import {cutByte,drawMarks,modCols,modCount,modsNote,modsText,modView,MOD_NAME,type ModView} from '../src/browser/draw/mods';
 import {LIGHT as LC} from '../src/browser/colors';
-import {drawTrack,lastHit,type DrawOpts,type Hit,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
+import {drawGlyph,drawTrack,lastHit,type DrawOpts,type Hit,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
 import {TrackHost} from '../src/browser/host';
 import {resolveTrack} from '../src/browser/config';
 import type {FetchJob} from '../src/browser/host-util';
@@ -149,5 +149,63 @@ describe('mods: the fraction strip and the reads layout',()=>{
     const ins=r.hits.find(x=>/^@\d+:i$/.test(x.key))!;expect(ins).toBeDefined();
     expect(r.hits[r.hits.length-1].key).toBe('m');
     expect(lastHit(r.hits,ins.x+ins.w/2,50)?.key).toBe('m');expect(lastHit(r.hits,ins.x+ins.w/2,20)?.key).toBe(ins.key);
+  });
+});
+
+const MC=['m','h','a','other','low'] as const,fills=MC.map(k=>LC.mod[k]);
+const inRow=(p:Rec,y:number,h:number,x0=-1e9,x1=1e9)=>p.rects.filter(q=>q.y===y&&q.h===h&&q.x>=x0&&q.x<x1&&fills.includes(q.fill)).sort((a,b)=>a.x-b.x);
+const own=(p:Rec,h:Hit)=>inRow(p,h.y,h.h,h.x,h.x+h.w);
+const hitOf=(r:{hits:Hit[]},d:AlignmentData,start:number,flag=0)=>r.hits.find(x=>/^\d+$/.test(x.key)&&d.batch.start[+x.key]===start&&d.batch.flag[+x.key]===flag)!;
+const md=(k=5,code?:ModView['code']) => ({k,code,c:LC,used:new Set<never>()});
+describe('mods: read marks',()=>{
+  it('marks m01 at 10 px per base: 20,023 in 5mC, 20,026 under, 20,031 in 5mC at 0.5 and under at 0.6',async()=>{
+    const d=await fix(),v=win(20005,20065,600),{p,r}=draw(d,v,MOD),h=hitOf(r,d,20010),q=own(p,h),X=(pos:number)=>(pos-1-20005)*10;
+    expect(q.map(m=>[m.x,m.w,m.fill])).toEqual([[X(20023),9,LC.mod.m],[X(20026),9,LC.mod.low],[X(20031),9,LC.mod.m]]);
+    expect(q.every(m=>m.a===undefined)).toBe(true);
+    const six=draw(d,v,{...MOD,modThreshold:0.6}),h6=hitOf(six.r,d,20010);
+    expect(own(six.p,h6).map(m=>m.fill)).toEqual([LC.mod.m,LC.mod.low,LC.mod.low]);
+  });
+  it('marks one base wide from 1 to 3 px per base',async()=>{
+    const d=await fix(),v=win(20005,20065,120),{p,r}=draw(d,v,MOD),h=hitOf(r,d,20010),q=own(p,h);
+    expect(q.map(m=>[m.x,m.w])).toEqual([20023,20026,20031].map(pos=>[(pos-1-20005)*2,2]));
+    const t=draw(d,win(20005,20065,180),MOD),ht=hitOf(t.r,d,20010);expect(own(t.p,ht).map(m=>m.w)).toEqual([2,2,2]);
+  });
+  it('takes the majority color per read and pixel under 1 px per base, ties m first',()=>{
+    const b=mkb([{start:100,cigar:'16M',seq:'C'.repeat(16),tags:['MM:Z:C+m?,0,0,1,0,4,4;C+h?,2,2,2,3,0;','ML:B:C,200,200,10,200,10,200,200,200,200,200,200']}]),d=dat(b,0,300),p=new Rec();
+    drawMarks(p,d,win(100,300,50),{i:0,y:30,h:10},md());
+    expect(p.rects.map(q=>[q.x,q.y,q.w,q.h,q.fill])).toEqual([[0,30,1,10,LC.mod.m],[1,30,1,10,LC.mod.m],[2,30,1,10,LC.mod.h],[3,30,1,10,LC.mod.h]]);
+  });
+  it('draws no mark for skipped bases',async()=>{
+    const d=await fix(),v=win(20005,20065,600),{p,r}=draw(d,v,MOD),h=hitOf(r,d,20020),q=own(p,h);
+    expect(q.map(m=>m.x)).toEqual([20026,20053].map(pos=>(pos-1-20005)*10));
+  });
+  it('draws one mark for 2 bases of a read at one position, from the better call (Review Focus 4)',()=>{
+    const d=dat(mkb([{start:100,cigar:'5M',seq:'ACGTA',tags:['MM:Z:N+m?,2;N-m?,2;','ML:B:C,200,100']}]),0,200),p=new Rec();
+    drawMarks(p,d,win(100,110,100),{i:0,y:5,h:10},md());
+    expect(p.rects).toEqual([{k:'rect',x:20,y:5,w:9,h:10,fill:LC.mod.m,a:undefined}]);
+    const q=new Rec();drawMarks(q,dat(mkb([{start:100,cigar:'5M',seq:'ACGTA',tags:['MM:Z:N+m?,2;N-m?,2;','ML:B:C,100,200']}]),0,200),win(100,110,100),{i:0,y:5,h:10},md());
+    expect(q.rects.map(m=>m.fill)).toEqual([LC.mod.m]);
+  });
+  it('draws no base-change tiles in the mode',async()=>{
+    const d=await fix(),v=win(20000,20100,800),{p,r}=draw(d,v,MOD);
+    expect(p.rects.filter(q=>q.h<=10&&q.y>=readY(r)&&q.fill===LC.base.T&&!fills.includes(q.fill))).toEqual([]);
+    expect(r.legend).not.toContain('single');
+  });
+  it('draws plain reads from cut on',async()=>{
+    class Low extends TrackHost{protected modCalls(){return 20;}}
+    const d=await fix(Low),v=win(20005,20065,600),{p,r}=draw(d,v,MOD),h=hitOf(r,d,20030,16);
+    expect(d.mods!.cut).toBeDefined();expect(d.batch.start[+h.key]).toBeGreaterThanOrEqual(d.mods!.cut!);
+    expect(own(p,h)).toEqual([]);
+    const first=hitOf(r,d,20010);expect(own(p,first).length).toBeGreaterThan(0);
+  });
+  it('lists the 5 mod keys in the drawn legend after the pair keys',async()=>{
+    const d=await fix(),{r}=draw(d,win(20005,20065,600),{...MOD,junctions:'off'});
+    const L=r.legend,M=L.filter(k=>k.startsWith('mod-'));
+    expect(M).toEqual(['mod-m','mod-h','mod-a','mod-other','mod-low'].filter(k=>M.includes(k as never)));expect(M).toContain('mod-m');expect(M).toContain('mod-low');expect(L.indexOf(M[0])).toBeGreaterThan(L.lastIndexOf('quiet-fwd'));expect(L.slice(L.indexOf(M[0]),L.indexOf(M[0])+M.length)).toEqual(M);
+  });
+  it('drawGlyph draws each mod key as an 8 px square',()=>{
+    for(const [k,f] of [['mod-m',LC.mod.m],['mod-h',LC.mod.h],['mod-a',LC.mod.a],['mod-other',LC.mod.other],['mod-low',LC.mod.low]] as const){
+      const p=new Rec();drawGlyph(p,k,3,20,LC);expect(p.calls).toEqual([{k:'rect',x:3,y:16,w:8,h:8,fill:f,a:undefined}]);
+    }
   });
 });

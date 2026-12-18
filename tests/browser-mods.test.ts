@@ -8,6 +8,8 @@ import {cleanState} from '../src/browser/session';
 import type {TrackConfig} from '../src/browser/types';
 import {BrowserWorker} from '../src/browser/worker-client';
 import {LIGHT,readColors} from '../src/browser/colors';
+import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
+import type {AlignmentData} from '../src/browser/data/types';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n));
 const H='https://h.test/';
@@ -90,5 +92,46 @@ describe('mods: colors',()=>{
     for(const k of MK)expect(LIGHT.mod[k]).toBe(get('mod-'+k,0));
     const el=document.createElement('div');expect(readColors(el).mod).toEqual(LIGHT.mod);
     el.style.setProperty('--ak-mod-h','#010203');const k=readColors(el).mod;expect(k.h).toBe('#010203');expect(k.m).toBe(LIGHT.mod.m);
+  });
+});
+
+type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'other'};
+class Rec implements Painter{
+  calls:Call[]=[];
+  rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
+  line(){this.calls.push({k:'other'});}
+  path(){this.calls.push({k:'other'});}
+  text(_s:string,_x:number,_y:number,_o:TextOpts){this.calls.push({k:'other'});}
+  clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
+  measure(s:string){return s.length*5;}
+  get rects(){return this.calls.filter((q):q is Extract<Call,{k:'rect'}>=>q.k==='rect');}
+}
+describe('mods: legend and tiles',()=>{
+  const lg=(m:Awaited<ReturnType<typeof mk>>)=>(m.b as unknown as {tracks:{id:string;legend:string[]}[]}).tracks.find(t=>t.id===m.track().dataset.id)!.legend;
+  it('draws no base-change tiles in the mode',async()=>{
+    const m=await mk({tracks:[rdt],locus:'chr1:2,901-3,100'}),id=m.track().dataset.id,i=m.fetch.mock.calls.findIndex(x=>x[0].track===id),d=await m.fetch.mock.results[i].value as AlignmentData;
+    const v:ViewWindow={contig:'chr1',start:2900,end:3100,width:1600},one=(o:object)=>{const p=new Rec(),r=drawTrack(p,d,v,300,o,LIGHT),y=Math.min(...r.hits.filter(x=>/^\d+$/.test(x.key)).map(x=>x.y));return {p,y};};
+    const a=one({}),b=one({colorBy:'modifications'});
+    expect(a.p.rects.filter(q=>q.fill===LIGHT.base.T&&q.y>=a.y&&q.h<=10).length).toBeGreaterThan(0);
+    expect(b.p.rects.filter(q=>q.fill===LIGHT.base.T&&q.y>=b.y&&q.h<=10)).toEqual([]);
+  });
+  it('lists the legend keys of the mode, of one code and of Coverage only',async()=>{
+    const Q=['quiet-fwd','quiet-rev'],M=['mod-m','mod-h','mod-a','mod-other','mod-low'],R=['shared','insertion','deletion','softclip'];
+    let m=await mk({tracks:[{...mdt,colorBy:'modifications',junctions:'off'}],locus:MODS});
+    expect(lg(m)).toEqual([...Q,...M,...R]);
+    m.b.destroy();m.el.remove();made=[];
+    m=await mk({tracks:[{...mdt,colorBy:'modifications',modCode:'h',junctions:'off'}],locus:MODS});
+    expect(lg(m)).toEqual([...Q,'mod-h','mod-low',...R]);
+    m.b.destroy();m.el.remove();made=[];
+    m=await mk({tracks:[{...mdt,colorBy:'modifications',mode:'density',junctions:'off'}],locus:MODS});
+    expect(lg(m)).toEqual([...M,'shared']);
+    m.b.destroy();m.el.remove();made=[];
+    m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS});
+    expect(lg(m)).toEqual([...Q,...M,...R,'junction-fwd','junction-rev','junction-none']);
+  });
+  it('the footer labels the 5 keys',async()=>{
+    const m=await mk({tracks:[{...mdt,colorBy:'modifications',junctions:'off'}],locus:MODS}),t=m.$('.ak-legend')!.textContent!;
+    for(const s of ['5mC','5hmC','6mA','other modification','under the cutoff'])expect(t).toContain(s);
+    expect(t).not.toContain('single-read change');
   });
 });

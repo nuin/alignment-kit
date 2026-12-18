@@ -79,3 +79,19 @@ export function drawStrip(p:Painter,d:AlignmentData,v:ViewWindow,h:number,m:ModD
   else for(let k=0;k<Math.ceil(W);k++){const a=Math.max(i0,Math.floor(v.start-cov.start+k/s)),b=Math.min(i1,Math.max(a+1,Math.ceil(v.start-cov.start+(k+1)/s)));if(a<b)col(k,1,a,b);}
   if(ms.cut!==undefined){const X=(ms.cut-v.start)*s;if(X>=0&&X<=W)p.line(X,SY,X,h,m.c.warn,1,[4,3]);}
 }
+const KEY=['mod-m','mod-h','mod-a','mod-other','mod-low'] as const;
+/** The marks of read `row.i` (a batch index) over its row `row.y` and `row.h`. A position with a listed call in the shown set gets one mark, colored by its best call over both strand bits: its class color at or above the cutoff, `mod.low` under. A mark is `s-1` px wide from 3 px per base and `s` from 1; under 1 px a read gives one cell per pixel in the color with the most marks, ties in the order m, h, a, other, low. A read that starts at `cut` or later draws none. */
+export function drawMarks(p:Painter,d:AlignmentData,v:ViewWindow,row:{i:number;y:number;h:number},m:ModDraw):void{
+  const ms=d.mods,i=row.i;if(!ms||ms.cut!==undefined&&d.batch.start[i]>=ms.cut)return;
+  const W=v.width,s=W/(v.end-v.start),cb=cutByte(m.k),only=m.code?CODES.indexOf(m.code):-1,e=ms.off[i+1],tally=[0,0,0,0,0];let cell=-1;
+  const put=(x:number,w:number,b:number)=>{p.rect(x,row.y,w,row.h,b<4?m.c.mod[CL[b]]:m.c.mod.low);m.used.add(KEY[b]);};
+  const flush=()=>{if(cell<0)return;let b=0;for(let k=1;k<5;k++)if(tally[k]>tally[b])b=k;put(cell,1,b);tally.fill(0);cell=-1;};
+  for(let x=ms.off[i];x<e;){
+    const pos=ms.pos[x];let bp=-1,bc=0;
+    for(;x<e&&ms.pos[x]===pos;x++){if(ms.k[x]&8)continue;const c=ms.k[x]&3;if(only>=0&&c!==only)continue;if(ms.p[x]>bp||ms.p[x]===bp&&c<bc){bp=ms.p[x];bc=c;}}
+    const xa=(pos-v.start)*s;if(bp<0||xa+Math.max(s,1)<0||xa>W)continue;
+    const b=bp>=cb?bc:4;
+    if(s>=1)put(xa,s>=3?s-1:s,b);else{const X=Math.floor(xa);if(X!==cell)flush();cell=X;tally[b]++;}
+  }
+  flush();
+}

@@ -375,4 +375,7 @@ describe('genome browser release 3b docs',()=>{
   it('states the base modification call cap in Limits',()=>{
     expect(read('docs/reference/genome-browser.md')).toContain('4,000,000 base modification calls per alignment fetch');
   });
+  it('names the base modification legend keys in the footer legend paragraph',()=>{
+    const ref=read('docs/reference/genome-browser.md');expect(ref).toContain('`under the cutoff`');
+  });
 });
