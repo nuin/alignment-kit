@@ -2,6 +2,7 @@
 import {readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {mergeMeta,okMeta,okPath,parseTrackMeta} from '../src/browser/trackmeta';
+import {keys,match,tree,under,type SelRow,type SelView} from '../src/browser/folders';
 describe('trackmeta rules',()=>{
   it('okPath takes 1 to 8 names of 1 to 64 characters without a slash',()=>{
     expect(okPath(['Reads','Tumor'])).toBe(true);expect(okPath(Array(8).fill('a'))).toBe(true);expect(okPath(['x'.repeat(64)])).toBe(true);
@@ -60,5 +61,36 @@ describe('parseTrackMeta',()=>{
   });
   it('throws metaRead for a file with no header line',()=>{
     for(const t of ['','\n\n','## a\n## b\n'])expect(()=>parseTrackMeta(t,'e.tsv')).toThrow('Track metadata unavailable for e.tsv: the file has no header line');
+  });
+});
+const P=[['Reads','Tumor'],['Reads','Normal'],['Variants','Somatic'],['Signal','ChIP','H3K27ac']];
+const gen=(n:number):SelRow[]=>Array.from({length:n},(_,i)=>({id:'t'+String(i).padStart(4,'0'),name:`Track ${i}`,kind:'BigWig',swatch:'#888',shown:false,path:i%20?P[i%4]:[],meta:{assay:`assay${i%6}`,tissue:`tissue${i%12}`,donor:`donor${i%40}`,status:`status${i%3}`}}));
+const R=(id:string,meta:Record<string,string>,path:string[]=[],name=id):SelRow=>({id,name,kind:'BigWig',swatch:'#888',shown:false,path,meta});
+describe('folder functions',()=>{
+  it('tree: loose tracks at the root, folders in order of first use, counts at every depth',()=>{
+    const t=tree(gen(500));
+    expect(t.rows).toHaveLength(25);expect(t.subs.map(f=>f.name)).toEqual(['Reads','Variants','Signal']);
+    expect(t.subs[0].subs.map(f=>[f.key,f.n])).toEqual([['Reads/Normal',125],['Reads/Tumor',100]]);expect(t.subs.map(f=>f.n)).toEqual([225,125,125]);
+    expect(t.subs[2].subs[0].subs[0].key).toBe('Signal/ChIP/H3K27ac');
+  });
+  it('a fresh view is an empty object',()=>{const v:SelView={};expect(Object.keys(v)).toEqual([]);});
+  it('under lists every depth in list order',()=>{expect(under(gen(500),['Reads']).slice(0,3).map(r=>r.id)).toEqual(['t0001','t0004','t0005']);expect(under(gen(500),['Reads'])).toHaveLength(225);});
+  it('keys: most held first, ties by first use; values most held first, ties in text order',()=>{
+    expect(keys([R('a',{tissue:'lung',assay:'WGS'}),R('b',{assay:'RNA',tissue:'liver'}),R('c',{tissue:'liver',donor:'D1'})])).toEqual([{key:'tissue',values:['liver','lung']},{key:'assay',values:['RNA','WGS']},{key:'donor',values:['D1']}]);
+    expect(keys(gen(500)).map(f=>[f.key,f.values.length])).toEqual([['assay',6],['tissue',12],['donor',24],['status',3]]);
+    expect(keys([R('a',{Tissue:'x'}),R('b',{tissue:'x'})]).map(f=>f.key)).toEqual(['Tissue','tissue']);
+    const nine=Array.from({length:9},(_,j)=>Array.from({length:9-j},(_,k)=>R(`k${j}-${k}`,{['k'+j]:'v'}))).flat();expect(keys(nine).map(f=>f.key)).toEqual(['k0','k1','k2','k3','k4','k5','k6','k7']);
+  });
+  it('match: every word in the name, the path or a value; keys are not searched',()=>{
+    const rs=[R('a',{tissue:'liver',assay:'WGS'},['Reads','Tumor'],'Tumor reads'),R('b',{tissue:'lung',assay:'WGS'},['Reads','Normal'],'Normal reads'),R('c',{tissue:'liver',assay:'ChIP-seq'},['Signal','ChIP'],'H3K27ac'),R('d',{},[],'Loose')],no=new Map<string,Set<string>>();
+    const ids=(q:string,p=no)=>match(rs,q,p,keys(rs)).hits.map(r=>r.id);
+    expect(ids('reads TUMOR')).toEqual(['a']);expect(ids('reads/tumor')).toEqual(['a']);expect(ids('liver chip')).toEqual(['c']);expect(ids('tissue')).toEqual([]);expect(ids('')).toEqual(['a','b','c','d']);
+    expect(ids('',new Map([['tissue',new Set(['liver','lung'])]]))).toEqual(['a','b','c']);
+    expect(ids('',new Map([['tissue',new Set(['liver','lung'])],['assay',new Set(['WGS'])]]))).toEqual(['a','b']);
+  });
+  it('match: a chip count ignores the picks of its own key',()=>{
+    const rs=gen(500),fs=keys(rs),p=new Map([['tissue',new Set(['tissue4','tissue5'])],['assay',new Set(['assay4'])]]),m=match(rs,'',p,fs);
+    expect(m.hits).toHaveLength(42);expect(m.counts.get('tissue')!.get('tissue4')).toBe(42);expect(m.counts.get('assay')!.get('assay5')).toBe(42);
+    expect(match(rs,'tissue4 tumor',new Map(),fs).hits).toHaveLength(34);
   });
 });
