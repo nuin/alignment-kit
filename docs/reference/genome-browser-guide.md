@@ -342,6 +342,32 @@ The browser infers each track type from the file suffix and looks for the index 
 
 The page also sets `theme` (`'auto'`, `'light'` or `'dark'`), `size` (`'compact'` or `'large'`) and `hash`. The full tables are in [Genome browser](genome-browser.md).
 
+### Many signal files in one track
+
+A `signal` track with a `sources` list joins several BigWig or bedGraph files. Each source takes an optional `name` and `color`.
+
+```json config
+{
+  assembly: { name: 'hg38', chromSizes: 'https://data.example.org/hg38/chrom.sizes' },
+  tracks: [
+    {
+      name: 'H3K27ac',
+      layout: 'stacked',
+      sources: [
+        { url: 'https://data.example.org/hg38/liver.bw', name: 'Liver' },
+        { url: 'https://data.example.org/hg38/lung.bw', name: 'Lung' },
+        { url: 'https://data.example.org/hg38/brain.bw', name: 'Brain' }
+      ]
+    }
+  ],
+  locus: 'chr1:1-30000'
+}
+```
+
+Without `layout`, 4 sources or fewer overlay as lines, up to 12 stack as bands and more draw as a heatmap.
+The stacked layout gives each source its own scale and the other two share one, and `scale: 'shared'` or `'each'` or a fixed `min` and `max` overrides that.
+A track takes at most 64 sources, and the first 64 load when the list is longer.
+
 ### Ideogram
 
 With `assembly.cytobands`, the overview row above the ruler draws the contig as an ideogram: the bands in gray shades, the centromere as a pinch, and the view as an outline over them. Without it the row draws a plain bar. The file is a UCSC `cytoBand.txt` or `cytoBandIdeo.txt`, plain or gzip. Download the one for hg38:

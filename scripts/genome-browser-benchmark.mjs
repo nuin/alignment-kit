@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { join, extname, normalize } from 'node:path';
 import os from 'node:os';
 
-const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = 4191;
+const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = +(process.env.AK_PORT || 4191);
 const env = { ...process.env, PATH: `${process.env.HOME}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` };
 const sh = (c, a, o = {}) => execFileSync(c, a, { env, encoding: 'utf8', maxBuffer: 1 << 28, ...o });
 const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
@@ -207,6 +207,15 @@ async function scenarios(page) {
   cold = await page.evaluate(([c, k]) => window.B.open(c, k), [{ assembly: asm, tracks: [{ url: D + 'genes.gff3.gz', name: 'Genes' }, { url: D + 'signal.bw', name: 'Signal' }, { url: D + 'variants.vcf.gz', name: 'Variants' }], locus: win(8, 3000) }, 8]);
   out.regions8 = { cold: { loadMs: cold }, regions: await page.evaluate(() => window.b.getLoci().length), tracks: await page.evaluate(() => window.b.tracks.length), pan: await pan(0, 30000) };
   await page.evaluate(() => window.B.destroy());
+  // multi-signal: 50 sources in 8 regions (heatmap by count), 12 sources in 1 region (stacked); each source is its own URL, the server strips the query
+  const layoutOf = () => page.evaluate(() => { const k = window.b.tracks[0].legend(window.b.colors)[0]; return k?.mark === 'ramp' ? 'heatmap' : k?.mark === 'line' ? 'overlay' : 'stacked'; });
+  const multi = n => ({ assembly: asm, tracks: [{ name: `Multi ${n}`, sources: Array.from({ length: n }, (_, i) => ({ url: D + 'signal.bw?k=' + i })) }] });
+  cold = await page.evaluate(([c, k]) => window.B.open(c, k), [{ ...multi(50), locus: win(8, 3000) }, 8]);
+  out.multi50 = { cold: { loadMs: cold }, layout: await layoutOf(), pan: await pan(0, 30000) };
+  await page.evaluate(() => window.B.destroy());
+  cold = await page.evaluate(c => window.B.open(c), { ...multi(12), locus: 'chr1:5001-15000' });
+  out.multi12 = { cold: { loadMs: cold }, layout: await layoutOf(), pan: await pan(0, 30000) };
+  await page.evaluate(() => window.B.destroy());
   // first draw of 4 regions on the 30x bench BAM against 1 region, 3 runs of each, medians
   const bam = { assembly: asm, tracks: [{ url: D + 'reads30.bam', name: 'Reads 30x' }] }, med = a => [...a].sort((x, y) => x - y)[a.length >> 1], one = [], four = [];
   for (let i = 0; i < 3; i++) for (const [n, to] of [[1, one], [4, four]]) { to.push(await page.evaluate(([c, k]) => window.B.open(c, k), [{ ...bam, locus: win(n, 7000) }, n])); await page.evaluate(() => window.B.destroy()); }
@@ -307,6 +316,8 @@ gate('names: last keystroke to rows ms', nameRes.typeahead.ms, GATES.typeMs);
 gate('6 frames at 20 px/base pan p95 ms', H.frames6['20pxPerBase'].pan.p95FrameMs, Math.max(GATES.framesMs, 1.1 * H.refreshMs));
 gate('6 frames at 0.5 px/base pan p95 ms', H.frames6['0.5pxPerBase'].pan.p95FrameMs, Math.max(GATES.framesMs, 1.1 * H.refreshMs));
 gate('8 regions pan p95 ms', H.regions8.pan.p95FrameMs, lim, H.regions8.regions === 8 && H.regions8.pan.p95FrameMs <= lim);
+gate('multi-signal 50 sources heatmap 8 regions pan p95 ms', H.multi50.pan.p95FrameMs, lim, H.multi50.layout === 'heatmap' && H.multi50.pan.p95FrameMs <= lim);
+gate('multi-signal 12 sources stacked pan p95 ms', H.multi12.pan.p95FrameMs, lim, H.multi12.layout === 'stacked' && H.multi12.pan.p95FrameMs <= lim);
 gate('4 regions, 30x reads, first draw over 1 region', H.regions4Reads.ratio, GATES.regionsReads);
 gate(`ideogram draw ms per frame (mean of ${H.ideogram.withBands.n}, ${H.ideogram.contig}, ${H.ideogram.rows} rows)`, H.ideogram.withBands.meanMs, GATES.ideogramMs);
 // Ungated rows: printed and recorded, no limit.

@@ -5,7 +5,7 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {pack,rowOf} from '../src/browser/data/pack';
 import {transferList} from '../src/browser/host-util';
 import {checkConfig,resolveTrack} from '../src/browser/config';
-import {layoutOf,scaleOf,signalRange,styleOf,valText,drawSignal,rgbOf,lineTexts,TIP_MAX} from '../src/browser/draw/signal';
+import {layoutOf,scaleOf,signalRange,styleOf,valText,drawSignal,rgbOf,lineTexts,TIP_MAX,OVERLAY_MAX} from '../src/browser/draw/signal';
 import {LIGHT} from '../src/browser/colors';
 import type {Drawn,Painter,TextOpts,ViewWindow} from '../src/browser/painter';
 import {layoutForced,line,manySources,sourceFormat,sourcesMissing} from '../src/browser/msg';
@@ -84,7 +84,7 @@ describe('config',()=>{
     expect(checkConfig({tracks:[{sources:srcs(13),layout:'heatmap'}]})).toEqual([]);
   });
   it('layoutOf and scaleOf give the defaults by count',()=>{
-    expect([4,5,12,13].map(n=>layoutOf(n))).toEqual(['overlay','stacked','stacked','heatmap']);expect(layoutOf(13,'overlay')).toBe('heatmap');expect(layoutOf(3,'heatmap')).toBe('heatmap');
+    expect([4,5,12,13].map(n=>layoutOf(n))).toEqual(['overlay','stacked','stacked','heatmap']);expect(OVERLAY_MAX).toBe(4);expect(layoutOf(13,'overlay')).toBe('heatmap');expect(layoutOf(3,'heatmap')).toBe('heatmap');
     expect([scaleOf('stacked'),scaleOf('overlay'),scaleOf('heatmap'),scaleOf('stacked','shared')]).toEqual(['each','shared','shared','shared']);
   });
 });
