@@ -1,4 +1,5 @@
-import {ALLOWED,okFilter,okTag} from './config';
+import {ALLOWED,okCut,okFilter,okTag} from './config';
+import {MOD_NAME} from './draw/mods';
 import {h,icon,kbd,num} from './dom';
 import {HEIGHT_MAX,HEIGHT_MIN,sm as small,type TrackView} from './track-view';
 import type {TrackConfig} from './types';
@@ -61,7 +62,17 @@ function insertNote(tv:TrackView):string{
 function top(tv:TrackView):number{
   let m=0;for(const{data:d}of tv.cells)if(d?.type==='signal')for(const v of d.values)if(v>m)m=v;return m>0?+m.toPrecision(3):1;
 }
-const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pairs:'Insert size and orientation',tag:'Tag'},SORT={base:'Base',strand:'Strand',mapq:'MAPQ'};
+/** The rows under Color by while it colors by base modifications: the Cutoff stepper, the Modification radios and a note. 0.5 and All codes store undefined. */
+function modRows(tv:TrackView,hk:MenuHooks):HTMLElement[]{
+  const cut=()=>tv.options.modThreshold??0.5,shown=()=>String(cut());
+  const put=(x:number)=>{if(okCut(x))hk.set({modThreshold:x===0.5?undefined:x});};
+  const [f,box]=field('Cutoff, 0.1 to 0.9',shown(),'52px',n=>{if(n!==undefined)put(Math.round(n*10)/10);},shown);
+  const st=(label:string,ic:'minus'|'plus',d:number)=>{const b=h('button','ak-btn',{...sm,'data-icon':true,'aria-label':label},icon(ic,12));b.addEventListener('click',()=>{put(Math.round((cut()+d)*10)/10);f.value=shown();});return b;};
+  return [mrow('Cutoff',h('div','gb:flex gb:items-center gb:gap-1',undefined,st('Lower cutoff','minus',-0.1),box,st('Raise cutoff','plus',0.1))),
+    radios('Modification',[['all','All codes'],...(['m','h','a','other'] as const).map(c=>[c,MOD_NAME[c]] as [string,string])],tv.options.modCode??'all',v=>hk.set({modCode:v==='all'?undefined:v as 'm'})),
+    note('The cutoff picks the color of each call. It hides no read and no call.')];
+}
+const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pairs:'Insert size and orientation',tag:'Tag',modifications:'Base modifications'},SORT={base:'Base',strand:'Strand',mapq:'MAPQ'};
 /**
  * The menu of a track (UI spec section 4): a `dialog` that is not modal, with segmented controls, checkbox buttons, fields and plain buttons. `file` is the name of the track's file.
  * Every change goes to `hk`, and the controls show the state they set. `contig` is the contig in view, which the line of an allele grouping names.
@@ -77,7 +88,7 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig=''):HTMLE
   const S=(label:string,opts:[string,string][],on:string,key:keyof TrackConfig,none?:string,then?:()=>void,conv?:(v:string)=>unknown)=>mrow(label,seg(label,opts,on,v=>{hk.set({[key]:v===none?undefined:conv?conv(v):v});then?.();}));
   if(type==='alignment'){
     // The insert note shows under Color by while it colors by insert size, and the tag field while it colors by tag.
-    const ins=h('div',''),inote=()=>ins.replaceChildren(...(tv.options.colorBy==='pairs'?[note(insertNote(tv))]:tv.options.colorBy==='tag'?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Color tag'),text('Color tag',tv.options.colorTag??'','52px',s=>{if(!s)hk.set({colorTag:undefined});else if(okTag(s))hk.set({colorTag:s});},()=>tv.options.colorTag??'','HP',2))]:[]));inote();renote=()=>{if(tv.options.colorBy==='pairs')inote();};
+    const ins=h('div',''),inote=()=>ins.replaceChildren(...(tv.options.colorBy==='pairs'?[note(insertNote(tv))]:tv.options.colorBy==='modifications'?modRows(tv,hk):tv.options.colorBy==='tag'?[mrow(h('span','gb:text-ink gb:pl-6',undefined,'Color tag'),text('Color tag',tv.options.colorTag??'','52px',s=>{if(!s)hk.set({colorTag:undefined});else if(okTag(s))hk.set({colorTag:s});},()=>tv.options.colorTag??'','HP',2))]:[]));inote();renote=()=>{if(tv.options.colorBy==='pairs')inote();};
     kids.push(S('Display',[['expanded','Coverage and reads'],['density','Coverage only']],o.mode==='density'?'density':'expanded','mode'),
       radios('Color by',[['none','None'],...ALLOWED.colorBy.map(v=>[v,COLOR[v]] as [string,string])],o.colorBy??'none',v=>{hk.set({colorBy:v==='none'?undefined:v as 'strand'});inote();}),ins);
     // Group by and Sort at center are one at a time, so a change of one draws the other again from the options. Focus stays on the radio that was used, checked or not: Allele at a position stays unchecked when the view holds no shared change.

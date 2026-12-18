@@ -4,6 +4,7 @@ import {rgb,type Colors} from '../colors';
 import {pairClass} from '../data/pairs';
 import type {AlignmentData,Coverage,GroupKind,ReadGroup,TrackData} from '../data/types';
 import type {Drawn,DrawOpts,Hit,LegendKey,Painter,ViewWindow} from '../painter';
+import {drawMarks,drawStrip,modView} from './mods';
 import {rowFit} from './rowfit';
 import {BASES,ring,scaleLabel} from './util';
 const TOP=48,CB=40,CH=34,JB=40;
@@ -77,12 +78,14 @@ export function maxDepth(d:AlignmentData,v:ViewWindow):number{
  *
  * When `bandOn`, a band of 40 px sits between the coverage and the reads, in `Coverage only` too, and the reads start 40 px lower. Each junction is an arc of 16 segments from its start to its end, sized by `arc` against the largest count of the data, in `strand.fwdEdge` for `+`, `strand.revEdge` for `-` and `muted` without a strand. An arc of 24 px or wider has its count at its top.
  *
+ * With `colorBy: 'modifications'` the band and the reads start 18 px lower, and with calls in the data a 14 px strip at y 44 shows the share of called bases at or above the cutoff (`drawStrip`); its hit `m` comes after the shared-run hits.
+ *
  * Hits: `c` over the coverage area, then the reads, then `@<0-based position>:<b|i|d>` over each shared column, at least 9 px wide; under 3 px per base a run of columns with one change is one hit, at its column with the most reads. The hit of a shared column is looked up before the reads, so a click on a read inside it groups the reads; the read opens from a click outside it. Last come the hits `j<index in junctions>` of the arcs, the widest arc first, so the narrower of 2 arcs is found first from the end: one box of 9 px or wider for an arc under 16 px, else a box around each segment, 3 px each side of the line.
  */
 export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,r:Drawn):void{
   const W=v.width,s=W/(v.end-v.start),x=(q:number)=>(q-v.start)*s,cov=d.cov,n=cov.depth.length,used=new Set<LegendKey>(),dens=o.mode==='density',font=`${c.textXs}px ${c.font}`,late:Hit[]=[];
   if(d.zoom)return;
-  const jb=bandOn(o,d)?JB:0,rt=TOP+jb;
+  const md=o.colorBy==='modifications',mdw={...modView(o),c,used},jb=bandOn(o,d)?JB:0,rt=TOP+(md?18:0)+jb;
   const hue=(kind:GroupKind,base:number)=>kind==='base'?c.base[BASES[base] as 'A']:kind==='ins'?c.insertion:c.deletion,shAt=(pos:number)=>{const j=pos-cov.start;return j>=0&&j<n?cov.shared[j]:0;};
   if(n){
     const mx=o.depthMax??maxDepth(d,v),i0=Math.max(0,Math.floor(v.start-cov.start)),i1=Math.min(n,Math.ceil(v.end-cov.start));
@@ -110,7 +113,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
       const tot=Math.min(CH,g.of/mx*CH),hh=tot*Math.min(1,g.n/g.of);p.rect(xl,CB-tot,bw,tot-hh,c.coverage);p.rect(xl,CB-hh,bw,hh,col);
     }
     end();
-    p.line(0,CB+0.5,W,CB+0.5,c.line);let lx=scaleLabel(p,0,mx,c)+2;
+    p.line(0,CB+0.5,W,CB+0.5,c.line);if(md&&d.mods)drawStrip(p,d,v,h,mdw);let lx=scaleLabel(p,0,mx,c)+2;
     // Size labels of shared insertions and deletion runs, under 7 px per base.
     if(s<7){
       const tag=(t:string,X:number)=>{const tw=p.measure(t,font)+6,xa=Math.max(X-tw/2,lx);if(xa>X+tw/2||X<0||X>W)return;lx=xa+tw+2;p.rect(xa,0,tw,c.textXs+3,c.bg);p.text(t,xa+tw/2,c.textXs,{fill:c.ink,font,align:'center'});};
@@ -161,6 +164,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
         if(px>=4){const cw=Math.min(1.5,w);p.rect(re?xa:xa+w-cw,yy,cw,px,cl!=='quiet'?c.pair[cl]:tr?c.strand.revEdge:c.strand.fwdEdge);}
         used.add(cl!=='quiet'?`pair-${cl}`:st?tr?'rev':'fwd':re?'quiet-rev':'quiet-fwd');
       }
+      if(md&&d.mods)drawMarks(p,d,v,{i,y:yy,h:px},mdw);
       r.hits.push({x:xa,y:yy,w,h:px,key:String(i)});if(o.selected===String(i))sel=[xa,yy,w];else if(o.mate===String(i))mt=[xa,yy,w];
     }
     if(mt){const [a,t,w]=mt,z=a+w+2,u=t+px+2;p.path([a-2,t-2,z,t-2,z,u,a-2,u,a-2,t-2],c.accent,null,1,1.5);}
@@ -171,7 +175,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     }
     // Under 1 px per base one cell per row and pixel: bits 8 and up hold its shared bases, the low bits the others.
     const cells=new Map<number,number>(),cq=new Map<number,number>();
-    for(let j=0;j<L.mm.read.length;j++){
+    for(let j=0;j<(md?0:L.mm.read.length);j++){
       const k=L.mm.read[j];if(!show(k))continue;const xa=x(L.mm.pos[j]);if(xa+s<0||xa>W)continue;
       const yy=y(L.row[k]),base=L.mm.base[j],col=c.base[BASES[base] as 'A'],sh=base<5&&(shAt(L.mm.pos[j])>>base-1&1)===1,al=markAlpha(sh,L.mm.q[j],qs);used.add(sh?'shared':'single');
       if(s>=7){p.rect(xa+0.5,yy,s-1,px,col,al);if(px>=10)p.text(BASES[base],xa+s/2,yy+px-1.8,{fill:letter(col,al,bod[k]??c.bg,c),font:`600 9px ${c.mono}`,align:'center'});}
@@ -221,6 +225,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     }
     for(const x of late)r.hits.push(x);
   }
+  if(md&&d.mods)r.hits.push({x:0,y:44,w:W,h:14,key:'m'});
   if(jb){
     // The widest arc first, and the labels over every arc.
     const J=d.junctions,yb=rt-4,ord=Array.from(J.start,(_,i)=>i).sort((a,z)=>J.end[z]-J.start[z]-J.end[a]+J.start[a]||a-z),lab:[string,number,number][]=[];let mx=o.arcMax??1;
@@ -240,6 +245,6 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     }
     for(const [t,x0,Y] of lab){const tw=p.measure(t,font)+4,X=Math.min(Math.max(x0,tw/2),W-tw/2),by=Y+c.textXs/2-1;p.rect(X-tw/2,by-c.textXs+1,tw,c.textXs+2,c.bg);p.text(t,X,by,{fill:c.ink,font,align:'center'});}
   }
-  for(const k of ['fwd','rev','quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','shared','single','insertion','deletion','softclip'] as const)if(used.has(k))r.legend.push(k);
+  for(const k of ['fwd','rev','quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','mod-m','mod-h','mod-a','mod-other','mod-low','shared','single','insertion','deletion','softclip'] as const)if(used.has(k))r.legend.push(k);
   if(jb)r.legend.push(...JKEYS);
 }

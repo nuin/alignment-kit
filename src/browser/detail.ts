@@ -1,7 +1,9 @@
 import type {BedRecord} from '../formats/bed';
 import type {Feature} from '../formats/gff';
 import type {VcfRecord} from '../formats/vcf';
-import type {Coverage} from './data/types';
+import type {AlignmentData,Coverage} from './data/types';
+import type {ReadMods} from './data/mods';
+import {MOD_NAME,modCount,modsText,type ModView} from './draw/mods';
 import {copier,h,icon,num} from './dom';
 import {sm} from './track-view';
 type Res=Record<string,unknown>;
@@ -66,9 +68,18 @@ export class DetailPanel{
     this.zoom.replaceChildren(icon('target',14),`Zoom to ${f.what==='coverage'?'position':f.what}`);this.el.setAttribute('aria-label',`${f.what[0].toUpperCase()+f.what.slice(1)} detail`);
   }
   /** The counts of column `j` of an alignment track's coverage, from the data in hand. */
-  coverage(f:DetailFor,c:Coverage,j:number):void{
+  coverage(f:DetailFor,c:Coverage,j:number,mods?:{d:AlignmentData;m:ModView}):void{
     this.begin(f);this.subtitle.textContent=f.kind;
-    this.body.replaceChildren(dl([['Depth',c.depth[j]],...['A','C','G','T'].map((b,i)=>[b,c.counts[4*j+i]] as [string,number]),['Insertions',c.ins[j]],['Deletions',c.del[j]]].map(([k,n])=>[k as string,num(n as number)])));
+    const out:Node[]=[dl([['Depth',c.depth[j]],...['A','C','G','T'].map((b,i)=>[b,c.counts[4*j+i]] as [string,number]),['Insertions',c.ins[j]],['Deletions',c.del[j]]].map(([k,n])=>[k as string,num(n as number)]))];
+    if(mods)out.push(this.modCover(mods.d,j,mods.m));
+    this.body.replaceChildren(...out);
+  }
+  private modCover(d:AlignmentData,j:number,m:ModView):Node{
+    const c=(m.k/10).toFixed(1),t=`Base modifications, cutoff ${c}`,cut=d.mods?.cut;
+    if(cut!==undefined&&d.cov.start+j>=cut)return section(t,h('p','',undefined,'The call cap stopped before this column, so its calls were not read.'));
+    const n=modCount(d,j,m),code=m.code?['m','h','a','other'].indexOf(m.code):-1,names=(['m','h','a','other'] as const).filter((_,i)=>code<0||i===code);
+    return section(t,table(['',`At or above ${c}`,`Under ${c}`,'No call'],[['Forward reads',...n.fwd.map(num)],['Reverse reads',...n.rev.map(num)]]),
+      h('p','',undefined,`By code, at or above ${c}: ${names.map(k=>`${MOD_NAME[k]} ${n.cls[['m','h','a','other'].indexOf(k)]}`).join(', ')}`),h('p','',undefined,modsText(d,j,m)));
   }
   /** A junction of an alignment track, from the data in hand: its reads, its strand (1 `+`, 2 `-`, 0 not known) and the length of the intron `f.start` to `f.end`. */
   junction(f:DetailFor,reads:number,strand:number):void{
@@ -110,12 +121,21 @@ export class DetailPanel{
     if(r.samples)out.push(section('Samples, as given',h('p','gb:font-mono gb:text-xs gb:whitespace-pre gb:overflow-x-auto',{tabindex:0,role:'group','aria-label':'Samples'},r.samples.replace(/\t/g,'  '))));
     this.body.replaceChildren(...out);
   }
+  private modRead(m:ReadMods):Node{
+    const t='Base modifications, from MM and ML';
+    if(m.why)return section(t,h('p','',undefined,`Not read: ${m.why}`));
+    const pr=(b:number)=>b<0?'none':`${(b/256).toFixed(3)} to ${((b+1)/256).toFixed(3)}`;
+    return section(t,...m.ent.map(([e,n])=>h('p','',undefined,mono(`${e} ${n}`))),
+      table(['Position','Strand','Code','Probability'],m.calls.map(([p,minus,code,b])=>[p<0?'insertion or clip':num(p+1),minus?'-':'+',code,pr(b)])),
+      ...(m.total>m.calls.length?[h('p','gb:text-muted',undefined,`First ${m.calls.length} of ${num(m.total)} calls`)]:[]));
+  }
   private read(f:DetailFor,r:Res):void{
     const flag=Number(r.flag),span=Number(r.end)-Number(r.start),cigar=String(r.cigar||''),mate=r.mate as {contig:string;pos:number}|null;
     this.subtitle.textContent=`${num(readLength(cigar,span))} bp read, ${flag&16?'minus':'plus'} strand`;
     const words=FLAGS.filter((_,i)=>flag>>i&1).join(', ');
     const rows:[string,string|Node][]=[['Position',where(f.contig,Number(r.start)+1,Number(r.end))],['MAPQ',String(r.mapq)],['CIGAR',cigar||'*'],['Flag',`${words||'none'} (${flag})`],['Mate',mate?this.link(f,mate.contig,mate.pos):'none']];
     const out:Node[]=[dl(rows)];
+    if(r.mods)out.push(this.modRead(r.mods as ReadMods));
     if(r.tags)out.push(section(`Tags, as given in ${f.file}`,h('p','gb:font-mono gb:text-xs gb:whitespace-pre-wrap gb:break-all',undefined,String(r.tags))));
     this.body.replaceChildren(...out);
   }

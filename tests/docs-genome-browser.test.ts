@@ -346,3 +346,85 @@ describe('genome browser release 2b docs',()=>{
     expect(ref).toMatch(/`http` covers a 404 or 500[^\n]*`redirect` is a redirect answer/);
   });
 });
+const OPT3B:[string,object,string][]=[['modThreshold',T({url:'x.bam',modThreshold:0.55}),'modThreshold: 0.7'],['modCode',T({url:'x.bam',modCode:'x'}),"modCode: 'm'"]];
+describe('genome browser release 3b docs',()=>{
+  const ref=read('docs/reference/genome-browser.md'),rows=(t:string,k:string)=>t.split('\n').filter(l=>l.startsWith('| `'+k+'`'));
+  it('gives modThreshold and modCode a row with type, default, example and the checkConfig message',()=>{
+    for(const [k,c,ex] of OPT3B){
+      const r=rows(ref.slice(ref.indexOf('### Options of release 3b')),k);expect(r.length,k).toBe(1);expect(r[0].split(' | ').length,k).toBeGreaterThanOrEqual(6);
+      expect(r[0],k).toContain('`'+ex+'`');const e=checkConfig(c as never);expect(e.length,k).toBeGreaterThan(0);expect(r[0],k).toContain('`'+e[0].message+'`');
+    }
+  });
+  it("lists 'modifications' in the colorBy row and the guide, and the 2 keys in Session",()=>{
+    expect(rows(ref,'colorBy')[0]).toContain("`'modifications'`");expect(read('docs/reference/genome-browser-guide.md')).toContain("`'modifications'`");expect(ref).toContain('`modThreshold` and `modCode`');
+  });
+  it('gives the 5 mod tokens in the UI spec: values, least ratios, color vision, Colors.mod and the 3 CSS blocks',()=>{
+    const css=read('src/browser/style.css'),u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
+    const get=(n:string,dark:boolean)=>{const m=[...css.matchAll(new RegExp('--ak-'+n+':(#[0-9a-f]{3,6})\\b','g'))],v=m[dark?1:0][1];return v.length===4?'#'+[...v.slice(1)].map(c=>c+c).join(''):v;};
+    const lum=(h:string)=>{const [r,g,b]=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;};
+    const num=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+    const least=(k:string,dark:boolean)=>{let w='',v=99;for(const b of ['read-fwd','read-rev','bg']){const r=num(get('mod-'+k,dark),get(b,dark));if(r<v){v=r;w=b;}}return `${v.toFixed(2)} on ${w}`;};
+    for(const k of ['m','h','a','other','low']){
+      const r=u.split('\n').filter(l=>l.startsWith('| `--ak-mod-'+k+'` | `'+get('mod-'+k,false)+'` | `'+get('mod-'+k,true)+'` |'));expect(r.length,k).toBe(1);
+      expect(r[0],k).toContain(`| ${least(k,false)} |`);expect(r[0],k).toContain(`| ${least(k,true)} |`);
+    }
+    expect(u).toContain('| Modification codes m h a other low | light | 13.5 / 11.7 / 15.1 | a/other deut | 11 |');expect(u).toContain('| Modification codes m h a other low | dark | 21.5 / 18.6 / 18.8 | a/other deut | 11 |');
+    expect(u).toContain('mod:Record');expect(ref).toContain('`--ak-mod-low`');
+    expect(u.split('--ak-mod-m:#8f1823').length-1).toBe(1);expect(u.split('--ak-mod-m:#de3a56').length-1).toBe(2);
+  });
+  it('states the base modification call cap in Limits',()=>{
+    expect(read('docs/reference/genome-browser.md')).toContain('4,000,000 base modification calls per alignment fetch');
+  });
+  it('names the base modification legend keys in the footer legend paragraph',()=>{
+    const ref=read('docs/reference/genome-browser.md');expect(ref).toContain('`under the cutoff`');
+  });
+  it('the Reads track, Appearance and Keyboard sections say what the cutoff does and the readout adds',()=>{
+    const ref=read('docs/reference/genome-browser.md'),rt=ref.slice(ref.indexOf('### Reads track'),ref.indexOf('### Limits')),ky=ref.slice(ref.indexOf('## Keyboard'),ref.indexOf('## Errors')),ap=ref.slice(ref.indexOf('## Appearance'),ref.indexOf('## Browser support'));
+    expect(rt).toContain('The cutoff only chooses a color. It hides no read and no call, and it never marks a call as passed or failed.');
+    for(const s of ['Cutoff 0.5 picks colors only. Reads without MM and ML draw plain.','No read in view has MM and ML tags.'])expect(ap).toContain(s);
+    expect(ky).toContain('`; 2 of 3 called bases at or above 0.5`');
+    expect(read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md')).toContain('2 of 3 called bases at or above 0.5');
+  });
+  it('says in Errors what the modification messages mean',()=>{
+    const er=ref.slice(ref.indexOf('## Errors'),ref.indexOf('## Content Security Policy'));
+    expect(er).toContain('reads of <file>: their MM and ML cannot be read');expect(er).toContain('Base modifications from <locus>');
+  });
+  it('names the Cutoff and Modification rows of the reads track menu',()=>{
+    expect(ref).toContain('Modification (All codes, 5mC, 5hmC, 6mA, Other codes)');expect(ref).toContain('Base modifications');
+    const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');expect(u).toContain('Lower cutoff');expect(u).toContain('Cutoff, 0.1 to 0.9');
+  });
+  it('names the Base modifications sections of the coverage and read details in the UI spec',()=>{
+    const u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');expect(u).toContain('Base modifications, cutoff 0.5');expect(u).toContain('Base modifications, from MM and ML');
+  });
+  it('records the release 3b screening: 10 corpora, no byte-identical file, every 3b span named',()=>{
+    const a=read('docs/source-similarity-audit.md'),r=JSON.parse(read('docs/source-similarity-results-browser-3b.json'));
+    type Co={name:string;byteIdenticalFiles:number;exact:{matches:number;distinctLocalSpans:number;in3bFiles:{span:string}[]};normalized:{matches:number;distinctLocalSpans:number;in3bFiles:{span:string}[]}};
+    const cs=r.corpora as Co[];expect(cs).toHaveLength(10);expect(cs.every(c=>c.byteIdenticalFiles===0)).toBe(true);
+    expect(a).toContain('### Release 3b files');expect(a).toContain('source-similarity-results-browser-3b.json');
+    expect(r.method.files3b).toEqual(['src/browser/data/mods.ts','src/browser/draw/mods.ts','src/formats/tags.ts']);
+    const sec=a.slice(a.indexOf('### Release 3b files')),cell=(n:number,d:number)=>n.toLocaleString('en-US')+(n?` (${d})`:'');
+    const rowOf=(label:string)=>{const l=sec.split('\n').find(x=>x.startsWith('| '+label+' |'));if(!l)throw new Error('no row for '+label);return l.split('|').slice(2,4).map(x=>x.trim());};
+    const big=['igv.js','jbrowse-components','cram-js','pileup.js'];
+    for(const n of big){const c=cs.find(x=>x.name===n)!;expect(rowOf(n),n).toEqual([cell(c.exact.matches,c.exact.distinctLocalSpans),cell(c.normalized.matches,c.normalized.distinctLocalSpans)]);}
+    const rest=cs.filter(x=>!big.includes(x.name));expect(rest).toHaveLength(6);
+    expect(rest.every(c=>c.exact.matches===0&&c.normalized.matches===0)).toBe(true);expect(rowOf('bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle')).toEqual(['0','0']);
+    const spans=cs.flatMap(c=>[...c.exact.in3bFiles,...c.normalized.in3bFiles].map(x=>x.span));
+    for(const s of spans){expect(s).toMatch(/^src\/(browser\/data\/mods|browser\/draw\/mods|formats\/tags)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
+    expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
+  });
+  it('records the release 3b size rows: size after <= row after <= the size-budget.json row <= cap',()=>{
+    const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3b size rows');expect(i).toBeGreaterThan(perf.indexOf('### Release 3a gates'));
+    const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+    for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js','formats.js']){
+      const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
+      const c=l.split('|').map(x=>x.trim()),cap=c[6]==='none'?Infinity:n(c[6]);
+      expect(n(c[5]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(budget[e]);expect(budget[e],e).toBeLessThanOrEqual(cap);
+      if(e!=='formats.js')expect(cap,e).toBe(caps[e]);expect(n(c[2]),e).toBeLessThanOrEqual(n(c[3]));
+    }
+  });
+  it('lists the 3b lines under Unreleased',()=>{
+    const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));
+    for(const k of ["colorBy: 'modifications'",'modThreshold','modCode','--ak-mod-m','4,000,000'])expect(sec,k).toContain(k);
+    expect(sec).not.toMatch(BAN);expect(sec.split('### Added: `@nuin/genome-browser`').length-1).toBe(1);
+  });
+});

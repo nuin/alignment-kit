@@ -145,3 +145,24 @@ No file is byte-identical to an upstream file. The exact matches are the same 19
 - `src/browser/pane.ts:1-5`, 40 tokens, against pileup.js: 5 `import type` lines. It stays.
 
 Against the rerun at `98b978a` (192,413 tokens), the normalized counts moved by +23 (igv.js), +55 (jbrowse-components), 0 (cram-js) and +1 (pileup.js) for 2,390 new tokens, and the distinct spans moved from 44, 79, 34 and 37 to 44, 80, 34 and 38. A compact result file is in [source-similarity-results-browser-2b.json](source-similarity-results-browser-2b.json). The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only. The clones are deleted after the final review.
+
+### Release 3b files (2026-12-17)
+
+The screening ran on 2026-12-17 on the tree of commit `647731c` of `feat/genome-browser-r3b`, after the maintainer approved the clone on 2026-12-17. The ten shallow clones sat at the pinned commits of the tables above (pileup.js at `88290d0c74e62e5d3849d03a0b211153e2fd33d2`) in `../audit-corpora`. Only `scripts/similarity-audit.mjs` read them, with `scripts/similarity-corpora-browser.json`. The review read the local side of each match, and nobody opened the upstream files.
+
+The local side was all of `src/` (238 files, 196,464 tokens). The release 3b files are `src/browser/data/mods.ts`, `src/browser/draw/mods.ts` and `src/formats/tags.ts`.
+
+| Source | Exact matches (distinct local spans) | Normalized matches (distinct local spans) |
+|---|---|---|
+| igv.js | 0 | 5,872 (44) |
+| jbrowse-components | 20 (13) | 13,145 (80) |
+| cram-js | 0 | 273 (34) |
+| pileup.js | 0 | 213 (39) |
+| bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle | 0 | 0 |
+
+No file is byte-identical to an upstream file. The exact matches moved from 19 at 12 spans to 20 at 13, and 1 exact span sits in a 3b file. 1 normalized span sits in a 3b file. `src/browser/draw/mods.ts` has no match at either threshold.
+
+- `src/browser/data/mods.ts:7`, 24 tokens, exact, against jbrowse-components: the `FORM` regular expression of one MM entry, the maps from modification code to class, and the base complement table. The regular expression spells the MM grammar of SAMtags 1.7 (a base letter, a strand sign, codes, a `.` or `?` flag, then comma-separated skip counts). The complement table is the 4 pairs A to T and C to G. Any parser of that grammar writes the same character classes, and the code table lists the same ChEBI numbers. It stays.
+- `src/formats/tags.ts:2`, 42 tokens, normalized, against jbrowse-components: the table of byte widths by BAM tag type letter. The widths come from SAMv1 (A, c, C 1 byte; s, S 2; i, I, f 4), keyed by the character codes of the letters. Normalization turns the numbers into one token, so any table of 8 entries in that shape matches. It stays.
+
+A compact result file is in [source-similarity-results-browser-3b.json](source-similarity-results-browser-3b.json). The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only. The clones are deleted after the final review.

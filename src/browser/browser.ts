@@ -12,6 +12,7 @@ import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} fro
 import {DetailPanel,type DetailFor} from './detail';
 import {exportDialog,highlightPopover,highlightsPanel,sharePanel} from './dialogs';
 import {bandOn,changeAt,countsText,groupLabel,maxDepth,tagKey} from './draw/alignment';
+import {modsNote,modsText,modView} from './draw/mods';
 import {signalRange} from './draw/signal';
 import {drawRuler} from './draw/ruler';
 import type {Band} from './draw/util';
@@ -21,7 +22,7 @@ import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
 import {trackMenu} from './menu';
-import {cytobandRead,err,metaRead,namesUnavailable} from './msg';
+import {cytobandRead,err,metaRead,modsBad,modsCut,namesUnavailable,type Msg} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,type DrawOpts,type ViewWindow} from './painter';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
@@ -45,7 +46,7 @@ const COL_PX=7;
 /** The single keys of UI spec section 7 that this module handles. They act while focus is inside the root, outside a text field, with no panel open. Left and Right stay with a command box, which they scroll. */
 const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'|'mark'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys',h:'mark'};
 /** The options that only change how the data in hand is drawn; any other change loads the window again. */
-const DRAWN=new Set<string>(['colorBy','colorTag','style','min','max','color','softClips','quality','junctions','readHeight','insertMin','insertMax','height','frames','groupContig']);
+const DRAWN=new Set<string>(['colorBy','colorTag','style','min','max','color','softClips','quality','junctions','readHeight','insertMin','insertMax','height','frames','groupContig','modThreshold','modCode']);
 const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?matchMedia(q):undefined;
 type OnProgress=(read:number,total:number)=>void;
 /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
@@ -86,7 +87,7 @@ export class GenomeBrowser{
   private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private meta=new Map<string,MetaRow>();private mgen=0;private metaErr?:string;private sv:SelView={};private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
-  private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private ndown=false;
+  private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private mbad=new Set<string>();private ndown=false;
   private hls:Mark[]=[];private hpanel?:{refresh():void};
   /** The track whose next grouped data the live region announces. */
   private gsay?:{tv:TrackView;p?:Pane};
@@ -281,7 +282,7 @@ export class GenomeBrowser{
     line.style.setProperty('--ak-at',at);tip.style.setProperty('--ak-at',at);tip.style.top=e.clientY-this.lane.getBoundingClientRect().top+12+'px';b.textContent=p;this.ft.pos(`${v.contig}:${p}`);
     // Over the coverage of an alignment track: the depth and the A, C, G, T, insertion and deletion counts of the column.
     const tv=this.tracks.find(t=>t.el===(e.target as Element).closest?.('.ak-track')),d=tv&&this.reads(tv,q),c=tv?.cells[this.panes.indexOf(q)].hits[0],j=d?p0-d.cov.start:-1;
-    n.textContent=d&&c?.key==='c'&&e.clientY-tv.body.getBoundingClientRect().top<=c.h&&j>=0&&j<d.cov.depth.length?countsText(d.cov,j):'';
+    const md=!!d&&d.mods&&tv.options.colorBy==='modifications';n.textContent=d&&c?.key==='c'&&e.clientY-tv.body.getBoundingClientRect().top<=(md?58:c.h)&&j>=0&&j<d.cov.depth.length?countsText(d.cov,j)+(md?'; '+modsText(d,j,modView(tv.options)):''):'';
   }
   /** The highlights of a list that this assembly can place, in order: of its first 100 entries, each with a locus in coordinates on a contig of the assembly, without exact duplicates. */
   private marksOf(list:unknown):Mark[]{
@@ -403,7 +404,7 @@ export class GenomeBrowser{
       shift(hp,b.left,y,()=>hp.clip(0,0,b.width,44,()=>drawRuler(hp,{...v,width:b.width},44,this.colors,{contigLength:this.length(p),tag:p.tag.textContent??'',highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(se&&v.contig===sc?{selected:[se.start,se.end] as [number,number]}:{})})));
     });
     const groups:LegendGroup[]=[];
-    for(const t of this.tracks){if(!t.shown)continue;this.update(t);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...(rd?.noRef?{note:'Load a sequence to mark shared base changes'}:{}),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
+    for(const t of this.tracks){if(!t.shown)continue;this.update(t);const rd=this.reads(t);if(t.legend.length)groups.push({name:t.name,keys:t.legend,...(t.options.colorBy==='firstOfPair'?{first:true}:{}),unit:t.type==='variant'?'records':'features',how:t.options.summary??'mean',...this.legendNote(t,rd),...(rd&&t.options.colorBy==='tag'&&t.options.colorTag?{values:tagKey(rd,t.options.colorTag,this.colors)}:{})});}
     this.ft.legend(groups,this.colors);
   }
   private count(d:TrackData,p:Pane):number{
@@ -430,7 +431,7 @@ export class GenomeBrowser{
   /** One column of a track: its fetch when the data no longer covers the view, its message and its truncation line. Returns the data to draw, if any. The sub line follows the active pane. */
   private col(tv:TrackView,p:Pane,i:number,b:{left:number;width:number},len:number):TrackData|undefined{
     const v=p.view,c=tv.cells[i],W=b.width,span=v.end-v.start,bpp=span/W,type=tv.type!,act=p===this.cur,bx=this.panes.length>1?b:undefined;
-    const msg=(t?:string,d?:string,k?:[string,()=>void])=>tv.setMessage(t,d,k,i,bx),cut=(n?:number,z?:()=>void)=>tv.setTruncated(n,z,i,bx);
+    const msg=(t?:string,d?:string,k?:[string,()=>void])=>tv.setMessage(t,d,k,i,bx),cut=(n?:number,z?:()=>void,m?:Msg)=>tv.setTruncated(n,z,i,bx,m);
     const idle=()=>{if(c.loading){this.worker.cancel(tv.id,p);c.job++;c.loading=false;c.pending=undefined;}tv.setLoading(tv.loading);};
     const none=type==='variant'?'0 records':type==='alignment'?'depth 0':'0 in view';
     const blank=(text:string,detail?:string,button?:[string,()=>void]):undefined=>{idle();cut();msg(text,detail,button);if(act)tv.setSub(detail===undefined?none:undefined);};
@@ -454,7 +455,9 @@ export class GenomeBrowser{
     if(!d){msg();cut();return;}
     const dens=d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density,n=this.count(d,p),counted=type==='feature'||type==='variant'||type==='alignment';
     msg(counted&&!dens&&!n?`No ${what} in ${locus}`:undefined);
-    cut(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p));
+    const mm=d.type==='alignment'&&tv.options.colorBy==='modifications'?d.mods:undefined;
+    cut(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p),mm?.cut!==undefined?modsCut(`${v.contig}:${num(mm.cut+1)}`):undefined);
+    if(mm?.bad&&!this.mbad.has(tv.id)){this.mbad.add(tv.id);this.emit('error',err('format',modsBad(tv.t?fileOf(tv.t):tv.file??tv.name,mm.bad,mm.why!),tv.id));}
     c.selected=this.selKey(tv,d,p);c.mate=this.mateKey(d,c.selected);
     let more:string|undefined;
     if(dens)more='density';
@@ -482,7 +485,7 @@ export class GenomeBrowser{
       if(this.gsay?.tv===tv&&(!this.gsay.p||this.gsay.p===p)){
         const a=d.type==='alignment'?d:undefined,L=a?.layout,G=L?.groups,tag=options.groupBy==='tag'?options.groupTag:undefined;this.gsay=undefined;
         // An allele grouping says its groups and the counts of its column, which the pointer readout gives too; a tag grouping says the tag and the number of groups, never a value.
-        if(G&&L!.groupAt!==undefined){const at=`${v.contig}:${num(L!.groupAt+1)}`;this.sr.textContent=G.length?`Grouped at ${at}: ${G.map(g=>groupLabel(g,L!.groupKind!).replace(': ',' ')).join(', ')}; ${countsText(a!.cov,L!.groupAt-a!.cov.start)}`:`No reads at ${at}`;}
+        if(G&&L!.groupAt!==undefined){const at=`${v.contig}:${num(L!.groupAt+1)}`;this.sr.textContent=G.length?`Grouped at ${at}: ${G.map(g=>groupLabel(g,L!.groupKind!).replace(': ',' ')).join(', ')}; ${countsText(a!.cov,L!.groupAt-a!.cov.start)}${a!.mods&&tv.options.colorBy==='modifications'?'; '+modsText(a!,L!.groupAt-a!.cov.start,modView(options)):''}`:`No reads at ${at}`;}
         else if(G&&tag)this.sr.textContent=`Grouped by ${tag}: ${G.length} group${G.length===1?'':'s'}`;
       }
       this.refresh();
@@ -557,13 +560,15 @@ export class GenomeBrowser{
   }
   /** Writes options to a track; a value of undefined deletes the key. The data loads again unless the change only alters the drawing. */
   private setOptions(tv:TrackView,p:Partial<TrackConfig>):void{
-    const o=tv.options as Record<string,unknown>;let load=false;
+    const o=tv.options as Record<string,unknown>,was=o.colorBy;let load=false;
     for(const [k,v] of Object.entries(p)){if(v===undefined)delete o[k];else o[k]=v;if(!DRAWN.has(k)&&!(k==='mode'&&tv.type==='alignment'))load=true;}
+    // The calls come with the fetch, so a switch into the mode loads; the cutoff and the code redraw from the data in hand.
+    if(p.colorBy==='modifications'&&was!=='modifications')load=true;
     // An allele grouping, a tag grouping and Sort at center are one at a time: the one that was set stays.
     if(p.groupBy!==undefined){delete o.group;delete o.sortBy;}else if(p.group!==undefined||p.sortBy!==undefined){delete o.groupBy;delete o.groupTag;if(p.group!==undefined)delete o.sortBy;else delete o.group;}
     if(o.group===undefined){delete o.groupKind;delete o.groupContig;}
     // The data in hand stays on screen until the new window arrives.
-    if(load)tv.resetCells(c=>{if(c.held){c.held={...c.held,start:Infinity,end:-Infinity};c.pending=undefined;}});
+    if(load)tv.resetCells(c=>{if(c.held)c.held={...c.held,start:Infinity,end:-Infinity};if(c.pending)c.job++;c.pending=undefined;});
     this.chrome();this.refresh();this.state();
   }
   private menu(tv:TrackView,opener:HTMLElement):void{
@@ -645,6 +650,7 @@ export class GenomeBrowser{
     const d=this.reads(tv,p),at=/^@(\d+):(.)/.exec(hit.key);
     if(d&&at){this.groupAt(tv,+at[1],at[2]==='i'?'ins':at[2]==='d'?'del':'base',true,p);return;}
     const jn=/^j(\d+)$/.exec(hit.key);if(d&&jn){this.junction(tv,d,+jn[1],p);return;}
+    if(d&&hit.key==='m'){const pos=Math.floor(p.view.start+px/this.width(p)*(p.view.end-p.view.start)),j=pos-d.cov.start;if(j>=0&&j<d.cov.depth.length)this.coverage(tv,d,j,p);return;}
     // The coverage area: a shared column groups there, any other opens its counts.
     if(d&&hit.key==='c'){
       const v=p.view,pos=Math.floor(v.start+px/this.width(p)*(v.end-v.start)),j=pos-d.cov.start,g=j>=0&&j<d.cov.depth.length?changeAt(d.cov,j):undefined;
@@ -667,6 +673,11 @@ export class GenomeBrowser{
     const b=d.batch,i=+key,n=readName(b,i);if(!paired(b.flag[i])||b.mateRef[i]!==d.tid)return undefined;
     for(const j of d.layout.idx)if(j!==i&&b.start[j]===b.matePos[i]&&b.matePos[j]===b.start[i]&&!(b.flag[j]&0x900)&&readName(b,j)===n)return String(j);
     return undefined;
+  }
+  /** The legend note of an alignment track: the no-sequence note, then in the mode the note of the calls in hand. Cells with no calls, or a zoom request, add none. */
+  private legendNote(t:TrackView,rd?:AlignmentData):{note?:string}{
+    const ms=t.options.colorBy==='modifications'?t.cells.flatMap(c=>{const d=c.data;return d?.type==='alignment'&&d.mods&&!d.zoom?[d.mods]:[];}):[],mn=ms.length?modsNote(ms,modView(t.options).k):undefined,n=[rd?.noRef?'Load a sequence to mark shared base changes':undefined,mn].filter(Boolean).join('. ');
+    return n?{note:n}:{};
   }
   /** The alignment data a track holds for the contig in view. */
   private reads(tv:TrackView,p=this.panes[0]):AlignmentData|undefined{const c=tv.cells[this.panes.indexOf(p)],d=c.data;return c.held?.contig===p.view.contig&&d?.type==='alignment'&&!d.zoom?d:undefined;}
@@ -714,7 +725,7 @@ export class GenomeBrowser{
   /** The counts of coverage column `j`, from the data in hand: no item becomes current and nothing is read. */
   private coverage(tv:TrackView,d:AlignmentData,j:number,p:Pane):void{
     const v=p.view,pos=d.cov.start+j,f:DetailFor={name:`Coverage ${v.contig}:${num(pos+1)}`,what:'coverage',kind:tv.name,contig:v.contig,file:'',start:pos,end:pos+1,canonical:n=>this.asm.canonical(n)};
-    this.showDetail(tv,f,false,p)[0].coverage(f,d.cov,j);
+    this.showDetail(tv,f,false,p)[0].coverage(f,d.cov,j,d.mods&&tv.options.colorBy==='modifications'?{d,m:modView(tv.options)}:undefined);
   }
   /** Junction `i` of the data in hand: no item becomes current and nothing is read. */
   private junction(tv:TrackView,d:AlignmentData,i:number,p:Pane):void{

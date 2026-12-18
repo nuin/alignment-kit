@@ -23,7 +23,18 @@ export interface Junctions{start:Int32Array;end:Int32Array;count:Uint32Array;str
 /** The window [start,end) a track's data covers, 0-based half-open. `truncated` comes from the query Budget. */
 interface Span{start:number;end:number;truncated:boolean}
 /** `batch` holds the reads that overlap the window; `cov` counts every one that passes the filter; `layout` holds the ones left after downsampling. `zoom` is set when the window is wider than `READS_MAX` (1 Mb): the result then holds no reads and no coverage, and the view shows "Zoom in to see reads". `noRef` is set when the host read no reference bases for the window, so no base bit of `cov.shared` is set. `tid` is the index of the contig in the header of the BAM, which `mateRef` of the batch counts in; -1 when the file lacks the contig. `keep` holds the indices of `batch` that pass the filters, as `coverage` counted them; without it every read counts, which tag ranking relies on. `junctions` holds the junctions that overlap the window, counted over every read that passes the filter, as `cov` is. */
-export interface AlignmentData extends Span{type:'alignment';tid:number;cov:Coverage;layout:ReadLayout;batch:ReadBatch;junctions:Junctions;zoom?:boolean;noRef?:true;keep?:Uint32Array}
+/** Base-modification calls of the reads `keep`, by batch index: read i owns [off[i], off[i+1]).
+ * pos: 0-based reference position, sorted per read by pos, then strand bit, then skip bit, then class.
+ * p: the ML byte; 0 for a base that a '.' entry skips.
+ * k: bits 0-1 the class (0 m, 1 h, 2 a, 3 other); bit 2 the modified base is on the minus strand; bit 3 a base that a '.' entry skips. */
+export interface ModCalls{off:Uint32Array;pos:Int32Array;p:Uint8Array;k:Uint8Array;
+  /** Reads with MM or Mm. */ tagged:number;
+  /** Reads whose MM and ML cannot be read; `why` is the first cause. */ bad:number;why?:string;
+  /** Reads whose MM lists calls with no ML: no probability, so no calls stored. */ noML:number;
+  /** Set when the call cap stopped the parse: the start of the first read left out. */ cut?:number}
+export type ModCode='m'|'h'|'a'|'other';
+/** `mods` is present only when the job's colorBy is 'modifications'. */
+export interface AlignmentData extends Span{type:'alignment';tid:number;cov:Coverage;layout:ReadLayout;batch:ReadBatch;junctions:Junctions;zoom?:boolean;noRef?:true;keep?:Uint32Array;mods?:ModCalls}
 /** `rows` has one row per feature; `density` is always set. Above 5,000 features `features` and `rows` are empty and only `density` is sent. `count` is the number of features the query returned, which `features` no longer tells then. */
 export interface FeatureData extends Span{type:'feature';mode:'expanded'|'collapsed'|'density';count?:number;features:Feature[]|BedRecord[];rows:Int32Array;density?:Float32Array}
 /** `at` holds `variantArrays` of the window's records; `density` is set in density mode (above 5,000 records, or when the track asks for it). Above 5,000 records `records` is empty and only `at` and `density` are sent. */

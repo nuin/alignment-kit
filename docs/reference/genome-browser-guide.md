@@ -486,7 +486,7 @@ The menu of an alignment track holds these rows, in this order:
 - Filters: Hide secondary reads, Hide supplementary reads, Show soft clips and Minimum MAPQ.
 - Tag: the tag filter.
 
-- `colorBy`: `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'` or `'tag'`. `colorTag` names the tag, such as `HP`. Without `colorBy` reads draw quiet.
+- `colorBy`: `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'`, `'tag'` or `'modifications'`. `colorTag` names the tag, such as `HP`. With `'modifications'`, `modThreshold` (0.1 to 0.9, default 0.5) and `modCode` (`'m'`, `'h'`, `'a'` or `'other'`) pick colors only. Without `colorBy` reads draw quiet.
 - `pairs: true`: View as pairs draws the 2 mates of a pair on one row, joined by a line. A read with no mate in the window draws alone with a 6 px stub.
 - `quality: false`: Shade by base quality turns off. Mismatch marks fade with base quality by default.
 - `junctions: 'on'`: Show junctions draws an arc for each `N` operation. Without the key the band shows when the window holds a junction.

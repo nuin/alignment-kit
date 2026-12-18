@@ -75,6 +75,11 @@ All values are custom properties on `.ak-browser`. The first row group has the s
 | `--ak-band` | `#44566b` | `#c3d2e2` | Ideogram band of a `gpos` stain, at alpha 0.25 to 1 by the stain; `gpos100` is alpha 1 | 7.53 on bg | 10.30 on bg |
 | `--ak-band-acen` | `#b4566c` | `#e0899c` | Ideogram centromere (`acen`): 2 triangles that meet at the centromere point | 4.68 on bg | 6.21 on bg |
 | `--ak-band-var` | `#8b97a6` | `#6b7a8c` | Ideogram `gvar` band, and the 3 px bar of a `stalk` band | 2.97 on bg | 3.61 on bg |
+| `--ak-mod-m` | `#8f1823` | `#de3a56` | Color by base modifications: a 5mC call at or above the cutoff, on the read and in the strip | 7.51 on read-rev | 3.07 on read-fwd |
+| `--ak-mod-h` | `#7438e9` | `#c7a0d8` | Color by base modifications: a 5hmC call at or above the cutoff, on the read and in the strip | 5.00 on read-rev | 5.99 on read-fwd |
+| `--ak-mod-a` | `#469478` | `#c0fdc0` | Color by base modifications: a 6mA call at or above the cutoff, on the read and in the strip | 3.02 on read-rev | 11.45 on read-fwd |
+| `--ak-mod-other` | `#a85207` | `#fe991a` | Color by base modifications: a call of any other code at or above the cutoff, on the read and in the strip | 4.50 on read-rev | 6.21 on read-fwd |
+| `--ak-mod-low` | `#0c3a93` | `#3c6ef9` | Color by base modifications: a call under the cutoff, and the strip fill above the bars | 8.54 on read-rev | 3.04 on read-fwd |
 | `--ak-shadow` | `0 8px 28px #17273733` | `0 8px 28px #0009` | Popovers, menus, sheets | n/a | n/a |
 | `--ak-shadow-sm` | `0 1px 3px #17273714` | `0 1px 3px #0006` | Pointer readout | n/a | n/a |
 | `--ak-font` | `"Alignment Sans","Source Sans 3",system-ui,sans-serif` | `same` | UI text and coordinates (tabular figures) | n/a | n/a |
@@ -160,11 +165,13 @@ Smallest pairwise distance, OKLab x 100, after Machado 2009 simulation at severi
 | Strand edges | light | 16.9 / 16.4 / 14.9 | fwd/rev prot | 9.5 |
 | Strand bodies | light | 7.7 / 7.6 / 8.0 | fwd/rev deut | 7 |
 | Mismatch against bases | light | 13.9 | mismatch/T prot | 11 |
+| Modification codes m h a other low | light | 13.5 / 11.7 / 15.1 | a/other deut | 11 |
 | Bases A C G T N | dark | 16.2 / 13.8 / 14.0 | T/N deut | 11 |
 | Variant classes | dark | 14.9 / 14.3 / 14.3 | snv/mnv prot | 11 |
 | Strand edges | dark | 16.9 / 16.6 / 14.6 | fwd/rev prot | 9.5 |
 | Strand bodies | dark | 9.1 / 9.1 / 7.7 | fwd/rev prot | 7 |
 | Mismatch against bases | dark | 14.7 | mismatch/A prot | 11 |
+| Modification codes m h a other low | dark | 21.5 / 18.6 / 18.8 | a/other deut | 11 |
 
 Variant classes also differ by glyph: tick, double tick, caret, bracket, outlined bar, flag. Variant colors mark the class only.
 
@@ -267,6 +274,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
   --ak-strand-fwd:#d0ddf5;--ak-strand-rev:#e3d1ba;--ak-strand-fwd-edge:#6583b4;--ak-strand-rev-edge:#b0764f;--ak-read-fwd:#e6ebf2;--ak-read-rev:#efe9e3;
   --ak-pair-short:#2051d6;--ak-pair-long:#b86e8d;--ak-pair-rl:#2c6600;--ak-pair-ll:#225970;--ak-pair-rr:#a77af5;--ak-pair-other:#cc820a;
   --ak-tag-1:#bfe6ff;--ak-tag-2:#ffd3bb;--ak-tag-3:#c1efc9;--ak-tag-4:#fdd1f8;--ak-tag-5:#f0e2ad;--ak-tag-6:#aaf0f4;--ak-tag-7:#ffcfce;--ak-tag-8:#dcdcff;
+  --ak-mod-m:#8f1823;--ak-mod-h:#7438e9;--ak-mod-a:#469478;--ak-mod-other:#a85207;--ak-mod-low:#0c3a93;
   --ak-coverage:#7f8ea0;--ak-allele:#6d1ebb;--ak-mismatch:#101a24;--ak-insertion:#6d1ebb;--ak-deletion:#243447;--ak-softclip:#8794a5;
   --ak-signal-pos:#167f8c;--ak-signal-neg:#b05e18;
   --ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;
@@ -293,6 +301,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
     --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
     --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
     --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
+    --ak-mod-m:#de3a56;--ak-mod-h:#c7a0d8;--ak-mod-a:#c0fdc0;--ak-mod-other:#fe991a;--ak-mod-low:#3c6ef9;
     --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
     --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
     --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
@@ -311,6 +320,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
       --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
       --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
       --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
+      --ak-mod-m:#de3a56;--ak-mod-h:#c7a0d8;--ak-mod-a:#c0fdc0;--ak-mod-other:#fe991a;--ak-mod-low:#3c6ef9;
       --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
       --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
       --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
@@ -574,7 +584,7 @@ All menus start with the name and `file name, index type`, then Height (minus, f
 
 | Track type | Rows between | Maps to `TrackConfig` |
 |---|---|---|
-| Alignment | Display: Coverage and reads, Coverage only. Color by: None, Strand, First-of-pair strand, MAPQ, Insert size and orientation, Tag (a `Color tag` field and, for insert size, the note `Expected insert 280 to 420 bp, from 1,204 pairs` or `Insert size needs 1,000 proper pairs in view, or insertMin and insertMax`). Group by: None, Allele at a position (the line `Grouped at chr1:3,001` with `Clear`), Tag (a `Group tag` field). Sort at center: None, Base, Strand, MAPQ. View as pairs. Shade by base quality. Show junctions: Auto, On, Off. Read height: Auto, 10 px, 4 px, 1 px. Filters: Hide secondary reads, Hide supplementary reads, Show soft clips, Minimum MAPQ, Tag (a field such as `RG:sample1`). Note: `Unmapped, QC-fail and duplicate reads are never drawn.` | `mode` `expanded` or `density` (my call), `colorBy`, `colorTag`, `groupBy`, `groupTag`, `group` and `groupKind`, `sortBy` (None deletes it), `pairs`, `quality`, `junctions`, `readHeight` (Auto deletes it), `hideSecondary`, `hideSupplementary`, `softClips`, `minMapq`, `filterTag`, `insertMin`, `insertMax` |
+| Alignment | Display: Coverage and reads, Coverage only. Color by: None, Strand, First-of-pair strand, MAPQ, Insert size and orientation, Tag (a `Color tag` field), Base modifications (a `Cutoff` row with the buttons `Lower cutoff` and `Raise cutoff` and the field `Cutoff, 0.1 to 0.9`, a `Modification` radio list of All codes, 5mC, 5hmC, 6mA and Other codes, and the note `The cutoff picks the color of each call. It hides no read and no call.`). For insert size the note is `Expected insert 280 to 420 bp, from 1,204 pairs` or `Insert size needs 1,000 proper pairs in view, or insertMin and insertMax`. Group by: None, Allele at a position (the line `Grouped at chr1:3,001` with `Clear`), Tag (a `Group tag` field). Sort at center: None, Base, Strand, MAPQ. View as pairs. Shade by base quality. Show junctions: Auto, On, Off. Read height: Auto, 10 px, 4 px, 1 px. Filters: Hide secondary reads, Hide supplementary reads, Show soft clips, Minimum MAPQ, Tag (a field such as `RG:sample1`). Note: `Unmapped, QC-fail and duplicate reads are never drawn.` | `mode` `expanded` or `density` (my call), `colorBy`, `colorTag`, `groupBy`, `groupTag`, `group` and `groupKind`, `sortBy` (None deletes it), `pairs`, `quality`, `junctions`, `readHeight` (Auto deletes it), `hideSecondary`, `hideSupplementary`, `softClips`, `minMapq`, `filterTag`, `insertMin`, `insertMax`, `modThreshold` (0.5 deletes it), `modCode` (All codes deletes it) |
 | Feature | Display: Expanded, Collapsed, Density. Note: `Density replaces the rows above 5,000 features in view.` | `mode` |
 | Signal | Summary: Mean, Max, Min. Style: Bars, Line, Points. Scale: Auto, Fixed. Range (2 fields, shown for Fixed) | `summary`, `style`, `min`, `max` (Auto deletes both) |
 | Variant | none | |
@@ -586,6 +596,8 @@ All menus start with the name and `file name, index type`, then Height (minus, f
 - Feature: subtitle `<type> of gene <parent name>, <plus or minus> strand`. Rows Location, Length, CDS. Table `Children, all N` with Type, Start, End, bp, one row per child, 1-based inclusive. Then `Attributes, as given in <file>` with every attribute, keys and values in monospace.
 - Variant: subtitle `<class>, <REF> to <ALT>`. Rows Location, ID, QUAL, FILTER as given. Table of every INFO key with its `##INFO` description. A BND mate is a link that moves the view. Sample columns as text.
 - Read: subtitle `<length> bp read, <strand> strand`. Rows Position, MAPQ, CIGAR, Flag (decoded to words), Mate (link). Tags as given.
+- Coverage column of a reads track under Color by Base modifications: a section `Base modifications, cutoff 0.5` (the current cutoff) under the counts. A table with the header `At or above 0.5`, `Under 0.5`, `No call` and the rows `Forward reads` and `Reverse reads`, then the line `By code, at or above 0.5: 5mC 1, 5hmC 1, 6mA 0, Other codes 0` and the readout text. At or after the column where the call cap stopped, only `The call cap stopped before this column, so its calls were not read.`
+- Read with MM and ML: a section `Base modifications, from MM and ML` before Tags. One monospace line per entry (`C+m. 4`), then a table Position, Strand, Code, Probability (`0.781 to 0.785`, the byte range; `none` without ML; `insertion or clip` for a base the read does not align). `First 200 of 250 calls` when more calls exist. A read whose tags cannot be read shows `Not read: <cause>` only.
 - No field is interpreted. No pathogenicity, pass or fail cue.
 
 ### Share rules
@@ -654,7 +666,7 @@ interface Colors{
   base:Record<'A'|'C'|'G'|'T'|'N',string>;
   strand:{fwd:string;rev:string;fwdEdge:string;revEdge:string};
   read:{fwd:string;rev:string};pair:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;pairBody:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;
-  tag:string[];tagOther:string;codon:{start:string;stop:string};band:string;bandAcen:string;bandVar:string;
+  tag:string[];tagOther:string;codon:{start:string;stop:string};band:string;bandAcen:string;bandVar:string;mod:Record<'m'|'h'|'a'|'other'|'low',string>;
   coverage:string;allele:string;mismatch:string;insertion:string;deletion:string;softclip:string;
   signal:{pos:string;neg:string};
   variant:Record<'snv'|'mnv'|'ins'|'del'|'sv'|'bnd',string>;
@@ -673,6 +685,7 @@ interface Colors{
 | `tag`, `tagOther` | `--ak-tag-1` to `--ak-tag-8` | the body of a read by the rank of its tag value. `tagOther` is `coverage` mixed 25% into `bg`: the body of a value past the 8th |
 | `codon.start`, `codon.stop` | `--ak-codon-start`, `--ak-codon-stop` | the start and stop blocks of a translation row |
 | `band`, `bandAcen`, `bandVar` | `--ak-band`, `--ak-band-acen`, `--ak-band-var` | the ideogram in the overview row, with `assembly.cytobands`: a `gpos` band in `band` at the alpha of its stain (0.25, 0.33, 0.5, 0.66, 0.75, 1), the 2 centromere triangles in `bandAcen`, a `gvar` band and the 3 px `stalk` bar in `bandVar`. A `gneg` band is the `bg` of the body, inside a 1 px `lineStrong` outline |
+| `mod` | `--ak-mod-m`, `--ak-mod-h`, `--ak-mod-a`, `--ak-mod-other`, `--ak-mod-low` | Color by base modifications: `m` is 5mC, `h` 5hmC, `a` 6mA and `other` any other code, each at or above the cutoff, on the read and in the strip. `low` is a call under the cutoff and the fill of the strip above the bars. Each is 3:1 or more on `read-fwd`, `read-rev` and `bg` |
 | `coverage` | `--ak-coverage` | histogram fill at alpha 0.3 and a 1.25 px top line at alpha 1. Allele bars in base colors are 3:1 or more against that fill |
 | `allele` | `--ak-allele` | the part of a coverage bar that belongs to an indel allele |
 | `mismatch` | `--ak-mismatch` | no reads mark: a pixel of one read row under 1 px per base that holds 2 or more different mismatch bases draws in the base color of the lowest of them (A, C, G, T, N), so the legend has no mismatch key |
@@ -748,7 +761,7 @@ The root is often taller than the screen: 8 tracks on a phone are about 1,000 px
 | Press and release on the overview row | center the region on the contig position under the pointer, keeping its span | release 2b design |
 | Drag on the overview row | zoom to the dragged range of the contig; a drag of 3 px or more counts, and the drag handlers of the 24 px ruler row stay as they are | release 2b design |
 | Shift+drag on the ruler | highlight the dragged region; a drag of 3 px or more counts, and a plain drag zooms. The modifier is read at the press | release 2a design |
-| `g` on a focused alignment track | group the reads by allele at the shared change nearest the center line of the active region, or clear the grouping. The live region says the groups and the counts of the column (`Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0`), `No shared change in view`, `No reads at chr1:51` or, for a tag grouping, `Grouped by HP: N groups`. Esc says `Grouping cleared` | reads design |
+| `g` on a focused alignment track | group the reads by allele at the shared change nearest the center line of the active region, or clear the grouping. The live region says the groups and the counts of the column (`Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0`), `No shared change in view`, `No reads at chr1:51` or, for a tag grouping, `Grouped by HP: N groups`. Under Color by base modifications the announcement and the pointer readout over the coverage and the strip end with the share of the column, as `; 2 of 3 called bases at or above 0.5`, or `; no calls`. Esc says `Grouping cleared` | reads design |
 | Down, Up, Enter, Esc, Tab in the locus field | move the active name row, pick it (Enter runs `goTo` when no row is active, and does nothing while an input method editor composes), close the list | release 2a design |
 
 - Single-key shortcuts act only while focus is inside the root and outside a text field.
