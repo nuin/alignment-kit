@@ -103,7 +103,7 @@ export function lineTexts(d:SignalData,o:DrawOpts,i:number):string[]{
   const m=d.series??1,w=d.values.length/m;
   return Array.from({length:m},(_,k)=>{const s=o.series?.[k];return `${s?.name??''} ${s?.bad?'not loaded':valText(i>=0&&i<w?d.values[k*w+i]:NaN)}`;});
 }
-/** The lines of `readout` for signal data of 2 or more series: one per source up to `TIP_MAX`, else the row under y. `readout` calls it, so `painter.ts` imports it as it imports `drawSignal`. */
+/** The lines of `readout` for signal data of 2 or more series: one per source up to `TIP_MAX`, else the row under y. `readout` calls it, so `painter.ts` imports it as it imports `drawSignal`. Same contract as `readout` in `painter.ts`: `x` from the column's left edge and `y` from the track body's top before scroll, in CSS px; `d` and `o` are `Cell.last` and `Cell.drawn`; synchronous, no fetch, no record scan; at most `TIP_MAX` lines; `color` resolved. */
 export function readSignal(d:SignalData,v:ViewWindow,h:number,o:DrawOpts,x:number,y:number):ReadLine[]{
   const m=d.series??1,w=d.values.length/m,s=v.width/(v.end-v.start),x0=(d.start-v.start)*s,sx=(d.end-d.start)*s/Math.max(w,1),i=Math.floor((x-x0)/sx),t=lineTexts(d,o,i);
   if(m<=TIP_MAX)return t.map((text,k)=>({text,color:o.series?.[k]?.color}));

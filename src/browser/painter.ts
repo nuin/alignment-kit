@@ -114,7 +114,17 @@ export function shift(p:Painter,x:number,y:number,fn:()=>void,tag?:string):void{
   const c=(p as CanvasPainter).ctx;c.save();c.translate(x,y);fn();c.restore();
 }
 export interface ReadLine{text:string;color?:string}
-/** The values under x,y of one drawn cell, for the pointer tip. [] for a type without a readout. `x` and `y` are CSS pixels from the column's left edge and the track body's top; `h` is the track height. */
+/**
+ * The values under x,y of one drawn cell, for the pointer tip. [] for a type without a readout.
+ * Contract for 3d and 3e:
+ * - `x` is CSS px from the column's left edge. `y` is CSS px from the track body's top, before any scroll. `h` is the track height.
+ * - `d` and `o` are the data and options of the last draw (`Cell.last`, `Cell.drawn`), so the numbers match the pixels.
+ * - A type that scrolls rows inside the track puts its scroll offset in `DrawOpts`; `readout` maps `y` to a row as the draw did.
+ * - Runs on every pointer move: synchronous, sends no fetch, scans no records (one index per row, or one binary search).
+ * - Returns at most `TIP_MAX` (12) lines. A type with many rows returns the line of the row under the pointer.
+ * - `color` is a resolved color (`ColorKey` rule). `c` is the same `Colors` that `drawTrack` takes, so a type reads its own tokens there.
+ * - The Enter text of the Keyboard section is 3c's alone. 3e writes its own.
+ */
 export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number):ReadLine[]{
   return d.type==='signal'&&(d.series??1)>1?readSignal(d,v,h,o,x,y):[];
 }
