@@ -13,7 +13,7 @@ import {TrackHost} from '../src/browser/host';
 import type {SignalData} from '../src/browser/data/types';
 import {TabixFile} from '../src/formats/tabix-file';
 import {abortError,BrowserTrackError,FIX} from '../src/formats/errors';
-import type {TrackConfig} from '../src/browser/types';
+import type {SourceConfig,TrackConfig} from '../src/browser/types';
 import type {Budget} from '../src/formats/limits';
 import {CanvasPainter,SvgPainter,SVG_CELLS} from '../src/browser/painter';
 import {exportDialog} from '../src/browser/dialogs';
@@ -26,6 +26,7 @@ const H='https://h.test/';
 /** Seeded bedGraph of `chr`: n lines of 10 bp, value sin(i/37+k)*10 plus LCG noise in [-0.5,0.5). */
 const bg=(k:number,n=2000,chr='chr1'):string=>{let s=k*7919+1,o='';for(let i=0;i<n;i++){s=(Math.imul(s,1103515245)+12345)>>>0;o+=`${chr}\t${i*10}\t${i*10+10}\t${(Math.sin(i/37+k)*10+s/4294967296-0.5).toFixed(3)}\n`;}return o;};
 const srcs=(n:number,chr='chr1')=>Array.from({length:n},(_,k)=>({text:bg(k,2000,chr),format:'bedgraph' as const,name:`s${k+1}`}));
+const bad10=()=>{const s:SourceConfig[]=srcs(10);s[3]={file:new File([new Uint8Array(64)],'bad.bw'),name:'bad'};return s;};
 const S3=[{name:'a',color:'#111111'},{name:'b',color:'#222222'},{name:'c',color:'#333333'}];
 describe('pack',()=>{
   it('pack and rowOf round trip Float32Array and Uint8Array rows',()=>{
@@ -329,7 +330,7 @@ function unstubDom(){for(const m of made){m.b.destroy();m.el.remove();}made=[];v
 const SEQ={assembly:{chromSizes:H+'chr1.sizes'}};
 async function mk(config:BrowserConfig={}){
   const el=document.createElement('div');document.body.append(el);
-  const b=await createBrowser(el,{worker:false,...SEQ,locus:'chr1:1-20,000',...config});made.push({b,el});return {b,el};
+  const b=await createBrowser(el,{worker:false,...SEQ,locus:'chr1:1-20,000',...config}),errors:BrowserTrackError[]=[];b.on('error',e=>errors.push(e));made.push({b,el});return {b,el,errors};
 }
 const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
 const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();const v=await f();if(!v)throw new Error('not yet');},{timeout:15000,interval:5});
@@ -381,5 +382,48 @@ describe('track view',{timeout:30000},()=>{
   it('figure() uses the same scale at 1 region',async()=>{
     const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set'),f=(m.b as any).figure();
     expect(f.tracks.find((t:any)=>t.name==='Set').opts.range).toEqual(tv.cells[0].drawn.range);
+  });
+});
+
+describe('partial failure',{timeout:30000},()=>{
+  beforeEach(stubDom);afterEach(unstubDom);
+  const loaded=(tv:any,s:number,e:number)=>until(()=>{const c=tv.cells[0],h=c.held;return h&&h.start<=s-1&&h.end>=e&&!tv.loading;});
+  const chip=(tv:any)=>tv.el.querySelector('[data-sources] .ak-chip') as HTMLElement|null;
+  it('when 1 of 10 sources fails, 9 rows draw, 1 error event fires across 5 pans, and the chip reads 1 source not loaded',async()=>{
+    const m=mk({tracks:[{name:'Set',sources:bad10()}],locus:'chr1:1-2,000'}),{b,errors}=await m,tv=await drawn({b},'Set');
+    for(let k=1;k<=5;k++){const s=k*2000+1,e=s+1999;b.setLocus(`chr1:${s.toLocaleString('en-US')}-${e.toLocaleString('en-US')}`);await loaded(tv,s,e);}
+    const ev=errors.filter(e=>e.trackId===tv.id);expect(ev).toHaveLength(1);expect(ev[0].code).toBe('format');expect(ev[0].message.startsWith('Set source 4 (bad):')).toBe(true);
+    expect(chip(tv)!.textContent).toBe('1 source not loaded');expect(tv.err).toBeUndefined();
+    const d=tv.cells[0].last as SignalData,w=d.values.length/10;expect(d.series).toBe(10);
+    for(let k=0;k<10;k++){const r=rowOf(d.values,10,k);expect(r.length).toBe(w);expect(r.every(Number.isNaN)).toBe(k===3);if(k!==3)expect(r.some(x=>!Number.isNaN(x))).toBe(true);}
+  });
+  it('a query failure fires one event per source until the track reopens',async()=>{
+    const orig=TabixFile.prototype.lines;let seen:object[]=[];
+    vi.spyOn(TabixFile.prototype,'lines').mockImplementation(function(this:TabixFile,...a:any[]){
+      if(!seen.includes(this))seen.push(this);
+      if(seen.indexOf(this)===1&&a[0]!==undefined&&on)return Promise.reject(new BrowserTrackError('http','Request failed (500): '+H+'b.bw',FIX.http(H+'b.bw')));
+      return orig.apply(this,a as never);
+    });
+    let on=false;
+    const {b,errors}=await mk({tracks:[{name:'Set',sources:srcs(2).map((s,k)=>({...s,name:'ab'[k]}))}],locus:'chr1:1-2,000'}),tv=await drawn({b},'Set');
+    on=true;seen=[];
+    const go=async(s:number,e:number)=>{b.setLocus(`chr1:${s.toLocaleString('en-US')}-${e.toLocaleString('en-US')}`);await loaded(tv,s,e);};
+    const n=()=>errors.filter(e=>e.trackId===tv.id&&e.code==='http').length;
+    await go(8001,10000);await go(16001,18000);await go(1,2000);expect(n()).toBe(1);
+    (b as any).open(tv);seen=[];await until(()=>tv.info&&!tv.opening);
+    await go(8001,10000);await go(16001,18000);expect(n()).toBe(2);
+  });
+  it('the label reads N sources and K not loaded',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:bad10()}]}),tv=await drawn(m,'Set');
+    expect(tv.el.getAttribute('aria-label')).toBe('Set track, 10 sources, 1 not loaded');
+    const n=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tw=await drawn(n,'Set');expect(tw.el.getAttribute('aria-label')).toBe('Set track, 3 sources');
+  });
+  it('every source failing shows the track error',async()=>{
+    const bad=()=>({file:new File([new Uint8Array(64)],'bad.bw')}),m=await mk({tracks:[{name:'Set',sources:[bad(),bad()]}]}),tv=tvOf(m,'Set');
+    await until(()=>tv.err);expect(tv.err.code).toBe('format');expect(tv.el.getAttribute('aria-label')).toBe('Set track, error format');expect(chip(tv)).toBeNull();
+  });
+  it('the chip moves down when the last column shows a truncation note',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:bad10()}]}),tv=await drawn(m,'Set'),c=tv.el.querySelector('[data-sources]') as HTMLElement;
+    tv.setTruncated(5,()=>{},0);expect(c.style.top).toBe('32px');tv.setTruncated(undefined,undefined,0);expect(c.style.top).toBe('');
   });
 });

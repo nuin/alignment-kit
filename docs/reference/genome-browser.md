@@ -319,6 +319,8 @@ The root holds one `aria-live=polite` region. Each `]` or `[` step writes `<name
 
 Each track shows its own error in place, with the fix. `on('error')` reports the same `BrowserTrackError`: `code`, `trackId`, `message` and `fix`. `fix` holds the instruction on line 1 and the command on the lines after it; the error row splits it at the first newline. Commands are for a POSIX shell. Every URL and file name is in single quotes, and a `'` inside one is written `'\''`. Checks use GET with a 100-byte range, because a presigned URL signs the method and answers 403 to HEAD.
 
+Each failed source of a multi-signal track fires one `error` event, with the source's own code and the `trackId` of the track, once per open. A warn chip `N sources not loaded` shows on the track, and the track error shows only when every source fails.
+
 | Code | Title | Message | Fix line | Command |
 |---|---|---|---|---|
 | `cors` | Request blocked | `<host> sent no CORS headers, or the network failed.` | Send these headers from the file host: | `Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: Range`, `Access-Control-Expose-Headers: Content-Range, Content-Length` |

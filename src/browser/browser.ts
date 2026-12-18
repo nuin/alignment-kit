@@ -5,7 +5,7 @@ import {cytoAt,parseCytobands} from './cytobands';
 import {LIGHT,readColors,type Colors} from './colors';
 import {checkConfig,fileOf,highlightOf,HL_MAX,leaf,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
 import {insertRange,paired} from './data/pairs';
-import type {AlignmentData,FeatureData,GroupKind,TrackData} from './data/types';
+import type {AlignmentData,FeatureData,GroupKind,SourceFail,TrackData} from './data/types';
 import type {Feature} from '../formats/gff';
 import {frame,h,icon,num} from './dom';
 import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} from './export';
@@ -21,7 +21,7 @@ import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
 import {trackMenu} from './menu';
-import {cytobandRead,err,namesUnavailable} from './msg';
+import {cytobandRead,err,namesUnavailable,sourceFailed} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,type DrawOpts,type ViewWindow} from './painter';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
@@ -462,7 +462,7 @@ export class GenomeBrowser{
     const grouped=this.grouped(tv,p),options={...tv.options};delete options.groupContig;if(!grouped){delete options.group;delete options.groupKind;}
     c.loading=true;tv.progress=c.progress=[0,0];c.pending={contig:v.contig,start,end,bpPerPx,grouped};tv.setLoading(true);
     this.worker.fetch({track:tv.id,contig,start,end,bpPerPx,options,center:(v.start+v.end)/2,...(tv.type==='alignment'&&ps>1?{share:ps}:{})},(r,t)=>{if(!gone()){tv.progress=c.progress=[r,t];tv.setLoading(true);}},p).then(d=>{
-      if(gone())return;c.loading=false;c.pending=undefined;
+      if(gone())return;c.loading=false;c.pending=undefined;if(d.type==='signal'&&d.bad)this.srcFail(tv,d.bad);
       // A result that came back as a zoom request spans the whole job, so it is not held: a zoom-in inside it must fetch.
       if(d.type==='alignment'&&d.zoom){c.capped=key;c.data=c.held=undefined;}
       // The insert range of the library comes from the first fetch with 1,000 proper pairs.
@@ -475,6 +475,11 @@ export class GenomeBrowser{
       }
       this.refresh();
     },e=>{if(gone()||isAbort(e))return;c.loading=false;c.pending=undefined;this.fail(tv,e);});
+  }
+  /** Keeps the failed sources of a multi-signal track and fires one `error` event for each source not yet reported since the track opened. */
+  private srcFail(tv:TrackView,list:SourceFail[]):void{
+    for(const f of list){tv.bad.set(f.i,f);if(!tv.said.has(f.i)){tv.said.add(f.i);this.emit('error',err(f.code,sourceFailed(tv.name,f.i+1,tv.t!.sources![f.i].name,f),tv.id));}}
+    tv.setSources();this.refresh();
   }
   private fail(tv:TrackView,e:unknown):void{
     const err=e instanceof BrowserTrackError?e:new BrowserTrackError('format',(e as Error)?.message||String(e),FIX.format,tv.id);err.trackId??=tv.id;
@@ -492,10 +497,10 @@ export class GenomeBrowser{
   }
   private open(tv:TrackView,o?:Opening):Promise<void>{
     const n=++tv.job,on:OnProgress=(r,t)=>{if(tv.job===n&&tv.opening&&!this.dead){tv.progress=[r,t];tv.setLoading(true);}};
-    tv.opening=true;tv.progress=o?.at??[0,0];tv.info=undefined;tv.resetCells(c=>{c.job++;c.data=c.held=c.pending=undefined;});this.refresh();
+    tv.opening=true;tv.bad.clear();tv.said.clear();tv.progress=o?.at??[0,0];tv.info=undefined;tv.resetCells(c=>{c.job++;c.data=c.held=c.pending=undefined;});this.refresh();
     if(o)o.on=on;
     return (o?o.p:this.worker.open(tv.t!,on)).then(info=>{
-      if(this.dead||tv.job!==n)return;tv.opening=false;tv.progress=[0,0];tv.info=info;this.asm.bind(tv.id,info.contigs);
+      if(this.dead||tv.job!==n)return;tv.opening=false;tv.progress=[0,0];tv.info=info;this.srcFail(tv,info.bad??[]);this.asm.bind(tv.id,info.contigs);
       tv.nomap=info.contigs.length>0&&!info.contigs.some(c=>this.asm.canonical(c)!==undefined);this.picker?.refresh();this.refresh();
     },e=>{if(this.dead||tv.job!==n||isAbort(e))return;tv.opening=false;tv.progress=[0,0];this.fail(tv,e);});
   }
