@@ -1,6 +1,6 @@
 import {prepareCanvas} from '../canvas';
 import {BrowserTrackError,fileName,FIX,isAbort,startsWith} from '../formats/errors';
-import {Assembly,loadCytobands,sequenceTrack} from './assembly';
+import {Assembly,loadTable,sequenceTrack} from './assembly';
 import {cytoAt,parseCytobands} from './cytobands';
 import {LIGHT,readColors,type Colors} from './colors';
 import {checkConfig,fileOf,highlightOf,HL_MAX,leaf,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
@@ -21,11 +21,14 @@ import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
 import {trackMenu} from './menu';
-import {cytobandRead,err,namesUnavailable} from './msg';
+import {cytobandRead,err,metaRead,namesUnavailable} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,type DrawOpts,type ViewWindow} from './painter';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
-import {filesOf,isFiles,selector,type LocalFile} from './selector';
+import {filesOf,isFiles} from './drop';
+import type {SelRow,SelView} from './folders';
+import {selector,type LocalFile} from './selector';
+import {mergeMeta,parseTrackMeta,type MetaRow} from './trackmeta';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
 import {ITEMS,seqHeight,TrackView,type Held} from './track-view';
@@ -51,7 +54,7 @@ interface Opening{p:Promise<TrackInfo>;at?:[number,number];on?:OnProgress}
 interface Mark{l:Locus;color?:string}
 /** What `createBrowser` loads before the view exists. `marks` is the highlight list to apply: that of the state when there is one, else that of the config. */
 /** `cyto` is the read of `assembly.cytobands` and the name of its file: the text, or the error of a read that failed. It never rejects. */
-interface Boot{cyto?:[Promise<string|BrowserTrackError>,string];marks?:unknown;worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
+interface Boot{cyto?:[Promise<string|BrowserTrackError>,string];meta?:[Promise<string|BrowserTrackError>,string];marks?:unknown;worker:BrowserWorker;asm:Assembly;taken:Set<string>;ref?:string;locus?:string;locals:LocalFile[];errors:BrowserTrackError[];names?:ResolvedNames;ncfg?:NamesConfig;tracks:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput;open?:Opening}[]}
 type Fn=(v:never)=>void;
 /** A locus text as regions: one entry per token, `undefined` for a token nothing placed yet; or the refusal line of a text too long to read. */
 type Plan={ls:(Locus|undefined)[];toks:string[]}|string;
@@ -80,7 +83,7 @@ export class GenomeBrowser{
   /** The windows side by side, and the index of the one that keys, the toolbar and the chrome act on. */
   private panes:Pane[];private active=0;private colors:Colors;private theme:Theme;private large:boolean;
   private subs=new Map<string,Set<Fn>>();private early:BrowserTrackError[]|undefined=[];private queued=false;private dead=false;private off:(()=>void)[]=[];
-  private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
+  private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private meta=new Map<string,MetaRow>();private mgen=0;private metaErr?:string;private sv:SelView={};private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
   private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private ndown=false;
@@ -134,6 +137,15 @@ export class GenomeBrowser{
       if(this.dead)return;let e:BrowserTrackError|undefined;
       if(typeof r==='string'){const p=parseCytobands(r,boot.cyto![1],n=>this.asm.canonical(n));this.asm.cyto=p.bands;e=p.warn&&err('format',p.warn);this.contigCell();this.refresh();}else e=r;
       if(e){e.trackId='cytobands';this.emit('error',e);}
+    });
+    // The trackMeta table never holds start-up back either: the selector rows change when its read ends.
+    void boot.meta?.[0].then(r=>{
+      if(this.dead)return;let e:BrowserTrackError|undefined;
+      if(typeof r==='string'){
+        try{const p=parseTrackMeta(r,boot.meta![1]);this.meta=p.rows;this.mgen++;for(const m of p.warn)this.emit('error',err('format',m,'trackMeta'));this.picker?.refresh();}
+        catch(x){e=x instanceof BrowserTrackError?x:err('format',metaRead(boot.meta![1],(x as Error)?.message||String(x)));}
+      }else e=r;
+      if(e){this.metaErr=e.message;e.trackId='trackMeta';this.emit('error',e);this.picker?.refresh();}
     });
     // `config.locus` as a name from the index: it applies when no link, state or locus placed the view and the view has not moved since.
     if(!placed&&config.locus&&this.nsrc){const v0=this.view,t=config.locus,p=this.plan(t);void this.resolve(p,t).then(r=>{if(r&&typeof r==='object'&&this.view===v0)this.land(r,true);const g=this.tracks.some(x=>x.options.group!==undefined);this.ends();if(g&&!this.tracks.some(x=>x.options.group!==undefined))this.state();});}
@@ -559,10 +571,18 @@ export class GenomeBrowser{
     const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv)},this.cur.view.contig);
     this.menuFor=tv;this.mnote=el.renote;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=undefined;}});
   }
+  /** The rows of the track selector: each track with its folder path and metadata, the inline values over the trackMeta row. */
+  private selRows():SelRow[]{return this.tracks.map(t=>({id:t.id,name:t.name,kind:t.kind,swatch:t.swatch,shown:t.shown,...mergeMeta(t.options,this.meta.get(t.id))}));}
+  /** Shows the tracks of `ids`, with one `state` event. */
+  private showAll(ids:string[]):void{
+    this.hold=true;
+    try{for(const id of ids){const t=this.tracks.find(x=>x.id===id);if(t)this.toggle(t,true);}}finally{this.hold=false;}
+    this.state();
+  }
   private tracksPanel(opener:HTMLElement):void{
     if(this.panels.has('tracks')){this.panels.close('tracks');return;}
     const p=selector({
-      rows:()=>this.tracks.map(t=>({id:t.id,name:t.name,kind:t.kind,swatch:t.swatch,shown:t.shown})),locals:()=>this.locals,
+      rows:()=>this.selRows(),locals:()=>this.locals,view:this.sv,gen:()=>this.mgen,warn:()=>this.metaErr,showAll:ids=>this.showAll(ids),
       toggle:(id,on)=>{const t=this.tracks.find(x=>x.id===id);if(t)this.toggle(t,on);},
       menu:(id,o)=>{const t=this.tracks.find(x=>x.id===id);if(t)this.menu(t,o);},
       addUrl:u=>{void this.addTrack(u);},addFiles:f=>{void this.addFiles(f);},reopen:(id,f)=>this.reopen(id,f),close:()=>{this.panels.close('tracks');}
@@ -877,7 +897,7 @@ export class GenomeBrowser{
     const seq=s===undefined||!sv?undefined:{...(typeof s==='string'?{url:s}:s instanceof Blob?{local:(s as File).name}:portable(s)),...on(sv)};
     const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...portable(tv.options),...on(tv),name:tv.name}));if(this.panes.length<2)for(const t of tracks)delete t.groupContig;
     const as=a&&{...a,...(seq?{sequence:seq}:{})};if(as&&typeof as.cytobands!=='string')delete as.cytobands;
-    return {...(as?{assembly:as}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:this.locText(),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
+    return {...(as?{assembly:as}:{}),...(typeof c.trackMeta==='string'&&c.trackMeta.trim()?{trackMeta:c.trackMeta}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:this.locText(),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
   }
   /** What an export draws: the view and the tracks that show, as they are now, at the current size. */
   private figure():Figure{
@@ -927,8 +947,12 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     if(nm.names)worker.nameIndex({data:nm.names.data,index:nm.names.index});
     // `cytobands` is the ID of the cytoband file in errors, so no track takes it. The read starts here and never rejects; an empty string is no file.
     const cb=config.assembly?.cytobands||undefined,cn=typeof cb==='string'?leaf(cb):cb instanceof File?cb.name:undefined;
-    const cy=cn===undefined?undefined:loadCytobands(cb!,{policy}).catch((e:unknown)=>e instanceof BrowserTrackError?e:err('format',cytobandRead(cn,(e as Error)?.message||String(e))));
+    const cy=cn===undefined?undefined:loadTable(cb!,{policy}).catch((e:unknown)=>e instanceof BrowserTrackError?e:err('format',cytobandRead(cn,(e as Error)?.message||String(e))));
     if(cy)taken.add('cytobands');
+    // `trackMeta` is the ID of the metadata table in errors. A value `checkConfig` reports starts no read and takes no ID.
+    const tm=config.trackMeta,tn=typeof tm==='string'&&tm.trim()?leaf(tm):tm instanceof File?tm.name:undefined;
+    const tr=tn===undefined?undefined:loadTable(tm!,{policy}).catch((e:unknown)=>e instanceof BrowserTrackError?e:err('format',metaRead(tn,(e as Error)?.message||String(e))));
+    if(tr)taken.add('trackMeta');
     let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
     const seq=s===undefined?undefined:sequenceTrack(s,taken);
     if(seq&&!(typeof s==='object'&&!(s instanceof Blob)&&s.name))seq.name='Sequence';
@@ -941,6 +965,6 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     const asm=await Assembly.load(config.assembly&&{...config.assembly,sequence:seq?config.assembly.sequence:undefined},tracks.flatMap(x=>x!==sx&&x.open?[lengths(x.open)]:[]),{policy,...(sx?{sequence:lengths(sx.open!)}:{})});
     if(!asm.contigs.length)throw new BrowserTrackError('contig','Neither the assembly nor a track lists contig lengths.','Give assembly.sequence or assembly.chromSizes, or add a track whose file lists contig lengths (BAM, BigWig, BigBed, 2bit, indexed FASTA).');
     worker.assembly({...(seq?{ref:seq.id}:{}),aliases:asm.aliases});
-    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors:checkConfig(config,asm),...(cy?{cyto:[cy,cn!]}:{}),marks:state?.highlights??config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
+    return new GenomeBrowser(el,config,{worker,asm,taken,tracks,locals,errors:checkConfig(config,asm),...(cy?{cyto:[cy,cn!]}:{}),...(tr?{meta:[tr,tn!]}:{}),marks:state?.highlights??config.highlights,...(nm.names?{names:nm.names}:{}),...(nm.names||nm.local!==undefined?{ncfg:config.names}:{}),...(seq?{ref:seq.id}:{}),...(state?{locus:state.locus}:{})});
   }catch(e){worker.destroy();throw e;}
 }

@@ -1,0 +1,15 @@
+## synthetic sample sheet of the 3a tests
+#id	category	assay	tissue
+t01	Reads/Tumor	WGS	liver
+t02	Reads//Normal/	WGS	lung
+t03	Signal/ChIP/H3K27ac	ChIP-seq	liver
+	Reads	WGS	liver
+t04	Reads	RNA-seq	brain	extra
+t01	Reads	WGS	kidney
+t05	Variants	WGS	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+t06	Bad/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy	WGS	liver
+t07		RNA-seq	
+unknown-9	Reads	WGS	liver
+
+# a comment after the header
+t08	Signal	ATAC-seq	lung

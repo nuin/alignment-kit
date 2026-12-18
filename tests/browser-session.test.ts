@@ -131,6 +131,18 @@ describe('hash',()=>{
 });
 
 describe('session file',()=>{
+  it('exportSession keeps inline category and metadata and a trackMeta URL, and drops a trackMeta File',async()=>{
+    files['t.tsv']='trackmeta.tsv';
+    const a=await mk({tracks:[{url:H+'signal.bw',id:'a',category:['Reads'],metadata:{tissue:'liver'}}],trackMeta:H+'t.tsv'}),s=a.b.exportSession();
+    expect(s.tracks![0]).toMatchObject({category:['Reads'],metadata:{tissue:'liver'}});expect(s.trackMeta).toBe(H+'t.tsv');
+    const c=await mk({tracks:[{url:H+'signal.bw',id:'a'}],trackMeta:new File(['id\n'],'t.tsv')});expect('trackMeta' in c.b.exportSession()).toBe(false);
+  });
+  it('exportSession never carries a value from the trackMeta table',async()=>{
+    files['trackmeta.tsv']='trackmeta.tsv';
+    const d=await mk({trackMeta:H+'trackmeta.tsv',tracks:[{url:H+'signal.bw',id:'t01',visible:false}]});
+    await until(()=>((d.b as any).selRows() as {id:string;path:string[]}[]).find(r=>r.id==='t01')?.path.join('/')==='Reads/Tumor');
+    const t=d.b.exportSession().tracks!.find(x=>(x as {id?:string}).id==='t01') as Record<string,unknown>;expect('category' in t).toBe(false);expect('metadata' in t).toBe(false);
+  });
   it('exportSession includes URLs and gives File tracks as {local:name}',async()=>{
     const file=new File([raw('bed3.bed')],'peaks.bed'),{b}=await mk({tracks:[genes,{file,name:'Peaks',height:90}],fetchInit:{headers:{Authorization:'Bearer abc'}},allowOrigins:['https://x.test']});
     b.setLocus('chr1:101-600');const s=b.exportSession(),j=JSON.stringify(s);
@@ -149,6 +161,17 @@ describe('session file',()=>{
   });
 });
 
+describe('selector state',()=>{
+  it('selector state stays out of getState and the hash',async()=>{
+    const m={category:['Reads','Tumor'],metadata:{tissue:'liver'},visible:false},d=await mk({tracks:[{url:H+'signal.bw',id:'a',...m},{url:H+'signal.bw',id:'b',...m}]});
+    d.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();
+    const p=d.el.querySelector<HTMLElement>('[role=dialog][aria-label=Tracks]')!,f=p.querySelector<HTMLInputElement>('[aria-label="Filter tracks"]')!;
+    f.value='liver';f.dispatchEvent(new Event('input',{bubbles:true}));
+    p.querySelector<HTMLElement>('[aria-label="Metadata"]')!.click();p.querySelector<HTMLElement>('[aria-label="tissue: liver"]')!.click();p.querySelector<HTMLElement>('[aria-label="Reads folder"]')?.click();
+    const s=JSON.stringify(d.b.getState()),t=JSON.stringify(readHash(writeHash(d.b.getState(),'')));
+    for(const w of ['liver','Reads','Tumor','tissue']){expect(s).not.toContain(w);expect(t).not.toContain(w);}
+  });
+});
 describe('several regions in the state, the link and the session',()=>{
   const L3='chr1:101-600 chr1:1,001-1,500 chr2:1-300',regs=(r:HTMLElement)=>[...r.querySelectorAll<HTMLElement>('[data-regions]>*')];
   it('3 regions round-trip through the hash and setState, and one region keeps the 0.7.0 locus text',async()=>{

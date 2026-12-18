@@ -1,4 +1,5 @@
 import {formatOf} from './config';
+import {okMeta,okPath} from './trackmeta';
 import type {AssemblyConfig,BrowserConfig,Format,TrackConfig,TrackType} from './types';
 export interface Skip{what:string;reason:string}
 const KEEP=(w:string)=>`${w} have no counterpart in the browser; keep this track in JBrowse 2`;
@@ -22,7 +23,8 @@ export const SKIP:Record<string,string>={
   connections:'track hubs are not read; add the files of the hub as tracks by URL',
   internetAccounts:'logins are not supported; use public URLs or set fetchInit in the browser config',
   configuration:'JBrowse theme and settings do not map; set theme and size in the browser config',
-  category:'the browser has no track folders; name the tracks in browser.json so that related ones sort together',
+  category:'the category is not a list of 1 to 8 names of 1 to 64 characters without a slash; set category on the track in browser.json, for example ["Reads", "Tumor"]',
+  metadata:'null, lists, objects, keys over 64 characters, values over 200 characters and keys past the 32nd do not map; set them as text in metadata of the track in browser.json',
   displays:'display settings do not map; set color, height and mode on each track of the browser config',
   displayDefaults:'display settings do not map; set color, height and mode on each track of the browser config',
   sessionState:'the browser opens at a locus only and drops displayed regions and offsets; set locus in browser.json to the region to open, for example chr1:100-200',
@@ -149,7 +151,12 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     const ix=obj(a.index),il=ix&&ix.location!==undefined?loc(ix.location,a.baseUri,x):undefined;
     if(il&&'skip' in il){sk(`${w} (${il.skip})`,il.skip);continue;}
     if(d.idx){if(il)c.index=il.u;else if(a.csi===true||ix?.indexType==='CSI')c.index=suf(l.u,'.csi');}
-    for(const k of ['category','displays','displayDefaults','textSearching'])if(t[k]!==undefined)many(k,id??`${n+1}`);
+    if(t.category!==undefined){if(okPath(t.category))c.category=t.category;else many('category',id??`${n+1}`);}
+    if(t.metadata!==undefined){
+      const m=obj(t.metadata),f=m?Object.fromEntries(Object.entries(m).map(([k,v])=>[k,typeof v==='number'&&Number.isFinite(v)||typeof v==='boolean'?String(v):v])):t.metadata,{meta,bad}=okMeta(f);
+      if(Object.keys(meta).length)c.metadata=meta;if(bad)many('metadata',id??`${n+1}`);
+    }
+    for(const k of ['displays','displayDefaults','textSearching'])if(t[k]!==undefined)many(k,id??`${n+1}`);
     out.push(c);ids.push(id??'');
   }
   for(const [k,l] of kinds)sk(`${k} of ${IDS(l)}`,k);
@@ -171,7 +178,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   if(Array.isArray(ts)||config.assembly)config.tracks=out;
   return {config,skipped,notes};
 }
-const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases','cytobands'],trk:['id','name','type','format','url','index'],seq:['url','format','index','gzi']};
+const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases','cytobands'],trk:['id','name','type','format','url','index','category','metadata'],seq:['url','format','index','gzi']};
 const ord=<T extends object>(o:T,keys:string[]):T=>{const r:Record<string,unknown>={},s=o as Record<string,unknown>;for(const k of [...keys,...Object.keys(s)])if(k in s&&!(k in r))r[k]=s[k];return r as T;};
 /** The config with keys in the fixed order `assembly`, `names`, `locus`, `tracks`; a track starts `id`, `name`, `type`, `format`, `url`, `index`. Two imports then diff cleanly. */
 export function orderConfig(c:BrowserConfig):BrowserConfig{

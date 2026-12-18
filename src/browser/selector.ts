@@ -1,23 +1,17 @@
 import {formatOf,indexCandidates,leaf,pairFiles,pairNames} from './config';
 import {h,icon} from './dom';
+import {filesOf,isFiles} from './drop';
+import {active,finds,listView,type Found,type SelRow,type SelView} from './folders';
 import type {TrackConfig} from './types';
-/** A row of the track list. `kind` is the format and the index type: `BAM, BAI`, `VCF, tabix`, `BigWig`. */
-interface SelRow{id:string;name:string;kind:string;swatch:string;shown:boolean}
 /** A track of a restored session that waits for its local file. `files` says which files to choose: `sampleC.bam with sampleC.bam.bai`. `config` carries the options to restore. `names` marks the row of the name index, which is no track. */
 export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig;names?:true}
 export interface SelectorHooks{
-  rows():SelRow[];locals():LocalFile[];
+  rows():SelRow[];locals():LocalFile[];view:SelView;gen():number;warn():string|undefined;showAll(ids:string[]):void;
   toggle(id:string,on:boolean):void;menu(id:string,opener:HTMLElement):void;
   addUrl(url:string):void;addFiles(files:File[]):void;reopen(id:string,files:File[]):void;close():void;
 }
+let sid=0;
 const sm={type:'button','data-variant':'outline','data-size':'sm'};
-type DT={files?:Iterable<File>;items?:Iterable<{kind:string;getAsFile():File|null}>;types?:Iterable<string>};
-/** The files of a drag or drop. A page sees no names before the drop, so a dragover may give none. */
-export function filesOf(dt:DT|null|undefined):File[]{
-  if(!dt)return [];const f=[...dt.files??[]];if(f.length)return f;
-  return [...dt.items??[]].flatMap(i=>{const x=i.kind==='file'?i.getAsFile():null;return x?[x]:[];});
-}
-export const isFiles=(dt:DT|null|undefined)=>!!dt&&[...dt.types??[]].includes('Files');
 /** `a.bam with a.bam.bai` for each track a drop would add, the first 3 of them, then the name index when its 2 files are in the drop. */
 const pairs=(fs:File[]):[HTMLElement[],number]=>{
   const p=pairNames(fs),t=pairFiles(p.rest),nm=p.names?[h('p','gb:text-xs',undefined,h('code','',undefined,p.names.file.name),' with ',h('code','',undefined,p.names.index.name),' as the name index')]:[];
@@ -25,7 +19,7 @@ const pairs=(fs:File[]):[HTMLElement[],number]=>{
 };
 /** The track selector of UI spec section 4: the list with a check per track, the tracks of a restored session that wait for a local file, a field for a URL, and a drop zone for files. `refresh` shows the hooks' state again. */
 export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
-  const count=h('span','gb:text-muted gb:text-xs'),list=h('ul','gb:py-1'),locals=h('div',''),url=h('input','gb:font-mono gb:text-xs',{placeholder:'https://','aria-label':'Track URL',spellcheck:'false',autocomplete:'off'}) as HTMLInputElement;
+  const count=h('span','gb:text-muted gb:text-xs'),note=h('p','gb:px-3 gb:py-1.5 gb:text-xs gb:text-warn'),list=h('ul','gb:py-1'),locals=h('div',''),url=h('input','gb:font-mono gb:text-xs',{placeholder:'https://','aria-label':'Track URL',spellcheck:'false',autocomplete:'off'}) as HTMLInputElement;
   const x=h('button','ak-btn',{type:'button','data-icon':true,'data-size':'sm','aria-label':'Close tracks'},icon('x',14));x.addEventListener('click',()=>hk.close());
   const hint=h('p','gb:text-xs gb:text-muted'),idle='The file name sets the type. The index is read from the same folder';
   const tell=()=>{
@@ -51,28 +45,64 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
   zone.addEventListener('dragover',e=>{const dt=(e as DragEvent).dataTransfer;if(!isFiles(dt))return;e.preventDefault();over(filesOf(dt));});
   zone.addEventListener('dragleave',e=>{if(!zone.contains((e as DragEvent).relatedTarget as Node|null))rest();});
   zone.addEventListener('drop',e=>{const dt=(e as DragEvent).dataTransfer;if(!isFiles(dt))return;e.preventDefault();e.stopPropagation();const f=filesOf(dt);rest();if(f.length)hk.addFiles(f);});
-  const el=h('div','ak-pop ak-sheet gb:@narrow:w-[344px]',{role:'dialog','aria-label':'Tracks'},h('span','ak-grab'),
-    h('div','gb:flex gb:items-center gb:gap-2 gb:pl-3 gb:pr-2 gb:py-1.5 gb:bd-b',undefined,h('div','gb:semibold gb:text-md gb:flex-1',{role:'heading','aria-level':2},'Tracks'),count,x),list,locals,
+  const head=h('div','gb:flex gb:items-center gb:gap-2 gb:pl-3 gb:pr-2 gb:py-1.5 gb:bd-b',undefined,h('div','gb:semibold gb:text-md gb:flex-1',{role:'heading','aria-level':2},'Tracks'),count,x);
+  const el=h('div','ak-pop ak-sheet gb:@narrow:w-[344px]',{role:'dialog','aria-label':'Tracks'},h('span','ak-grab'),head,list,locals,
     h('div','gb:bd-t gb:px-3 gb:py-2.5 gb:flex gb:flex-col gb:gap-2',undefined,h('p','gb:semibold',undefined,'Add a track'),h('div','gb:flex gb:gap-1.5',undefined,h('label','ak-field gb:flex-1',undefined,url),go),hint,zone));
+  const made=new Map<string,{c:HTMLElement;n:HTMLElement;f:HTMLElement}>();
   const row=(r:SelRow)=>{
     const c=h('button','ak-check',{type:'button',role:'checkbox','aria-checked':String(r.shown),'aria-label':`Show ${r.name}`},icon('check',12)),m=h('button','ak-btn gb:text-muted',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${r.name} track menu`,'aria-haspopup':'dialog'},icon('more',14));
     c.addEventListener('click',()=>hk.toggle(r.id,c.getAttribute('aria-checked')!=='true'));m.addEventListener('click',()=>hk.menu(r.id,m));
-    const bar=h('span','gb:w-[3px] gb:h-4 gb:rounded-full');bar.style.background=r.swatch;
-    return h('li','gb:flex gb:items-center gb:gap-2 gb:px-3 gb:min-h-control gb:hover:bg-hover',undefined,c,bar,h('span','gb:flex-1 gb:truncate gb:data-off:text-muted',{'data-name':true,'data-off':!r.shown},r.name),h('span','gb:text-xs gb:text-muted',{'data-format':true},r.kind),m);
+    const bar=h('span','gb:w-[3px] gb:h-4 gb:rounded-full'),n=h('span','gb:flex-1 gb:truncate gb:data-off:text-muted',{'data-name':true,'data-off':!r.shown},r.name),f=h('span','gb:text-xs gb:text-muted',{'data-format':true},r.kind);bar.style.background=r.swatch;made.set(r.id,{c,n,f});
+    return h('li','gb:flex gb:items-center gb:gap-2 gb:px-3 gb:min-h-control gb:hover:bg-hover',undefined,c,bar,n,f,m);
   };
   const local=(l:LocalFile)=>{
     const f=h('input','',{type:'file',multiple:true,hidden:true,tabindex:-1,'aria-hidden':'true'}) as HTMLInputElement,b=h('button','ak-btn',{...sm},'Choose file');
     b.addEventListener('click',()=>f.click());f.addEventListener('change',()=>{const fs=[...f.files??[]];f.value='';if(fs.length)hk.reopen(l.id,fs);});
     return h('li','gb:flex gb:items-center gb:gap-2',{'data-local':l.id},h('div','gb:flex-1 gb:min-w-0',undefined,h('p','gb:truncate',undefined,l.name),h('p','gb:text-xs gb:text-muted gb:truncate',undefined,l.files)),b,f);
   };
-  const refresh=()=>{
-    const a=document.activeElement,label=a instanceof HTMLElement&&el.contains(a)?a.getAttribute('aria-label'):null,rs=hk.rows(),ls=hk.locals();
-    count.textContent=`${rs.filter(r=>r.shown).length} of ${rs.length+ls.length} shown`;list.replaceChildren(...rs.map(row));
+  // The find block is made at the first refresh that qualifies and then kept: the filter field, `Clear`, `Metadata` with its facets (only while a track holds metadata) and the status line. A redraw replaces the facet chips and the list only.
+  const status=h('p','gb:text-xs gb:text-muted',{'aria-live':'polite'}),ff=h('input','',{type:'text',placeholder:'Filter tracks','aria-label':'Filter tracks',spellcheck:'false',autocomplete:'off'}) as HTMLInputElement,
+    clear=h('button','ak-btn',{type:'button','data-size':'sm','aria-label':'Clear filter and facets',hidden:true},'Clear'),picked=h('span','gb:text-xs gb:text-muted',{id:'gb-picked-'+ ++sid}),fbox=h('div','gb:flex gb:flex-col gb:gap-2',{'data-facets':true}),
+    mbtn=h('button','ak-item gb:flex-1 gb:min-w-0',{type:'button','data-fold':true,'aria-expanded':'false','aria-label':'Metadata','aria-describedby':picked.id},icon('chev',14),h('span','gb:flex-1 gb:truncate gb:text-left',undefined,'Metadata')),mrow=h('div','gb:flex gb:items-center gb:gap-1 gb:pr-2',undefined,mbtn,picked);
+  let find:HTMLElement|undefined,last:Found|undefined,sig:string|undefined,nl=-1,gn=-1;
+  const say=(t:string)=>{status.textContent=t;};
+  const facets=()=>fbox.replaceChildren(...hk.view.facets&&last?last.facets():[]);
+  const redo=(f?:string)=>{hk.view.more=undefined;draw(true,f);};
+  ff.addEventListener('input',()=>{hk.view.q=ff.value;redo();});
+  ff.addEventListener('keydown',e=>{
+    if(e.key!=='Escape')return;
+    if(e.isComposing||e.keyCode===229){e.stopPropagation();return;}
+    if(ff.value){e.stopPropagation();e.preventDefault();ff.value='';hk.view.q='';redo();}
+  });
+  clear.addEventListener('click',()=>{hk.view.q='';hk.view.pick=undefined;ff.value='';redo();ff.focus();});
+  mbtn.addEventListener('click',()=>{const v=hk.view;v.facets=!v.facets;mbtn.setAttribute('aria-expanded',String(v.facets));facets();});
+  const draw=(force:boolean,focus?:string)=>{
+    const a=document.activeElement,label=a instanceof HTMLElement&&el.contains(a)?a.getAttribute('aria-label'):null,rs=hk.rows(),ls=hk.locals(),v=hk.view;
+    count.textContent=`${rs.filter(r=>r.shown).length} of ${rs.length+ls.length} shown`;
+    if(!find&&(v.find||finds(rs))){
+      v.find=true;ff.value=v.q??'';mbtn.setAttribute('aria-expanded',String(!!v.facets));
+      find=h('div','gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-2 gb:bd-b',{'data-find':true},h('div','gb:flex gb:items-center gb:gap-1.5',undefined,h('label','ak-field gb:flex-1',{'data-size':'sm'},h('span','gb:text-muted',undefined,icon('search',14)),ff),clear),status);head.after(find);
+    }
+    const s=rs.map(r=>r.id).join('\n'),g=hk.gen();
+    if(force||s!==sig||ls.length!==nl||g!==gn){
+      sig=s;nl=ls.length;gn=g;made.clear();last=listView(rs,v,{hk,row,say,redraw:f=>draw(true,f)});list.replaceChildren(...last.items);
+      if(find){if(last.meta)status.before(mrow,fbox);else{mrow.remove();fbox.remove();}facets();}
+    }else{
+      last?.sync?.(rs);
+      for(const r of rs){
+        const x=made.get(r.id);if(!x)continue;
+        x.c.setAttribute('aria-checked',String(r.shown));x.n.toggleAttribute('data-off',!r.shown);if(x.f.textContent!==r.kind)x.f.textContent=r.kind;
+      }
+    }
+    const n=[...v.pick?.values()??[]].reduce((t,x)=>t+x.size,0);picked.textContent=n?`${n} picked`:'';clear.hidden=!ff.value&&!n&&!active(v);
+    const w=hk.warn();note.textContent=w??'';if(w)list.before(note);else note.remove();
     locals.replaceChildren(...ls.length?[h('div','gb:bd-t gb:px-3 gb:py-2.5 gb:flex gb:flex-col gb:gap-2 gb:bg-warn-bg',undefined,
       h('div','',undefined,h('p','gb:flex gb:items-center gb:gap-1.5 gb:text-warn gb:semibold',undefined,icon('file',14),`${ls.length} local file${ls.length===1?'':'s'} to reopen`),
         h('p','gb:text-xs gb:pt-0.5',undefined,'A page cannot keep a local file after it closes. Choose each file again to show its track.')),
       h('ul','gb:flex gb:flex-col gb:gap-1.5',undefined,...ls.map(local)))]:[]);
-    if(label&&!el.contains(document.activeElement))[...el.querySelectorAll<HTMLElement>('[aria-label]')].find(e=>e.getAttribute('aria-label')===label)?.focus();
+    const want=focus??label;
+    if(want&&(focus||!el.contains(document.activeElement)))[...el.querySelectorAll<HTMLElement>('[aria-label]')].find(e=>e.getAttribute('aria-label')===want)?.focus();
   };
+  const refresh=()=>draw(false);
   refresh();return {el,refresh};
 }

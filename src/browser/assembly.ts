@@ -11,15 +11,15 @@ export interface ContigSource{contigs():Promise<Contig[]>}
 /** `sequence` gives the contigs of the assembly sequence, which the caller opens as a track through the host (`sequenceTrack`, then `BrowserWorker.open`), so the file is read in one place. */
 export interface AssemblyLoad extends OpenOptions{sequence?:ContigSource}
 const dec=new TextDecoder();
-const big=(f:string)=>new BrowserTrackError('too-large',`${f} is above the ${PLAIN_CAP} byte cap for assembly tables.`,'Give a chromSizes or alias table under 64 MiB, plain or gzip.');
+const big=(f:string)=>new BrowserTrackError('too-large',`${f} is above the ${PLAIN_CAP} byte cap for tables read whole.`,'Give a table under 64 MiB, plain or gzip.');
 /** A chromSizes, alias or cytoband table read whole, plain or gzip, at most PLAIN_CAP bytes before and after inflating. */
 async function text(u:string|File,o?:OpenOptions):Promise<string>{
   const s=typeof u==='string',f=s?leaf(u):u.name,r=open(s?new URL(u,typeof location!=='undefined'?location.href:undefined).href:u,o),n=await r.size();if(n>PLAIN_CAP)throw big(f);
   const raw=await r.read(0,n);let d:Uint8Array;try{d=await inflate(raw,PLAIN_CAP);}catch(e){throw e instanceof InflateCapError?big(f):new BrowserTrackError('format',`${f} is not a readable gzip file.`,FIX.format);}
   return dec.decode(d).replace(/\r/g,'');
 }
-/** The whole text of `assembly.cytobands`, a URL or a File, for `parseCytobands`. */
-export const loadCytobands:(src:string|File,o:OpenOptions)=>Promise<string>=text;
+/** The whole text of a table read whole (cytobands, trackMeta), a URL or a File. */
+export const loadTable:(src:string|File,o:OpenOptions)=>Promise<string>=text;
 /** The data rows of a table split on `sep`, the first REFS of them. */
 const rows=(t:string,sep:RegExp):string[][]=>{const o:string[][]=[];for(const l of t.split('\n')){if(o.length>=REFS)break;if(l&&l[0]!=='#')o.push(l.split(sep).filter(Boolean));}return o;};
 const sizes=(t:string):Contig[]=>rows(t,/\s+/).map(f=>({name:f[0],length:+f[1]})).filter(c=>c.name&&Number.isSafeInteger(c.length)&&c.length>=0);

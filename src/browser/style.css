@@ -157,6 +157,7 @@
     &[aria-pressed=true], &[aria-expanded=true] { background: var(--ak-accent-soft); color: var(--ak-accent); }
     &[data-variant=outline] { border: 1px solid var(--ak-control-line); background: var(--ak-bg); }
     &[data-variant=outline]:hover { background: var(--ak-hover); }
+    &[data-variant=outline][aria-pressed=true] { background: var(--ak-accent-soft); color: var(--ak-accent); border-color: var(--ak-accent); }
     &[data-variant=primary] { background: var(--ak-accent); color: var(--ak-on-accent); font-weight: 600; padding-inline: 10px; }
     &[data-variant=primary]:hover { filter: brightness(.92); }
     &[data-size=sm] { height: 24px; min-width: 24px; padding-inline: 6px; font-size: var(--ak-text-xs); }
@@ -212,6 +213,7 @@
   .ak-sheet { position: absolute; z-index: 30; display: flex; flex-direction: column; min-height: 0; max-height: calc(var(--ak-vh, 100%) - 16px); overflow: auto; }
   .ak-sheet > .ak-grab { display: none; }
   .ak-modal { top: calc(var(--ak-vt, 0px) + 40px); left: 0; right: 0; margin-inline: auto; max-height: calc(var(--ak-vh, 100%) - 56px); }
+  [hidden][hidden] { display: none; }
   .ak-sr, [data-sr] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @container (max-width: 559.98px) {
     .ak-sheet { inset: auto 0 var(--ak-vb, 0px) 0; margin: 0; width: auto; max-width: none; max-height: calc(var(--ak-vh, 100%) - 40px); border-width: 1px 0 0; border-radius: var(--ak-radius-lg) var(--ak-radius-lg) calc(var(--ak-radius-lg) - 1px) calc(var(--ak-radius-lg) - 1px); box-shadow: var(--ak-shadow); }
@@ -226,6 +228,7 @@
     &[aria-selected=true] { background: var(--ak-hover); }
     &[aria-disabled=true] { background: none; color: var(--ak-muted); cursor: default; }
   }
+  [data-fold][aria-expanded=true] > svg:first-child { transform: rotate(90deg); }
   .ak-cmd {
     @apply gb:flex gb:items-center gb:gap-2 gb:rounded-sm gb:min-w-0 gb:text-xs;
     font-family: var(--ak-mono); background: var(--ak-panel); border: 1px solid var(--ak-line); padding: 1px 2px 1px 6px; min-height: 24px;
