@@ -54,7 +54,7 @@ describe('genome-browser ESM files', () => {
       const t = readFileSync(join(d, f), 'utf8');
       expect(t, f).not.toContain('/**'); expect(t, f).not.toMatch(/^ {2,}\S/m);
     }
-    expect(js.some(f => /var GenomeBrowser=class\{constructor\(el,config\b/.test(readFileSync(join(d, f), 'utf8')))).toBe(true);
+    expect(js.some(f => /[ ,]GenomeBrowser=class\{constructor\(el,config\b/.test(readFileSync(join(d, f), 'utf8')))).toBe(true);
     expect(readFileSync(join(d, 'react.js'), 'utf8')).toMatch(/^"use client";/);
   });
 });

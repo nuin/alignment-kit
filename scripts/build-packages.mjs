@@ -60,8 +60,8 @@ export async function buildPackage(name) {
   const p=packages[name],root=`packages/${name}`,out=`${root}/dist`;
   await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});
   // No source maps: a map would name ../../src paths that are not in the tarball.
-  // `ws` drops whitespace and comments only: names stay readable in node_modules, and about 17,000 gzip bytes per genome-browser entry go.
-  const ws=p.ws?{minifyWhitespace:true}:{};
+  // `ws` drops whitespace and comments and shortens syntax (`true` becomes `!0`, adjacent declarations merge): names stay readable in node_modules. Whitespace took about 17,000 gzip bytes per genome-browser entry, syntax about 1,200 more (element.js 77,996 to 76,790).
+  const ws=p.ws?{minifyWhitespace:true,minifySyntax:true}:{};
   await build({...base,...ws,entryPoints:p.entries,outdir:out,splitting:true,format:'esm',external});
   // A solo entry builds alone with its own copy of the shared modules, so its chunks do not change the other entries.
   for(const [entry,src] of Object.entries(p.solo??{}))await build({...base,...ws,entryPoints:{[entry]:src},outdir:out,splitting:false,format:'esm',external});

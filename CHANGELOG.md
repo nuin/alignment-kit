@@ -26,6 +26,12 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 `removeRows()` gives the alignment a new ID, so a state saved before the removal no longer applies.
 
+## Unreleased
+
+### Changed
+
+- `@nuin/genome-browser`: the ESM files also shorten syntax (esbuild `minifySyntax`), and names stay readable. `element.js` goes from 77,996 to 76,790 gzip bytes.
+
 ## 0.8.0 (2026-12-15)
 
 ### Breaking: `@nuin/msa-canvas`

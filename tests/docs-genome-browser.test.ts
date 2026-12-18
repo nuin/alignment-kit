@@ -8,6 +8,24 @@ import {letter} from '../src/browser/draw/alignment';
 import {need,PANES_MAX} from '../src/browser/pane';
 import {MAXTEXT} from '../src/browser/locus';
 const read=(p:string)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+/** The first numbered heading after `## Upgrading`; one `## Unreleased` is allowed, only directly above it. */
+const changelogHead=(log:string)=>{
+  const heads=log.slice(log.indexOf('## Upgrading')+12).split('\n').filter(l=>l.startsWith('## ')).map(l=>l.slice(3)),un=log.split('\n').filter(l=>l==='## Unreleased').length;
+  const version=/^(\d+\.\d+\.\d+)/.exec(heads[heads[0]==='Unreleased'?1:0]??'')?.[1];
+  return {version,unreleasedOk:un===0||(un===1&&heads[0]==='Unreleased')};
+};
+describe('changelogHead',()=>{
+  const mk=(...h:string[])=>'# Changelog\n\n## Upgrading\n\ntext\n\n'+h.map(x=>x+'\n\n- x\n').join('\n');
+  it('reads the version below one Unreleased heading, or the first heading without one',()=>{
+    expect(changelogHead(mk('## Unreleased','## 0.8.0 (2026-12-15)','## 0.7.0 (2026-12-01)'))).toEqual({version:'0.8.0',unreleasedOk:true});
+    expect(changelogHead(mk('## 0.8.0 (2026-12-15)'))).toEqual({version:'0.8.0',unreleasedOk:true});
+  });
+  it('rejects a second Unreleased heading and one below a version heading',()=>{
+    expect(changelogHead(mk('## Unreleased','## Unreleased','## 0.8.0 (2026-12-15)')).unreleasedOk).toBe(false);
+    expect(changelogHead(mk('## 0.8.0 (2026-12-15)','## Unreleased')).unreleasedOk).toBe(false);
+    expect(changelogHead(mk('## Unreleased','## 0.8.0 (2026-12-15)','## Unreleased')).unreleasedOk).toBe(false);
+  });
+});
 describe('genome browser docs',()=>{
   const ref=read('docs/reference/genome-browser.md');
   it('says four packages and publishes the browser from release.yml',()=>{
@@ -89,7 +107,7 @@ describe('genome browser docs',()=>{
   });
   it('gives the genome browser entries headroom under Node 22 zlib',()=>{
     const b=JSON.parse(read('packages/genome-browser/size-budget.json'));
-    for(const [k,v] of Object.entries({'index.js':65536,'react.js':66560,'svelte.js':65536,'vue.js':66560,'element.js':66560,'formats.js':22528,'browser-worker.js':33792}))expect(b[k],k).toBeGreaterThanOrEqual(v);
+    for(const [k,v] of Object.entries({'index.js':65536,'react.js':66560,'svelte.js':65536,'vue.js':66560,'element.js':66560,'formats.js':22528,'browser-worker.js':32768}))expect(b[k],k).toBeGreaterThanOrEqual(v);
   });
   it('records the controller ruling on the normalized audit spans',()=>{
     const a=read('docs/source-similarity-audit.md');
@@ -139,8 +157,8 @@ describe('genome browser docs',()=>{
     expect(perf).not.toContain('(made by `msa-canvas synteny prep`');
   });
   it('names the package version in the first release heading of CHANGELOG and lists the 0.8.0 removals and fixes',()=>{
-    const log=read('CHANGELOG.md'),v=JSON.parse(read('package.json')).version as string,h=/^## (\d+\.\d+\.\d+|Unreleased)/m.exec(log.slice(log.indexOf('\n## ',log.indexOf('## Upgrading')+5)))!;
-    expect(h[1]).toBe(v);expect(log).not.toContain('## Unreleased');expect(log).toMatch(new RegExp('^## '+v.replace(/\./g,'\\.')+' \\(\\d{4}-\\d\\d-\\d\\d\\)$','m'));
+    const log=read('CHANGELOG.md'),v=JSON.parse(read('package.json')).version as string,h=changelogHead(log);
+    expect(h.version).toBe(v);expect(h.unreleasedOk).toBe(true);expect(log).toMatch(new RegExp('^## '+v.replace(/\./g,'\\.')+' \\(\\d{4}-\\d\\d-\\d\\d\\)$','m'));
     const top=log.slice(log.indexOf('## '+v)),sec=top.slice(0,top.indexOf('\n## ',5));
     const breaking=sec.slice(sec.indexOf('### Breaking'),sec.indexOf('### Added'));
     expect(breaking).toContain('msa-canvas synteny prep');
