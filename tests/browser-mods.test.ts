@@ -7,6 +7,7 @@ import {checkConfig,okCut} from '../src/browser/config';
 import {cleanState} from '../src/browser/session';
 import type {TrackConfig} from '../src/browser/types';
 import {BrowserWorker} from '../src/browser/worker-client';
+import {LIGHT,readColors} from '../src/browser/colors';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n));
 const H='https://h.test/';
@@ -61,5 +62,33 @@ describe('mods: options',()=>{
     let m=await mk({tracks:[{...mdt,modThreshold:0.55,modCode:'x' as 'm'}],locus:MODS});expect('modThreshold' in m.st()).toBe(false);expect('modCode' in m.st()).toBe(false);
     m.b.destroy();m.el.remove();made=[];
     m=await mk({tracks:[{...mdt,modThreshold:0.7,modCode:'h'}],locus:MODS});expect(m.st()).toMatchObject({modThreshold:0.7,modCode:'h'});
+  });
+});
+
+describe('mods: colors',()=>{
+  const hex=(h:string)=>{const f=h.length===4?'#'+[...h.slice(1)].map(x=>x+x).join(''):h;return [1,3,5].map(i=>parseInt(f.slice(i,i+2),16));};
+  const lum=(h:string)=>{const k=hex(h).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return k[0]*.2126+k[1]*.7152+k[2]*.0722;};
+  const ratio=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+  const css=readFileSync('src/browser/style.css','utf8'),get=(n:string,from:number)=>new RegExp('--ak-'+n+':(#[0-9a-f]{3,6})').exec(css.slice(from))![1];
+  const dark=css.indexOf('data-theme=dark'),auto=css.indexOf('data-theme=auto'),MK=['m','h','a','other','low'] as const;
+  it('the 5 mod tokens are 3:1 or more on read-fwd, read-rev and bg in light, dark and auto',()=>{
+    for(const from of [0,dark,auto])for(const k of MK)for(const b of ['read-fwd','read-rev','bg'])expect(ratio(get('mod-'+k,from),get(b,from)),`mod-${k} on ${b} from ${from}`).toBeGreaterThanOrEqual(3);
+    for(const k of MK){expect(get('mod-'+k,auto)).toBe(get('mod-'+k,dark));expect(get('mod-'+k,dark)).not.toBe(get('mod-'+k,0));}
+  });
+  it('the 5 mod colors are 11 or more apart in normal, deuteranopia and protanopia vision',()=>{
+    const SIM:(number[][]|undefined)[]=[undefined,[[0.367322,0.860646,-0.227968],[0.280085,0.672501,0.047413],[-0.011820,0.042940,0.968881]],[[0.152286,1.052583,-0.204868],[0.114503,0.786281,0.099216],[-0.003882,-0.048116,1.051998]]];
+    const lin=(h:string)=>hex(h).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+    const lab=(h:string,M?:number[][])=>{
+      const q=lin(h),[r,g,b]=M?M.map(m=>Math.min(1,Math.max(0,m[0]*q[0]+m[1]*q[1]+m[2]*q[2]))):q,l=Math.cbrt(0.4122214708*r+0.5363325363*g+0.0514459929*b),m=Math.cbrt(0.2119034982*r+0.6806995451*g+0.1073969566*b),s=Math.cbrt(0.0883024619*r+0.2817188376*g+0.6299787005*b);
+      return [0.2104542553*l+0.7936177850*m-0.0040720468*s,1.9779984951*l-2.4285922050*m+0.4505937099*s,0.0259040371*l+0.7827717662*m-0.8086757660*s];
+    };
+    const least=(cols:string[],M?:number[][])=>{let d=Infinity;cols.forEach((a,i)=>cols.slice(i+1).forEach(b=>{const x=lab(a,M),y=lab(b,M);d=Math.min(d,100*Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]));}));return +d.toFixed(1);};
+    expect(SIM.map(M=>least(MK.map(k=>get('mod-'+k,0)),M))).toEqual([13.5,11.7,15.1]);expect(SIM.map(M=>least(MK.map(k=>get('mod-'+k,dark)),M))).toEqual([21.5,18.6,18.8]);
+  });
+  it('Colors.mod holds the tokens, and readColors falls back to the light values',()=>{
+    expect(LIGHT.mod).toEqual({m:'#8f1823',h:'#7438e9',a:'#469478',other:'#a85207',low:'#0c3a93'});
+    for(const k of MK)expect(LIGHT.mod[k]).toBe(get('mod-'+k,0));
+    const el=document.createElement('div');expect(readColors(el).mod).toEqual(LIGHT.mod);
+    el.style.setProperty('--ak-mod-h','#010203');const k=readColors(el).mod;expect(k.h).toBe('#010203');expect(k.m).toBe(LIGHT.mod.m);
   });
 });

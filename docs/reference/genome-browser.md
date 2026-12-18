@@ -436,6 +436,8 @@ The package takes its look from `--ak-*` custom properties on `.ak-browser`. `sr
 
 The 3 band tokens `--ak-band`, `--ak-band-acen` and `--ak-band-var` belong to this package. They sit in the data-token groups of its stylesheet, beside `--ak-codon-start`, and are not in `src/tokens.json`.
 
+The 5 modification tokens `--ak-mod-m`, `--ak-mod-h`, `--ak-mod-a`, `--ak-mod-other` and `--ak-mod-low` belong to this package beside the band tokens. They are not in `src/tokens.json`. Each is 3:1 or more on the quiet read bodies and on `bg` in light and dark.
+
 `--ak-font` is only read, never set, so a value on `.ak-browser` or on any ancestor such as `body` changes the interface font. The other properties are set on `.ak-browser` itself; override them there, in a rule after the package stylesheet.
 
 The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`, `large`) and `data-pointer` (`fine`, `coarse`). Controls are 28 px high, and 44 px when the pointer is coarse in either size. The smallest text is 11 px. Every CSS rule starts with `.ak-browser`, so the stylesheet does not restyle the host page.

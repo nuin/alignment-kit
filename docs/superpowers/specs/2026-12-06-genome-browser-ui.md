@@ -75,6 +75,11 @@ All values are custom properties on `.ak-browser`. The first row group has the s
 | `--ak-band` | `#44566b` | `#c3d2e2` | Ideogram band of a `gpos` stain, at alpha 0.25 to 1 by the stain; `gpos100` is alpha 1 | 7.53 on bg | 10.30 on bg |
 | `--ak-band-acen` | `#b4566c` | `#e0899c` | Ideogram centromere (`acen`): 2 triangles that meet at the centromere point | 4.68 on bg | 6.21 on bg |
 | `--ak-band-var` | `#8b97a6` | `#6b7a8c` | Ideogram `gvar` band, and the 3 px bar of a `stalk` band | 2.97 on bg | 3.61 on bg |
+| `--ak-mod-m` | `#8f1823` | `#de3a56` | Color by base modifications: a 5mC call at or above the cutoff, on the read and in the strip | 7.51 on read-rev | 3.07 on read-fwd |
+| `--ak-mod-h` | `#7438e9` | `#c7a0d8` | Color by base modifications: a 5hmC call at or above the cutoff, on the read and in the strip | 5.00 on read-rev | 5.99 on read-fwd |
+| `--ak-mod-a` | `#469478` | `#c0fdc0` | Color by base modifications: a 6mA call at or above the cutoff, on the read and in the strip | 3.02 on read-rev | 11.45 on read-fwd |
+| `--ak-mod-other` | `#a85207` | `#fe991a` | Color by base modifications: a call of any other code at or above the cutoff, on the read and in the strip | 4.50 on read-rev | 6.21 on read-fwd |
+| `--ak-mod-low` | `#0c3a93` | `#3c6ef9` | Color by base modifications: a call under the cutoff, and the strip fill above the bars | 8.54 on read-rev | 3.04 on read-fwd |
 | `--ak-shadow` | `0 8px 28px #17273733` | `0 8px 28px #0009` | Popovers, menus, sheets | n/a | n/a |
 | `--ak-shadow-sm` | `0 1px 3px #17273714` | `0 1px 3px #0006` | Pointer readout | n/a | n/a |
 | `--ak-font` | `"Alignment Sans","Source Sans 3",system-ui,sans-serif` | `same` | UI text and coordinates (tabular figures) | n/a | n/a |
@@ -160,11 +165,13 @@ Smallest pairwise distance, OKLab x 100, after Machado 2009 simulation at severi
 | Strand edges | light | 16.9 / 16.4 / 14.9 | fwd/rev prot | 9.5 |
 | Strand bodies | light | 7.7 / 7.6 / 8.0 | fwd/rev deut | 7 |
 | Mismatch against bases | light | 13.9 | mismatch/T prot | 11 |
+| Modification codes m h a other low | light | 13.5 / 11.7 / 15.1 | a/other deut | 11 |
 | Bases A C G T N | dark | 16.2 / 13.8 / 14.0 | T/N deut | 11 |
 | Variant classes | dark | 14.9 / 14.3 / 14.3 | snv/mnv prot | 11 |
 | Strand edges | dark | 16.9 / 16.6 / 14.6 | fwd/rev prot | 9.5 |
 | Strand bodies | dark | 9.1 / 9.1 / 7.7 | fwd/rev prot | 7 |
 | Mismatch against bases | dark | 14.7 | mismatch/A prot | 11 |
+| Modification codes m h a other low | dark | 21.5 / 18.6 / 18.8 | a/other deut | 11 |
 
 Variant classes also differ by glyph: tick, double tick, caret, bracket, outlined bar, flag. Variant colors mark the class only.
 
@@ -267,6 +274,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
   --ak-strand-fwd:#d0ddf5;--ak-strand-rev:#e3d1ba;--ak-strand-fwd-edge:#6583b4;--ak-strand-rev-edge:#b0764f;--ak-read-fwd:#e6ebf2;--ak-read-rev:#efe9e3;
   --ak-pair-short:#2051d6;--ak-pair-long:#b86e8d;--ak-pair-rl:#2c6600;--ak-pair-ll:#225970;--ak-pair-rr:#a77af5;--ak-pair-other:#cc820a;
   --ak-tag-1:#bfe6ff;--ak-tag-2:#ffd3bb;--ak-tag-3:#c1efc9;--ak-tag-4:#fdd1f8;--ak-tag-5:#f0e2ad;--ak-tag-6:#aaf0f4;--ak-tag-7:#ffcfce;--ak-tag-8:#dcdcff;
+  --ak-mod-m:#8f1823;--ak-mod-h:#7438e9;--ak-mod-a:#469478;--ak-mod-other:#a85207;--ak-mod-low:#0c3a93;
   --ak-coverage:#7f8ea0;--ak-allele:#6d1ebb;--ak-mismatch:#101a24;--ak-insertion:#6d1ebb;--ak-deletion:#243447;--ak-softclip:#8794a5;
   --ak-signal-pos:#167f8c;--ak-signal-neg:#b05e18;
   --ak-var-snv:#0682f8;--ak-var-mnv:#309f9b;--ak-var-ins:#6d1ebb;--ak-var-del:#d07310;--ak-var-sv:#6b0159;--ak-var-bnd:#626262;
@@ -293,6 +301,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
     --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
     --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
     --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
+    --ak-mod-m:#de3a56;--ak-mod-h:#c7a0d8;--ak-mod-a:#c0fdc0;--ak-mod-other:#fe991a;--ak-mod-low:#3c6ef9;
     --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
     --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
     --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
@@ -311,6 +320,7 @@ await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'
       --ak-strand-fwd:#2b3f5e;--ak-strand-rev:#523d33;--ak-strand-fwd-edge:#6d8fc4;--ak-strand-rev-edge:#bd8763;--ak-read-fwd:#26303f;--ak-read-rev:#332d2b;
       --ak-pair-short:#3d6acc;--ak-pair-long:#d68baa;--ak-pair-rl:#338500;--ak-pair-ll:#37777a;--ak-pair-rr:#ce80ff;--ak-pair-other:#b8a412;
       --ak-tag-1:#1e3a56;--ak-tag-2:#512d1c;--ak-tag-3:#1f4127;--ak-tag-4:#492c47;--ak-tag-5:#42370d;--ak-tag-6:#004144;--ak-tag-7:#532a2b;--ak-tag-8:#353356;
+      --ak-mod-m:#de3a56;--ak-mod-h:#c7a0d8;--ak-mod-a:#c0fdc0;--ak-mod-other:#fe991a;--ak-mod-low:#3c6ef9;
       --ak-coverage:#7689a0;--ak-allele:#b58cff;--ak-mismatch:#ffffff;--ak-insertion:#b58cff;--ak-deletion:#e3ecf5;--ak-softclip:#7688a0;
       --ak-signal-pos:#45c4cf;--ak-signal-neg:#f09a55;
       --ak-var-snv:#7ea9fc;--ak-var-mnv:#85c4b2;--ak-var-ins:#995cf6;--ak-var-del:#e8a628;--ak-var-sv:#e62497;--ak-var-bnd:#dfe9f5;
@@ -654,7 +664,7 @@ interface Colors{
   base:Record<'A'|'C'|'G'|'T'|'N',string>;
   strand:{fwd:string;rev:string;fwdEdge:string;revEdge:string};
   read:{fwd:string;rev:string};pair:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;pairBody:Record<'short'|'long'|'rl'|'ll'|'rr'|'other',string>;
-  tag:string[];tagOther:string;codon:{start:string;stop:string};band:string;bandAcen:string;bandVar:string;
+  tag:string[];tagOther:string;codon:{start:string;stop:string};band:string;bandAcen:string;bandVar:string;mod:Record<'m'|'h'|'a'|'other'|'low',string>;
   coverage:string;allele:string;mismatch:string;insertion:string;deletion:string;softclip:string;
   signal:{pos:string;neg:string};
   variant:Record<'snv'|'mnv'|'ins'|'del'|'sv'|'bnd',string>;
@@ -673,6 +683,7 @@ interface Colors{
 | `tag`, `tagOther` | `--ak-tag-1` to `--ak-tag-8` | the body of a read by the rank of its tag value. `tagOther` is `coverage` mixed 25% into `bg`: the body of a value past the 8th |
 | `codon.start`, `codon.stop` | `--ak-codon-start`, `--ak-codon-stop` | the start and stop blocks of a translation row |
 | `band`, `bandAcen`, `bandVar` | `--ak-band`, `--ak-band-acen`, `--ak-band-var` | the ideogram in the overview row, with `assembly.cytobands`: a `gpos` band in `band` at the alpha of its stain (0.25, 0.33, 0.5, 0.66, 0.75, 1), the 2 centromere triangles in `bandAcen`, a `gvar` band and the 3 px `stalk` bar in `bandVar`. A `gneg` band is the `bg` of the body, inside a 1 px `lineStrong` outline |
+| `mod` | `--ak-mod-m`, `--ak-mod-h`, `--ak-mod-a`, `--ak-mod-other`, `--ak-mod-low` | Color by base modifications: `m` is 5mC, `h` 5hmC, `a` 6mA and `other` any other code, each at or above the cutoff, on the read and in the strip. `low` is a call under the cutoff and the fill of the strip above the bars. Each is 3:1 or more on `read-fwd`, `read-rev` and `bg` |
 | `coverage` | `--ak-coverage` | histogram fill at alpha 0.3 and a 1.25 px top line at alpha 1. Allele bars in base colors are 3:1 or more against that fill |
 | `allele` | `--ak-allele` | the part of a coverage bar that belongs to an indel allele |
 | `mismatch` | `--ak-mismatch` | no reads mark: a pixel of one read row under 1 px per base that holds 2 or more different mismatch bases draws in the base color of the lowest of them (A, C, G, T, N), so the legend has no mismatch key |

@@ -358,6 +358,20 @@ describe('genome browser release 3b docs',()=>{
   it("lists 'modifications' in the colorBy row and the guide, and the 2 keys in Session",()=>{
     expect(rows(ref,'colorBy')[0]).toContain("`'modifications'`");expect(read('docs/reference/genome-browser-guide.md')).toContain("`'modifications'`");expect(ref).toContain('`modThreshold` and `modCode`');
   });
+  it('gives the 5 mod tokens in the UI spec: values, least ratios, color vision, Colors.mod and the 3 CSS blocks',()=>{
+    const css=read('src/browser/style.css'),u=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md');
+    const get=(n:string,dark:boolean)=>{const m=[...css.matchAll(new RegExp('--ak-'+n+':(#[0-9a-f]{3,6})\\b','g'))],v=m[dark?1:0][1];return v.length===4?'#'+[...v.slice(1)].map(c=>c+c).join(''):v;};
+    const lum=(h:string)=>{const [r,g,b]=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;};
+    const num=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+    const least=(k:string,dark:boolean)=>{let w='',v=99;for(const b of ['read-fwd','read-rev','bg']){const r=num(get('mod-'+k,dark),get(b,dark));if(r<v){v=r;w=b;}}return `${v.toFixed(2)} on ${w}`;};
+    for(const k of ['m','h','a','other','low']){
+      const r=u.split('\n').filter(l=>l.startsWith('| `--ak-mod-'+k+'` | `'+get('mod-'+k,false)+'` | `'+get('mod-'+k,true)+'` |'));expect(r.length,k).toBe(1);
+      expect(r[0],k).toContain(`| ${least(k,false)} |`);expect(r[0],k).toContain(`| ${least(k,true)} |`);
+    }
+    expect(u).toContain('| Modification codes m h a other low | light | 13.5 / 11.7 / 15.1 | a/other deut | 11 |');expect(u).toContain('| Modification codes m h a other low | dark | 21.5 / 18.6 / 18.8 | a/other deut | 11 |');
+    expect(u).toContain('mod:Record');expect(ref).toContain('`--ak-mod-low`');
+    expect(u.split('--ak-mod-m:#8f1823').length-1).toBe(1);expect(u.split('--ak-mod-m:#de3a56').length-1).toBe(2);
+  });
   it('states the base modification call cap in Limits',()=>{
     expect(read('docs/reference/genome-browser.md')).toContain('4,000,000 base modification calls per alignment fetch');
   });
