@@ -182,7 +182,7 @@ Combined rules, each reported with its own message:
 
 ### Limits
 
-Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory.
+Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000, and 6 HTTP requests in flight per origin for tracks with sources. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory.
 
 ## Locus box and API
 
@@ -421,7 +421,7 @@ Shared code is bundled into each package, so installing two packages duplicates 
 
 ## Readers
 
-`@nuin/genome-browser/formats` exports the readers without the UI: `BamFile`, `BigWig`, `BigBed`, `TwoBit`, `IndexedFasta`, `TabixFile`, `VcfReader` and `GffReader`, plus `BrowserTrackError` and `budget`. Each takes a URL, `File`, `Blob`, `ArrayBuffer` or `Uint8Array`. A query given a `budget` stops when it runs out and sets `budget.truncated`; a query without one throws `too-large` past 256 MiB decompressed or 1,000,000 records.
+`@nuin/genome-browser/formats` exports the readers without the UI: `BamFile`, `BigWig`, `BigBed`, `TwoBit`, `IndexedFasta`, `TabixFile`, `VcfReader` and `GffReader`, plus `BrowserTrackError` and `budget`, and the type `FetchGate` for the `gate` option of `OpenOptions`. Each takes a URL, `File`, `Blob`, `ArrayBuffer` or `Uint8Array`. A query given a `budget` stops when it runs out and sets `budget.truncated`; a query without one throws `too-large` past 256 MiB decompressed or 1,000,000 records.
 
 ## Entries
 

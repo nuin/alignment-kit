@@ -7,7 +7,8 @@ export type Input=string|URL|Blob|ArrayBuffer|Uint8Array;
 export interface FetchPolicy{fetchInit?:RequestInit;allowOrigins?:string[];pageOrigin?:string}
 export class PageCache extends Lru<Uint8Array>{constructor(max=PAGE_CACHE){super(max,v=>v.length);}}
 export class BlockCache extends Lru<Uint8Array>{constructor(max=BLOCK_CACHE){super(max,v=>v.length);}}
-export interface OpenOptions{policy?:FetchPolicy;pages?:PageCache;blocks?:BlockCache}
+export interface FetchGate{take(origin:string,signal?:AbortSignal):Promise<()=>void>}
+export interface OpenOptions{policy?:FetchPolicy;pages?:PageCache;blocks?:BlockCache;gate?:FetchGate}
 export interface Reader{readonly key:string;size(signal?:AbortSignal):Promise<number>;read(start:number,end:number,signal?:AbortSignal):Promise<Uint8Array>}
 const originOf=(u:string)=>{try{return new URL(u).origin;}catch{return undefined;}};
 function initFor(url:string,p?:FetchPolicy):RequestInit|undefined{
@@ -40,6 +41,11 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
     return concat(ch);
   }
   async function fetchRun(first:number,last:number,signal:AbortSignal):Promise<Map<number,Uint8Array>>{
+    if(!o.gate)return fetchGated(first,last,signal);
+    const free=await o.gate.take(originOf(url)??url,signal);
+    try{return await fetchGated(first,last,signal);}finally{free();}
+  }
+  async function fetchGated(first:number,last:number,signal:AbortSignal):Promise<Map<number,Uint8Array>>{
     const h=new Headers(init?.headers);h.set('Range',`bytes=${first*PAGE}-${(last+1)*PAGE-1}`);
     let r:Response;
     try{r=await fetch(url,{...init,headers:h,redirect:'manual',signal});}
