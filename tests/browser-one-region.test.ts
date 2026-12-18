@@ -47,7 +47,8 @@ it('a config without sources draws, fetches and saves state as at 9f33f33',async
   const root=el.querySelector<HTMLElement>('.ak-browser')!;
   await until(()=>{const s=[...root.querySelectorAll('[data-sub]')];return s.length>0&&s.every(x=>!(x.textContent||'').includes('oading'))&&!root.querySelector('[role=progressbar]');});
   await frame();await frame();
-  calls=[];(b as unknown as {refresh():void}).refresh();await frame();await frame();
+  const settled=jobs.length;calls=[];(b as unknown as {refresh():void}).refresh();await frame();await frame();
+  expect(jobs.length).toBe(settled);
   const now={calls,jobs:[...jobs].sort((x,y)=>String(x.track).localeCompare(String(y.track))||Number(x.start)-Number(y.start)),state:b.getState()};
   if(process.env.UPDATE_BASELINE)writeFileSync(F,JSON.stringify(now));
   expect(now.calls.length).toBeGreaterThan(0);expect(now.jobs.length).toBeGreaterThan(0);
