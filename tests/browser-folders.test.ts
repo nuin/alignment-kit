@@ -222,17 +222,17 @@ describe('selector tree',()=>{
     expect(document.getElementById(q(el,'Reads folder').getAttribute('aria-describedby')!)!.textContent).toBe('225 tracks');
   });
   it('at 5,000 tracks the root shows 200 loose rows, Show more, then the 3 folders',()=>{      // R16
-    const {el}=mkSel(gen(5000)),more=q(el,'Show more tracks');
+    const {el}=mkSel(gen(5000)),more=q(el,'Show 200 more tracks');
     expect(cb(el)).toHaveLength(200);expect(more.textContent).toBe('Show 200 more');expect(folds(el)).toHaveLength(3);
     for(const f of folds(el))expect(more.compareDocumentPosition(f)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     more.click();
-    expect(cb(el)).toHaveLength(250);expect(folds(el)).toHaveLength(3);expect(el.querySelector('[aria-label="Show more tracks"]')).toBeNull();
+    expect(cb(el)).toHaveLength(250);expect(folds(el)).toHaveLength(3);expect(el.querySelector('[aria-label="Show 200 more tracks"]')).toBeNull();
     expect(document.activeElement).toBe(q(el,'Show Track 4000'));
   });
   it('an open folder of 1,250 rows renders 200 rows and Show more',()=>{
     const {el}=mkSel(gen(5000));q(el,'Reads folder').click();q(el,'Reads/Normal folder').click();
     const ul=q(el,'Reads/Normal folder').closest('li')!.querySelector(':scope > ul')!;
-    expect(cb(ul as HTMLElement)).toHaveLength(200);expect(ul.querySelector('[aria-label="Show more in Reads/Normal"]')!.textContent).toBe('Show 200 more');
+    expect(cb(ul as HTMLElement)).toHaveLength(200);expect(ul.querySelector('[aria-label="Show 200 more in Reads/Normal"]')!.textContent).toBe('Show 200 more');
   });
   it('a toggle keeps the same li element',()=>{
     const {el}=mkSel(gen(500));q(el,'Reads folder').click();q(el,'Reads/Normal folder').click();
@@ -287,16 +287,16 @@ describe('selector filter and facets',()=>{
     expect(cb(el)).toHaveLength(34);for(const l of cb(el))expect([...l.querySelectorAll('span')].some(s=>s.textContent==='Reads/Tumor')).toBe(true);
     expect(status(el)).toBe('34 of 500 tracks match');
   });
-  it('result rows stop at 200 with Show more results',()=>{
+  it('result rows stop at 200 with Show 200 more results',()=>{
     const {el}=mkSel(gen(5000));type(el,'donor1');
-    expect(cb(el)).toHaveLength(200);expect(q(el,'Show more results')).not.toBeNull();expect(status(el)).toBe('1,375 of 5,000 tracks match');
-    q(el,'Show more results').click();expect(cb(el)).toHaveLength(400);expect(status(el)).toBe('1,375 of 5,000 tracks match');
+    expect(cb(el)).toHaveLength(200);expect(q(el,'Show 200 more results')).not.toBeNull();expect(status(el)).toBe('1,375 of 5,000 tracks match');
+    q(el,'Show 200 more results').click();expect(cb(el)).toHaveLength(400);expect(status(el)).toBe('1,375 of 5,000 tracks match');
   });
   it('Show all results opens at most 24 and writes the notice',()=>{
     const {el,ids}=mkSel(gen(500));type(el,'tissue4 tumor');
-    expect(q(el,'Show all results').textContent).toBe('Show all 34');q(el,'Show all results').click();
+    expect(desc(q(el,'Show all results'))).toBe('34');q(el,'Show all results').click();
     expect(ids[0]).toHaveLength(24);expect(status(el)).toBe('Opened 24 of 34 hidden results. Press Show all again for the next 24.');
-    expect(q(el,'Show all results').textContent).toBe('Show all 10');q(el,'Show all results').click();expect(ids[1]).toHaveLength(10);
+    expect(desc(q(el,'Show all results'))).toBe('10');q(el,'Show all results').click();expect(ids[1]).toHaveLength(10);
     expect(status(el)).toBe('34 of 500 tracks match');expect(q(el,'Show all results').closest('li')!.hidden).toBe(true);
   });
   it('Show all results keeps focus inside the panel when the last batch hides the button',()=>{
@@ -312,7 +312,7 @@ describe('selector filter and facets',()=>{
     expect(status(el)).toBe('84 of 500 tracks match');expect(desc(q(el,'tissue: tissue4'))).toBe('42');
     q(el,'assay: assay4').click();
     expect(status(el)).toBe('42 of 500 tracks match');expect(desc(q(el,'assay: assay5'))).toBe('42');
-    const m=q(el,'Metadata');expect(m.textContent).toContain('3 picked');expect(document.getElementById(m.getAttribute('aria-describedby')!)!.textContent).toBe('3 picked');
+    const m=q(el,'Metadata');expect(document.getElementById(m.getAttribute('aria-describedby')!)!.textContent).toBe('3 picked');
     q(el,'assay: assay4').click();expect(q(el,'assay: assay4').getAttribute('aria-pressed')).toBe('false');expect(status(el)).toBe('84 of 500 tracks match');
   });
   it('Esc in the filter with text clears it and keeps the picks and focus; Esc with no text reaches the root',()=>{
@@ -358,5 +358,29 @@ describe('selector filter and facets',()=>{
     const {el}=mkSel(gen(50)),seen:string[]=[],on=(e:KeyboardEvent)=>seen.push(e.key);document.addEventListener('keydown',on);
     const f=type(el,'liv');f.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',isComposing:true,bubbles:true}));document.removeEventListener('keydown',on);
     expect(f.value).toBe('liv');expect(seen).toEqual([]);
+  });
+});
+describe('label in name (R17)',()=>{
+  afterEach(()=>{document.body.replaceChildren();});
+  const type=(el:HTMLElement,t:string)=>{const f=q(el,'Filter tracks') as HTMLInputElement;f.value=t;f.dispatchEvent(new Event('input',{bubbles:true}));};
+  const ws=(s:string)=>s.replace(/\s+/g,' ').trim().toLowerCase();
+  /** Every labeled button of the selector holds its visible text in its aria-label (WCAG 2.5.3). */
+  const bad=(el:HTMLElement)=>[...el.querySelectorAll<HTMLElement>('button[aria-label]')].filter(b=>!ws(b.getAttribute('aria-label')!).includes(ws(b.textContent??''))).map(b=>`${b.getAttribute('aria-label')} | ${b.textContent}`);
+  it('tree mode: a root over 200 rows and an open folder over 200 rows',()=>{
+    const {el}=mkSel(gen(5000));q(el,'Reads folder').click();q(el,'Reads/Normal folder').click();
+    expect(el.querySelectorAll('button[aria-label]').length).toBeGreaterThan(5);expect(q(el,'Show 200 more tracks')).not.toBeNull();expect(q(el,'Show 200 more in Reads/Normal')).not.toBeNull();expect(bad(el)).toEqual([]);
+  });
+  it('result mode with hidden hits',()=>{
+    const {el}=mkSel(gen(5000));type(el,'donor1');
+    expect(q(el,'Show all results').textContent).toBe('Show all');expect(desc(q(el,'Show all results'))).toBe('1,375');expect(q(el,'Show 200 more results')).not.toBeNull();expect(bad(el)).toEqual([]);
+  });
+  it('Metadata open, with picks',()=>{
+    const {el}=mkSel(gen(500));q(el,'Metadata').click();q(el,'tissue: tissue4').click();q(el,'assay: assay4').click();
+    expect(el.querySelectorAll('[data-facets] button').length).toBeGreaterThan(40);expect(bad(el)).toEqual([]);
+  });
+  const desc=(b:HTMLElement)=>document.getElementById(b.getAttribute('aria-describedby')!)!.textContent;
+  it('folder and chip counts sit beside the button, described by it',()=>{
+    const {el}=mkSel(gen(500));const f=q(el,'Reads folder');expect(f.textContent).toBe('Reads');expect(f.nextElementSibling!.id).toBe(f.getAttribute('aria-describedby'));expect(desc(f)).toBe('225 tracks');
+    q(el,'Metadata').click();const c=q(el,'tissue: tissue4');expect(c.textContent).toBe('tissue4');expect(c.nextElementSibling!.id).toBe(c.getAttribute('aria-describedby'));expect(c.parentElement!.tagName).toBe('SPAN');
   });
 });

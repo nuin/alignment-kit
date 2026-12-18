@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import {existsSync,readFileSync} from 'node:fs';
 import type {GenomeBrowser} from '../src/browser/browser';
-declare global {interface Window {browserDemo:{browser?:GenomeBrowser;error?:string}}}
+declare global {interface Window {browserDemo:{browser?:GenomeBrowser;error?:string};folderDemo:(el:HTMLElement,cfg:unknown)=>Promise<GenomeBrowser>}}
 const URL_='/examples/browser/',TAGS=['wcag2a','wcag2aa','wcag21a','wcag21aa'];
 // legacy mode runs axe in the page itself: the default opens a second blank page, which hangs in the WebKit build seen here (2359)
 const audit=async(page:Page)=>{
@@ -303,6 +303,27 @@ for(const scheme of ['light','dark'] as const)for(const w of [1280,400])test.des
     await page.getByRole('button',{name:'Sample A track menu'}).click();await audit(page);await page.keyboard.press('Escape');
     await page.getByRole('button',{name:'Tracks',exact:true}).first().click().catch(()=>page.getByRole('button',{name:'Tracks'}).first().click());await audit(page);await page.keyboard.press('Escape');
     await track(page,'Genes').focus();await page.keyboard.press('Enter');await expect(page.getByRole('complementary',{name:'Detail'})).toBeVisible();await audit(page);
+  });
+});
+
+const P=[['Reads','Tumor'],['Reads','Normal'],['Variants','Somatic'],['Signal','ChIP','H3K27ac']];
+for(const scheme of ['light','dark'] as const)for(const w of [1280,400])test.describe(`axe with folders in ${scheme} at ${w} px`,()=>{
+  test.use({colorScheme:scheme});
+  test('a second browser with folders and the facet block open reports no violations',async({page})=>{
+    await open(page,{win:w,h:800});
+    await page.addScriptTag({type:'module',content:"import {createBrowser} from '/src/genome-browser.ts';window.folderDemo=createBrowser;"});
+    await page.waitForFunction(()=>!!window.folderDemo);
+    const tracks=Array.from({length:30},(_,i)=>({url:'/browser/signal.bw',id:'f'+i,name:'Folder track '+i,visible:false,metadata:{assay:'assay'+i%6,tissue:'tissue'+i%12},...(i%20?{category:P[i%4]}:{})}));
+    await page.evaluate(async t=>{const d=document.createElement('div');d.id='folders';d.style.height='480px';document.querySelector('main')!.append(d);await window.folderDemo(d,{worker:false,assembly:{sequence:'/browser/ref.2bit'},locus:'chr1:1-6,000',tracks:t});},tracks);
+    const f=page.locator('#folders');
+    await f.getByRole('button',{name:'Tracks',exact:true}).click();
+    await f.getByRole('dialog',{name:'Tracks'}).getByRole('button',{name:'Metadata'}).click();
+    await expect(f.getByRole('button',{name:'Metadata'})).toHaveAttribute('aria-expanded','true');
+    const aud=async()=>(await new AxeBuilder({page}).include('#folders').withTags(TAGS).setLegacyMode(true).analyze()).violations.map(v=>({id:v.id,impact:v.impact,nodes:v.nodes.map(n=>n.target)}));
+    expect(await aud()).toEqual([]);
+    await f.getByRole('textbox',{name:'Filter tracks'}).fill('assay1');
+    await expect(f.getByRole('button',{name:'Show all results'})).toBeVisible();
+    expect(await aud()).toEqual([]);
   });
 });
 

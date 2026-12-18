@@ -63,7 +63,7 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
   // The find block is made at the first refresh that qualifies and then kept: the filter field, `Clear`, `Metadata` with its facets (only while a track holds metadata) and the status line. A redraw replaces the facet chips and the list only.
   const status=h('p','gb:text-xs gb:text-muted',{'aria-live':'polite'}),ff=h('input','',{type:'text',placeholder:'Filter tracks','aria-label':'Filter tracks',spellcheck:'false',autocomplete:'off'}) as HTMLInputElement,
     clear=h('button','ak-btn',{type:'button','data-size':'sm','aria-label':'Clear filter and facets',hidden:true},'Clear'),picked=h('span','gb:text-xs gb:text-muted',{id:'gb-picked-'+ ++sid}),fbox=h('div','gb:flex gb:flex-col gb:gap-2',{'data-facets':true}),
-    mbtn=h('button','ak-item',{type:'button','data-fold':true,'aria-expanded':'false','aria-label':'Metadata','aria-describedby':picked.id},icon('chev',14),h('span','gb:flex-1 gb:truncate gb:text-left',undefined,'Metadata'),picked);
+    mbtn=h('button','ak-item gb:flex-1 gb:min-w-0',{type:'button','data-fold':true,'aria-expanded':'false','aria-label':'Metadata','aria-describedby':picked.id},icon('chev',14),h('span','gb:flex-1 gb:truncate gb:text-left',undefined,'Metadata')),mrow=h('div','gb:flex gb:items-center gb:gap-1 gb:pr-2',undefined,mbtn,picked);
   let find:HTMLElement|undefined,last:Found|undefined,sig:string|undefined,nl=-1,gn=-1;
   const say=(t:string)=>{status.textContent=t;};
   const facets=()=>fbox.replaceChildren(...hk.view.facets&&last?last.facets():[]);
@@ -86,7 +86,7 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
     const s=rs.map(r=>r.id).join('\n'),g=hk.gen();
     if(force||s!==sig||ls.length!==nl||g!==gn){
       sig=s;nl=ls.length;gn=g;made.clear();last=listView(rs,v,{hk,row,say,redraw:f=>draw(true,f)});list.replaceChildren(...last.items);
-      if(find){if(last.meta)status.before(mbtn,fbox);else{mbtn.remove();fbox.remove();}facets();}
+      if(find){if(last.meta)status.before(mrow,fbox);else{mrow.remove();fbox.remove();}facets();}
     }else{
       last?.sync?.(rs);
       for(const r of rs){
