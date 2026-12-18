@@ -5,7 +5,9 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {pack,rowOf} from '../src/browser/data/pack';
 import {transferList} from '../src/browser/host-util';
 import {checkConfig,resolveTrack} from '../src/browser/config';
-import {layoutOf,scaleOf} from '../src/browser/draw/signal';
+import {layoutOf,scaleOf,signalRange,styleOf,valText,drawSignal} from '../src/browser/draw/signal';
+import {LIGHT} from '../src/browser/colors';
+import type {Drawn,Painter,TextOpts,ViewWindow} from '../src/browser/painter';
 import {layoutForced,line,manySources,sourceFormat} from '../src/browser/msg';
 import {TrackHost} from '../src/browser/host';
 import type {SignalData} from '../src/browser/data/types';
@@ -22,6 +24,7 @@ const H='https://h.test/';
 /** Seeded bedGraph of `chr`: n lines of 10 bp, value sin(i/37+k)*10 plus LCG noise in [-0.5,0.5). */
 const bg=(k:number,n=2000,chr='chr1'):string=>{let s=k*7919+1,o='';for(let i=0;i<n;i++){s=(Math.imul(s,1103515245)+12345)>>>0;o+=`${chr}\t${i*10}\t${i*10+10}\t${(Math.sin(i/37+k)*10+s/4294967296-0.5).toFixed(3)}\n`;}return o;};
 const srcs=(n:number,chr='chr1')=>Array.from({length:n},(_,k)=>({text:bg(k,2000,chr),format:'bedgraph' as const,name:`s${k+1}`}));
+const S3=[{name:'a',color:'#111111'},{name:'b',color:'#222222'},{name:'c',color:'#333333'}];
 describe('pack',()=>{
   it('pack and rowOf round trip Float32Array and Uint8Array rows',()=>{
     const f=[Float32Array.of(1,2,3),Float32Array.of(4,5,6)],p=pack(f,n=>new Float32Array(n));
@@ -224,4 +227,49 @@ describe('pixels',()=>{
     expect(d.querySelector('[role=alert]')!.textContent).toBe('The figure needs more than 200,000 SVG cells. Export it as PNG.');expect(urls).not.toHaveBeenCalled();expect(close).not.toHaveBeenCalled();
     urls.mockRestore();d.remove();
   });
+});
+
+describe('draw',()=>{
+  class Rec implements Painter{
+    rects:{x:number;y:number;w:number;h:number;fill:string;a?:number}[]=[];paths:{pts:number[];stroke:string|null;fill:string|null}[]=[];texts:{s:string;x:number;y:number;o:TextOpts}[]=[];
+    rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.rects.push({x,y,w,h,fill,a});}
+    line(){}
+    path(pts:number[],stroke:string|null,fill:string|null){this.paths.push({pts,stroke,fill});}
+    text(s:string,x:number,y:number,o:TextOpts){this.texts.push({s,x,y,o});}
+    clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
+    measure(s:string){return s.length*5;}
+    pixels(){}
+  }
+  const sd=(rows:number[][]):SignalData=>({type:'signal',start:0,end:rows[0].length,truncated:false,how:'mean',values:pack(rows.map(r=>Float32Array.from(r)),n=>new Float32Array(n)),series:rows.length});
+  const w=5,v:ViewWindow={contig:'chr1',start:0,end:w,width:w},R=()=>({hidden:0,hits:[],legend:[]}) as Drawn;
+  const go=(d:SignalData,h:number,o:any,vv=v)=>{const p=new Rec();drawSignal(p,d,vv,h,o,LIGHT,R());return p;};
+  const rows3=[[1,2,3,4,5],[1,2,3,4,5],[1,2,3,4,5]];
+  it('overlay of 3 sources draws one line path per source in its color, source 1 first',()=>{
+    const p=go(sd(rows3),60,{series:S3});
+    expect(p.paths.map(x=>x.stroke)).toEqual(['#111111','#222222','#333333']);expect(p.paths.map(x=>x.fill)).toEqual([null,null,null]);
+  });
+  it('overlay bars fill at 35% alpha, color-mix for a color that is not hex',()=>{
+    expect(go(sd(rows3),60,{series:S3,style:'bars'}).paths.map(x=>x.fill)).toEqual(['#11111159','#22222259','#33333359']);
+    expect(go(sd(rows3),60,{series:[{name:'a',color:'red'},S3[1],S3[2]],style:'bars'}).paths[0].fill).toBe('color-mix(in srgb,red 35%,transparent)');
+  });
+  it('the overlay plate reads lo to hi when shared and scaled per source when each',()=>{
+    expect(go(sd(rows3),60,{series:S3}).texts[0].s).toBe('0 to 5');
+    expect(go(sd(rows3),60,{series:S3,scale:'each'}).texts[0].s).toBe('scaled per source');
+  });
+  it('stacked plates at band heights 28, 27, 16 and 15 px',()=>{
+    const d=sd([[0,10,5,5,5],[0,10,5,5,5]]),o={series:S3,layout:'stacked'},t=(h:number)=>go(d,h,o).texts.map(x=>x.s);
+    expect(t(56)).toEqual(['a  0 to 10','b  0 to 10']);expect(t(54)).toEqual(['a','b']);expect(t(32)).toEqual(['a','b']);expect(t(30)).toEqual([]);
+  });
+  it('stacked bands draw a 1 px rule at each band bottom and data from 14 px or 2 px below the top',()=>{
+    const d=sd([[0,10,5,5,5],[0,10,5,5,5]]),o={series:S3,layout:'stacked'},p=go(d,56,o);
+    expect(p.rects.filter(x=>x.fill===LIGHT.line&&x.h===1).map(x=>x.y)).toEqual([27,55]);
+    expect(Math.min(...p.paths[1].pts.filter((_,i)=>i%2))).toBeGreaterThanOrEqual(28+14);
+    expect(Math.min(...go(d,40,o).paths[1].pts.filter((_,i)=>i%2))).toBeGreaterThanOrEqual(20+2);
+  });
+  it('signalRange scans one row or all rows',()=>{
+    const d=sd([[1,2],[-3,4]]),vv={contig:'c',start:0,end:2,width:2};
+    expect([signalRange(d,vv,0),signalRange(d,vv,1),signalRange(d,vv)]).toEqual([[1,2],[-3,4],[-3,4]]);
+  });
+  it('valText gives no data for NaN and 3 digits else',()=>{expect([valText(NaN),valText(12345),valText(0.012345)]).toEqual(['no data','12300','0.0123']);});
+  it('styleOf defaults to line in overlay and bars elsewhere',()=>{expect([styleOf('overlay'),styleOf('stacked'),styleOf(undefined),styleOf('overlay','points')]).toEqual(['line','bars','bars','points']);});
 });
