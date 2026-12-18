@@ -51,7 +51,7 @@ export function exportDialog(hk:ExportHooks):HTMLElement{
   }
   go.addEventListener('click',()=>{
     const n=cleanName(name.value,hk.name)+(fmt==='png'?'.png':'.svg');status.textContent='';
-    if(fmt==='svg'){download(new Blob([hk.svg()],{type:'image/svg+xml'}),n);hk.close();return;}
+    if(fmt==='svg'){let t:string;try{t=hk.svg();}catch(e){status.textContent=(e as Error)?.message||String(e);return;}download(new Blob([t],{type:'image/svg+xml'}),n);hk.close();return;}
     go.disabled=true;
     hk.png(ratio).then(b=>{download(b,n);hk.close();},e=>{status.textContent=(e as Error)?.message||String(e);}).finally(()=>{go.disabled=false;});
   });

@@ -18,7 +18,15 @@ export interface Painter{
   text(s:string,x:number,y:number,o:TextOpts):void;
   clip(x:number,y:number,w:number,h:number,fn:()=>void):void;
   measure(s:string,font:string):number;
+  /** cols x rows RGBA cells, cell (i,j) at rgba[(j*cols+i)*4], stretched over x,y,w,h without smoothing. Alpha 0 draws nothing. `keep` keys a kept upload; the SVG painter ignores it. */
+  pixels(x:number,y:number,w:number,h:number,cols:number,rows:number,rgba:Uint8ClampedArray,keep?:object):void;
 }
+/** The most rects an SVG document may hold for `Painter.pixels` cells. */
+export const SVG_CELLS=200000;
+type Surf=OffscreenCanvas|HTMLCanvasElement;
+let scratch:Surf|undefined;const kept=new WeakMap<object,{c:Surf;rgba:Uint8ClampedArray;cols:number;rows:number}>();
+const surf=(w:number,h:number):Surf=>{const c:Surf=typeof OffscreenCanvas==='undefined'?document.createElement('canvas'):new OffscreenCanvas(w,h);c.width=w;c.height=h;return c;};
+const up=(c:Surf,cols:number,rows:number,rgba:Uint8ClampedArray)=>{const g=c.getContext('2d') as CanvasRenderingContext2D|null;if(!g)return false;g.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>,cols,rows),0,0);return true;};
 /** A window in CSS pixels: `start` and `end` are 0-based half-open positions on `contig`, `width` the pixels they span. `len` is the contig length, which the reverse frames of a translation need. */
 export interface ViewWindow{contig:string;start:number;end:number;width:number;len?:number}
 /** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. An alignment track also gives `c` for its coverage area and `@<0-based position>:<b|i|d>` for a shared base change, insertion or deletion, and `j<index>` for the arc of entry `index` of its junctions. */
@@ -41,13 +49,25 @@ export class CanvasPainter implements Painter{
   text(s:string,x:number,y:number,o:TextOpts){const c=this.ctx;this.a(o.alpha,()=>{c.font=o.font??'11px sans-serif';c.textAlign=o.align??'left';c.fillStyle=o.fill;c.fillText(s,x,y);});}
   clip(x:number,y:number,w:number,h:number,fn:()=>void){const c=this.ctx;c.save();c.beginPath();c.rect(x,y,w,h);c.clip();fn();c.restore();}
   measure(s:string,font:string){this.ctx.font=font;return this.ctx.measureText(s).width;}
+  pixels(x:number,y:number,w:number,h:number,cols:number,rows:number,rgba:Uint8ClampedArray,keep?:object){
+    if(!(cols>=1&&rows>=1&&cols<=16384&&rows<=16384)||typeof ImageData==='undefined')return;
+    let c:Surf,k=keep&&kept.get(keep);
+    if(keep){
+      if(!k||k.rgba!==rgba||k.cols!==cols||k.rows!==rows){const n=k?.cols===cols&&k.rows===rows?k.c:surf(cols,rows);if(!up(n,cols,rows,rgba))return;k={c:n,rgba,cols,rows};kept.set(keep,k);}
+      c=k.c;
+    }else{
+      if(!scratch)scratch=surf(cols,rows);else if(scratch.width<cols||scratch.height<rows){scratch.width=Math.max(scratch.width,cols);scratch.height=Math.max(scratch.height,rows);}
+      if(!up(scratch,cols,rows,rgba))return;c=scratch;
+    }
+    const g=this.ctx,o=g.imageSmoothingEnabled;g.imageSmoothingEnabled=false;g.drawImage(c as CanvasImageSource,0,0,cols,rows,x,y,w,h);g.imageSmoothingEnabled=o;
+  }
 }
 const esc=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 const f=(n:number)=>String(+n.toFixed(2)),ANCHOR:Record<string,string>={left:'start',start:'start',center:'middle',right:'end',end:'end'};
 let mctx:CanvasRenderingContext2D|null|undefined;
 /** SVG document back end. Colors and the font family are written as given: pass resolved values, never `var()`. */
 export class SvgPainter implements Painter{
-  private o:string[]=[];private n=0;
+  private o:string[]=[];private n=0;private cells=0;
   constructor(readonly w:number,readonly h:number){}
   private at(fill:string|null,alpha?:number,a='fill'){return `${a}="${fill?esc(fill):'none'}"${alpha!==undefined&&alpha!==1?` ${a}-opacity="${f(alpha)}"`:''}`;}
   group(x:number,y:number,fn:()=>void,tag?:string){this.o.push(`<g transform="translate(${f(x)} ${f(y)})"${tag===undefined?'':` data-part="${esc(tag)}"`}>`);fn();this.o.push('</g>');}
@@ -66,6 +86,21 @@ export class SvgPainter implements Painter{
     if(mctx===undefined)try{mctx=typeof document==='undefined'?null:document.createElement('canvas').getContext('2d');}catch{mctx=null;}
     if(mctx){mctx.font=font;return mctx.measureText(s).width;}
     return s.length*(+(/(\d+(?:\.\d+)?)px/.exec(font)?.[1]??11))*0.56;
+  }
+  pixels(x:number,y:number,w:number,h:number,cols:number,rows:number,rgba:Uint8ClampedArray){
+    const cw=w/cols,ch=h/rows;
+    for(let j=0;j<rows;j++){
+      const b=j*cols*4;let i=0;
+      while(i<cols){
+        const q=b+i*4,a=rgba[q+3];let e=i+1;
+        if(a)while(e<cols){const r=b+e*4;if(rgba[r]!==rgba[q]||rgba[r+1]!==rgba[q+1]||rgba[r+2]!==rgba[q+2]||rgba[r+3]!==a)break;e++;}
+        if(a){
+          if(++this.cells>SVG_CELLS)throw new RangeError('The figure needs more than 200,000 SVG cells. Export it as PNG.');
+          this.o.push(`<rect x="${f(x+i*cw)}" y="${f(y+j*ch)}" width="${f((e-i)*cw)}" height="${f(ch)}" fill="#${[0,1,2].map(d=>rgba[q+d].toString(16).padStart(2,'0')).join('')}"${a===255?'':` fill-opacity="${+(a/255).toFixed(3)}"`}/>`);
+        }else while(e<cols&&!rgba[b+e*4+3])e++;
+        i=e;
+      }
+    }
   }
   toString(){return `<svg xmlns="http://www.w3.org/2000/svg" width="${f(this.w)}" height="${f(this.h)}" viewBox="0 0 ${f(this.w)} ${f(this.h)}">${this.o.join('')}</svg>`;}
 }

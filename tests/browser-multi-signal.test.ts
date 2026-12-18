@@ -13,6 +13,8 @@ import {TabixFile} from '../src/formats/tabix-file';
 import {abortError,BrowserTrackError,FIX} from '../src/formats/errors';
 import type {TrackConfig} from '../src/browser/types';
 import type {Budget} from '../src/formats/limits';
+import {CanvasPainter,SvgPainter,SVG_CELLS} from '../src/browser/painter';
+import {exportDialog} from '../src/browser/dialogs';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 // jsdom has its own Uint8Array, so the node TextEncoder gives bytes that fail `instanceof Uint8Array` in `open`.
 vi.stubGlobal('TextEncoder',class{encode(s:string){return new Uint8Array(Buffer.from(s));}});
@@ -177,5 +179,49 @@ describe('host limits',()=>{
     expect(held.filter(x=>!x.url.endsWith('k=99'))).toHaveLength(6);expect(held.some(x=>x.url.endsWith('k=99'))).toBe(true);expect(n).toBe(0);
     while(!n){held.splice(0).forEach(x=>x.go());await tick();}
     await all;
+  });
+});
+describe('pixels',()=>{
+  afterEach(()=>{vi.unstubAllGlobals();vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);});
+  const A=[10,20,30,255],B=[200,100,0,128],Z=[0,0,0,0];
+  it('SvgPainter.pixels merges equal runs of a row into one rect and writes nothing at alpha 0',()=>{
+    const p=new SvgPainter(40,20);p.pixels(0,0,40,20,4,2,Uint8ClampedArray.from([...A,...A,...B,...Z,...Z,...Z,...Z,...Z]));
+    const s=p.toString(),r=s.match(/<rect [^>]*>/g)!;expect(r).toHaveLength(2);
+    expect(r[0]).toContain('x="0"');expect(r[0]).toContain('width="20"');expect(r[0]).toContain('height="10"');expect(r[0]).toContain('fill="#0a141e"');expect(r[0]).not.toContain('fill-opacity');
+    expect(r[1]).toContain('x="20"');expect(r[1]).toContain('width="10"');expect(r[1]).toContain('height="10"');expect(r[1]).toContain('fill="#c86400"');expect(r[1]).toContain('fill-opacity="0.502"');
+  });
+  it('an SVG document past 200,000 pixels rects throws a RangeError that names PNG',()=>{
+    const cols=1000,rows=201,a=new Uint8ClampedArray(cols*rows*4);for(let i=0;i<cols*rows;i++){a[i*4]=i%2?255:0;a[i*4+3]=255;}
+    expect(SVG_CELLS).toBe(200000);const p=new SvgPainter(1000,201);
+    expect(()=>p.pixels(0,0,1000,201,cols,rows,a)).toThrow(RangeError);expect(()=>new SvgPainter(1000,201).pixels(0,0,1000,201,cols,rows,a)).toThrow(/PNG/);
+  });
+  const stub=()=>{
+    const put=vi.fn(),mk=vi.fn(()=>({putImageData:put})),made:any[]=[];
+    vi.stubGlobal('ImageData',class{constructor(public data:Uint8ClampedArray,public width:number,public height:number){}});
+    vi.stubGlobal('OffscreenCanvas',class{constructor(public width:number,public height:number){made.push(this);}getContext(){return mk();}});
+    const seen:boolean[]=[],ctx:any={drawImage:vi.fn(()=>{seen.push(ctx.imageSmoothingEnabled);}),imageSmoothingEnabled:true};
+    return {put,ctx,seen,made};
+  };
+  it('CanvasPainter.pixels draws through a scratch canvas with smoothing off and restores it',()=>{
+    const {put,ctx,seen}=stub(),rgba=new Uint8ClampedArray(4*2*4).fill(9);new CanvasPainter(ctx).pixels(10,20,100,50,4,2,rgba);
+    expect(put).toHaveBeenCalledTimes(1);expect(ctx.drawImage).toHaveBeenCalledTimes(1);
+    const a=ctx.drawImage.mock.calls[0];expect(a.slice(1)).toEqual([0,0,4,2,10,20,100,50]);expect(a[0]).toBeDefined();expect(seen).toEqual([false]);expect(ctx.imageSmoothingEnabled).toBe(true);
+  });
+  it('with keep it uploads once per data and again when rgba changes',()=>{
+    const {put,ctx}=stub(),k={},a=new Uint8ClampedArray(16).fill(1),p=new CanvasPainter(ctx);
+    p.pixels(0,0,10,10,2,2,a,k);p.pixels(0,0,10,10,2,2,a,k);expect(put).toHaveBeenCalledTimes(1);expect(ctx.drawImage).toHaveBeenCalledTimes(2);
+    p.pixels(0,0,10,10,2,2,new Uint8ClampedArray(16).fill(2),k);expect(put).toHaveBeenCalledTimes(2);
+  });
+  it('without a 2D context or ImageData it draws nothing',()=>{
+    const ctx:any={drawImage:vi.fn(),imageSmoothingEnabled:true},p=new CanvasPainter(ctx),a=new Uint8ClampedArray(16);
+    expect(()=>p.pixels(0,0,10,10,2,2,a)).not.toThrow();expect(ctx.drawImage).not.toHaveBeenCalled();
+    stub();p.pixels(0,0,10,10,0,2,a);p.pixels(0,0,10,10,2,16385,a);expect(ctx.drawImage).not.toHaveBeenCalled();
+  });
+  it('the export dialog shows the SVG error in its status line',()=>{
+    const urls=vi.spyOn(URL,'createObjectURL').mockReturnValue('blob:x'),close=vi.fn();
+    const d=exportDialog({name:'f',locus:'chr1:1-2',tracks:1,size:[100,50],svg:()=>{throw new RangeError('The figure needs more than 200,000 SVG cells. Export it as PNG.');},png:()=>Promise.resolve(new Blob(['x'])),close});
+    document.body.append(d);const go=[...d.querySelectorAll('button')].find(x=>x.textContent==='Export SVG')!;go.click();
+    expect(d.querySelector('[role=alert]')!.textContent).toBe('The figure needs more than 200,000 SVG cells. Export it as PNG.');expect(urls).not.toHaveBeenCalled();expect(close).not.toHaveBeenCalled();
+    urls.mockRestore();d.remove();
   });
 });
