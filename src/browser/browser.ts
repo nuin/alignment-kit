@@ -28,7 +28,7 @@ import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
 import {filesOf,isFiles,selector,type LocalFile} from './selector';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
-import {ITEMS,seqHeight,TrackView,type Held} from './track-view';
+import {ITEMS,seqHeight,sigHeight,TrackView,type Held} from './track-view';
 import type {BrowserConfig,BrowserState,Highlight,Locus,NameHit,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
 import {BrowserWorker} from './worker-client';
 /** `locus` fires on every view change of the first region, `loci` on every view change of any region, with the locus of each. `state` fires at once when a track changes, 150 ms after the last of a run of view changes, and once per `setState`. */
@@ -563,7 +563,7 @@ export class GenomeBrowser{
   }
   private menu(tv:TrackView,opener:HTMLElement):void{
     const same=this.menuFor===tv&&this.panels.has('menu');this.panels.close('menu');if(same)return;
-    const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv)},this.cur.view.contig);
+    const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if('layout' in p&&tv.t?.sources){const n=tv.t.sources.length;tv.setHeight(sigHeight(n,layoutOf(n,p.layout),this.large));}if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv),retry:()=>{void this.open(tv);}},this.cur.view.contig,this.colors);
     this.menuFor=tv;this.mnote=el.renote;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=undefined;}});
   }
   private tracksPanel(opener:HTMLElement):void{

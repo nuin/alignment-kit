@@ -20,6 +20,7 @@ import {exportDialog} from '../src/browser/dialogs';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
 import {sigHeight} from '../src/browser/track-view';
 import {footer,type LegendGroup} from '../src/browser/footer';
+import {BrowserWorker} from '../src/browser/worker-client';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 // jsdom has its own Uint8Array, so the node TextEncoder gives bytes that fail `instanceof Uint8Array` in `open`.
 vi.stubGlobal('TextEncoder',class{encode(s:string){return new Uint8Array(Buffer.from(s));}});
@@ -521,5 +522,48 @@ describe('readout',{timeout:30000},()=>{
   });
   it('the shortcuts sheet names the multi-signal Enter',()=>{
     expect(readFileSync('src/browser/dialogs.ts','utf8')).toContain("'Open the detail of that item, or read the values of a multi-signal track'");
+  });
+});
+describe('menu',{timeout:30000},()=>{
+  beforeEach(stubDom);afterEach(unstubDom);
+  const open=async(m:{el:HTMLElement},name='Set')=>{[...m.el.querySelectorAll<HTMLElement>('.ak-track')].find(x=>x.getAttribute('aria-label')!.startsWith(name+' track'))!.querySelector<HTMLElement>('.ak-more')!.click();await frame();return m.el.querySelector<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
+  const rg=(d:HTMLElement,g:string)=>[...d.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)];
+  const groups=(d:HTMLElement)=>[...d.querySelectorAll('[role=radiogroup]')].map(x=>x.getAttribute('aria-label'));
+  const by=(d:HTMLElement,t:string)=>rg(d,'Layout').concat(rg(d,'Scale'),rg(d,'Style')).find(x=>x.textContent===t)!;
+  it('a track with 3 sources shows Layout, Summary, Style, Scale and Sources, and a single-source track keeps Auto and Fixed',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)},{name:'One',sources:[{url:H+'signal.bw',name:'One'}]}]}),d=await open(m);
+    expect(groups(d)).toEqual(['Layout','Summary','Style','Scale']);expect(rg(d,'Scale').map(x=>x.textContent)).toEqual(['Shared','Each','Fixed']);expect(rg(d,'Layout').map(x=>x.textContent)).toEqual(['Overlay','Stacked','Heatmap']);
+    expect(d.querySelectorAll('ul li')).toHaveLength(3);
+    const e=await open(m,'One');expect(groups(e)).toEqual(['Summary','Style','Scale']);expect(rg(e,'Scale').map(x=>x.textContent)).toEqual(['Auto','Fixed']);
+  });
+  it('Layout writes layout and the default height, and sends no fetch',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set'),d=await open(m),sp=vi.spyOn(TrackHost.prototype,'fetch'),n=sp.mock.calls.length;
+    by(d,'Stacked').click();expect(tv.options.layout).toBe('stacked');expect(tv.height).toBe(108);expect(sp.mock.calls.length).toBe(n);
+  });
+  it('above 12 sources Overlay and Stacked are aria-disabled with the note as description',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(13)}]}),tv=tvOf(m,'Set'),d=await open(m);
+    const id=[...d.querySelectorAll('p')].find(p=>p.textContent==='Heatmap above 12 sources')!.id;expect(id).not.toBe('');
+    for(const t of ['Overlay','Stacked']){const b=by(d,t);expect(b.getAttribute('aria-disabled')).toBe('true');expect(b.getAttribute('aria-describedby')).toBe(id);b.click();}
+    expect(tv.options.layout).toBeUndefined();expect(by(d,'Heatmap').getAttribute('aria-disabled')).toBeNull();
+    by(d,'Heatmap').focus();by(d,'Heatmap').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));expect(by(d,'Heatmap').getAttribute('aria-checked')).toBe('true');
+  });
+  it('Style hides in heatmap',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3),layout:'heatmap'}]}),d=await open(m);expect(groups(d)).toEqual(['Layout','Summary','Scale']);
+  });
+  it('Scale Shared, Each and Fixed write scale, min and max',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set'),d=await open(m);
+    by(d,'Each').click();expect(tv.options.scale).toBe('each');
+    by(d,'Fixed').click();expect(tv.options.min).toBe(0);expect(tv.options.max).toBeGreaterThan(0);expect(d.querySelector('input[aria-label="Scale maximum"]')).not.toBeNull();
+    by(d,'Shared').click();expect(tv.options.scale).toBe('shared');expect('min' in tv.options).toBe(false);expect('max' in tv.options).toBe(false);expect(d.querySelector('input[aria-label="Scale maximum"]')).toBeNull();
+  });
+  it('Sources lists each source with its swatch, a failed one with its code and message, and the list scrolls past 12',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:bad10()}]}),tv=await drawn(m,'Set');await until(()=>tv.bad.size);const d=await open(m),li=[...d.querySelectorAll('ul li')];
+    expect(li).toHaveLength(10);expect(li[3].querySelector('.ak-chip')!.textContent).toBe('format');expect(li[3].textContent).toContain('bad');expect(li[0].querySelector('.ak-chip')).toBeNull();
+    expect(li[0].querySelector<HTMLElement>('span')!.style.background).not.toBe('');expect(d.querySelector('ul')!.className).toContain('gb:overflow-y-auto');
+  });
+  it('Retry failed sources reopens the whole track',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:bad10()}]}),tv=await drawn(m,'Set');await until(()=>tv.bad.size);const d=await open(m),sp=vi.spyOn(BrowserWorker.prototype,'open'),n=sp.mock.calls.length;
+    [...d.querySelectorAll<HTMLElement>('button')].find(b=>b.textContent==='Retry failed sources')!.click();expect(sp.mock.calls.length).toBe(n+1);
+    const ok=await mk({tracks:[{name:'Set',sources:srcs(3)}]});expect([...(await open(ok)).querySelectorAll('button')].some(b=>b.textContent==='Retry failed sources')).toBe(false);
   });
 });
