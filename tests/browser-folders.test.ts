@@ -250,6 +250,12 @@ describe('selector tree',()=>{
   it('Show all with 24 or fewer hidden opens them all and writes no notice',()=>{
     const {el,ids}=mkSel(gen(50));q(el,'Show all in Variants').click();expect(ids[0]).toHaveLength(12);expect(status(el)).toBe('');
   });
+  it('a folder opened after a change builds its rows from fresh row objects',()=>{
+    const rs=gen(500),{el}=mkSel(rs,{rows:()=>rs.map(r=>({...r}))});
+    q(el,'Show all in Reads').click();expect(el.textContent).toContain('24 of 500 shown');
+    q(el,'Reads folder').click();q(el,'Reads/Normal folder').click();
+    const row=q(el,'Show Track 1').closest('li')!;expect(q(el,'Show Track 1').getAttribute('aria-checked')).toBe('true');expect(row.querySelector('[data-name]')!.hasAttribute('data-off')).toBe(false);
+  });
   it('a folder button keeps focus when it opens its folder',()=>{
     const {el}=mkSel(gen(500)),b=q(el,'Reads folder');b.focus();b.click();
     expect(b.getAttribute('aria-expanded')).toBe('true');expect(document.activeElement).toBe(b);expect(q(el,'Reads folder')).toBe(b);

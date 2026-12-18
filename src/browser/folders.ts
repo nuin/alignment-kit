@@ -69,7 +69,8 @@ export function listView(rs:SelRow[],v:SelView,e:ListEnv):HTMLElement[]{
       b=h('button','ak-item gb:flex-1 gb:min-w-0',{type:'button','data-fold':true,'aria-expanded':String(on),'aria-label':`${f.key} folder`,'aria-describedby':id},icon('chev',14),h('span','gb:flex-1 gb:truncate gb:text-left',undefined,f.name),h('span','gb:text-xs gb:text-muted',{id},`${num(n)} track${n===1?'':'s'}`)),
       all=h('button','ak-btn',{type:'button','data-size':'sm','data-variant':'outline','aria-label':`Show all in ${f.key}`},'Show all'),
       li=h('li','',{'data-folder':f.key},h('div','gb:flex gb:items-center gb:gap-1 gb:pr-2',undefined,b,all)),
-      ul=()=>h('ul','gb:pl-3',undefined,...own(f,`Show more in ${f.key}`));
+      fresh=(g:Folder,cur:Map<string,SelRow>)=>{g.rows=g.rows.map(r=>cur.get(r.id)??r);for(const s of g.subs)fresh(s,cur);},
+      ul=()=>{fresh(f,new Map(e.hk.rows().map(r=>[r.id,r])));return h('ul','gb:pl-3',undefined,...own(f,`Show more in ${f.key}`));};
     if(on)li.append(ul());
     b.addEventListener('click',()=>{
       const o=!open(f);if(!v.open)v.open=new Map();v.open.set(f.key,o);e.say('');b.setAttribute('aria-expanded',String(o));
