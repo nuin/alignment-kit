@@ -5,7 +5,7 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {pack,rowOf} from '../src/browser/data/pack';
 import {transferList} from '../src/browser/host-util';
 import {checkConfig,resolveTrack} from '../src/browser/config';
-import {layoutOf,scaleOf,signalRange,styleOf,valText,drawSignal} from '../src/browser/draw/signal';
+import {layoutOf,scaleOf,signalRange,styleOf,valText,drawSignal,rgbOf} from '../src/browser/draw/signal';
 import {LIGHT} from '../src/browser/colors';
 import type {Drawn,Painter,TextOpts,ViewWindow} from '../src/browser/painter';
 import {layoutForced,line,manySources,sourceFormat} from '../src/browser/msg';
@@ -238,7 +238,8 @@ describe('draw',()=>{
     text(s:string,x:number,y:number,o:TextOpts){this.texts.push({s,x,y,o});}
     clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
     measure(s:string){return s.length*5;}
-    pixels(){}
+    px:{x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray}[]=[];
+    pixels(x:number,y:number,w:number,h:number,cols:number,rows:number,rgba:Uint8ClampedArray){this.px.push({x,y,w,h,cols,rows,rgba});}
   }
   const sd=(rows:number[][]):SignalData=>({type:'signal',start:0,end:rows[0].length,truncated:false,how:'mean',values:pack(rows.map(r=>Float32Array.from(r)),n=>new Float32Array(n)),series:rows.length});
   const w=5,v:ViewWindow={contig:'chr1',start:0,end:w,width:w},R=()=>({hidden:0,hits:[],legend:[]}) as Drawn;
@@ -272,4 +273,35 @@ describe('draw',()=>{
   });
   it('valText gives no data for NaN and 3 digits else',()=>{expect([valText(NaN),valText(12345),valText(0.012345)]).toEqual(['no data','12300','0.0123']);});
   it('styleOf defaults to line in overlay and bars elsewhere',()=>{expect([styleOf('overlay'),styleOf('stacked'),styleOf(undefined),styleOf('overlay','points')]).toEqual(['line','bars','bars','points']);});
+  describe('heatmap',()=>{
+    const hm=(rows:number[][],h:number,o:any,width=rows[0].length)=>go(sd(rows),h,{layout:'heatmap',...o},{contig:'chr1',start:0,end:rows[0].length,width});
+    const at=(p:Rec,i:number,k=0)=>[...p.px[0].rgba.slice((k*p.px[0].cols+i)*4,(k*p.px[0].cols+i)*4+4)];
+    it('heatmap passes one pixels call of the view width by n rows',()=>{
+      const p=hm([Array(100).fill(1),Array(100).fill(2),Array(100).fill(3)],60,{},100);
+      expect(p.px).toHaveLength(1);expect({...p.px[0],rgba:0}).toEqual({x:0,y:0,w:100,h:60,cols:100,rows:3,rgba:0});expect(p.px[0].rgba.length).toBe(1200);
+    });
+    it('a value maps to level ceil(t*32) of its sign color, and NaN and 0 to alpha 0',()=>{
+      const p=hm([[10,5,0.01,-10,0,NaN],[0,0,0,0,0,0]],60,{min:-10,max:10});
+      expect([0,1,2,3,4,5].map(i=>at(p,i))).toEqual([[22,127,140,255],[22,127,140,128],[22,127,140,8],[176,94,24,255],[0,0,0,0],[0,0,0,0]]);
+    });
+    it('min and max clamp t, and a fixed range above 0 maps its low end to min over max',()=>{
+      const p=hm([[3,20],[0,0]],60,{min:5,max:10});
+      expect([at(p,0)[3],at(p,1)[3]]).toEqual([128,255]);
+    });
+    it("each takes each row's own range",()=>{
+      const p=hm([[10,10],[10,100]],60,{scale:'each'});
+      expect([at(p,0,0)[3],at(p,0,1)[3]]).toEqual([255,32]);
+    });
+    it('heatmap ignores style and draws the plate at the top left',()=>{
+      const p=hm([[1,2],[3,4]],60,{style:'line'});
+      expect(p.paths).toHaveLength(0);expect(p.texts[0].x).toBe(6);expect(p.texts[0].s).toBe('0 to 4');
+      expect(hm([[1,2],[3,4]],60,{scale:'each'}).texts[0].s).toBe('scaled per source');
+    });
+    it('a non-hex ramp token resolves once on a scratch canvas, and LIGHT applies without a context',()=>{
+      const gd=vi.fn(()=>({data:[1,2,3,255]})),ctx={fillStyle:'',fillRect(){},getImageData:gd},gc=vi.fn(()=>ctx),orig=document.createElement.bind(document);
+      const sp=vi.spyOn(document,'createElement').mockImplementation(((t:string)=>t==='canvas'?{getContext:gc}:orig(t)) as never);
+      expect(rgbOf('rgb(1 2 3)','#000000')).toEqual([1,2,3]);expect(rgbOf('rgb(1 2 3)','#000000')).toEqual([1,2,3]);expect(gd).toHaveBeenCalledTimes(1);
+      gc.mockReturnValue(null as never);expect(rgbOf('rgb(9 9 9)','#167f8c')).toEqual([22,127,140]);sp.mockRestore();
+    });
+  });
 });
