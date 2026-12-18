@@ -568,7 +568,7 @@ export class GenomeBrowser{
     if(p.groupBy!==undefined){delete o.group;delete o.sortBy;}else if(p.group!==undefined||p.sortBy!==undefined){delete o.groupBy;delete o.groupTag;if(p.group!==undefined)delete o.sortBy;else delete o.group;}
     if(o.group===undefined){delete o.groupKind;delete o.groupContig;}
     // The data in hand stays on screen until the new window arrives.
-    if(load)tv.resetCells(c=>{if(c.held){c.held={...c.held,start:Infinity,end:-Infinity};c.pending=undefined;}});
+    if(load)tv.resetCells(c=>{if(c.held)c.held={...c.held,start:Infinity,end:-Infinity};if(c.pending)c.job++;c.pending=undefined;});
     this.chrome();this.refresh();this.state();
   }
   private menu(tv:TrackView,opener:HTMLElement):void{

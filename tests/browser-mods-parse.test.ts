@@ -161,6 +161,11 @@ describe('mods work bounds',()=>{
     expect(performance.now()-t).toBeLessThan(1000);
     expect(r.total).toBe(1);expect(r.calls).toEqual([[0,false,'m',200]]);
   });
+  it('readMods without ML stops at 200 calls and takes the total from the entry counts',()=>{
+    const N=3000,b=mkb([{start:0,cigar:N+'M',seq:'C'.repeat(N),name:'q',tags:['MM:Z:C+'+'m'.repeat(N)+'?'+',0'.repeat(N)+';']}]),t=performance.now(),r=readMods(b,0)!;
+    expect(performance.now()-t).toBeLessThan(100);
+    expect([r.calls.length,r.total,r.ent[0][1]]).toEqual([200,N*N,N*N]);
+  });
   it('2,000 entries that each skip to the last C walk each skip once',()=>{
     const b=mkb([{start:0,cigar:'100000M',seq:'C'.repeat(100000),name:'y',tags:['MM:Z:'+'C+m?,99999;'.repeat(2000),'ML:B:C,'+Array(2000).fill(7).join(',')]}]);
     const t=performance.now(),m=parseMods(b,all(b),4_000_000,0,100000);

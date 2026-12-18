@@ -5,7 +5,7 @@ import type {ModCalls} from './types';
  * p: the ML byte; 0 for a base that a '.' entry skips; -1 when the read has no ML. k: the bits of ModCalls.k. */
 export type Emit=(pos:number,e:number,code:string,p:number,k:number)=>void;
 const FORM=/([ACGTUN])([-+])([a-zA-Z]+|[0-9]+)([.?]?)((?:,[0-9]+)*);/y,CLS:Record<string,number>={m:0,'27551':0,h:1,'76792':1,a:2,'28871':2},COMP:Record<number,number>={65:84,84:65,67:71,71:67};
-const NOB='ML is not a B:C array';
+const NOB='ML is not a B:C array',LISTED=200;
 let SP=new Int32Array(256);
 /** SP[q]: the reference position of SEQ index q, -1 for an inserted or soft-clipped base. */
 function seqPos(b:ReadBatch,i:number,n:number){
@@ -63,10 +63,10 @@ export function readCalls(b:ReadBatch,i:number,f:Emit,o?:{start:number;end:numbe
     ents.forEach((en,e)=>{let lw=0;for(const j of lists[e]){const p=pos(j);if(p>=lo&&p<hi)lw++;}
       tot+=(imp(en)?wn[wi(en)]:lw)*en.codes.length;});
     if(tot>w.limit)return tot;}
-  let q=0;
+  let q=0,em=0;
   ents.forEach((en,e)=>{
     const L=lists[e],kb=rev!==en.minus?4:0,cl=en.codes.map(c=>CLS[c]??3);
-    for(const j of L){const p=pos(j),x=p>=lo&&p<hi;en.codes.forEach((c,y)=>{const v=ar?t[at+q++]:-1;if(x)f(p,e,c,v,kb|cl[y]);});}
+    for(const j of L){if(o==='listed'&&em>=LISTED)break;const p=pos(j),x=p>=lo&&p<hi;en.codes.forEach((c,y)=>{if(o==='listed'&&em>=LISTED)return;const v=ar?t[at+q++]:-1;if(x){f(p,e,c,v,kb|cl[y]);em++;}});}
     if(imp(en)){const wl=WX[wi(en)],wc=wn[wi(en)];let li=0;
       for(let z=0;z<wc;z++){const j=wl[z];while(li<L.length&&L[li]<j)li++;if(li<L.length&&L[li]===j){li++;continue;}en.codes.forEach((c,y)=>f(pos(j),e,c,0,kb|8|cl[y]));}}
   });
@@ -93,7 +93,9 @@ export interface ReadMods{ent:[entry:string,listed:number][];calls:[pos:number,m
 /** Undefined without MM and Mm; runs no implicit loop. calls: the listed calls in MM order, at most 200; pos -1 inserted or clipped; byte -1 without ML. A bad read gives ent [], calls [], total 0 and why. */
 export function readMods(b:ReadBatch,i:number):ReadMods|undefined{
   const calls:ReadMods['calls']=[];let total=0;
-  const r=readCalls(b,i,(pos,_e,code,p,k)=>{total++;if(calls.length<200)calls.push([pos,(k&4)!==0,code,p]);},'listed');
+  const r=readCalls(b,i,(pos,_e,code,p,k)=>{calls.push([pos,(k&4)!==0,code,p]);},'listed');
   if(r===undefined||typeof r==='number')return undefined;
-  return typeof r==='string'?{ent:[],calls:[],total:0,why:r}:{ent:r,calls,total};
+  if(typeof r==='string')return {ent:[],calls:[],total:0,why:r};
+  for(const [,n] of r)total+=n;
+  return {ent:r,calls,total};
 }

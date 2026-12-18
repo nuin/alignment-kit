@@ -209,6 +209,19 @@ describe('mods: browser',()=>{
     history.replaceState(null,'',location.pathname+location.search+writeHash({...st,tracks:st.tracks.map(t=>({...t,colorBy:'modifications'}))} as never,''));
     const spy=vi.spyOn(BrowserWorker.prototype,'fetch'),k=spy.mock.calls.length;await mk({hash:true,tracks:[{...rdt,id}],locus:MODS});const js=spy.mock.calls.slice(k).map(x=>x[0]).filter(x=>x.track===id);expect(js).toHaveLength(1);expect(js[0].options.colorBy).toBe('modifications');
   });
+  it('setState into the mode during the first fetch sends a second fetch with the mode',async()=>{
+    const el=document.createElement('div');document.body.append(el);
+    let b:GenomeBrowser|undefined,hit=false;
+    const fetch=vi.spyOn(BrowserWorker.prototype,'fetch').mockImplementation(function(this:BrowserWorker,...a:Parameters<BrowserWorker['fetch']>){
+      if(a[0].options.colorBy===undefined&&!hit){hit=true;const go=()=>{if(!b)return void setTimeout(go,0);const s=b.getState();b.setState({...s,tracks:s.tracks.map(t=>({...t,colorBy:'modifications'}))} as never);};setTimeout(go,0);}
+      return REAL.apply(this,a);
+    } as never);
+    b=await createBrowser(el,{worker:false,...SEQ,tracks:[rdt],locus:MODS});made.push({b,el});
+    const sub=()=>el.querySelector('.ak-track[aria-label^="Reads track"] [data-sub]')?.textContent??'';
+    await vi.waitFor(()=>{if(!hit)throw new Error('no fetch');});await frame();await until(()=>!/Loading/.test(sub()));await frame();
+    const id=(b as unknown as {tracks:{id:string;name:string}[]}).tracks.find(t=>t.name==='Reads')!.id,js=fetch.mock.calls.filter(x=>x[0].track===id).map(x=>x[0]);
+    expect(js[js.length-1].options.colorBy).toBe('modifications');
+  });
   it('the readout over the coverage and the strip adds the share at 20,026',async()=>{
     const m=await mk({tracks:[{...mdt,colorBy:'modifications'}],locus:MODS}),want='depth 4, A 0, C 4, G 0, T 0, ins 0, del 0; 2 of 3 called bases at or above 0.5';
     for(const y of [20,50]){ptr(body(m),'pointermove',{x:437,y});expect(tip(m),String(y)).toBe(want);}

@@ -224,11 +224,11 @@ Recorded 2026-12-18 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, N
 | one toggle in a folder of 200 rows, same `li` kept, to a forced layout | 16 ms | 8.8 ms | met |
 | requests to hidden track URLs | 0 | 0 | met |
 
-The 5,000 tracks have 25 loose tracks at the root, 3 folders and `visible: false`, so none of them is fetched. The size rows of release 3a are in the table of `Release 2c gates` above.
+The 5,000 tracks have 25 loose tracks at the root, 3 folders and `visible: false`, so none of them is fetched. The size rows of release 3a are the Size before column of the table under `Release 3b size rows` below.
 
 ### Release 3b size rows
 
-Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3b, on the release 3a base (master `e842aba`). Size before is the 3a figure of the `Release 2c gates` table. The caps are in `packages/genome-browser/size-caps.json`.
+Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3b, on the release 3a base (master `e842aba`). Size before is the release 3a figure. The caps are in `packages/genome-browser/size-caps.json`.
 
 | Entry | Row before | Row after | Size before | Size after | Cap |
 |---|---:|---:|---:|---:|---:|
