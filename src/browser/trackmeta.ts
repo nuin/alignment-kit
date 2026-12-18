@@ -26,6 +26,7 @@ export function mergeMeta(c:TrackConfig,row?:MetaRow):{path:string[];meta:Record
 export function parseTrackMeta(text:string,file:string):{rows:Map<string,MetaRow>;warn:Msg[]}{
   const ls=text.replace(/^\uFEFF/,'').split(/\r?\n/),hi=ls.findIndex(l=>l.trim()!==''&&!l.startsWith('##'));
   if(hi<0)throw err('format',metaRead(file,'the file has no header line'));
+  if(ls[hi].split('\t').length<2)throw err('format',metaRead(file,`the header has 1 column; separate columns with tabs`));
   const kinds=new Map<string,{line:number;cause:string;n:number;unit:string}>(),bad=(k:string,line:number,cause:string,unit='lines')=>{const e=kinds.get(k);if(e)e.n++;else kinds.set(k,{line,cause,n:1,unit});};
   const head=ls[hi].replace(/^#/,'').split('\t').map(c=>c.trim()),rows=new Map<string,MetaRow>(),firstAt=new Map<string,number>(),keys:(string|undefined)[]=[],seen=new Map<string,number>();
   let cat=-1,nk=0;

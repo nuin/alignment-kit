@@ -213,6 +213,7 @@
   .ak-sheet { position: absolute; z-index: 30; display: flex; flex-direction: column; min-height: 0; max-height: calc(var(--ak-vh, 100%) - 16px); overflow: auto; }
   .ak-sheet > .ak-grab { display: none; }
   .ak-modal { top: calc(var(--ak-vt, 0px) + 40px); left: 0; right: 0; margin-inline: auto; max-height: calc(var(--ak-vh, 100%) - 56px); }
+  [hidden][hidden] { display: none; }
   .ak-sr, [data-sr] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @container (max-width: 559.98px) {
     .ak-sheet { inset: auto 0 var(--ak-vb, 0px) 0; margin: 0; width: auto; max-width: none; max-height: calc(var(--ak-vh, 100%) - 40px); border-width: 1px 0 0; border-radius: var(--ak-radius-lg) var(--ak-radius-lg) calc(var(--ak-radius-lg) - 1px) calc(var(--ak-radius-lg) - 1px); box-shadow: var(--ak-shadow); }

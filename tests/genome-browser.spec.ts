@@ -324,6 +324,8 @@ for(const scheme of ['light','dark'] as const)for(const w of [1280,400])test.des
     await f.getByRole('textbox',{name:'Filter tracks'}).fill('assay1');
     await expect(f.getByRole('button',{name:'Show all results'})).toBeVisible();
     expect(await aud()).toEqual([]);
+    await f.getByRole('button',{name:'Show all results'}).click();
+    await expect(f.getByRole('button',{name:'Show all results'})).toBeHidden();
   });
 });
 

@@ -30,9 +30,9 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ### Added: `@nuin/genome-browser`
 
-- Track folders: a track takes `category` (a path such as `Reads/Tumor`) and `metadata` (string keys and values). The selector shows the tracks in folders, each with its track count, a text filter and metadata facets with counts.
+- Track folders: a track takes `category` (a list of names such as `['Reads', 'Tumor']`) and `metadata` (string keys and values). The selector shows the tracks in folders, each with its track count, a text filter and metadata facets with counts.
 - `trackMeta` in the config: a TSV (URL or `File`, plain or gzip) with one row per track ID, a `category` column and any other columns as metadata. Inline values and the table merge, and the table fills only the keys a track lacks.
-- Each folder and the root list show at most 200 track rows. `Show all` opens 24 hidden tracks per press, and `Show 200 more` adds the next 200 rows.
+- Each folder and the root list show at most 200 track rows. `Show all` opens at most 24 hidden tracks per press, and `Show 200 more` adds the next 200 rows.
 - `genome-browser import` keeps the JBrowse 2 `category` and `metadata` of a track. `genome-browser check` probes `trackMeta`.
 
 ### Changed

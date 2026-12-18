@@ -65,6 +65,9 @@ describe('parseTrackMeta',()=>{
     const t='id\tx\n'+Array.from({length:10001},(_,i)=>`r${i}\tv`).join('\n');const {rows,warn}=parseTrackMeta(t,'big.tsv');
     expect(rows.size).toBe(10000);expect(warn.map(m=>m.what)).toEqual(['big.tsv line 10002']);expect(warn[0].cause).toContain('10,000');
   });
+  it('throws metaRead for a header with one column (CSV or HTML)',()=>{
+    for(const t of ['id,category,assay\nt01,Reads,WGS\n','<!doctype html>\n<p>x</p>'])expect(()=>parseTrackMeta(t,'e.csv')).toThrow('Track metadata unavailable for e.csv: the header has 1 column; separate columns with tabs');
+  });
   it('throws metaRead for a file with no header line',()=>{
     for(const t of ['','\n\n','## a\n## b\n'])expect(()=>parseTrackMeta(t,'e.tsv')).toThrow('Track metadata unavailable for e.tsv: the file has no header line');
   });
