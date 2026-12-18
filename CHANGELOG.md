@@ -41,7 +41,7 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - Each alignment fetch reads at most 4,000,000 base modification calls, divided among the regions.
 - Multi-signal tracks: a `signal` track takes `sources`, 1 to 64 BigWig or bedGraph files, each with `url`, `file` or `text`, and optional `index`, `format`, `name` and `color`. `layout` is `'overlay'`, `'stacked'` or `'heatmap'`, and `scale` is `'shared'` or `'each'`. Both redraw without a fetch.
 - Eight tokens, `--ak-series-1` to `--ak-series-8`, in light and dark themes, and `Colors.series`.
-- The tip names each source with its value, and Enter on a focused track reads the sources at the pointer column.
+- The tip names each source with its value, and Enter on a focused track reads the sources at the center of the active region.
 - A source that fails to open or read fails alone: the other sources draw, the track fires one `error` event per failed source and per open, and a chip reads `1 source not loaded` with a `Retry failed sources` row in the track menu.
 - `FetchGate` and `OpenOptions.gate` in `formats.js`: a gate holds at most 6 requests in flight per origin and serves waiters in order. `Painter.pixels` draws raw RGBA rows, which the heatmap uses.
 - `genome-browser import` converts a JBrowse 2 `MultiQuantitativeTrack` to a track with `sources`, and `genome-browser check --config` probes the URL of each source.

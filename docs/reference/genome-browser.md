@@ -323,7 +323,7 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 | `g` on a focused alignment track | Group reads by allele at the shared change nearest the center line. `g` again clears the grouping |
 | Tab, Shift+Tab | Toolbar, then each track and its menu button, then the detail panel |
 | `]`, `[` on a focused track | Next or previous item in view (feature, variant or read) |
-| Enter on a focused track | Open the detail panel for the current item and move focus to it. With no current item, take the first item in view On a track with 2 or more sources, Enter writes `<track> at <contig>:<pos>: <name> <value>, ...` for the center of the active region to the live region, in config order. A single-source signal track does nothing. |
+| Enter on a focused track | Open the detail panel for the current item and move focus to it. With no current item, take the first item in view. On a track with 2 or more sources, Enter writes `<track> at <contig>:<pos>: <name> <value>, ...` for the center of the active region to the live region, in config order. A single-source signal track does nothing. |
 | Enter or Space on a track menu button | Open its menu |
 | Tab in the track menu | Move through the controls of the menu |
 | Left, Right in a segmented control | A segmented control is one Tab stop. A segment is selected as it gets focus |

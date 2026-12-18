@@ -549,7 +549,7 @@ export class GenomeBrowser{
   private reopen(id:string,fs:File[]):void{
     const l=this.locals.find(x=>x.id===id);
     if(l?.names){const p=pairNames(fs).names;if(p)this.setNames(p);return;}
-    const ls=l?.config?.sources?.flatMap(s=>s.local===undefined?[]:[s.local]);
+    const cs=l?.config?.sources,ls=Array.isArray(cs)?cs.flatMap(s=>s&&typeof s==='object'&&s.local!==undefined?[s.local]:[]):undefined;
     if(l&&ls?.length){
       const miss=ls.filter(n=>!fs.some(f=>f.name===n));
       if(miss.length){l.note=line(sourcesMissing(l.name,miss));this.picker?.refresh();return;}
@@ -988,7 +988,7 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
     const seq=s===undefined?undefined:sequenceTrack(s,taken);
     if(seq&&!(typeof s==='object'&&!(s instanceof Blob)&&s.name))seq.name='Sequence';
-    const inputs=(config.tracks??[]).filter(t=>{if(typeof t==='object'&&(t.local!==undefined||t.sources?.some(s=>s.local!==undefined))){wait(t);return false;}return true;});
+    const inputs=(config.tracks??[]).filter(t=>{if(typeof t==='object'&&(t.local!==undefined||(Array.isArray(t.sources)&&t.sources.some(s=>s&&typeof s==='object'&&s.local!==undefined)))){wait(t);return false;}return true;});
     const open=(t:ResolvedTrack):Opening=>{const o={} as Opening;o.p=worker.open(t,(r,n)=>{o.at=[r,n];o.on?.(r,n);});o.p.catch(()=>{});return o;};
     const all:{t:ResolvedTrack|BrowserTrackError;input?:TrackInput}[]=[...(seq?[{t:seq}]:[]),...resolveTracks(inputs,taken).map((t,i)=>({t,input:inputs[i]}))];
     // The assembly sequence always opens: the contigs come from it.

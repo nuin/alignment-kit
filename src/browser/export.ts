@@ -53,8 +53,8 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
         const sr=t.opts.series;
         if(sr&&sr.length>1){
           const n=sr.length,g=c.textXs+4,sw=(k:number,b:number)=>{p.rect(12,b-8,8,8,sr[k].color);p.text(fit(p,sr[k].name,small,L-32),24,b,{fill:c.ink,font:small});};
-          if(layoutOf(n,t.opts.layout)==='heatmap'&&t.h/n>=12)sr.forEach((_,k)=>sw(k,Math.floor(k*t.h/n)+c.textXs));
-          else{const m=Math.floor((t.h-4-31)/g);for(let j=0;j<Math.min(n,m);j++){if(n>m&&j===m-1){p.text(`and ${n-j} more`,24,31+(j+1)*g,{fill:c.muted,font:small});break;}sw(j,31+(j+1)*g);}}
+          // Row names beside a heatmap would print over the track name and sub line (y 0 to 36), so every layout lists.
+          {const m=Math.floor((t.h-4-31)/g);for(let j=0;j<Math.min(n,m);j++){if(n>m&&j===m-1){p.text(`and ${n-j} more`,24,31+(j+1)*g,{fill:c.muted,font:small});break;}sw(j,31+(j+1)*g);}}
         }
         cs.forEach((x,i0)=>shift(p,L+x.left,0,()=>{
           if(x.data[k])drawTrack(p,x.data[k]!,win(x),t.h,{...t.opts,selected:undefined,highlights:x.highlights},c);else if(!t.err)bands(p,win(x),0,t.h,x.highlights,c);

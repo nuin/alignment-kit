@@ -78,12 +78,12 @@ export function portable(c:TrackConfig):TrackConfig{
   const o:Record<string,unknown>={...c};
   if(c.file){delete o.file;o.local=c.file.name;}
   for(const k of ['index','gzi'] as const)if(typeof c[k]==='object')delete o[k];
-  if(c.sources)o.sources=c.sources.map(s=>{const {file,...r}=s;if(file)r.local=file.name;if(typeof r.index==='object')delete r.index;return r;});
+  if(Array.isArray(c.sources))o.sources=c.sources.map(s=>{if(!s||typeof s!=='object')return s;const {file,...r}=s;if(file)r.local=file.name;if(typeof r.index==='object')delete r.index;return r;});
   return o as TrackConfig;
 }
 /** A track of a restored session that has only a file name, or sources with file names: the row that waits for `Choose file`. */
 export function localOf(c:TrackConfig):LocalFile{
-  const ls=c.sources?.flatMap(s=>s.local===undefined?[]:[s.local]);
+  const ls=Array.isArray(c.sources)?c.sources.flatMap(s=>s&&typeof s==='object'&&s.local!==undefined?[s.local]:[]):undefined;
   if(ls?.length)return {id:c.id??fnv8('local:'+ls.join('\0')),name:c.name??ls[0],files:ls.slice(0,3).join(', ')+(ls.length>3?` and ${ls.length-3} more`:''),config:c};
   const {local,...config}=c,name=local!,f=formatOf(name),idx=f?indexCandidates(name,f)[0]:undefined;
   return {id:c.id??fnv8('local:'+name),name:c.name??name,files:idx?`${name} with ${idx}`:`${name}, no index needed`,config};

@@ -571,6 +571,14 @@ describe('menu',{timeout:30000},()=>{
 });
 describe('session',{timeout:30000},()=>{
   beforeEach(stubDom);afterEach(unstubDom);
+  it('a malformed sources value resolves createBrowser, reports an error track and exports without throwing',async()=>{
+    for(const bad of ['x',{},[null,{url:H+'a.bw'}]] as never[]){
+      const m=await mk({tracks:[{name:'Bad',sources:bad}]});expect(m.b.getState().tracks[0]).toBeDefined();
+      expect(()=>m.b.exportSession()).not.toThrow();
+    }
+    const m=await mk({tracks:[{name:'Bad',sources:'x' as never}]});expect(m.b.getState().tracks).toHaveLength(1);
+    await m.b.addTrack({name:'Bad2',sources:'abc' as never}).catch(()=>{});expect(()=>m.b.exportSession()).not.toThrow();
+  });
   const L4=()=>[{local:'a.bw'},{local:'b.bw'},{local:'c.bw'},{local:'d.bw'},{url:H+'signal.bw'}];
   const fl=(n:string)=>new File([new Uint8Array(raw('signal.bw'))],n);
   const tracksBtn=async(m:{el:HTMLElement})=>{m.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();await frame();};
@@ -620,9 +628,10 @@ describe('export',()=>{
     const svg=figureSvg(fig(10,80)),t=texts(svg).filter(x=>/^([a-j]|and \d+ more)$/.test(x[1]));
     expect(t.map(x=>x[1])).toEqual(['a','b','and 8 more']);expect(sw(svg)).toHaveLength(2);
   });
-  it('in heatmap with rows of 12 px or more each name sits beside its row',()=>{
-    const svg=figureSvg(fig(13,156,'heatmap')),t=texts(svg).filter(x=>/^[a-m]$/.test(x[1]));
-    expect(t.map(x=>x[1]).join('')).toBe('abcdefghijklm');expect(t.map(x=>x[0])).toEqual(Array.from({length:13},(_,k)=>12*k+11));expect(sw(svg)).toHaveLength(13);
+  it('a heatmap lists its sources below the sub line, none over the track name',()=>{
+    const t=texts(figureSvg(fig(3,58,'heatmap'))).filter(x=>/^([abc]|and \d+ more)$/.test(x[1]));
+    expect(t.length).toBeGreaterThan(0);expect(t.every(x=>x[0]>36)).toBe(true);
+    const big=texts(figureSvg(fig(13,156,'heatmap'))).filter(x=>/^[a-m]$/.test(x[1]));expect(big.every(x=>x[0]>36)).toBe(true);
   });
   it('the 3 px stripe keeps the signal swatch',()=>{
     expect(figureSvg(fig(3,80))).toMatch(new RegExp(`<rect x="0" y="[\\d.]+" width="3" height="80" fill="${LIGHT.signal.pos}"`,'i'));
