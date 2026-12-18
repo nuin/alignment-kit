@@ -512,7 +512,7 @@ The menu of an alignment track holds these rows, in this order:
 - Filters: Hide secondary reads, Hide supplementary reads, Show soft clips and Minimum MAPQ.
 - Tag: the tag filter.
 
-- `colorBy`: `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'` or `'tag'`. `colorTag` names the tag, such as `HP`. Without `colorBy` reads draw quiet.
+- `colorBy`: `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'`, `'tag'` or `'modifications'`. `colorTag` names the tag, such as `HP`. With `'modifications'`, `modThreshold` (0.1 to 0.9, default 0.5) and `modCode` (`'m'`, `'h'`, `'a'` or `'other'`) pick colors only. Without `colorBy` reads draw quiet.
 - `pairs: true`: View as pairs draws the 2 mates of a pair on one row, joined by a line. A read with no mate in the window draws alone with a 6 px stub.
 - `quality: false`: Shade by base quality turns off. Mismatch marks fade with base quality by default.
 - `junctions: 'on'`: Show junctions draws an arc for each `N` operation. Without the key the band shows when the window holds a junction.
@@ -571,6 +571,7 @@ What maps:
 - `BamAdapter` becomes an alignment track, `VcfTabixAdapter` and `VcfAdapter` a variant track.
 - `Gff3`, `Gtf`, `Bed` and `BigBed` adapters become feature tracks. `BigWig` and `BedGraph` adapters become signal tracks.
 - A `defaultSession` with a `LinearGenomeView` gives `locus` and hides the tracks that the view does not list.
+- A track's `category` becomes its folder path and `metadata` its facet values; numbers and booleans become text.
 
 Each skipped part prints one line, `skipped <what>: <reason>`, with the next step. A config with many unsupported parts shows the lines:
 
@@ -596,11 +597,10 @@ skipped track maf (MafTrack): MAF alignment tracks have no counterpart in the br
 skipped track syn (SyntenyTrack): synteny tracks have no counterpart in the browser; open the PAF file in @nuin/synteny-canvas
 skipped track gc (GCContentTrack): GC content tracks have no counterpart in the browser; keep this track in JBrowse 2
 skipped track unk (MadeUpAdapter): the browser has no reader for this adapter; convert the data to BAM, VCF, GFF3, GTF, BED, bedGraph, BigWig or BigBed
-skipped category of track cat: the browser has no track folders; name the tracks in browser.json so that related ones sort together
 skipped displays of track cat: display settings do not map; set color, height and mode on each track of the browser config
 skipped displayDefaults of track cat: display settings do not map; set color, height and mode on each track of the browser config
 skipped textSearching of track cat: names are searched through an index file; run genome-browser prep -o out genes.gff3
-wrote skipped.json (2 tracks, 21 skipped parts)
+wrote skipped.json (2 tracks, 20 skipped parts)
 ```
 
 Skipped parts include CRAM tracks, local paths, blob and login locations, other track types such as Hi-C and GWAS, unknown adapters, plugins and connections. The reasons come from the same table that `@nuin/genome-browser/jbrowse` exports as `SKIP`.

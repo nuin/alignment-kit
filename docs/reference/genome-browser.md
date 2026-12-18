@@ -39,6 +39,7 @@ The container needs a height. `createBrowser` resolves after the contig list loa
 | `locus` | Start view. Default: the whole first contig. With `names` set it may be a feature name; it resolves after the browser is ready, and without a match the default view stays. Several loci or names separated by spaces open up to 8 regions side by side. See Regions side by side |
 | `names` | A gene-name index for search across tracks that are not loaded. See Name search |
 | `highlights` | Regions to mark on the ruler and under the data. See Highlights |
+| `trackMeta` | A URL or a `File` of a tab-separated table of folders and metadata per track ID. Optional. See Track folders and metadata |
 | `theme` | `'auto'` (follows `prefers-color-scheme`), `'light'` or `'dark'`. Not part of the state |
 | `size` | `'compact'` (default) or `'large'`. Any other value gives `'compact'`. See Appearance. Not part of the state, the session or the address |
 | `hash` | Default `false`. `true` writes the view to the page address. See Session and sharing |
@@ -47,6 +48,8 @@ The container needs a height. `createBrowser` resolves after the contig list loa
 | `state` | A `BrowserState` to start from. A state that holds the `highlights` key replaces `highlights` of the config; a state without it keeps them |
 
 Fetches use `redirect: 'manual'`. A redirect becomes the `redirect` error.
+
+`getState`, `setState` and share links cover at most 1,000 tracks.
 
 ### Assembly
 
@@ -72,7 +75,7 @@ Fetches use `redirect: 'manual'`. A redirect becomes the `redirect` error.
 
 ## Tracks
 
-A track is a URL string or an object with `url`, `file` or `text`, and optional `index`, `gzi`, `type`, `format`, `name`, `id`, `color`, `height`, `visible` and the display options below.
+A track is a URL string or an object with `url`, `file` or `text`, and optional `index`, `gzi`, `type`, `format`, `name`, `id`, `color`, `height`, `visible`, `category`, `metadata` and the display options below.
 
 The track `id` is the one you pass, else an 8-hex hash of the URL without its query string, or of a local file's name and size. A rotated signature in a signed URL keeps the same ID. Give explicit IDs when links must survive a rename.
 
@@ -120,6 +123,8 @@ CRLF and LF text files give the same records. Plain or gzip.
 | `scale` | signal with `sources` | `'shared'` or `'each'`. Default `'each'` in stacked, `'shared'` in overlay and heatmap. `min` and `max` override it |
 | `color` | feature, signal, variant | CSS color |
 | `height` | all | px, 24 to 1,000 |
+| `category` | all | The folder path in the track selector: a list of 1 to 8 names. See Track folders and metadata |
+| `metadata` | all | An object of at most 32 keys with text values, which the selector filters by. See Track folders and metadata |
 | `hideSecondary`, `hideSupplementary` | alignment | Default `false` |
 | `minMapq` | alignment | Default 0 |
 | `sortBy` | alignment | `'base'`, `'strand'`, `'mapq'`, at the center line. Not used beside `group` or `groupBy` |
@@ -136,7 +141,7 @@ Each row gives the type, the default, an example and the message that `checkConf
 | `names` | config | A URL, `{ url, index }` or `{ file, index }` | none, so no name search | `names: 'https://data.example.org/names.tsv.bgz'` | `names: 5 is not a URL or file` |
 | `highlights` | config | A list of loci or `{ locus, color }`, at most 100 | none | `highlights: ['chr1:1,000-2,000']` | `highlights: "chr1:1-2" is not a list of loci` |
 | `frames` | sequence | `0`, `3` or `6` | `0` | `frames: 3` | `tracks[0].frames: 4 is not 0, 3 or 6` |
-| `colorBy` | alignment | `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'` or `'tag'` | none: quiet reads | `colorBy: 'strand'` | `tracks[0].colorBy: "red" is not 'strand' or 'firstOfPair' or 'mapq' or 'pairs' or 'tag'` |
+| `colorBy` | alignment | `'strand'`, `'firstOfPair'`, `'mapq'`, `'pairs'`, `'tag'` or `'modifications'` | none: quiet reads | `colorBy: 'strand'` | `tracks[0].colorBy: "red" is not 'strand' or 'firstOfPair' or 'mapq' or 'pairs' or 'tag' or 'modifications'` |
 | `colorTag` | alignment | A tag of 2 characters | none | `colorTag: 'HP'` | `tracks[0].colorTag: "H" is not a tag of 2 characters, a letter and a letter or digit` |
 | `group` | alignment | A whole number of 1 or more: the 1-based position on the contig in view | none: no allele grouping | `group: 3001` | `tracks[0].group: 0 is not a whole number of 1 or more` |
 | `groupKind` | alignment | `'ins'` or `'del'` | a base change | `groupKind: 'ins'` | `tracks[0].groupKind: "snv" is not 'ins' or 'del'` |
@@ -149,6 +154,9 @@ Each row gives the type, the default, an example and the message that `checkConf
 | `filterTag` | alignment | `TAG:value` or `TAG:value1,value2`, at most 200 characters | none | `filterTag: 'RG:sample1'` | `tracks[0].filterTag: "RG" is not a tag and its values, as TAG:value or TAG:value1,value2, in at most 200 characters` |
 | `insertMin` | alignment | A whole number of 0 or more, in bp | measured from 1,000 proper pairs | `insertMin: 250` | `tracks[0].insertMin: -1 is not a whole number of 0 or more` |
 | `insertMax` | alignment | A whole number of 0 or more, in bp | measured from 1,000 proper pairs | `insertMax: 450` | `tracks[0].insertMax: 1.5 is not a whole number of 0 or more` |
+| `trackMeta` | config | A URL or a `File` | none | `trackMeta: 'https://data.example.org/tracks.tsv'` | `trackMeta: 5 is not a URL or a File` |
+| `category` | all | A list of 1 to 8 names of 1 to 64 characters without a slash | none: the track sits at the top of the list | `category: ['Reads', 'Tumor']` | `tracks[0].category: "Reads/Tumor" is not a list of 1 to 8 names of 1 to 64 characters without a slash` |
+| `metadata` | all | An object of at most 32 keys with text values of at most 200 characters | none | `metadata: { tissue: 'liver' }` | `tracks[0].metadata.tissue: 5 is not a text of at most 200 characters` |
 
 Combined rules, each reported with its own message:
 
@@ -157,6 +165,15 @@ Combined rules, each reported with its own message:
 - `sortBy` beside `group` gives `tracks[0].sortBy: "base" is not used beside group, which takes the place of Sort at center`.
 - `insertMin` above `insertMax` gives `tracks[0].insertMin: 500 is not at most the insertMax of 450`.
 - Precedence when several are set: tag grouping, then allele grouping, then Sort at center.
+
+### Options of release 3b
+
+Each row reads like the rows of release 2a. A wrong value is reported once, as a `format` error with `trackId` `config`. Both options apply with `colorBy: 'modifications'`. On a track without that mode they stay and do nothing. They change colors only, so a change fetches nothing.
+
+| Option | Applies to | Type | Default | Example | Error when wrong |
+|---|---|---|---|---|---|
+| `modThreshold` | alignment with `colorBy: 'modifications'` | A number from 0.1 to 0.9 in steps of 0.1 | `0.5` | `modThreshold: 0.7` | `tracks[0].modThreshold: 0.55 is not 0.1 to 0.9 in steps of 0.1` |
+| `modCode` | alignment with `colorBy: 'modifications'` | `'m'` (5mC), `'h'` (5hmC), `'a'` (6mA) or `'other'` | all codes | `modCode: 'm'` | `tracks[0].modCode: "x" is not 'm' or 'h' or 'a' or 'other'` |
 
 ### Alignment rules
 
@@ -179,13 +196,14 @@ Combined rules, each reported with its own message:
 - View as pairs: a pair whose 2 mates are both in the fetched window and on one contig draws on one row, joined by a 1 px line. A read whose mate lies outside the window, or whose mate a filter removed, draws alone with a 6 px stub. A single-end read draws alone with no stub. Secondary and supplementary reads (0x900) are never pair units. With `pairs: true`, Sort at center gives a pair one top row, keyed by its leftmost mate over the column.
 - Color by insert size and orientation: pairs inside the expected range in LR orientation stay quiet. The range is the 0.5th to 99.5th percentile of the absolute template length of proper pairs, measured from the first fetch with 1,000 or more of them, or `insertMin` and `insertMax`. With fewer than 1,000 proper pairs and no keys, only orientation and other-contig mates take a color, and the menu note asks for 1,000 pairs.
 - Base quality: a mismatch mark fades with its base quality: full strength at quality 20 and above, 20% at quality 8 and below, and never below 10% for a single-read change or 60% for a shared one. A BAM with no base qualities draws every mark at full strength. `quality: false` turns the fade off.
+- Base modifications, `colorBy: 'modifications'`: the worker reads the `MM` and `ML` tags of each read. Each listed call draws as a mark on its read in the color of its code: `5mC` (`m`), `5hmC` (`h`), `6mA` (`a`) and `Other codes`. A call under the cutoff draws in the `under the cutoff` color. A 14 px strip under the coverage shows, for each column, the share of called bases at or above the cutoff, split by code. `modThreshold` sets the cutoff from 0.1 to 0.9 in 9 steps, 0.5 by default. `modCode` shows one code. The cutoff only chooses a color. It hides no read and no call, and it never marks a call as passed or failed. Reads without `MM` and `ML` draw plain. A switch into the mode fetches once, since the calls come with the reads. `modThreshold` and `modCode` redraw from the data in hand and fetch nothing. A click on the strip opens the coverage detail, also at a shared column.
 - Junctions: an `N` operation draws as an arc between the coverage and the reads, with the width and height by the log of its read count. The band shows with `junctions: 'on'`, and without the option when the fetched window holds a junction. The band counts the junctions that overlap the fetched window. A click on an arc opens the junction panel with `Reads`, `Strand` and `Intron`. A junction without an XS or TS tag reads `not known: no XS or TS tag, or the tags differ`.
-- Legend: `forward` and `reverse` for the quiet bodies, or the strand tints under Color by strand; `first-of-pair forward` and `first-of-pair reverse` under Color by first-of-pair strand; the 6 pair colors under Color by insert size and orientation; the tag values under Color by tag, where the quiet body keys leave the legend; `shared change`, `single-read change`, `insertion`, `deletion`, `soft clip`; and the 3 junction keys while the band shows, so the junction keys follow the fetched window.
-- Menu: Display, Color by (None, Strand, First-of-pair strand, MAPQ, Insert size and orientation, Tag), Group by (None, Allele at a position, Tag), Sort at center, View as pairs, Shade by base quality, Show junctions, Read height (Auto, 10 px, 4 px, 1 px), and the Filters with Tag.
+- Legend: `forward` and `reverse` for the quiet bodies, or the strand tints under Color by strand; `first-of-pair forward` and `first-of-pair reverse` under Color by first-of-pair strand; the 6 pair colors under Color by insert size and orientation; the tag values under Color by tag, where the quiet body keys leave the legend; `shared change`, `single-read change`, `insertion`, `deletion`, `soft clip`; under Color by base modifications the quiet bodies, `5mC`, `5hmC`, `6mA`, `other modification` (or the one code shown), `under the cutoff`, `shared change`, `insertion`, `deletion` and `soft clip`, without `single-read change`; and the 3 junction keys while the band shows, so the junction keys follow the fetched window.
+- Menu: Display, Color by (None, Strand, First-of-pair strand, MAPQ, Insert size and orientation, Tag, Base modifications; the last adds Cutoff, a stepper and a field from 0.1 to 0.9 in steps of 0.1, and Modification (All codes, 5mC, 5hmC, 6mA, Other codes)), Group by (None, Allele at a position, Tag), Sort at center, View as pairs, Shade by base quality, Show junctions, Read height (Auto, 10 px, 4 px, 1 px), and the Filters with Tag.
 
 ### Limits
 
-Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000, and 6 HTTP requests in flight per origin for tracks with sources. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory. A signal track holds at most 64 sources. Each source of a track gets its own share of a query: bytes `256 MiB / n` and records `1,000,000 / n` for n sources, 4 MiB and 15,625 records at 64, with no lending between sources. One source past its share truncates the track. The bedGraph files of one track that load whole, without an index, share 256 MiB in all; the source that would pass it fails with `too-large` and the others draw. A source that shares its file with another track shares its reader, and the track that opened it first sets whether it waits for the 6-request gate.
+Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), 4,000,000 base modification calls per alignment fetch under `colorBy: 'modifications'`, divided among the regions in view (reads from the first one left out draw without calls), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000, and 6 HTTP requests in flight per origin for tracks with sources. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory. A signal track holds at most 64 sources. Each source of a track gets its own share of a query: bytes `256 MiB / n` and records `1,000,000 / n` for n sources, 4 MiB and 15,625 records at 64, with no lending between sources. One source past its share truncates the track. The bedGraph files of one track that load whole, without an index, share 256 MiB in all; the source that would pass it fails with `too-large` and the others draw. A source that shares its file with another track shares its reader, and the track that opened it first sets whether it waits for the 6-request gate.
 
 ## Locus box and API
 
@@ -313,7 +331,58 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 | Esc | Close the name list, then the top menu, panel or dialog, and return focus. With no panel open, Esc clears the current item, and with no current item it clears an allele grouping |
 | `?` | Open the shortcuts sheet |
 
-The root holds one `aria-live=polite` region. Each `]` or `[` step writes `<name>, <type>, <locus>, item <i> of <n>` there, for example `SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4`. Export and Keyboard shortcuts are modal sheets: `aria-modal="true"`, focus trapped, scrim. The track menu, the selector, Share and the detail panel are not modal. Esc clears the current item when no panel is open, and closing the detail panel returns focus to the track. The name list announces `<n> names found` (`1 name found` for one) in the same region, and `Name search unavailable` while the index cannot be read. `h` writes `Highlighted chr1:1,001-2,000`. `g` writes the grouping lines under Reads track.
+The root holds one `aria-live=polite` region. Each `]` or `[` step writes `<name>, <type>, <locus>, item <i> of <n>` there, for example `SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4`. Export and Keyboard shortcuts are modal sheets: `aria-modal="true"`, focus trapped, scrim. The track menu, the selector, Share and the detail panel are not modal. Esc clears the current item when no panel is open, and closing the detail panel returns focus to the track. The name list announces `<n> names found` (`1 name found` for one) in the same region, and `Name search unavailable` while the index cannot be read. `h` writes `Highlighted chr1:1,001-2,000`. `g` writes the grouping lines under Reads track. Under Color by base modifications, the pointer readout over the coverage or the strip and the `g` line end with the share at the column, for example `; 2 of 3 called bases at or above 0.5`, or `; no calls` when no read has one there.
+
+## Track folders and metadata
+
+A track can carry a folder path and text metadata. The track selector shows the paths as folders and filters the list by the metadata. Folders and filters change which rows the selector lists. They never change what a track draws: only `visible` does.
+
+Rules for the inline keys, checked by `checkConfig`:
+
+- `category` is a list of 1 to 8 names. A name has 1 to 64 characters, at least 1 of them not a space, and no `/`.
+- `metadata` has at most 32 keys. A key has 1 to 64 characters. A value is text of at most 200 characters. `''` is no value and gives no error.
+- A wrong value is reported once, as a `format` error with `trackId` `config`, and the track drops it. An inline value that the rules drop counts as missing, so the table's value for that key shows.
+- Keys and values reach the page as text, never as markup. A key named `__proto__` is a plain key.
+
+### The trackMeta table
+
+`trackMeta` is a URL or a `File` of a tab-separated table, plain or gzip. It is read through the same reader as `assembly.cytobands`, with `fetchInit`, `allowOrigins` and `redirect: 'manual'`, and a track with `visible: false` is never fetched because of it. The reader holds the table in memory; the table never enters `getState`, `exportSession` or a share link.
+
+- The header is the first line that is not blank and does not start with `##`. One leading `#` is removed from it.
+- After the header, blank lines and lines that start with `#` are skipped. Cells split at each tab and are trimmed. An empty cell is no value.
+- Column 1 is the track ID. Its header name is free.
+- From column 2 on, the first column whose header is `category`, in any case, holds the path. The cell splits at `/`, each name is trimmed, and empty names drop: `Reads//Tumor/` gives `['Reads', 'Tumor']`. The path follows the rules above.
+- Every other column is a metadata key named by its header.
+- At most 10,000 rows are read.
+
+Each of the 7 kinds of problem gives one `format` error with `trackId` `trackMeta`. It names the first line of that kind and the count of further lines. The other rows load.
+
+| Kind | Effect |
+|---|---|
+| A header column with an empty name, over 64 characters, a repeated name, or past the 32nd metadata column | the column is skipped |
+| A row with an empty ID | the row is skipped |
+| A repeated ID | the first row wins, later rows are skipped |
+| A row with more cells than the header | the extra cells are skipped, the row loads |
+| A value over 200 characters | that cell is skipped, the row loads |
+| A `category` cell that fails the rules | that cell is skipped, the row loads |
+| More than 10,000 rows | the rows from the 10,001st on are skipped |
+
+A file with no header line, or one that cannot be read, gives one `error` event with `trackId` `trackMeta` and the message `Track metadata unavailable for <file>`. The browser then runs with no folders from the table. A row whose ID no track has gives no message.
+
+The ID in column 1 is the track `id`: the one you pass, else a hash of the URL. For tracks that a table names, give explicit IDs, because a hashed ID changes when the URL does.
+
+### Merge
+
+Inline values win, key by key. A valid inline `category` replaces the table's path. For `metadata`, the inline keys come first and the table adds the keys the inline object lacks, up to 32 keys in all. A conflict gives no message. The table never writes into the track options, so `exportSession` carries only the inline values.
+
+### The track selector
+
+- A track with no `category` sits at the top of the list, as the Sequence row does. Folders follow, in order of first use, with their own tracks first and then their subfolders.
+- A folder row shows its last name and its track count. Folders start open when the list holds 50 tracks or fewer, and closed above 50.
+- The list shows at most 200 track rows per folder or per result list, and a `Show 200 more` button adds the next 200. Folder rows do not count toward the 200.
+- `Show all` on a folder opens its hidden tracks at every depth, at most 24 per press, and a notice says how many stayed hidden. One press gives one `state` event.
+- The filter field and the `Metadata` facets appear when the list holds 10 tracks or more, or when any track has a path or metadata. Words in the filter must all match the name, the path or a value. A facet chip narrows by its key: picks of one key combine with OR, and keys combine with AND. A chip shows the count of tracks that hold the value, never counting the picks of its own key. At most 8 keys and 24 values per key are shown. A filter or a pick shows one flat list of results, each row with its folder path.
+- Folder open state, the filter text, facet picks and the table rows are never saved in the state, the address or the session.
 
 ## Errors
 
@@ -332,7 +401,9 @@ Each failed source of a multi-signal track fires one `error` event, with the sou
 | `format` | Cannot read `<file>` | `Line <n> has <k> columns. BED needs at least 3.` or the byte offset | Look at the line: | `sed -n '<n>p' '<file>'` |
 | `http` | Request failed | `<url> answered <status> <text>.` | Check that the URL is public and that its signature has not expired. This must print 206: | `curl -s -o /dev/null -w '%{http_code}\n' -r 0-99 '<url>'` |
 
-A wrong config value is a `format` error with `trackId` `config`, and a name index that fails is an error with `trackId` `names`. Both carry a message in 3 parts: what failed, why, and a fix with the config line or command to copy. `http` covers a 404 or 500 on a data file, and `redirect` is a redirect answer, which fetches never follow. A rejected fetch is reported as `cors`, because a CORS failure and a network failure look the same to the page. When the page passed `aliases` as a file, the `contig` command is one tab-separated line for that file: `<name>`, a tab, then the placeholder. The `contig` command keeps the placeholder `<contig name in <file>>` as text: the browser never picks one of the file's contigs, because a wrong pick draws another chromosome's records. The `-r 0-99` in the redirect command keeps `curl -L` from downloading the whole file.
+A wrong config value is a `format` error with `trackId` `config`, and a name index that fails is an error with `trackId` `names`. A `trackMeta` file that cannot be read gives one error with `trackId` `trackMeta`, and the browser then runs with no folders from the table. A row of the table with a problem is reported once per kind as a `format` error with `trackId` `trackMeta`, naming the file, the line and the count of further lines, and the other rows load (see Track folders and metadata). Both carry a message in 3 parts: what failed, why, and a fix with the config line or command to copy. `http` covers a 404 or 500 on a data file, and `redirect` is a redirect answer, which fetches never follow. A rejected fetch is reported as `cors`, because a CORS failure and a network failure look the same to the page. When the page passed `aliases` as a file, the `contig` command is one tab-separated line for that file: `<name>`, a tab, then the placeholder. The `contig` command keeps the placeholder `<contig name in <file>>` as text: the browser never picks one of the file's contigs, because a wrong pick draws another chromosome's records. The `-r 0-99` in the redirect command keeps `curl -L` from downloading the whole file.
+
+Two messages come from base modifications under Color by `modifications`. `<n> reads of <file>: their MM and ML cannot be read (<cause>), so they draw without calls` is a `format` error with the `trackId` of the track. It goes out once per track for the life of the browser, and the fix prints the first MM, ML and MN tags of the file. `Base modifications from <locus>: the window holds more calls than its share of the 4,000,000-call cap, so reads from there on draw without them` is not an error: it shows in the truncation note of the column, with its fix as the title and the Zoom in button kept. A records truncation takes the note when both apply.
 
 `too-large` commands, with `<f>` the file name. Each keeps header lines first, splits on tabs and sorts in the C locale:
 
@@ -359,11 +430,12 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 
 ## Session and sharing
 
-- `hash: true` writes the view to the page address under the `gb` key: the locus, the highlights and, for each track, its ID, visibility, height and display options. It reads the same key on load. Without it the address is never read or written. The default is `false`.
+- `hash: true` writes the view to the page address under the `gb` key: the locus, the highlights and, for each track, its ID, visibility, height and display options, `modThreshold` and `modCode` among them. It reads the same key on load. Without it the address is never read or written. The default is `false`.
 - One browser on a page owns the `gb` key. Browsers on one page share it, so pass `hash: true` to one of them.
 - The hash never holds URLs, file names or name-index text, because signed URLs and sample names would leak into every shared link. The values of `filterTag`, `colorTag` and `groupTag` come from file content, such as a read group or a sample, so they are in the link, and the Share panel lists them as `Read filters and tag values`. The decoded text of the link adds a `"highlights"` line after `"tracks"`. A page that wants shareable links maps track IDs to its own config.
 - Without `hash`, the Share panel hides the link field and says `This page does not put the view in its address.`
 - `exportSession()` returns JSON that includes URLs. A user saves it on purpose, so it must be treated as a file that holds the same access as the URLs it lists, including any signature in a query. `File` tracks appear as `{ local: name }` and must be opened again.
+- Folder open state, the filter text, facet picks and the rows of a `trackMeta` table are never saved in the state, the address or the session. `exportSession()` keeps `trackMeta` when it is a URL and leaves out a `File`.
 - `layout` and `scale` of a multi-signal track are state keys, written only when set. Source URLs, file names and colors stay out of the hash and the share link.
 - A session file turns the `File` sources of a track into `{ local: name }` and drops a `File` index. URL and text sources stay. The track waits as one row in the track list, which names up to 3 files and then `and N more`. One `Choose file` pick must hold every named file. A missing name shows a note under the row and opens nothing.
 - `getState()` holds no URLs and no file names. It always writes `highlights`. A link from release 1 has no such key, and the config highlights stay.
@@ -373,6 +445,8 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 The package takes its look from `--ak-*` custom properties on `.ak-browser`. `src/tokens.json` in the repository is the one source of the family tokens. `npm run sync:tokens` writes it into `src/style.css` and `src/browser/style.css`, and `--check` fails when either file differs. Every package therefore shows one design, and each installs alone: no package imports another at runtime, and shared code is bundled into each.
 
 The 3 band tokens `--ak-band`, `--ak-band-acen` and `--ak-band-var` belong to this package. They sit in the data-token groups of its stylesheet, beside `--ak-codon-start`, and are not in `src/tokens.json`.
+
+The 5 modification tokens `--ak-mod-m`, `--ak-mod-h`, `--ak-mod-a`, `--ak-mod-other` and `--ak-mod-low` belong to this package beside the band tokens. They are not in `src/tokens.json`. Each is 3:1 or more on the quiet read bodies and on `bg` in light and dark.
 
 The 8 tokens `--ak-series-1` to `--ak-series-8` color the sources of a multi-signal track. They sit in the data-token groups, are not in `src/tokens.json`, and series 1 equals `--ak-signal-pos`. From source 9 on the colors repeat and names tell sources apart.
 
@@ -404,7 +478,7 @@ The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`,
 
 Canvas text follows `--ak-text-xs` (ruler, feature and value labels) and `--ak-text-sm` (base letters), and the two sequence rows move with the letter size. A track with an explicit `height` keeps it, and heights stay within 24 to 1,000 px. Read rows follow `readHeight` the same way in both sizes. The export figure uses the same sizes as the screen. The SV length label inside its 10 px box stays at 11 px at most. A host that sets `--ak-text-xs` or `--ak-text-sm` on `.ak-browser`, in a rule after the package stylesheet, gives the screen and the canvas that size in both sizes; the canvas reads px values only.
 
-The footer legend lists fixed keys for each shown track, from its type and display mode: feature `CDS`, `UTR`; variant `SNV`, `MNV`, insertion, deletion, `SV`, `BND`; alignment `forward` and `reverse` (the quiet bodies, or the strand tints under Color by strand), `first-of-pair forward` and `first-of-pair reverse` under Color by first-of-pair strand, the 6 pair colors under Color by insert size and orientation, `shared change`, `single-read change`, insertion, deletion and soft clip, and the 3 junction keys while the junction band shows; sequence bases, with `start codon` and `stop codon` when `frames` is on; signal `mean signal` (or `max`, `min` as its summary) and below zero; a multi-signal track lists its sources by name with their colors, a line mark in the line style and a box otherwise, with `, not loaded` after a failed source, and a heatmap lists 2 ramp keys, `above zero` and `below zero`. A feature or variant track with `mode: 'density'` lists one per-bin key, and an alignment track with `mode: 'density'` lists `shared change`. A key shows once, under the first track that lists it. Panning, loading and errors leave the legend as it is. Two parts follow the data in hand: the junction keys follow the fetched window, and the tag values of Color by Tag follow the reads. Adding, removing, hiding or showing a track, or changing its mode, summary, `frames` or `colorBy`, changes it. The pointer position keeps the width of the longest position of the contig in view, so the legend keeps its width when the pointer moves or leaves.
+The footer legend lists fixed keys for each shown track, from its type and display mode: feature `CDS`, `UTR`; variant `SNV`, `MNV`, insertion, deletion, `SV`, `BND`; alignment `forward` and `reverse` (the quiet bodies, or the strand tints under Color by strand), `first-of-pair forward` and `first-of-pair reverse` under Color by first-of-pair strand, the 6 pair colors under Color by insert size and orientation, `shared change`, `single-read change`, insertion, deletion and soft clip, and the 3 junction keys while the junction band shows; under Color by base modifications the quiet bodies, `5mC`, `5hmC`, `6mA`, `other modification` (or the one code shown), `under the cutoff`, `shared change`, insertion, deletion and soft clip, without `single-read change`; sequence bases, with `start codon` and `stop codon` when `frames` is on; signal `mean signal` (or `max`, `min` as its summary) and below zero; a multi-signal track lists its sources by name with their colors, a line mark in the line style and a box otherwise, with `, not loaded` after a failed source, and a heatmap lists 2 ramp keys, `above zero` and `below zero`. A feature or variant track with `mode: 'density'` lists one per-bin key, and an alignment track with `mode: 'density'` lists `shared change`. A key shows once, under the first track that lists it. Under Color by base modifications the note of the group says `Cutoff 0.5 picks colors only. Reads without MM and ML draw plain.`, with the cutoff in view. It adds `5 reads have MM and ML that cannot be read.` for reads whose tags fail the rules and `1 read lists calls without ML probabilities and draws plain.` for reads with `MM` calls and no `ML`. It says `No read in view has MM and ML tags.` when no read in view has both tags, and it stays absent while the calls are loading or the view is too wide for reads. Panning, loading and errors leave the legend as it is. Two parts follow the data in hand: the junction keys follow the fetched window, and the tag values of Color by Tag follow the reads. Adding, removing, hiding or showing a track, or changing its mode, summary, `frames` or `colorBy`, changes it. The pointer position keeps the width of the longest position of the contig in view, so the legend keeps its width when the pointer moves or leaves.
 
 ## Browser support
 

@@ -187,6 +187,8 @@ Inline values win, key by key (my call). The inline value sits on the track the 
 
 The panel stays `.ak-pop.ak-sheet[role=dialog][aria-label=Tracks]`, 344 px (`selector.ts:54`). New parts, in page order:
 
+> Amended by R17 and R18 (progress.md): the DOM below predates them. Counts sit in spans beside the buttons and the buttons' labels hold their visible text (WCAG 2.5.3). `Show all <n>` is `Show all` with the count in a described span, `Show more in <path>` and `Show more results` are `Show 200 more in <path>` and `Show 200 more results`, and the `2 picked` span sits beside the Metadata button. The DOM rows of docs/superpowers/specs/2026-12-06-genome-browser-ui.md hold the current form.
+
 ```
 header (Tracks, "N of M shown", Close tracks)                         unchanged
 div[data-find] (made at the first refresh that qualifies, then kept)

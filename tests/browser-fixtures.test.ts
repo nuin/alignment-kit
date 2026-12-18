@@ -36,7 +36,7 @@ describe('browser fixtures',()=>{
       for(const f of names.filter(f=>f!=='multi.gff3.gz'))expect(ex,f).toContain(`sorted-${f}.txt`);
       expect(ex.filter(f=>f.startsWith('tabix-')).length).toBeGreaterThan(15);
       expect(walk(d).reduce((a,f)=>a+statSync(f).size,0)).toBeLessThan(600*1024);
-      expect(readdirSync(join(fx,'jbrowse')).sort()).toEqual(['baseuri.json','full.json','multi.json','session.json','shorthand.json','skips.json','suffix.json','two-assemblies.json']);
+      expect(readdirSync(join(fx,'jbrowse')).sort()).toEqual(['baseuri.json','folders.json','full.json','multi.json','session.json','shorthand.json','skips.json','suffix.json','two-assemblies.json']);
     }finally{rmSync(t,{recursive:true,force:true})}
   },60000);
   it('regenerates the reads inputs',()=>{
@@ -67,6 +67,33 @@ describe('browser fixtures',()=>{
       }
       expect(readFileSync(ref).equals(before)).toBe(true);
       expect(()=>execFileSync('node',['scripts/browser-fixtures.mjs','--reads',ref],{stdio:'pipe'})).toThrow();
+    }finally{rmSync(t,{recursive:true,force:true})}
+  },60000);
+  it('regenerates the mods inputs',()=>{
+    const t=mkdtempSync(join(tmpdir(),'bf-mods-')),d=join(fx,'mods');
+    try{
+      execFileSync('node',['scripts/browser-fixtures.mjs',t,'--mods',join(fx,'ref.fa')],{stdio:'pipe'});
+      expect(readdirSync(t).sort()).toEqual(['mods-other.sam','mods.sam']);
+      const sums=readFileSync(join(d,'expected/sam.sha256'),'utf8').trim().split('\n').map(l=>l.split(/\s+/));
+      expect(sums.map(x=>x[1])).toEqual(['mods.sam','mods-other.sam']);
+      for(const [h,f] of sums)expect(createHash('sha256').update(readFileSync(join(t,f))).digest('hex'),f).toBe(h);
+      expect(readdirSync(d).sort()).toEqual(['expected','mods-other.bam','mods-other.bam.bai','mods.bam','mods.bam.bai']);
+      expect(readdirSync(join(d,'expected')).sort()).toEqual(['columns.json','mpileup.txt','sam.sha256']);
+      const mp=readFileSync(join(d,'expected/mpileup.txt'),'utf8').trim().split('\n');expect(mp).toHaveLength(110);
+      expect(mp.flatMap(l=>[...l.split('\t')[4].matchAll(/\[[^\]]*\]/g)].flatMap(m=>[...m[0].matchAll(/([+-])(\(\d+\)|[A-Za-z])(\d+)/g)]))).toHaveLength(27);
+      expect(JSON.parse(readFileSync(join(d,'expected/columns.json'),'utf8')).columns).toHaveLength(6);
+      expect(walk(d).reduce((a,x)=>a+statSync(x).size,0)).toBeLessThan(64*1024);
+    }finally{rmSync(t,{recursive:true,force:true})}
+  },60000);
+  it('takes the --mods value out of the positional search',()=>{
+    const t=mkdtempSync(join(tmpdir(),'bf-args-')),ref=join(fx,'ref.fa'),before=readFileSync(ref);
+    try{
+      for(const[i,a]of[[0,['--mods',ref,join(t,'a')]],[1,[join(t,'b'),'--mods',ref]]] as [number,string[]][]){
+        execFileSync('node',['scripts/browser-fixtures.mjs',...a],{stdio:'pipe'});
+        expect(readdirSync(join(t,i?'b':'a')).sort(),String(i)).toEqual(['mods-other.sam','mods.sam']);
+      }
+      expect(readFileSync(ref).equals(before)).toBe(true);
+      expect(()=>execFileSync('node',['scripts/browser-fixtures.mjs','--mods',ref],{stdio:'pipe'})).toThrow();
     }finally{rmSync(t,{recursive:true,force:true})}
   },60000);
   it('keeps reads.bam and the depth tables in step with planted.json',async()=>{

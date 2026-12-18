@@ -1,5 +1,6 @@
 import {formatOf,okColor,SRC_MAX} from './config';
 import {STACK_MAX} from './draw/signal';
+import {okMeta,okPath} from './trackmeta';
 import type {AssemblyConfig,BrowserConfig,Format,SourceConfig,TrackConfig,TrackType} from './types';
 export interface Skip{what:string;reason:string}
 const KEEP=(w:string)=>`${w} have no counterpart in the browser; keep this track in JBrowse 2`;
@@ -23,7 +24,8 @@ export const SKIP:Record<string,string>={
   connections:'track hubs are not read; add the files of the hub as tracks by URL',
   internetAccounts:'logins are not supported; use public URLs or set fetchInit in the browser config',
   configuration:'JBrowse theme and settings do not map; set theme and size in the browser config',
-  category:'the browser has no track folders; name the tracks in browser.json so that related ones sort together',
+  category:'the category is not a list of 1 to 8 names of 1 to 64 characters without a slash; set category on the track in browser.json, for example ["Reads", "Tumor"]',
+  metadata:'null, lists, objects, keys over 64 characters, values over 200 characters and keys past the 32nd do not map; set them as text in metadata of the track in browser.json',
   subadapterType:'a multi-signal track reads BigWig and bedGraph sources only; convert the other files to BigWig and add them to the sources of the track in browser.json',
   samplesTsvLocation:'a sample sheet does not map and each source is named in the config; set name on each source of the track in browser.json',
   group:'source groups do not map and the sources draw in config order; split each group into its own track in browser.json',
@@ -160,6 +162,16 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   for(const [n,v] of list.slice(0,CAP).entries()){
     const t=obj(v);if(!t){sk(`track ${n+1}`,'notObject');continue;}
     const id=str(t.trackId),w=`track ${id??n+1}`,an=Array.isArray(t.assemblyNames)?t.assemblyNames:undefined;
+    // Every imported track, a multi-signal one included, takes its category and metadata and names its display and search parts.
+    const fin=(c:TrackConfig)=>{
+      if(t.category!==undefined){if(okPath(t.category))c.category=t.category;else many('category',id??`${n+1}`);}
+      if(t.metadata!==undefined){
+        const m=obj(t.metadata),f=m?Object.fromEntries(Object.entries(m).map(([k,v])=>[k,typeof v==='number'&&Number.isFinite(v)||typeof v==='boolean'?String(v):v])):t.metadata,{meta,bad}=okMeta(f);
+        if(Object.keys(meta).length)c.metadata=meta;if(bad)many('metadata',id??`${n+1}`);
+      }
+      for(const k of ['displays','displayDefaults','textSearching'])if(t[k]!==undefined)many(k,id??`${n+1}`);
+      out.push(c);ids.push(id??'');
+    };
     if(names.size&&an?.length&&!an.some(a=>names.has(a as string))){sk(w,'otherAssembly');continue;}
     const ty=str(t.type);if(ty&&Object.hasOwn(TYPES,ty)){sk(`${w} (${ty})`,ty);continue;}
     const ad=obj(t.adapter);let an2=str(ad?.type),a:O|undefined=ad;
@@ -172,9 +184,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     if(an2==='CramAdapter'){sk(`${w} (CramAdapter)`,'CramAdapter');continue;}
     if(an2==='MultiWiggleAdapter'&&a){
       const m=multi(t,a,id??`${n+1}`,x,sk,many);if(!m){sk(w,'noLocation');continue;}
-      const c:TrackConfig={};if(id)c.id=id;const nm=str(t.name);if(nm)c.name=nm;Object.assign(c,m);
-      if(t.displays!==undefined)many('displays',id??`${n+1}`);
-      out.push(c);ids.push(id??'');continue;
+      const c:TrackConfig={};if(id)c.id=id;const nm=str(t.name);if(nm)c.name=nm;Object.assign(c,m);fin(c);continue;
     }
     const d=an2&&Object.hasOwn(ADS,an2)&&ADS[an2];
     if(!d||!a){sk(an2?`${w} (${an2})`:w,an2?'unknownAdapter':ad?'noAdapterType':'noAdapter');continue;}
@@ -185,8 +195,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     const ix=obj(a.index),il=ix&&ix.location!==undefined?loc(ix.location,a.baseUri,x):undefined;
     if(il&&'skip' in il){sk(`${w} (${il.skip})`,il.skip);continue;}
     if(d.idx){if(il)c.index=il.u;else if(a.csi===true||ix?.indexType==='CSI')c.index=suf(l.u,'.csi');}
-    for(const k of ['category','displays','displayDefaults','textSearching'])if(t[k]!==undefined)many(k,id??`${n+1}`);
-    out.push(c);ids.push(id??'');
+    fin(c);
   }
   for(const [k,l] of kinds)sk(`${k} of ${IDS(l)}`,k);
   const ds=obj(r.defaultSession),vs=ds?(Array.isArray(ds.views)?ds.views:ds.view!==undefined?[ds.view]:[]):[];
@@ -207,7 +216,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   if(Array.isArray(ts)||config.assembly)config.tracks=out;
   return {config,skipped,notes};
 }
-const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases','cytobands'],trk:['id','name','type','sources','layout','scale','format','url','index'],src:['url','index','format','name','color'],seq:['url','format','index','gzi']};
+const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases','cytobands'],trk:['id','name','type','sources','layout','scale','format','url','index','category','metadata'],src:['url','index','format','name','color'],seq:['url','format','index','gzi']};
 const ord=<T extends object>(o:T,keys:string[]):T=>{const r:Record<string,unknown>={},s=o as Record<string,unknown>;for(const k of [...keys,...Object.keys(s)])if(k in s&&!(k in r))r[k]=s[k];return r as T;};
 /** The config with keys in the fixed order `assembly`, `names`, `locus`, `tracks`; a track starts `id`, `name`, `type`, `format`, `url`, `index`. Two imports then diff cleanly. */
 export function orderConfig(c:BrowserConfig):BrowserConfig{

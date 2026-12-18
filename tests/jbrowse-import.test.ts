@@ -140,7 +140,7 @@ describe('baseUri',()=>{
 });
 describe('skips',()=>{
   const r=imp('skips'),has=(w:RegExp|string,reason:string)=>expect(r.skipped.some(s=>(typeof w==='string'?s.what===w:w.test(s.what))&&s.reason===reason),`${w} -> ${reason}`).toBe(true);
-  it('imports only the supported track',()=>{expect(r.config.tracks).toEqual([{id:'ok',name:'ok',type:'feature',format:'gff3',url:D+'genes.gff3.gz',index:D+'genes.gff3.gz.tbi'},{id:'cat',name:'cat',type:'feature',format:'bed',url:D+'blocks.bed.gz',index:D+'blocks.bed.gz.tbi'}]);});
+  it('imports only the supported track',()=>{expect(r.config.tracks).toEqual([{id:'ok',name:'ok',type:'feature',format:'gff3',url:D+'genes.gff3.gz',index:D+'genes.gff3.gz.tbi'},{id:'cat',name:'cat',type:'feature',format:'bed',url:D+'blocks.bed.gz',index:D+'blocks.bed.gz.tbi',category:['Annotations','Blocks']}]);});
   it('CRAM, localPath, BlobLocation and internetAccountId name the track and give their reason',()=>{
     has('track cram (CramAdapter)',SKIP.CramAdapter);has('track local (LocalPathLocation)',SKIP.LocalPathLocation);has('track blob (BlobLocation)',SKIP.BlobLocation);has('track acct (internetAccountId)',SKIP.internetAccountId);
   });
@@ -153,10 +153,10 @@ describe('skips',()=>{
   });
   it('config parts that do not map are named once each',()=>{
     for(const k of ['geneticCodes','plugins','connections','internetAccounts','configuration'])has(k,SKIP[k]);
-    has('category of track cat',SKIP.category);has('displays of track cat',SKIP.displays);has('displayDefaults of track cat',SKIP.displayDefaults);
+    has('displays of track cat',SKIP.displays);has('displayDefaults of track cat',SKIP.displayDefaults);
   });
   it('a kind that hits several tracks is one entry with the count',()=>{
-    const x=fromJBrowseConfig({tracks:[1,2,3].map(n=>({trackId:`t${n}`,uri:D+`a${n}.bw`,category:['x']}))});
+    const x=fromJBrowseConfig({tracks:[1,2,3].map(n=>({trackId:`t${n}`,uri:D+`a${n}.bw`,category:['a/b']}))});
     expect(x.skipped).toEqual([{what:'category of 3 tracks',reason:SKIP.category}]);
   });
   it('every reason is a table entry with an instruction and passes the word rules',()=>{
@@ -168,6 +168,15 @@ describe('skips',()=>{
     expect(SKIP.view).toMatch(/; keep the other views in JBrowse 2 and set locus in browser\.json for the linear view$/);
     for(const s of r.skipped)expect(Object.values(SKIP)).toContain(s.reason);
   });
+});
+describe('folders',()=>{
+  it('keeps category and text metadata, and turns numbers and booleans into text',()=>{
+    const r=imp('folders'),t=(id:string)=>trk(r,id)!;
+    expect(t('f1')).toEqual({id:'f1',type:'signal',format:'bigwig',url:D+'f1.bw',category:['A','B'],metadata:{s:'text',n:'5',b:'true'}});
+    expect(t('f2').category).toBeUndefined();expect(t('f3').category).toBeUndefined();expect(Object.keys(t('f4').metadata!)).toHaveLength(32);
+    expect(r.skipped).toEqual([{what:'metadata of 2 tracks',reason:SKIP.metadata},{what:'category of 2 tracks',reason:SKIP.category}]);
+  });
+  it('orders category and metadata after index',()=>{expect(Object.keys((orderConfig(imp('folders').config).tracks as TrackConfig[])[0])).toEqual(['id','type','format','url','category','metadata']);});
 });
 describe('session',()=>{
   it('locus is the loc and unlisted tracks get visible: false',()=>{
@@ -381,5 +390,12 @@ describe('multi',()=>{
     expect(JSON.stringify(o[0]).startsWith('{"id":"multi","name":"multi","type":"signal","sources":[{"url":')).toBe(true);
     const s=JSON.stringify(o[0].sources![1]);expect(s.indexOf('"url"')).toBeLessThan(s.indexOf('"index"'));expect(s.indexOf('"index"')).toBeLessThan(s.indexOf('"format"'));expect(s.indexOf('"format"')).toBeLessThan(s.indexOf('"name"'));
     expect(JSON.stringify(o[0].sources![0])).toBe('{"url":"'+D+'a.bw","format":"bigwig","name":"A","color":"#123456"}');
+  });
+  it('a multi track keeps its category and metadata, and a bad category or a search part gets its skip line',()=>{
+    const mk=(e:object)=>fromJBrowseConfig({tracks:[{type:'MultiQuantitativeTrack',trackId:'m',adapter:{type:'MultiWiggleAdapter',bigWigs:[D+'a.bw',D+'b.bw']},...e}]});
+    const a=mk({category:['Signal','ChIP'],metadata:{mark:'H3K27ac',n:3},textSearching:{}});
+    expect(a.config.tracks).toEqual([{id:'m',type:'signal',sources:[{url:D+'a.bw',format:'bigwig'},{url:D+'b.bw',format:'bigwig'}],layout:'stacked',category:['Signal','ChIP'],metadata:{mark:'H3K27ac',n:'3'}}]);
+    expect(a.skipped).toEqual([{what:'textSearching of track m',reason:SKIP.textSearching}]);
+    const b=mk({category:['a/b']});expect((b.config.tracks as TrackConfig[])[0].category).toBeUndefined();expect(b.skipped).toEqual([{what:'category of track m',reason:SKIP.category}]);
   });
 });

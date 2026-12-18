@@ -8,7 +8,7 @@ import {abortError,BrowserTrackError,FIX,isAbort} from '../formats/errors';
 import {IndexedFasta} from '../formats/fasta';
 import {Gate} from '../formats/gate';
 import {GffReader,type Feature} from '../formats/gff';
-import {budget,type Budget} from '../formats/limits';
+import {budget,MOD_CALLS,type Budget} from '../formats/limits';
 import {indexBytes,magic} from '../formats/hts-index';
 import {BlockCache,open,PageCache,type FetchPolicy,type Input,type OpenOptions} from '../formats/source';
 import {TabixFile,type TabixOptions} from '../formats/tabix-file';
@@ -17,6 +17,7 @@ import type {Progress,QueryOptions} from '../formats/types';
 import {VcfReader,type VcfRecord} from '../formats/vcf';
 import {parseTagFilter} from '../formats/tags';
 import {normContig} from '../genome/contigs';
+import {parseMods,readMods} from './data/mods';
 import {coverage,downsample,junctions,keepReads,layoutReads,gather,subset} from './data/alignment';
 import {chooseMode,density,DENSITY_ABOVE,featureKey,layoutFeatures} from './data/features';
 import {summarize} from './data/signal';
@@ -28,7 +29,7 @@ import {NameIndex,type NameLine} from './names';
 import {pack} from './data/pack';
 import type {ResolvedTrack} from './types';
 import {READS_MAX,variantKey,readName,readKey,type FetchJob,type TrackInfo,type HostAssembly,type DetailItem,type IndexType,type NameSource} from './host-util';
-interface Ctx{signal:AbortSignal;budget:Budget;progress?:Progress;rows?:Map<string,number>;ref:(contig:string,start:number,end:number)=>Promise<string|undefined>}
+interface Ctx{signal:AbortSignal;budget:Budget;mods:number;progress?:Progress;rows?:Map<string,number>;ref:(contig:string,start:number,end:number)=>Promise<string|undefined>}
 type Detail=Record<string,unknown>;
 /** One open file. `get` loads a window, `none` is the same window without records, `one` finds an item again for the detail panel. */
 interface Rd{info:TrackInfo;get(j:FetchJob,c:Ctx):Promise<TrackData>;none(j:FetchJob,c:Ctx):TrackData;one(contig:string,i:DetailItem,c:Ctx):Promise<Detail|undefined>;seq?:(contig:string,start:number,end:number,o:QueryOptions)=>Promise<string>}
@@ -62,7 +63,7 @@ function readData(b:ReadBatch,ref:string|undefined,j:FetchJob,c:Ctx,tid=-1):Alig
   const o=j.options,tg=o.groupBy==='tag'?o.groupTag:undefined,f={hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0,tag:o.filterTag?parseTagFilter(o.filterTag):undefined},pr=o.pairs?{tid}:undefined,ds=downsample(b,keepReads(b,f),100,100,pr?.tid);
   const to=new Int32Array(b.n).fill(-1),inn:number[]=[];for(let i=0;i<b.n;i++)if(b.end[i]>j.start&&b.start[i]<j.end)to[i]=inn.push(i)-1;
   const w=inn.length===b.n?b:subset(b,Uint32Array.from(inn)),kp=keepReads(w,f),idx=Uint32Array.from(Array.from(ds,i=>to[i]).filter(i=>i>=0));
-  return {type:'alignment',...span(j,c),tid,cov:coverage(w,kp,j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy&&!tg?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined,tg?{tag:tg}:o.group?{at:o.group-1,kind:o.groupKind??'base'}:undefined,kp,pr),batch:{...w,qual:new Uint8Array(0)},keep:kp,junctions:junctions(w,kp,j.start,j.end),...(ref===undefined?{noRef:true as const}:{})};
+  return {type:'alignment',...span(j,c),tid,cov:coverage(w,kp,j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy&&!tg?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined,tg?{tag:tg}:o.group?{at:o.group-1,kind:o.groupKind??'base'}:undefined,kp,pr),batch:{...w,qual:new Uint8Array(0)},keep:kp,junctions:junctions(w,kp,j.start,j.end),...(ref===undefined?{noRef:true as const}:{}),...((o.colorBy as string|undefined)==='modifications'&&j.end>j.start?{mods:parseMods(w,kp,c.mods,j.start,j.end)}:{})};
 }
 /** The zoom-in state: the window of the job without reads, coverage or a reference read. */
 const zoomed=(j:FetchJob,c:Ctx):AlignmentData=>({...readData(noReads(),'',{...j,end:j.start},c),end:j.end,zoom:true});
@@ -118,8 +119,8 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
       for(let i=0;i<b.n;i++){
         if(b.start[i]!==it.start||readKey(b,i)!==it.key)continue;
         let cigar='';for(let k=b.cigarOff[i];k<b.cigarOff[i+1];k++)cigar+=(b.cigar[k]>>>4)+('MIDNSHP=X'[b.cigar[k]&15]??'?');
-        const m=refs[b.mateRef[i]];
-        return {kind:'alignment',name:readName(b,i),flag:b.flag[i],flags:FLAGS.filter((_,k)=>b.flag[i]>>k&1),contig,start:b.start[i],end:b.end[i],mapq:b.mapq[i],cigar,mate:m?{contig:m.name,pos:b.matePos[i]+1}:null,tlen:b.tlen[i],tags:bf.tagsText(b,i)};
+        const m=refs[b.mateRef[i]],mods=readMods(b,i);
+        return {kind:'alignment',name:readName(b,i),flag:b.flag[i],flags:FLAGS.filter((_,k)=>b.flag[i]>>k&1),contig,start:b.start[i],end:b.end[i],mapq:b.mapq[i],cigar,mate:m?{contig:m.name,pos:b.matePos[i]+1}:null,tlen:b.tlen[i],tags:bf.tagsText(b,i),...(mods?{mods}:{})};
       }
       return undefined;
     }
@@ -286,7 +287,7 @@ export class TrackHost{
     if(!s)throw new BrowserTrackError('format',`Track ${track} is not open.`,'Open the track before querying it.',track);
     if(s.bad)throw s.bad;
     if(signal.aborted)throw abortError();
-    const c:Ctx={signal,budget:this.quota(),progress,ref:(n,a,z)=>this.ref(n,a,z,signal)};
+    const c:Ctx={signal,budget:this.quota(),mods:this.modCalls(),progress,ref:(n,a,z)=>this.ref(n,a,z,signal)};
     try{
       const r=await until(s.sh.p.then(rd=>f(rd,s,c)),signal);
       if(signal.aborted||this.tracks.get(track)!==s)throw abortError();
@@ -299,6 +300,8 @@ export class TrackHost{
   async search(q:string,limit:number,signal?:AbortSignal):Promise<NameLine[]>{return this.ni?this.ni.search(q,limit,signal):[];}
   /** The budget of one query. Tests lower it. */
   protected quota():Budget{return budget();}
+  /** The call cap of one base modification parse. Tests lower it. */
+  protected modCalls():number{return MOD_CALLS;}
   /** Sets the reference track and the alias rows. Later alignment fetches read reference bases from that track only. */
   assembly(a:HostAssembly):void{this.refId=a.ref;this.alias=new Map();this.look=new WeakMap();for(const r of a.aliases??[])for(const n of r)this.alias.set(n,r);}
   /** Reference bases of [start,end) from the assembly's reference track. The file's contig name matches exactly, then through its alias row, then by the chr prefix rule, as in `Assembly.canonical`. Undefined without a reference track, when it is closed, failed or not a sequence, or when the read fails. */
@@ -317,7 +320,7 @@ export class TrackHost{
       // A job cancelled before its reader was ready leaves the row cache alone.
       if(c.signal.aborted)throw abortError();
       const m=s.rows,r=m.get(j.contig);m.delete(j.contig);m.set(j.contig,c.rows=r&&r.size<=100000?r:new Map());if(m.size>8)m.delete(m.keys().next().value!);
-      if(j.share!>1&&s.t.type==='alignment'){const b=c.budget;b.bytes=Math.floor(b.bytes/j.share!);b.records=Math.floor(b.records/j.share!);}
+      if(j.share!>1&&s.t.type==='alignment'){const b=c.budget;b.bytes=Math.floor(b.bytes/j.share!);b.records=Math.floor(b.records/j.share!);c.mods=Math.floor(c.mods/j.share!);}
       try{return await rd.get(j,c);}catch(e){if(!coded(e,'contig'))throw e;return rd.none(j,c);}
     },s=>{s.shown=j.contig;},pr);
   }

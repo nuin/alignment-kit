@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import ts from 'typescript';
+import { staticClosure } from '../scripts/package-tools.mjs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const dir = mkdtempSync(join(tmpdir(), 'split-packages-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -67,4 +68,13 @@ describe('genome-browser worker bundle', () => {
     expect(t).not.toContain('like this');
     expect(t).not.toMatch(/^import[ {]/m);
   }, 180000);
+});
+describe('genome-browser base modification parser',()=>{
+  it('stays out of the static closure of the 5 entries and sits in the host chunk and the worker',()=>{
+    const d='packages/genome-browser/dist';if(!existsSync(d+'/index.js')||statSync(d+'/index.js').mtimeMs<newest('src'))execFileSync('node',['scripts/build-packages.mjs'],{stdio:'ignore'});
+    const rd=(f:string)=>readFileSync(join(d,f));
+    for(const e of ['index.js','react.js','svelte.js','vue.js','element.js'])for(const f of staticClosure(e,rd))expect(rd(f).toString(),f).not.toMatch(/\b(parseMods|readCalls)\b/);
+    const host=readdirSync(d).filter(f=>/^host-.*\.js$/.test(f));expect(host).toHaveLength(1);
+    for(const f of [host[0],'browser-worker.js'])for(const n of ['parseMods','readCalls'])expect(rd(f).toString(),f).toContain(n);
+  },180000);
 });

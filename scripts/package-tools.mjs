@@ -18,7 +18,7 @@ export function inlineFontUrls(css,read) {
   return css.replace(/url\((['"]?)(\.\/[^'")]+\.woff2)\1\)/g,(_,quote,path)=>`url(data:font/woff2;base64,${Buffer.from(read(path)).toString('base64')})`);
 }
 /** An entry file plus every chunk it imports statically, as esbuild writes them (`from"./chunk.js"`, `import"./chunk.js"`). */
-function staticClosure(entry,read) {
+export function staticClosure(entry,read) {
   const seen=new Set(),queue=[entry];
   while(queue.length){
     const file=queue.pop();if(seen.has(file))continue;seen.add(file);

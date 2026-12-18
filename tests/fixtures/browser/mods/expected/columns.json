@@ -1,0 +1,7 @@
+{"source":"derived by hand from mods.sam: n called bases and at per class at the cutoff","columns":[
+{"pos":20023,"n":2,"at":{"0.5":[1,0,0,0],"0.8":[1,0,0,0]},"why":"m01 C+m? 230; m03 C+m. skips this C"},
+{"pos":20026,"n":3,"at":{"0.5":[1,1,0,0],"0.8":[0,0,0,0]},"why":"m01 40; m03 200; m05 C+mh? best h 170"},
+{"pos":20031,"n":3,"at":{"0.5":[1,0,0,0],"0.8":[0,0,0,0]},"why":"m01 128, the cutByte of 0.5; m03 skip; m04 G-m? on a reverse read, plus strand, 30"},
+{"pos":20066,"n":2,"at":{"0.5":[0,1,0,0],"0.8":[0,1,0,0]},"why":"m06 m 30; m07 76792 240 beside its skipped m"},
+{"pos":20066,"code":"m","n":2,"at":{"0.5":[0,0,0,0]},"why":"m06 30 and the m07 skip, both under"},
+{"pos":20066,"code":"h","n":1,"at":{"0.5":[0,1,0,0]},"why":"m06 has no h call"}]}

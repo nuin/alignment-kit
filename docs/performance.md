@@ -186,7 +186,7 @@ Method and limits:
 
 ### Release 2c gates
 
-Recorded 2026-12-14 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms, at the head of the release 2c branch before the 0.8.0 merge (the results file is dated 2026-12-15 05:50 UTC). Run `npm run benchmark:genome-browser`: 22 of 22 gates passed, and no stage waited. The 1-minute load before each stage was 12.1 (prep), 12.1 (headed), 8.1 (names) and 7.5 (headless). Each cell of the gate table is the value of `docs/genome-browser-benchmark-results.json` at the precision shown, and `tests/docs-genome-browser.test.ts` checks it.
+Recorded 2026-12-14 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms, at the head of the release 2c branch before the 0.8.0 merge (the results file is dated 2026-12-15 05:50 UTC). Run `npm run benchmark:genome-browser`: 22 of 22 gates passed, and no stage waited. The 1-minute load before each stage was 12.1 (prep), 12.1 (headed), 8.1 (names) and 7.5 (headless). Each cell of the gate table is the value of `docs/genome-browser-benchmark-results-0.8.0.json` (the frozen 2c run) at the precision shown, and `tests/docs-genome-browser.test.ts` checks it.
 
 | Gate (headed Chromium) | Limit | Measured | Result |
 |---|---:|---:|---|
@@ -201,16 +201,50 @@ Size rows, gzip bytes under Node 22.14 after `npm run build` at the head of the 
 
 | Entry | Cap | Size | Row in `size-budget.json` | Release 2b size |
 |---|---:|---:|---:|---:|
-| `index.js` | 95,232 | 75,403 | 75,776 | 91,967 |
-| `react.js` | 95,232 | 76,480 | 76,800 | 93,228 |
-| `svelte.js` | 95,232 | 76,280 | 76,800 | 92,999 |
-| `vue.js` | 95,232 | 76,619 | 76,800 | 93,392 |
-| `element.js` | 95,232 | 76,790 | 76,800 | 93,687 |
-| `browser-worker.js` | 41,984 | 32,691 | 32,768 | 39,221 |
-| `style.css` | 14,336 | 6,193 | 14,336 | 6,193 |
-| `genome-browser.global.js` | 204,800 | 125,602 | 204,800 | 124,377 |
+| `index.js` | 95,232 | 83,841 | 83,968 | 91,967 |
+| `react.js` | 95,232 | 84,919 | 84,992 | 93,228 |
+| `svelte.js` | 95,232 | 84,717 | 84,992 | 92,999 |
+| `vue.js` | 95,232 | 85,057 | 86,016 | 93,392 |
+| `element.js` | 95,232 | 85,228 | 86,016 | 93,687 |
+| `browser-worker.js` | 41,984 | 34,738 | 34,816 | 39,221 |
+| `style.css` | 14,336 | 6,337 | 14,336 | 6,193 |
+| `genome-browser.global.js` | 204,800 | 137,513 | 204,800 | 124,377 |
 
-`formats.js` (21,702, row 22,528), `jbrowse.js` (5,229) and `cli.js` (26,698) have no cap from the maintainer. The ESM files ship without whitespace and comments since the last change of the release (`minifyWhitespace` in `scripts/build-packages.mjs`), and each row went down to the next KiB above its new size. Before that change the sizes were `index.js` 93,506, `react.js` 94,769, `svelte.js` 94,540, `vue.js` 94,931, `element.js` 95,226 (6 bytes under its cap), `browser-worker.js` 39,221 and `formats.js` 25,879. `element.js` had 17,236 bytes of room below its cap after that change. `minifySyntax` landed after 0.8.0 (esbuild shortens syntax, names stay readable): `element.js` went from 77,996 to 76,790 bytes (18,442 bytes of room) and `browser-worker.js` from 33,221 to 32,691 (9,293 bytes below its cap). `formats.js` went from 22,179 to 21,702. Rows raised in release 2c, each to the next KiB above its Node 22.14 size or to the cap: `index.js` 92,160 to 94,208, `svelte.js` 93,184 to 94,720, `react.js`, `vue.js` and `element.js` 94,208 to 95,232. No lane B item was reverted for size, so no item stays parked for it.
+`formats.js` (21,702, row 22,528), `jbrowse.js` (5,779) and `cli.js` (27,147) have no cap from the maintainer. The ESM files ship without whitespace and comments since the last change of the release (`minifyWhitespace` in `scripts/build-packages.mjs`), and each row went down to the next KiB above its new size. Before that change the sizes were `index.js` 93,506, `react.js` 94,769, `svelte.js` 94,540, `vue.js` 94,931, `element.js` 95,226 (6 bytes under its cap), `browser-worker.js` 39,221 and `formats.js` 25,879. `element.js` had 17,236 bytes of room below its cap after that change. `minifySyntax` landed after 0.8.0 (esbuild shortens syntax, names stay readable): `element.js` went from 77,996 to 76,790 bytes (18,442 bytes of room) and `browser-worker.js` from 33,221 to 32,691 (9,293 bytes below its cap). `formats.js` went from 22,179 to 21,702. Rows raised in release 2c, each to the next KiB above its Node 22.14 size or to the cap: `index.js` 92,160 to 94,208, `svelte.js` 93,184 to 94,720, `react.js`, `vue.js` and `element.js` 94,208 to 95,232. No lane B item was reverted for size, so no item stays parked for it. Release 3a raised `index.js` from 75,776 to 80,896, `react.js`, `svelte.js` and `vue.js` from 76,800 to 81,920 and `element.js` from 76,800 to 81,920, and `element.js` went from 76,790 before 3a to 81,459 after it.
+
+### Release 3a gates
+
+Recorded 2026-12-18 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms, at the head of the release 3a branch (the results file is dated 2026-12-18 07:05 UTC). Run `npm run benchmark:genome-browser`: 27 of 27 gates passed, and only the first stage waited (75 s). The 1-minute load before each stage was 15.37 (prep), 14.54 (headed), 15.08 (names) and 15.16 (headless), all under the limit of 16. Each cell of the table is the value of `docs/genome-browser-benchmark-results-3a.json` (the frozen 3a run) at the precision shown, and `tests/docs-genome-browser.test.ts` checks it. The `manyMs` limit stayed at 3000 ms, and `createBrowser` with 5,000 hidden tracks resolved in 129 ms. Lazy track views stay parked. The 27 gates include the 22 of the 2c run, and the file `docs/genome-browser-benchmark-results.json` holds this run until 3b or 3c overwrites it.
+
+| Gate (headed Chromium) | Limit | Measured | Result |
+|---|---:|---:|---|
+| `createBrowser` with 5,000 hidden tracks, to its resolve | 3000 ms | 129 ms | met |
+| selector open with 5,000 hidden tracks, to a forced layout | 100 ms | 23.6 ms | met |
+| filter keystroke with 5,000 hidden tracks (worst of 6 keys), to a forced layout | 50 ms | 21.4 ms | met |
+| one toggle in a folder of 200 rows, same `li` kept, to a forced layout | 16 ms | 8.8 ms | met |
+| requests to hidden track URLs | 0 | 0 | met |
+
+The 5,000 tracks have 25 loose tracks at the root, 3 folders and `visible: false`, so none of them is fetched. The size rows of release 3a are the Size before column of the table under `Release 3b size rows` below.
+
+### Release 3b size rows
+
+Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3b, on the release 3a base (master `e842aba`). Size before is the release 3a figure. The caps are in `packages/genome-browser/size-caps.json`.
+
+| Entry | Row before | Row after | Size before | Size after | Cap |
+|---|---:|---:|---:|---:|---:|
+| `index.js` | 80,896 | 83,968 | 80,072 | 83,841 | 95,232 |
+| `react.js` | 81,920 | 84,992 | 81,148 | 84,919 | 95,232 |
+| `svelte.js` | 81,920 | 84,992 | 80,947 | 84,717 | 95,232 |
+| `vue.js` | 81,920 | 86,016 | 81,286 | 85,057 | 95,232 |
+| `element.js` | 81,920 | 86,016 | 81,459 | 85,228 | 95,232 |
+| `browser-worker.js` | 32,768 | 34,816 | 32,691 | 34,738 | 41,984 |
+| `style.css` | 14,336 | 14,336 | 6,249 | 6,337 | 14,336 |
+| `genome-browser.global.js` | 204,800 | 204,800 | 130,025 | 137,513 | 204,800 |
+| `formats.js` | 22,528 | 22,528 | 21,702 | 21,749 | none |
+
+Rows raised, each to the next KiB above its Node 22.14.0 size: `index.js` 80,896 to 83,968, `react.js` 81,920 to 84,992, `svelte.js` 81,920 to 84,992, `vue.js` 81,920 to 86,016, `element.js` 81,920 to 86,016 and `browser-worker.js` 32,768 to 34,816. `style.css`, `genome-browser.global.js` and `formats.js` keep their rows.
+
+Release 3b takes `element.js` from 81,459 to 85,228 gzip bytes (+3,769). The plan measured +3,128 for 3b alone, and the build before the rebase measured +3,735. `browser-worker.js` goes from 32,691 to 34,738 (+2,047). The five entries stay at most 85,228 of 95,232 and the worker at 34,738 of 41,984.
 
 ## Synteny atlas
 

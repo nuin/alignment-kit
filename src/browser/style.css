@@ -72,6 +72,7 @@
   --ak-gene:#a63d59;--ak-cds:#a63d59;--ak-utr:#c27489;--ak-selection:#2463a6;--ak-highlight:#ffe9a8;
   --ak-codon-start:#b9e0f2;--ak-codon-stop:#f5cf8f;
   --ak-band:#44566b;--ak-band-acen:#b4566c;--ak-band-var:#8b97a6;
+  --ak-mod-m:#8f1823;--ak-mod-h:#7438e9;--ak-mod-a:#469478;--ak-mod-other:#a85207;--ak-mod-low:#0c3a93;
   /* Type, shape and size. */
   --ak-control:28px;--ak-gutter:152px;--ak-detail:296px;
 
@@ -98,6 +99,7 @@
     --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
     --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
     --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
+    --ak-mod-m:#de3a56;--ak-mod-h:#c7a0d8;--ak-mod-a:#c0fdc0;--ak-mod-other:#fe991a;--ak-mod-low:#3c6ef9;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -119,6 +121,7 @@
       --ak-gene:#e58aa3;--ak-cds:#e58aa3;--ak-utr:#a8647a;--ak-selection:#82b5ef;--ak-highlight:#5a4a14;
       --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
       --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
+      --ak-mod-m:#de3a56;--ak-mod-h:#c7a0d8;--ak-mod-a:#c0fdc0;--ak-mod-other:#fe991a;--ak-mod-low:#3c6ef9;
       color-scheme: dark;
     }
   }
@@ -160,6 +163,7 @@
     &[aria-pressed=true], &[aria-expanded=true] { background: var(--ak-accent-soft); color: var(--ak-accent); }
     &[data-variant=outline] { border: 1px solid var(--ak-control-line); background: var(--ak-bg); }
     &[data-variant=outline]:hover { background: var(--ak-hover); }
+    &[data-variant=outline][aria-pressed=true] { background: var(--ak-accent-soft); color: var(--ak-accent); border-color: var(--ak-accent); }
     &[data-variant=primary] { background: var(--ak-accent); color: var(--ak-on-accent); font-weight: 600; padding-inline: 10px; }
     &[data-variant=primary]:hover { filter: brightness(.92); }
     &[data-size=sm] { height: 24px; min-width: 24px; padding-inline: 6px; font-size: var(--ak-text-xs); }
@@ -215,6 +219,7 @@
   .ak-sheet { position: absolute; z-index: 30; display: flex; flex-direction: column; min-height: 0; max-height: calc(var(--ak-vh, 100%) - 16px); overflow: auto; }
   .ak-sheet > .ak-grab { display: none; }
   .ak-modal { top: calc(var(--ak-vt, 0px) + 40px); left: 0; right: 0; margin-inline: auto; max-height: calc(var(--ak-vh, 100%) - 56px); }
+  [hidden][hidden] { display: none; }
   .ak-sr, [data-sr] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @container (max-width: 559.98px) {
     .ak-sheet { inset: auto 0 var(--ak-vb, 0px) 0; margin: 0; width: auto; max-width: none; max-height: calc(var(--ak-vh, 100%) - 40px); border-width: 1px 0 0; border-radius: var(--ak-radius-lg) var(--ak-radius-lg) calc(var(--ak-radius-lg) - 1px) calc(var(--ak-radius-lg) - 1px); box-shadow: var(--ak-shadow); }
@@ -229,6 +234,7 @@
     &[aria-selected=true] { background: var(--ak-hover); }
     &[aria-disabled=true] { background: none; color: var(--ak-muted); cursor: default; }
   }
+  [data-fold][aria-expanded=true] > svg:first-child { transform: rotate(90deg); }
   .ak-cmd {
     @apply gb:flex gb:items-center gb:gap-2 gb:rounded-sm gb:min-w-0 gb:text-xs;
     font-family: var(--ak-mono); background: var(--ak-panel); border: 1px solid var(--ak-line); padding: 1px 2px 1px 6px; min-height: 24px;

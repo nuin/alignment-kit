@@ -343,7 +343,7 @@ describe('junctions: the browser',()=>{
     expect(rows.slice(rows.indexOf('View as pairs'),rows.indexOf('View as pairs')+5)).toEqual(['View as pairs','Shade by base quality','Show junctions','Read height','Hide secondary reads']);
     expect(radios(menu,'Show junctions').map(x=>x.textContent)).toEqual(['Auto','On','Off']);expect(menu.querySelector('[role=radiogroup][aria-label="Show junctions"]')!.classList.contains('ak-seg')).toBe(true);
     expect(menu.querySelector('[role=radiogroup][aria-label="Show junctions"] [aria-checked=true]')!.textContent).toBe('Auto');
-    expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','First-of-pair strand','MAPQ','Insert size and orientation','Tag']);
+    expect(radios(menu,'Color by').map(x=>x.textContent)).toEqual(['None','Strand','First-of-pair strand','MAPQ','Insert size and orientation','Tag','Base modifications']);
     // Off hides the band, On shows it, Auto deletes the key; none of them fetches.
     pick(menu,'Show junctions','Off');await frame();expect(m.st().junctions).toBe('off');expect(m.top()).toBe(48);expect(m.jk()).toEqual([]);
     pick(menu,'Show junctions','On');await frame();expect(m.st().junctions).toBe('on');expect(m.top()).toBe(88);expect(m.jk()).toEqual(KEYS3);

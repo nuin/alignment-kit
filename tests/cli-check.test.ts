@@ -50,6 +50,7 @@ beforeAll(async()=>{
   add('/bad.bw',TXT);
   add('/h/genome.fa',TXT,{},['.fai']);add('/h/sizes.txt',TXT);add('/h/aliases.txt',TXT);add('/h/cyto.txt',TXT);add('/h/names.tsv.bgz',BG,{},['.idx']);add('/h/t.bed.gz',BG,{},['.tbi']);
   R.set('/h/browser.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:'genome.fa',chromSizes:'sizes.txt',aliases:'aliases.txt',cytobands:'cyto.txt'},names:'names.tsv.bgz',tracks:['t.bed.gz']})),{}));
+  add('/h/tracks.tsv',TXT);R.set('/h/meta.json',file(new TextEncoder().encode(JSON.stringify({trackMeta:'tracks.tsv',tracks:['t.bed.gz']})),{}));
   add('/h/s1.bw',Uint8Array.of(0x26,0xfc,0x8f,0x88,0,0,0,0));add('/h/s2.bw',Uint8Array.of(0x26,0xfc,0x8f,0x88,0,0,0,0));
   R.set('/h/multi.json',file(new TextEncoder().encode(JSON.stringify({tracks:[{sources:[{url:'s1.bw'},{url:'s2.bw'}]}]})),{}));
   add('/err500.bed.gz',BG,{status:500});
@@ -137,6 +138,11 @@ describe('check',()=>{
     let r=await checkUrl(join(dir,'a.bed.gz'),{origin:'https://example.com',headers:{}});expect(r.checks.map(c=>c.name)).toEqual(['format','index']);expect(r.checks.every(c=>c.status==='ok')).toBe(true);
     r=await checkUrl(join(dir,'b.bed.gz'),{origin:'https://example.com',headers:{}});expect(row(r,'index').status).toBe('warn');
     r=await checkUrl(join(dir,'none.bed.gz'),{origin:'https://example.com',headers:{}});expect(row(r,'format').status).toBe('fail');
+  });
+  it('--config probes a trackMeta URL as plain text',async()=>{
+    const t=io();expect(await check(['--config',U('/h/meta.json'),'--base',`${base}/h/`,'--json'],t.io)).toBe(0);
+    const r=JSON.parse(t.o.join('')) as CheckResult[];expect(r.map(x=>x.url)).toEqual(['tracks.tsv','t.bed.gz'].map(x=>`${base}/h/${x}`));
+    for(const x of r)expect(x.checks.every(c=>c.status!=='fail'),x.url).toBe(true);
   });
   it('--config checks every URL of a browser config',async()=>{
     const t=io();expect(await check(['--config',U('/h/browser.json'),'--base',`${base}/h/`,'--json'],t.io)).toBe(0);

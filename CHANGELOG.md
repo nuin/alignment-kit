@@ -28,9 +28,22 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ## Unreleased
 
+### Added: `@nuin/genome-browser`
+
+- Track folders: a track takes `category` (a list of names such as `['Reads', 'Tumor']`) and `metadata` (string keys and values). The selector shows the tracks in folders, each with its track count, a text filter and metadata facets with counts.
+- `trackMeta` in the config: a TSV (URL or `File`, plain or gzip) with one row per track ID, a `category` column and any other columns as metadata. Inline values and the table merge, and the table fills only the keys a track lacks.
+- Each folder and the root list show at most 200 track rows. `Show all` opens at most 24 hidden tracks per press, and `Show 200 more` adds the next 200 rows.
+- `genome-browser import` keeps the JBrowse 2 `category` and `metadata` of a track. `genome-browser check` probes `trackMeta`.
+- `colorBy: 'modifications'` for alignment tracks. The worker reads the `MM` and `ML` tags (and the draft names `Mm` and `Ml`). Each called base takes the color of its code, and a 14 px strip under the coverage shows the share of called bases at or above the cutoff.
+- `modThreshold` (0.1 to 0.9, default 0.5) and `modCode` (`'m'`, `'h'`, `'a'` or `'other'`). Both redraw without a fetch.
+- Two detail sections: the coverage detail lists the called bases of a column, and the read detail lists the calls of a read.
+- Five tokens, `--ak-mod-m`, `--ak-mod-h`, `--ak-mod-a`, `--ak-mod-other` and `--ak-mod-low`, in light and dark themes.
+- Each alignment fetch reads at most 4,000,000 base modification calls, divided among the regions.
+
 ### Changed
 
 - `@nuin/genome-browser`: the ESM files also shorten syntax (esbuild `minifySyntax`), and names stay readable. `element.js` goes from 77,996 to 76,790 gzip bytes.
+- `@nuin/genome-browser`: the 64 MiB cap message reads `byte cap for tables read whole` (it read `for assembly tables`), since `trackMeta` shares the reader with the chromSizes, alias and cytoband tables. Release 3a takes `element.js` from 76,790 to 81,459 gzip bytes (+4,669), and 5 size rows in `size-budget.json` rise.
 
 ## 0.8.0 (2026-12-15)
 
