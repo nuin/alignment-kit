@@ -4,6 +4,7 @@ import {rgb,type Colors} from '../colors';
 import {pairClass} from '../data/pairs';
 import type {AlignmentData,Coverage,GroupKind,ReadGroup,TrackData} from '../data/types';
 import type {Drawn,DrawOpts,Hit,LegendKey,Painter,ViewWindow} from '../painter';
+import {drawStrip,modView} from './mods';
 import {rowFit} from './rowfit';
 import {BASES,ring,scaleLabel} from './util';
 const TOP=48,CB=40,CH=34,JB=40;
@@ -77,12 +78,14 @@ export function maxDepth(d:AlignmentData,v:ViewWindow):number{
  *
  * When `bandOn`, a band of 40 px sits between the coverage and the reads, in `Coverage only` too, and the reads start 40 px lower. Each junction is an arc of 16 segments from its start to its end, sized by `arc` against the largest count of the data, in `strand.fwdEdge` for `+`, `strand.revEdge` for `-` and `muted` without a strand. An arc of 24 px or wider has its count at its top.
  *
+ * With `colorBy: 'modifications'` the band and the reads start 18 px lower, and with calls in the data a 14 px strip at y 44 shows the share of called bases at or above the cutoff (`drawStrip`); its hit `m` comes after the shared-run hits.
+ *
  * Hits: `c` over the coverage area, then the reads, then `@<0-based position>:<b|i|d>` over each shared column, at least 9 px wide; under 3 px per base a run of columns with one change is one hit, at its column with the most reads. The hit of a shared column is looked up before the reads, so a click on a read inside it groups the reads; the read opens from a click outside it. Last come the hits `j<index in junctions>` of the arcs, the widest arc first, so the narrower of 2 arcs is found first from the end: one box of 9 px or wider for an arc under 16 px, else a box around each segment, 3 px each side of the line.
  */
 export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,r:Drawn):void{
   const W=v.width,s=W/(v.end-v.start),x=(q:number)=>(q-v.start)*s,cov=d.cov,n=cov.depth.length,used=new Set<LegendKey>(),dens=o.mode==='density',font=`${c.textXs}px ${c.font}`,late:Hit[]=[];
   if(d.zoom)return;
-  const jb=bandOn(o,d)?JB:0,rt=TOP+jb;
+  const md=o.colorBy==='modifications',jb=bandOn(o,d)?JB:0,rt=TOP+(md?18:0)+jb;
   const hue=(kind:GroupKind,base:number)=>kind==='base'?c.base[BASES[base] as 'A']:kind==='ins'?c.insertion:c.deletion,shAt=(pos:number)=>{const j=pos-cov.start;return j>=0&&j<n?cov.shared[j]:0;};
   if(n){
     const mx=o.depthMax??maxDepth(d,v),i0=Math.max(0,Math.floor(v.start-cov.start)),i1=Math.min(n,Math.ceil(v.end-cov.start));
@@ -110,7 +113,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
       const tot=Math.min(CH,g.of/mx*CH),hh=tot*Math.min(1,g.n/g.of);p.rect(xl,CB-tot,bw,tot-hh,c.coverage);p.rect(xl,CB-hh,bw,hh,col);
     }
     end();
-    p.line(0,CB+0.5,W,CB+0.5,c.line);let lx=scaleLabel(p,0,mx,c)+2;
+    p.line(0,CB+0.5,W,CB+0.5,c.line);if(md&&d.mods)drawStrip(p,d,v,h,{...modView(o),c,used});let lx=scaleLabel(p,0,mx,c)+2;
     // Size labels of shared insertions and deletion runs, under 7 px per base.
     if(s<7){
       const tag=(t:string,X:number)=>{const tw=p.measure(t,font)+6,xa=Math.max(X-tw/2,lx);if(xa>X+tw/2||X<0||X>W)return;lx=xa+tw+2;p.rect(xa,0,tw,c.textXs+3,c.bg);p.text(t,xa+tw/2,c.textXs,{fill:c.ink,font,align:'center'});};
@@ -221,6 +224,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
     }
     for(const x of late)r.hits.push(x);
   }
+  if(md&&d.mods)r.hits.push({x:0,y:44,w:W,h:14,key:'m'});
   if(jb){
     // The widest arc first, and the labels over every arc.
     const J=d.junctions,yb=rt-4,ord=Array.from(J.start,(_,i)=>i).sort((a,z)=>J.end[z]-J.start[z]-J.end[a]+J.start[a]||a-z),lab:[string,number,number][]=[];let mx=o.arcMax??1;

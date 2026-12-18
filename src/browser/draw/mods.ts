@@ -1,4 +1,6 @@
+import type {Colors} from '../colors';
 import type {AlignmentData,ModCalls,ModCode} from '../data/types';
+import type {LegendKey,Painter,ViewWindow} from '../painter';
 /** k: the cutoff in tenths, 1 to 9. code: one shown code, or all 4. */
 export interface ModView{k:number;code?:ModCode}
 const CODES:ModCode[]=['m','h','a','other'];
@@ -57,4 +59,23 @@ export function modsNote(ms:ModCalls[],k:number):string|undefined{
   if(bad)s+=bad===1?' 1 read has MM and ML that cannot be read.':` ${bad} reads have MM and ML that cannot be read.`;
   if(noML)s+=noML===1?' 1 read lists calls without ML probabilities and draws plain.':` ${noML} reads list calls without ML probabilities and draw plain.`;
   return s;
+}
+/** The view of a strip draw: the cutoff and code, the colors, and the legend keys the draw adds. */
+export interface ModDraw extends ModView{c:Colors;used:Set<LegendKey>}
+const CL=['m','h','a','other'] as const,SY=44,SH=14;
+/** The strip at y 44 to 58 and the cut line, which runs to the track height `h`. Per column, from the bottom, one bar per class (m, h, a, other) of 14*at/n px in its color, the rest in `mod.low`; a column with no calls draws nothing, and under 1 px per base a pixel sums its columns. Columns from `cut` draw nothing. */
+export function drawStrip(p:Painter,d:AlignmentData,v:ViewWindow,h:number,m:ModDraw):void{
+  const ms=d.mods;if(!ms)return;
+  const {n,at}=modCols(d,m),cov=d.cov,W=v.width,s=W/(v.end-v.start),N=n.length,e=ms.cut===undefined?N:Math.min(N,Math.max(0,ms.cut-cov.start));
+  const i0=Math.max(0,Math.floor(v.start-cov.start)),i1=Math.min(e,Math.ceil(v.end-cov.start));
+  const col=(xl:number,w:number,a:number,b:number)=>{
+    let t=0;const q=[0,0,0,0];
+    for(let j=a;j<b;j++){t+=n[j];for(let k=0;k<4;k++)q[k]+=at[4*j+k];}
+    if(!t)return;let y=SY+SH;
+    for(let k=0;k<4;k++){const g=SH*q[k]/t;if(g>0){y-=g;p.rect(xl,y,w,g,m.c.mod[CL[k]]);}}
+    if(y-SY>1e-9)p.rect(xl,SY,w,y-SY,m.c.mod.low);
+  };
+  if(s>=1)for(let j=i0;j<i1;j++)col((cov.start+j-v.start)*s,s,j,j+1);
+  else for(let k=0;k<Math.ceil(W);k++){const a=Math.max(i0,Math.floor(v.start-cov.start+k/s)),b=Math.min(i1,Math.max(a+1,Math.ceil(v.start-cov.start+(k+1)/s)));if(a<b)col(k,1,a,b);}
+  if(ms.cut!==undefined){const X=(ms.cut-v.start)*s;if(X>=0&&X<=W)p.line(X,SY,X,h,m.c.warn,1,[4,3]);}
 }
