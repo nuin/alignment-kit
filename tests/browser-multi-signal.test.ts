@@ -568,6 +568,32 @@ describe('menu',{timeout:30000},()=>{
     [...d.querySelectorAll<HTMLElement>('button')].find(b=>b.textContent==='Retry failed sources')!.click();expect(sp.mock.calls.length).toBe(n+1);
     const ok=await mk({tracks:[{name:'Set',sources:srcs(3)}]});expect([...(await open(ok)).querySelectorAll('button')].some(b=>b.textContent==='Retry failed sources')).toBe(false);
   });
+  it('an open menu shows a source that fails, and Retry updates the rows and moves focus to the menu',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set'),d=await open(m),retry=()=>[...d.querySelectorAll<HTMLElement>('button')].find(b=>b.textContent==='Retry failed sources'),li=()=>[...d.querySelectorAll('ul li')];
+    expect(retry()).toBeUndefined();expect(d.querySelector('ul .ak-chip')).toBeNull();
+    (m.b as any).srcFail(tv,[{i:1,code:'http',message:'Request failed (500)',fix:'Retry'}]);
+    expect(li()[1].querySelector('.ak-chip')!.textContent).toBe('http');expect(li()[1].textContent).toContain('Request failed (500)');expect(retry()).toBeDefined();
+    const by1=by(d,'Overlay');by1.focus();expect(document.activeElement).toBe(by1);
+    (m.b as any).srcFail(tv,[{i:2,code:'format',message:'bad bytes',fix:'Fix'}]);
+    expect(li()[2].querySelector('.ak-chip')!.textContent).toBe('format');expect(document.activeElement).toBe(by1);
+    retry()!.focus();retry()!.click();
+    expect(retry()).toBeUndefined();expect(d.querySelector('ul .ak-chip')).toBeNull();expect(document.activeElement).toBe(d);
+  });
+  it('a repeat failure of the same source keeps the focused Retry row and the list scroll; a second failing source keeps the focus',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(14)}]}),tv=await drawn(m,'Set'),d=await open(m),retry=()=>[...d.querySelectorAll<HTMLElement>('button')].find(b=>b.textContent==='Retry failed sources')!,ul=()=>d.querySelector('ul')!;
+    const f=(i:number)=>({i,code:'http',message:'Request failed (500)',fix:'Retry'});
+    (m.b as any).srcFail(tv,[f(1)]);const r=retry();r.focus();ul().scrollTop=40;
+    (m.b as any).srcFail(tv,[f(1)]);
+    expect(retry()).toBe(r);expect(document.activeElement).toBe(r);expect(ul().scrollTop).toBe(40);
+    (m.b as any).srcFail(tv,[f(2)]);
+    expect(document.activeElement).toBe(retry());expect(d.querySelectorAll('ul .ak-chip')).toHaveLength(2);
+  });
+  it('a Layout pick shows the new height in the Height field and keeps focus on the Layout control',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:srcs(3)}]}),tv=await drawn(m,'Set'),d=await open(m),hf=d.querySelector<HTMLInputElement>('input[aria-label="Height in px"]')!,st=by(d,'Stacked');
+    const was=hf.value;st.focus();st.click();
+    expect(tv.height).toBe(108);expect(was).not.toBe('108');expect(hf.value).toBe('108');expect(document.activeElement).toBe(st);
+    by(d,'Heatmap').click();expect(hf.value).toBe(String(tv.height));
+  });
 });
 describe('session',{timeout:30000},()=>{
   beforeEach(stubDom);afterEach(unstubDom);
@@ -612,6 +638,13 @@ describe('session',{timeout:30000},()=>{
     expect(m.el.querySelector('[data-local] [data-note]')!.textContent).toBe(line(sourcesMissing('Set',['d.bw'])));expect(tvOf(m,'Set')).toBeUndefined();
     (m.b as any).reopen(id,['a.bw','b.bw','c.bw','d.bw'].map(fl));await until(()=>tvOf(m,'Set'));
     expect(tvOf(m,'Set').options.sources).toHaveLength(5);expect(m.el.querySelector('[data-local]')).toBeNull();
+  });
+  it('a pick for a session whose sources hold a null entry does not throw (reopen guard)',async()=>{
+    const m=await mk({tracks:[{name:'Set',sources:[null,{local:'a.bw'}] as never}]}),loc=(m.b as any).locals;
+    expect(loc).toHaveLength(1);
+    expect(()=>(m.b as any).reopen(loc[0].id,[fl('a.bw')])).not.toThrow();
+    await until(()=>!(m.b as any).locals.length);
+    expect((m.b as any).locals).toHaveLength(0);expect(m.errors.some((e:any)=>/is not a list of sources/.test(e.message??e))).toBe(true);
   });
 });
 

@@ -53,6 +53,8 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 - `@nuin/genome-browser`: a track with none or several of `url`, `file`, `text` and `sources` is refused with `A track needs exactly one of url, file, text or sources`.
 - `@nuin/genome-browser`: `exportSvg()` throws for a heatmap of more than 200,000 cells.
 - `@nuin/genome-browser`: release 3c takes `element.js` from 85,232 to 91,860 gzip bytes (+6,628) and `browser-worker.js` from 34,779 to 36,281. The rows of the 5 entries, the worker, `jbrowse.js` and `cli.js` in `size-budget.json` rise to the next KiB; no entry passes its cap.
+- `@nuin/genome-browser`: coloring by base modifications has a lower memory peak. The worker writes calls into typed arrays, so a 4,000,000-call fetch no longer builds three JS arrays of that length first.
+- `@nuin/genome-browser`: an open track menu updates when its sources fail or recover. The Sources rows, the Retry row and the Height field show the new state, and focus stays on the control in use.
 
 ## 0.8.0 (2026-12-15)
 

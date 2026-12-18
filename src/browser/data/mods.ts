@@ -21,6 +21,8 @@ interface Ent{base:number;minus:boolean;codes:string[];flag:string;nums:number[]
 const LI:Record<number,number>={65:0,67:1,71:2,84:3};
 const IX:Int32Array[]=[0,1,2,3].map(()=>new Int32Array(256)),WX:Int32Array[]=[0,1,2,3,4].map(()=>new Int32Array(256));
 const put=(a:Int32Array,n:number,v:number)=>{if(n>=a.length){const g=new Int32Array(a.length*2);g.set(a);a=g;}a[n]=v;return a;};
+const big=<T extends Int32Array|Uint8Array>(a:T,n:number):T=>{if(n<=a.length)return a;const g=new (a.constructor as new(n:number)=>T)(Math.max(n,a.length*2));g.set(a);return g;};
+let TP=new Int32Array(256),TV=new Uint8Array(256),TK=new Uint8Array(256),TS=new Uint32Array(256);
 /** Emits the base modification calls of read `i` through `f`, in MM order, after the whole read validates (SAMtags 1.7: MM and ML, or the draft names Mm and Ml when MM is absent). Returns undefined without MM and Mm, `[]` for SEQ `*`, a cause text for a bad read, else each entry's head as written with its listed call count.
  * o a window: only calls with start<=pos<end are emitted, counted first; over `limit` it emits nothing and returns the count. o 'listed': the listed calls only, no implicit loop. */
 export function readCalls(b:ReadBatch,i:number,f:Emit,o?:{start:number;end:number;limit:number}|'listed'):[entry:string,listed:number][]|string|number|undefined{
@@ -74,20 +76,25 @@ export function readCalls(b:ReadBatch,i:number,f:Emit,o?:{start:number;end:numbe
 }
 /** The calls of the reads `keep` (ascending batch indices) with `start<=pos<end`, at most `cap` of them, whole reads only, counted before any call is stored: the first read that would pass the cap and every later one are left out, and `cut` takes its start. */
 export function parseMods(b:ReadBatch,keep:Uint32Array,cap:number,start:number,end:number):ModCalls{
-  const cnt=new Uint32Array(b.n),P:number[]=[],V:number[]=[],K:number[]=[],m:ModCalls={off:new Uint32Array(b.n+1),pos:new Int32Array(0),p:new Uint8Array(0),k:new Uint8Array(0),tagged:0,bad:0,noML:0};
-  let tp:number[]=[],tv:number[]=[],tk:number[]=[],miss=false;
-  const f:Emit=(pos,_e,_c,p,k)=>{if(p<0)miss=true;else if(pos>=start&&pos<end){tp.push(pos);tv.push(p);tk.push(k);}};
+  const cnt=new Uint32Array(b.n),m:ModCalls={off:new Uint32Array(b.n+1),pos:new Int32Array(0),p:new Uint8Array(0),k:new Uint8Array(0),tagged:0,bad:0,noML:0};
+  let P=new Int32Array(1024),V=new Uint8Array(1024),K=new Uint8Array(1024),nc=0,tn=0,miss=false;
+  const f:Emit=(pos,_e,_c,p,k)=>{if(p<0)miss=true;else if(pos>=start&&pos<end){if(tn===TP.length){TP=big(TP,tn+1);TV=big(TV,tn+1);TK=big(TK,tn+1);}TP[tn]=pos;TV[tn]=p;TK[tn++]=k;}};
   const rank=(k:number)=>(k&4)<<1|(k&8)>>1|k&3;
   for(const i of keep){
-    tp=[];tv=[];tk=[];miss=false;const r=readCalls(b,i,f,{start,end,limit:cap-P.length});if(r===undefined)continue;m.tagged++;
+    tn=0;miss=false;const r=readCalls(b,i,f,{start,end,limit:cap-nc});if(r===undefined)continue;m.tagged++;
     if(typeof r==='number'){m.cut=b.start[i];break;}
     if(typeof r==='string'){m.bad++;m.why??=r;continue;}
     if(miss){m.noML++;continue;}
-    const ix=tp.map((_,x)=>x).sort((x,y)=>tp[x]-tp[y]||rank(tk[x])-rank(tk[y])||x-y);
-    for(const x of ix){P.push(tp[x]);V.push(tv[x]);K.push(tk[x]);}cnt[i]=ix.length;
+    if(TS.length<tn)TS=new Uint32Array(Math.max(tn,TS.length*2));
+    const ix=TS.subarray(0,tn);for(let x=0;x<tn;x++)ix[x]=x;
+    const lt=(x:number,y:number)=>TP[x]-TP[y]||rank(TK[x])-rank(TK[y])||x-y;let z=1;while(z<tn&&lt(z-1,z)<0)z++;
+    if(z<tn)ix.sort(lt);
+    P=big(P,nc+tn);V=big(V,nc+tn);K=big(K,nc+tn);
+    for(let x=0;x<tn;x++){const y=ix[x];P[nc]=TP[y];V[nc]=TV[y];K[nc++]=TK[y];}cnt[i]=tn;
   }
+  if(TP.length>1<<20){TP=new Int32Array(256);TV=new Uint8Array(256);TK=new Uint8Array(256);}if(TS.length>1<<20)TS=new Uint32Array(256);
   for(let i=0;i<b.n;i++)m.off[i+1]=m.off[i]+cnt[i];
-  return {...m,pos:Int32Array.from(P),p:Uint8Array.from(V),k:Uint8Array.from(K)};
+  return {...m,pos:P.slice(0,nc),p:V.slice(0,nc),k:K.slice(0,nc)};
 }
 export interface ReadMods{ent:[entry:string,listed:number][];calls:[pos:number,minus:boolean,code:string,byte:number][];total:number;why?:string}
 /** Undefined without MM and Mm; runs no implicit loop. calls: the listed calls in MM order, at most 200; pos -1 inserted or clipped; byte -1 without ML. A bad read gives ent [], calls [], total 0 and why. */

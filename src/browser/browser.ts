@@ -92,7 +92,7 @@ export class GenomeBrowser{
   /** The track whose next grouped data the live region announces. */
   private gsay?:{tv:TrackView;p?:Pane};
   /** Draws the insert note of the open track menu again. */
-  private mnote?:()=>void;
+  private mnote?:()=>void;private mref?:()=>void;
   private depth=new WeakMap<TrackData,number>();private ptrs=new Map<number,number>();private drag?:{x:number;v:View;p:Pane};private pinch?:{d:number;at:number;v:View;p:Pane};
   /** @internal Use `createBrowser`. */
   constructor(private el:HTMLElement,private config:BrowserConfig,boot:Boot){
@@ -496,7 +496,7 @@ export class GenomeBrowser{
   /** Keeps the failed sources of a multi-signal track and fires one `error` event for each source not yet reported since the track opened. */
   private srcFail(tv:TrackView,list:SourceFail[]):void{
     for(const f of list){tv.bad.set(f.i,f);if(!tv.said.has(f.i)){tv.said.add(f.i);this.emit('error',err(f.code,sourceFailed(tv.name,f.i+1,tv.t!.sources![f.i].name,f),tv.id));}}
-    tv.setSources();this.refresh();
+    tv.setSources();if(this.menuFor===tv)this.mref?.();this.refresh();
   }
   private fail(tv:TrackView,e:unknown):void{
     const err=e instanceof BrowserTrackError?e:new BrowserTrackError('format',(e as Error)?.message||String(e),FIX.format,tv.id);err.trackId??=tv.id;
@@ -504,7 +504,7 @@ export class GenomeBrowser{
   }
   /** Makes the view of a track and lists it. A track that could not be placed shows its error in place; one with `visible: false` is kept without a view in the page. */
   private place(t:ResolvedTrack|BrowserTrackError,input?:TrackInput):TrackView{
-    const hooks={retry:(v:TrackView)=>this.retry(v),resized:()=>this.refresh(),menu:(v:TrackView,o:HTMLElement)=>this.menu(v,o),changed:()=>this.state()};
+    const hooks={retry:(v:TrackView)=>this.retry(v),resized:(v:TrackView)=>{if(this.menuFor===v)this.mref?.();this.refresh();},menu:(v:TrackView,o:HTMLElement)=>this.menu(v,o),changed:()=>this.state()};
     if(t instanceof BrowserTrackError){
       // An unplaced track is named, and its format error titled, by its file.
       const c=typeof input==='object'?input:{url:input},f=fileName(c.url??c.file),file=f==='<file>'?undefined:f,tv=new TrackView(t.trackId!,c.name??file??'Track',undefined,c,hooks,this.large);tv.cells=this.panes.map(cell);tv.file=file;this.tracks.push(tv);this.list.append(tv.el);this.grab(tv);this.fail(tv,t);return tv;
@@ -514,7 +514,7 @@ export class GenomeBrowser{
   }
   private open(tv:TrackView,o?:Opening):Promise<void>{
     const n=++tv.job,on:OnProgress=(r,t)=>{if(tv.job===n&&tv.opening&&!this.dead){tv.progress=[r,t];tv.setLoading(true);}};
-    tv.opening=true;tv.bad.clear();tv.said.clear();tv.progress=o?.at??[0,0];tv.info=undefined;tv.resetCells(c=>{c.job++;c.data=c.held=c.pending=undefined;});this.refresh();
+    tv.opening=true;tv.bad.clear();tv.said.clear();tv.progress=o?.at??[0,0];tv.info=undefined;tv.resetCells(c=>{c.job++;c.data=c.held=c.pending=undefined;});if(this.menuFor===tv)this.mref?.();this.refresh();
     if(o)o.on=on;
     return (o?o.p:this.worker.open(tv.t!,on)).then(info=>{
       if(this.dead||tv.job!==n)return;tv.opening=false;tv.progress=[0,0];tv.info=info;this.srcFail(tv,info.bad??[]);this.asm.bind(tv.id,info.contigs);
@@ -554,7 +554,7 @@ export class GenomeBrowser{
       const miss=ls.filter(n=>!fs.some(f=>f.name===n));
       if(miss.length){l.note=line(sourcesMissing(l.name,miss));this.picker?.refresh();return;}
       this.locals=this.locals.filter(x=>x!==l);this.taken.delete(id);
-      void this.addTrack({...l.config,id:l.id,name:l.name,sources:l.config!.sources!.map(s=>{if(s.local===undefined)return s;const {local,...r}=s;return {...r,file:fs.find(f=>f.name===local)!};})});return;
+      void this.addTrack({...l.config,id:l.id,name:l.name,sources:l.config!.sources!.map(s=>{if(!s||typeof s!=='object'||s.local===undefined)return s;const {local,...r}=s;return {...r,file:fs.find(f=>f.name===local)!};})});return;
     }
     const c=pairFiles(fs)[0];if(!l||!c)return;
     this.locals=this.locals.filter(x=>x!==l);this.taken.delete(id);void this.addTrack({...l.config,...c,id:l.id,name:l.name});
@@ -588,7 +588,7 @@ export class GenomeBrowser{
   private menu(tv:TrackView,opener:HTMLElement):void{
     const same=this.menuFor===tv&&this.panels.has('menu');this.panels.close('menu');if(same)return;
     const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if('layout' in p&&tv.t?.sources){const n=tv.t.sources.length;tv.setHeight(sigHeight(n,layoutOf(n,p.layout),this.large));}if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv),retry:()=>{void this.open(tv);}},this.cur.view.contig,this.colors);
-    this.menuFor=tv;this.mnote=el.renote;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=undefined;}});
+    this.menuFor=tv;this.mnote=el.renote;this.mref=el.refresh;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=this.mref=undefined;}});
   }
   /** The rows of the track selector: each track with its folder path and metadata, the inline values over the trackMeta row. */
   private selRows():SelRow[]{return this.tracks.map(t=>({id:t.id,name:t.name,kind:t.kind,swatch:t.swatch,shown:t.shown,...mergeMeta(t.options,this.meta.get(t.id))}));}
