@@ -8,6 +8,7 @@ import type {BrowserTrackError} from '../src/formats/errors';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 import {mergeMeta,okMeta,okPath,parseTrackMeta} from '../src/browser/trackmeta';
 import {keys,match,tree,under,type SelRow,type SelView} from '../src/browser/folders';
+import {selector} from '../src/browser/selector';
 describe('trackmeta rules',()=>{
   it('okPath takes 1 to 8 names of 1 to 64 characters without a slash',()=>{
     expect(okPath(['Reads','Tumor'])).toBe(true);expect(okPath(Array(8).fill('a'))).toBe(true);expect(okPath(['x'.repeat(64)])).toBe(true);
@@ -184,5 +185,90 @@ describe('browser trackMeta',()=>{
     const {b,errors}=await mk({trackMeta:H+'slow/trackmeta.tsv',tracks:[tk('t01')]});
     b.destroy();go();await new Promise(r=>setTimeout(r,5));
     expect(errors).toEqual([]);expect((b as unknown as {meta:Map<string,unknown>}).meta.size).toBe(0);
+  });
+});
+
+type Hk=Parameters<typeof selector>[0];
+/** A selector over plain hooks: toggle and showAll set `shown` and refresh; `ids` records each showAll call; `bump` raises the metadata generation. */
+const mkSel=(rows:SelRow[],o:Partial<Hk>={})=>{
+  const view:SelView={},ids:string[][]=[];let g=0;
+  const hk:Hk={rows:()=>rows,locals:()=>[],toggle:(id,on)=>{rows.find(r=>r.id===id)!.shown=on;s.refresh();},menu:()=>{},addUrl:()=>{},addFiles:()=>{},reopen:()=>{},close:()=>{},
+    view,gen:()=>g,warn:()=>undefined,showAll:l=>{ids.push(l);for(const id of l)rows.find(r=>r.id===id)!.shown=true;s.refresh();},...o};
+  const s=selector(hk);document.body.append(s.el);return {...s,hk,view,ids,bump:()=>{g++;}};
+};
+const cb=(el:HTMLElement)=>[...el.querySelectorAll('li')].filter(l=>l.querySelector(':scope > [role=checkbox]'));
+const folds=(el:HTMLElement)=>[...el.querySelectorAll<HTMLElement>('[data-fold][aria-label$=" folder"]')];
+const q=(el:HTMLElement,label:string)=>el.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+const status=(el:HTMLElement)=>el.querySelector('[data-find] p[aria-live]')!.textContent;
+const expanded=(el:HTMLElement)=>folds(el).map(f=>f.getAttribute('aria-expanded'));
+const many=(n:number)=>Array.from({length:n},(_,i)=>R('r'+i,{}));
+describe('selector tree',()=>{
+  afterEach(()=>{document.body.replaceChildren();});
+  it('keeps the 0.8.0 DOM below 10 tracks with no path or metadata',()=>{
+    const {el}=mkSel(many(9));
+    expect(el.querySelector('[data-find]')).toBeNull();expect(el.querySelector('[data-fold]')).toBeNull();expect(cb(el)).toHaveLength(9);
+  });
+  it('makes the find block at 10 tracks and keeps it below 10',()=>{
+    const rs=many(10),s=mkSel(rs),f=s.el.querySelector('[data-find]');
+    expect(f).not.toBeNull();rs.pop();s.refresh();expect(s.el.querySelector('[data-find]')).toBe(f);
+    const one=many(9);one[0].path=['X'];expect(mkSel(one).el.querySelector('[data-find]')).not.toBeNull();
+  });
+  it('opens every folder at 50 tracks',()=>{
+    const {el}=mkSel(gen(50));expect(cb(el)).toHaveLength(50);expect(folds(el)).toHaveLength(8);expect(new Set(expanded(el))).toEqual(new Set(['true']));
+  });
+  it('closes the folders at 500 tracks',()=>{
+    const {el}=mkSel(gen(500));expect(cb(el)).toHaveLength(25);
+    expect(folds(el).map(f=>f.getAttribute('aria-label'))).toEqual(['Reads folder','Variants folder','Signal folder']);expect(new Set(expanded(el))).toEqual(new Set(['false']));
+    expect(document.getElementById(q(el,'Reads folder').getAttribute('aria-describedby')!)!.textContent).toBe('225 tracks');
+  });
+  it('at 5,000 tracks the root shows 200 loose rows, Show more, then the 3 folders',()=>{      // R16
+    const {el}=mkSel(gen(5000)),more=q(el,'Show more tracks');
+    expect(cb(el)).toHaveLength(200);expect(more.textContent).toBe('Show 200 more');expect(folds(el)).toHaveLength(3);
+    for(const f of folds(el))expect(more.compareDocumentPosition(f)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    more.click();
+    expect(cb(el)).toHaveLength(250);expect(folds(el)).toHaveLength(3);expect(el.querySelector('[aria-label="Show more tracks"]')).toBeNull();
+    expect(document.activeElement).toBe(q(el,'Show Track 4000'));
+  });
+  it('an open folder of 1,250 rows renders 200 rows and Show more',()=>{
+    const {el}=mkSel(gen(5000));q(el,'Reads folder').click();q(el,'Reads/Normal folder').click();
+    const ul=q(el,'Reads/Normal folder').closest('li')!.querySelector(':scope > ul')!;
+    expect(cb(ul as HTMLElement)).toHaveLength(200);expect(ul.querySelector('[aria-label="Show more in Reads/Normal"]')!.textContent).toBe('Show 200 more');
+  });
+  it('a toggle keeps the same li element',()=>{
+    const {el}=mkSel(gen(500));q(el,'Reads folder').click();q(el,'Reads/Normal folder').click();
+    const li=q(el,'Show Track 1').closest('li')!;q(el,'Show Track 1').click();
+    const now=q(el,'Show Track 1').closest('li')!;expect(now).toBe(li);expect(q(el,'Show Track 1').getAttribute('aria-checked')).toBe('true');
+    expect(now.querySelector('[data-name]')!.hasAttribute('data-off')).toBe(false);expect(el.textContent).toContain('1 of 500 shown');
+  });
+  it('Show all opens at most 24 tracks under a folder and writes the notice',()=>{
+    const rs=gen(500),{el,ids}=mkSel(rs),all=under(rs,['Reads']).map(r=>r.id);
+    q(el,'Show all in Reads').click();expect(ids[0]).toEqual(all.slice(0,24));
+    expect(status(el)).toBe('Opened 24 of 225 hidden tracks in Reads. Press Show all again for the next 24.');
+    q(el,'Show all in Reads').click();expect(ids[1]).toEqual(all.slice(24,48));
+    expect(status(el)).toBe('Opened 24 of 201 hidden tracks in Reads. Press Show all again for the next 24.');
+  });
+  it('Show all with 24 or fewer hidden opens them all and writes no notice',()=>{
+    const {el,ids}=mkSel(gen(50));q(el,'Show all in Variants').click();expect(ids[0]).toHaveLength(12);expect(status(el)).toBe('');
+  });
+  it('a folder button keeps focus when it opens its folder',()=>{
+    const {el}=mkSel(gen(500)),b=q(el,'Reads folder');b.focus();b.click();
+    expect(b.getAttribute('aria-expanded')).toBe('true');expect(document.activeElement).toBe(b);expect(q(el,'Reads folder')).toBe(b);
+  });
+  it('a new metadata generation rebuilds the list',()=>{
+    const s=mkSel(gen(50)),a=cb(s.el)[0];
+    s.refresh();expect(cb(s.el)[0]).toBe(a);s.bump();s.refresh();expect(cb(s.el)[0]).not.toBe(a);expect(cb(s.el)).toHaveLength(50);
+  });
+  it('the open or closed choice of the folders is made once',()=>{
+    const rs=gen(50),s=mkSel(rs);
+    rs.push(...gen(500).map(r=>({...r,id:'x'+r.id,name:'X '+r.name})));s.bump();s.refresh();
+    expect(folds(s.el)).toHaveLength(8);expect(new Set(expanded(s.el))).toEqual(new Set(['true']));expect(s.view.closed).not.toBe(true);
+  });
+  it('every aria-label is unique, and description ids stay unique across 2 selectors',()=>{
+    const a=mkSel(gen(50)),b=mkSel(gen(50)),ds:string[]=[];
+    for(const s of [a,b]){
+      const ls=[...s.el.querySelectorAll('[aria-label]')].map(e=>e.getAttribute('aria-label'));expect(new Set(ls).size).toBe(ls.length);
+      ds.push(...[...s.el.querySelectorAll('[aria-describedby]')].map(e=>e.getAttribute('aria-describedby')!));
+    }
+    expect(ds).toHaveLength(16);expect(new Set(ds).size).toBe(16);
   });
 });

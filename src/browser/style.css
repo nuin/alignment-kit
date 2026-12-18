@@ -157,6 +157,7 @@
     &[aria-pressed=true], &[aria-expanded=true] { background: var(--ak-accent-soft); color: var(--ak-accent); }
     &[data-variant=outline] { border: 1px solid var(--ak-control-line); background: var(--ak-bg); }
     &[data-variant=outline]:hover { background: var(--ak-hover); }
+    &[data-variant=outline][aria-pressed=true] { background: var(--ak-accent-soft); color: var(--ak-accent); border-color: var(--ak-accent); }
     &[data-variant=primary] { background: var(--ak-accent); color: var(--ak-on-accent); font-weight: 600; padding-inline: 10px; }
     &[data-variant=primary]:hover { filter: brightness(.92); }
     &[data-size=sm] { height: 24px; min-width: 24px; padding-inline: 6px; font-size: var(--ak-text-xs); }
@@ -226,6 +227,7 @@
     &[aria-selected=true] { background: var(--ak-hover); }
     &[aria-disabled=true] { background: none; color: var(--ak-muted); cursor: default; }
   }
+  [data-fold][aria-expanded=true] > svg:first-child { transform: rotate(90deg); }
   .ak-cmd {
     @apply gb:flex gb:items-center gb:gap-2 gb:rounded-sm gb:min-w-0 gb:text-xs;
     font-family: var(--ak-mono); background: var(--ak-panel); border: 1px solid var(--ak-line); padding: 1px 2px 1px 6px; min-height: 24px;

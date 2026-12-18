@@ -1,7 +1,7 @@
 import {formatOf,indexCandidates,leaf,pairFiles,pairNames} from './config';
 import {h,icon} from './dom';
 import {filesOf,isFiles} from './drop';
-import type {SelRow,SelView} from './folders';
+import {finds,listView,type SelRow,type SelView} from './folders';
 import type {TrackConfig} from './types';
 /** A track of a restored session that waits for its local file. `files` says which files to choose: `sampleC.bam with sampleC.bam.bai`. `config` carries the options to restore. `names` marks the row of the name index, which is no track. */
 export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig;names?:true}
@@ -44,28 +44,43 @@ export function selector(hk:SelectorHooks):{el:HTMLElement;refresh():void}{
   zone.addEventListener('dragover',e=>{const dt=(e as DragEvent).dataTransfer;if(!isFiles(dt))return;e.preventDefault();over(filesOf(dt));});
   zone.addEventListener('dragleave',e=>{if(!zone.contains((e as DragEvent).relatedTarget as Node|null))rest();});
   zone.addEventListener('drop',e=>{const dt=(e as DragEvent).dataTransfer;if(!isFiles(dt))return;e.preventDefault();e.stopPropagation();const f=filesOf(dt);rest();if(f.length)hk.addFiles(f);});
-  const el=h('div','ak-pop ak-sheet gb:@narrow:w-[344px]',{role:'dialog','aria-label':'Tracks'},h('span','ak-grab'),
-    h('div','gb:flex gb:items-center gb:gap-2 gb:pl-3 gb:pr-2 gb:py-1.5 gb:bd-b',undefined,h('div','gb:semibold gb:text-md gb:flex-1',{role:'heading','aria-level':2},'Tracks'),count,x),list,locals,
+  const head=h('div','gb:flex gb:items-center gb:gap-2 gb:pl-3 gb:pr-2 gb:py-1.5 gb:bd-b',undefined,h('div','gb:semibold gb:text-md gb:flex-1',{role:'heading','aria-level':2},'Tracks'),count,x);
+  const el=h('div','ak-pop ak-sheet gb:@narrow:w-[344px]',{role:'dialog','aria-label':'Tracks'},h('span','ak-grab'),head,list,locals,
     h('div','gb:bd-t gb:px-3 gb:py-2.5 gb:flex gb:flex-col gb:gap-2',undefined,h('p','gb:semibold',undefined,'Add a track'),h('div','gb:flex gb:gap-1.5',undefined,h('label','ak-field gb:flex-1',undefined,url),go),hint,zone));
+  const made=new Map<string,{c:HTMLElement;n:HTMLElement;f:HTMLElement}>();
   const row=(r:SelRow)=>{
     const c=h('button','ak-check',{type:'button',role:'checkbox','aria-checked':String(r.shown),'aria-label':`Show ${r.name}`},icon('check',12)),m=h('button','ak-btn gb:text-muted',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${r.name} track menu`,'aria-haspopup':'dialog'},icon('more',14));
     c.addEventListener('click',()=>hk.toggle(r.id,c.getAttribute('aria-checked')!=='true'));m.addEventListener('click',()=>hk.menu(r.id,m));
-    const bar=h('span','gb:w-[3px] gb:h-4 gb:rounded-full');bar.style.background=r.swatch;
-    return h('li','gb:flex gb:items-center gb:gap-2 gb:px-3 gb:min-h-control gb:hover:bg-hover',undefined,c,bar,h('span','gb:flex-1 gb:truncate gb:data-off:text-muted',{'data-name':true,'data-off':!r.shown},r.name),h('span','gb:text-xs gb:text-muted',{'data-format':true},r.kind),m);
+    const bar=h('span','gb:w-[3px] gb:h-4 gb:rounded-full'),n=h('span','gb:flex-1 gb:truncate gb:data-off:text-muted',{'data-name':true,'data-off':!r.shown},r.name),f=h('span','gb:text-xs gb:text-muted',{'data-format':true},r.kind);bar.style.background=r.swatch;made.set(r.id,{c,n,f});
+    return h('li','gb:flex gb:items-center gb:gap-2 gb:px-3 gb:min-h-control gb:hover:bg-hover',undefined,c,bar,n,f,m);
   };
   const local=(l:LocalFile)=>{
     const f=h('input','',{type:'file',multiple:true,hidden:true,tabindex:-1,'aria-hidden':'true'}) as HTMLInputElement,b=h('button','ak-btn',{...sm},'Choose file');
     b.addEventListener('click',()=>f.click());f.addEventListener('change',()=>{const fs=[...f.files??[]];f.value='';if(fs.length)hk.reopen(l.id,fs);});
     return h('li','gb:flex gb:items-center gb:gap-2',{'data-local':l.id},h('div','gb:flex-1 gb:min-w-0',undefined,h('p','gb:truncate',undefined,l.name),h('p','gb:text-xs gb:text-muted gb:truncate',undefined,l.files)),b,f);
   };
-  const refresh=()=>{
-    const a=document.activeElement,label=a instanceof HTMLElement&&el.contains(a)?a.getAttribute('aria-label'):null,rs=hk.rows(),ls=hk.locals();
-    count.textContent=`${rs.filter(r=>r.shown).length} of ${rs.length+ls.length} shown`;list.replaceChildren(...rs.map(row));const w=hk.warn();note.textContent=w??'';if(w)list.before(note);else note.remove();
+  // The find block is made at the first refresh that qualifies and then kept; the filter and the facets join the status line in it.
+  const status=h('p','gb:text-xs gb:text-muted',{'aria-live':'polite'});let find:HTMLElement|undefined,sig:string|undefined,nl=-1,gn=-1;
+  const say=(t:string)=>{status.textContent=t;};
+  const draw=(force:boolean,focus?:string)=>{
+    const a=document.activeElement,label=a instanceof HTMLElement&&el.contains(a)?a.getAttribute('aria-label'):null,rs=hk.rows(),ls=hk.locals(),v=hk.view;
+    count.textContent=`${rs.filter(r=>r.shown).length} of ${rs.length+ls.length} shown`;
+    if(!find&&(v.find||finds(rs))){v.find=true;find=h('div','gb:px-3 gb:py-2 gb:flex gb:flex-col gb:gap-2 gb:bd-b',{'data-find':true},status);head.after(find);}
+    const s=rs.map(r=>r.id).join('\n'),g=hk.gen();
+    if(force||s!==sig||ls.length!==nl||g!==gn){
+      sig=s;nl=ls.length;gn=g;made.clear();list.replaceChildren(...listView(rs,v,{hk,row,say,redraw:f=>draw(true,f)}));
+    }else for(const r of rs){
+      const x=made.get(r.id);if(!x)continue;
+      x.c.setAttribute('aria-checked',String(r.shown));x.n.toggleAttribute('data-off',!r.shown);if(x.f.textContent!==r.kind)x.f.textContent=r.kind;
+    }
+    const w=hk.warn();note.textContent=w??'';if(w)list.before(note);else note.remove();
     locals.replaceChildren(...ls.length?[h('div','gb:bd-t gb:px-3 gb:py-2.5 gb:flex gb:flex-col gb:gap-2 gb:bg-warn-bg',undefined,
       h('div','',undefined,h('p','gb:flex gb:items-center gb:gap-1.5 gb:text-warn gb:semibold',undefined,icon('file',14),`${ls.length} local file${ls.length===1?'':'s'} to reopen`),
         h('p','gb:text-xs gb:pt-0.5',undefined,'A page cannot keep a local file after it closes. Choose each file again to show its track.')),
       h('ul','gb:flex gb:flex-col gb:gap-1.5',undefined,...ls.map(local)))]:[]);
-    if(label&&!el.contains(document.activeElement))[...el.querySelectorAll<HTMLElement>('[aria-label]')].find(e=>e.getAttribute('aria-label')===label)?.focus();
+    const want=focus??label;
+    if(want&&(focus||!el.contains(document.activeElement)))[...el.querySelectorAll<HTMLElement>('[aria-label]')].find(e=>e.getAttribute('aria-label')===want)?.focus();
   };
+  const refresh=()=>draw(false);
   refresh();return {el,refresh};
 }
