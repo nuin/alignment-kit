@@ -33,7 +33,8 @@ Every other choice below is marked "(my call)".
 | 3a | Track folders, metadata facets, `trackMeta` TSV | now | none | 3b, 3c |
 | 3b | Base modifications (MM/ML) | now | none | 3a, 3c |
 | 3c | Multi-signal tracks | now | none | 3a, 3b |
-| 3d | SV arcs, VCF SV fields, BEDPE | after 3c merges; spec written 2026-12-23 | 3c (legend keys with color) | none |
+| prep 3d | Selector with folders, track menu, dialogs and detail panel behind `import()`; host-only name-index code out of the main closure; glob size rows for lazy chunks | 2026-12-23 | none | 3g size prototype (merges before 3d) |
+| 3d | SV arcs, VCF SV fields, BEDPE | after 3c merges; spec written 2026-12-23 | prep 3d (cap policy), 3c (legend keys with color) | none |
 | 3e | Sample genotypes | after 3d merges | 3c (`Painter.pixels`, readout, packed transfer), 3d (variant row model) | none |
 | 3f | Breakpoint split view, read links | after 3e merges | 3d (mate and orientation fields) | none |
 | 3g | CRAM | after a size prototype | none in code; last by priority | can start during 3d to 3f |
@@ -63,7 +64,7 @@ A shared piece is built once, by the release named here. Later releases reuse it
 | VCF SV fields (BND orientation, MATEID, CIPOS, CIEND) and the variant row model (marks strip, arc band) | 3d | 3e, 3f |
 | `--ak-gt-*` tokens | 3e | none |
 | Cross-pane link pass after the column loop | 3f | none |
-| Lazy-chunk build path in `scripts/build-packages.mjs` | 3g, or pick 1 if an entry would pass its cap | none |
+| Lazy-chunk build path in `scripts/build-packages.mjs` | prep 3d (answer of 2026-12-23); before it, 3g or pick 1 if an entry would pass its cap | 3d to 3g |
 
 Files that 2 or 3 of the parallel releases edit, rebased by hand (no release edits `src/tokens.json`; data tokens live in `src/browser/style.css`):
 
@@ -139,7 +140,7 @@ The 3d recon measured these on 2026-12-23 under Node 22.14.0, from `docs/perform
 - Path L scales the 3e to 3g guesses by 1.59 and path H by 2.41. Both paths pass 95,232 first at 3e.
 - The worker reaches 40,288 (path L) to 41,949 (path H) after 3g, 35 under 41,984 on H.
 - Pick 1, the selector with folders behind `import()`, saves 3,820 on `1fe36e2`. The 2,633 above is the 3a prototype figure.
-- The 3d spec lists the levers and options measured on `1fe36e2` under its Pending maintainer item 1. No cap choice is decided.
+- The 3d spec lists the levers and options measured on `1fe36e2` under its Maintainer answers item 1. The maintainer answered on 2026-12-23 (see Answered by the maintainer (3d)).
 
 ## Rules every release follows
 
@@ -159,16 +160,17 @@ The 3d recon measured these on 2026-12-23 under Node 22.14.0, from `docs/perform
 - The entry-cap policy (2026-12-17): `minifySyntax` now, the rest decided when the 3d spec is written. Measured on `9f33f33`, `minifySyntax` takes `element.js` from 77,996 to 76,790 and `browser-worker.js` from 33,221 to 32,691. The spec figures above count from 77,996, so each `element.js after` value drops by about 1,206 once prep merges.
 - The similarity screen on 3b's MM/ML parser (2026-12-17): approved.
 
-## Pending maintainer (3d)
+## Answered by the maintainer (3d)
 
-The 3d spec, `2026-12-23-genome-browser-r3d-sv-arcs-design.md`, asks 2 questions under its "Pending maintainer" section. Neither is decided here.
+The 3d spec, `2026-12-23-genome-browser-r3d-sv-arcs-design.md`, holds the figures and options under "Maintainer answers". Answers of 2026-12-23:
 
-- Item 1, the entry cap policy from 3d to 3g. Option A of 2026-12-17 left it to the 3d spec, with measured figures.
-- The spec gives 8 options, the levers measured on `1fe36e2` and its writer's recommendation, marked as that writer's call.
-- Item 1 also asks about the worker cap and about size rows for lazy chunks.
-- Until the answer, pick 1 and the stop rule of the byte ledger stand as written above.
-- Item 2, the similarity screen for `src/formats/bedpe.ts`, the 2 arc modules and the `svFields` hunk of `src/formats/vcf.ts`.
-- The screen runs under the rule on new format parsers. Item 2 asks which clones it reads: `../audit-corpora` kept until 3d merges, or a fresh clone.
+- The entry cap from 3d to 3g: option O6. A prep PR before 3d moves the selector with folders, the track menu, the dialogs and the detail panel behind `import()`. It also moves the host-only name-index code out of the main closure.
+- The 4 splits and the move save about 9,642 on `element.js`, a sum of single builds. The prep PR measures the real figure.
+- Further levers are decided by the maintainer when a measured release passes 94,208. None is approved in advance, and options C and D stay open.
+- Pick 1 is spent by the prep PR. From then on an entry over 95,232 stops the release, and the maintainer picks the lever.
+- The worker cap is decided at the 3e spec, with its prototype.
+- Lazy chunks get one size row each, matched by glob, without a cap.
+- The similarity screen for 3d reads `../audit-corpora`, kept until 3d merges. The clones are deleted after 3d's final review.
 
 ## Process for each release
 
