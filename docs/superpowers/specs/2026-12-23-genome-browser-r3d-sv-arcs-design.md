@@ -31,7 +31,7 @@ Every other choice below is marked "(my call)" and is open to correction at revi
 
 - A VCF breakend pair draws one arc in the variant track, colored by arc class.
 - A `<DEL>`, `<DUP>` or `<INV>` with END or SVLEN draws an arc over its affected bases under `arcs: 'on'`.
-- A BEDPE file opens as a variant track and draws one arc per row: plain, gzip, or bgzip with `.tbi` or `.csi`.
+- A BEDPE file opens as a variant track: plain, gzip, or bgzip with `.tbi` or `.csi`. It draws one arc per `endsOf` key, so rows of one class with equal feet share an arc.
 - The 4 bracket forms of VCF 4.3 section 5.4 give `Mate.lead` and `Mate.right`, checked on the 6 records of its figure 1.
 - At 8 regions with 500 arcs in each, pan p95 stays at or under `lim` (16 ms at 60 Hz).
 - The pointer tip names both ends of the arc under it. `]`, `[` and Enter reach the record each drawn arc carries.
@@ -872,7 +872,7 @@ Levers, measured on master `1fe36e2` without 3d. Names replace the recon's lette
 |---|---:|---:|---|---|
 | `selector`: selector with folders behind `import()` (pick 1) | 88,297 | 3,820 | 5,293 / 5,338 | The track panel opens one chunk fetch after the first click |
 | `names`: host-only `NameIndex`, `parseIdx`, `parseLine`, `cmpKey` and `formatLine` moved to `names-index.ts`, no `import()` | 90,373 | 1,744 | host chunk 12,853 to 14,645 | Nothing |
-| `dialogs`: `dialogs.ts` and `detail.ts` behind `import()` | 89,847 | 2,270 | 3,394 and 3,525 / 3,497 and 3,659 | Export, share, highlight, the keys sheet and the detail panel open one fetch late; `showDetail` returns a Promise |
+| `dialogs`: `dialogs.ts` and `detail.ts` behind `import()` | 89,847 | 2,270 | 3,394 and 3,525 / 3,497 and 3,659 | Export, share, highlight, the keys sheet and the detail panel open one fetch late; the private `showDetail` (`browser.ts:740`) returns a Promise, and no public method changes |
 | `menu`: the track menu behind `import()` | 90,309 | 1,808 | 4,592 / 4,701 | A menu opens one fetch late; a double click can start 2 loads |
 | `alignment`: `drawAlignment` behind `import()` | 89,429 | 2,688 | 4,567 / 4,618 | Alignment tracks draw no coverage or reads until the chunk arrives |
 | `mods`: `draw/mods.ts` behind `import()` | 90,971 | 1,146 | 1,954 / 1,954 | The first frame of a modifications track has no marks or strip |
