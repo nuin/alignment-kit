@@ -33,7 +33,7 @@ Every other choice below is marked "(my call)".
 | 3a | Track folders, metadata facets, `trackMeta` TSV | now | none | 3b, 3c |
 | 3b | Base modifications (MM/ML) | now | none | 3a, 3c |
 | 3c | Multi-signal tracks | now | none | 3a, 3b |
-| 3d | SV arcs, VCF SV fields, BEDPE | after 3c merges | 3c (legend keys with color) | none |
+| 3d | SV arcs, VCF SV fields, BEDPE | after 3c merges; spec written 2026-12-23 | 3c (legend keys with color) | none |
 | 3e | Sample genotypes | after 3d merges | 3c (`Painter.pixels`, readout, packed transfer), 3d (variant row model) | none |
 | 3f | Breakpoint split view, read links | after 3e merges | 3d (mate and orientation fields) | none |
 | 3g | CRAM | after a size prototype | none in code; last by priority | can start during 3d to 3f |
@@ -111,6 +111,36 @@ Cost per release. The 3a and 3b figures come from scratch prototypes built the w
 - An entry over 95,232 stops the release, and pick 1 applies. A worker over 41,984 also stops it; that is a question for the maintainer, since no pick covers it.
 - `formats.js` grows in 3d and 3e (`vcf.ts` ships there). Its row rises with the code; it has no cap.
 
+### Measured from 3a to the 3d prototype
+
+The 3d recon measured these on 2026-12-23 under Node 22.14.0, from `docs/performance.md` and master `1fe36e2`. The old guesses and spec figures stay beside the actuals. The measured columns count from 76,790 and 32,691, the figures after prep. The `element.js after` column of the table above counts from 77,996.
+
+| Step | Recon guess, entry | Spec figure, entry | Measured, entry | `element.js` after, measured | Spec figure, worker | Measured, worker | `browser-worker.js` after, measured |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| prep, `minifySyntax` | none | -1,206 | -1,206 | 76,790 | -530 | -530 | 32,691 |
+| 3a | 2,650 | 3,965 | 4,669 | 81,459 | 0 | 0 | 32,691 |
+| 3b | 1,200 | 3,128 | 3,769 | 85,228 | 1,384 | 2,047 | 34,738 |
+| merge of 3a and 3b, `a3891d4` | none | none | 4 | 85,232 | none | 41 | 34,779 |
+| 3c | 2,400 | 3,980 | 6,628 | 91,860 | 820 | 1,502 | 36,281 |
+| follow-up PR #65 | none | none | 257 | 92,117 | none | 236 | 36,517 |
+| 3d prototype `613ef94`, incomplete | 1,350 | 2,372, up to 3,132 | 1,765 | 93,882 | 1,043, up to 1,324 | 890 | 37,407 |
+
+- Master `1fe36e2` holds `element.js` at 92,117 and `browser-worker.js` at 36,517.
+- Its other rows: `index.js` 90,732, `style.css` 6,498, `genome-browser.global.js` 147,076, `formats.js` 21,799, `jbrowse.js` 6,694.
+- 3a to 3c measured 15,066 entry bytes: 1.36 times the spec figures (11,073) and 2.41 times the recon guesses (6,250).
+- The 1.77 in the ledger bullets above compares spec figures with recon guesses. It is no ratio of actuals to guesses.
+- Specs built on a measured prototype missed by 1.18 (3a) and 1.20 (3b). The 3c spec, an estimate only, missed by 1.67.
+- The ledger expected `element.js` at 87,863 after 3c, which is 89,069 less the 1,206 of prep. The 3c head measured 91,860, 3,997 more.
+- The worker grew 3,549 in 3b and 3c, 1.61 times their spec figures of 2,204. The 3c head measured 36,281 against 34,895 expected after prep (32,691 + 1,384 + 820), 1,386 more.
+- `jbrowse.js` measured 6,694 at the 3c head, against the expected 6,242.
+- The 3d prototype left out fixtures, messages, the readout, keyboard text, docs and size rows. Its 1,765 entry and 890 worker bytes are incomplete.
+- The 3d recon forecast puts `element.js` at 94,267 to 94,767 after 3d. The 3d spec estimate is 94,489, up to 95,249.
+- Forecast with no lever, from the recon's 3d figures: `element.js` reaches 102,615 to 107,420 after 3g.
+- Path L scales the 3e to 3g guesses by 1.59 and path H by 2.41. Both paths pass 95,232 first at 3e.
+- The worker reaches 40,288 (path L) to 41,949 (path H) after 3g, 35 under 41,984 on H.
+- Pick 1, the selector with folders behind `import()`, saves 3,820 on `1fe36e2`. The 2,633 above is the 3a prototype figure.
+- The 3d spec lists the levers and options measured on `1fe36e2` under its Pending maintainer item 1. No cap choice is decided.
+
 ## Rules every release follows
 
 - Inputs may be patient data. A release adds no fetch target beyond URLs and `File`s the caller passes: track URLs, `sources`, `trackMeta`, index files beside them. CRAM takes no `@SQ UR` reference and no remote reference service.
@@ -128,6 +158,17 @@ Cost per release. The 3a and 3b figures come from scratch prototypes built the w
 
 - The entry-cap policy (2026-12-17): `minifySyntax` now, the rest decided when the 3d spec is written. Measured on `9f33f33`, `minifySyntax` takes `element.js` from 77,996 to 76,790 and `browser-worker.js` from 33,221 to 32,691. The spec figures above count from 77,996, so each `element.js after` value drops by about 1,206 once prep merges.
 - The similarity screen on 3b's MM/ML parser (2026-12-17): approved.
+
+## Pending maintainer (3d)
+
+The 3d spec, `2026-12-23-genome-browser-r3d-sv-arcs-design.md`, asks 2 questions under its "Pending maintainer" section. Neither is decided here.
+
+- Item 1, the entry cap policy from 3d to 3g. Option A of 2026-12-17 left it to the 3d spec, with measured figures.
+- The spec gives 8 options, the levers measured on `1fe36e2` and its writer's recommendation, marked as that writer's call.
+- Item 1 also asks about the worker cap and about size rows for lazy chunks.
+- Until the answer, pick 1 and the stop rule of the byte ledger stand as written above.
+- Item 2, the similarity screen for `src/formats/bedpe.ts`, the 2 arc modules and the `svFields` hunk of `src/formats/vcf.ts`.
+- The screen runs under the rule on new format parsers. Item 2 asks which clones it reads: `../audit-corpora` kept until 3d merges, or a fresh clone.
 
 ## Process for each release
 
