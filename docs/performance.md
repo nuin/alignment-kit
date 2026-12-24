@@ -315,28 +315,28 @@ Recorded 2026-12-24 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, N
 
 Both runs draw 4,000 of 4,000 expected curves, with 650 arc keys in each 3 kb window. The first build of the draw measured a p95 of 25.9 ms (VCF) and 17.5 ms (BEDPE). Two changes brought it under the limit: the canvas strokes the arcs of one color, width and dash in one path, and the draw keeps the ends of each `records` array between pan frames, so a frame reads each `endsOf` key once. The glyph strip of about 1,050 in-view marks per region takes 3.9 ms of the 5.5 ms the draw of one VCF frame takes. The same 8 regions in headless Chromium pan at a p95 of 43.0 ms (VCF) and 41.6 ms (BEDPE); that mode has no gate. A window with about 2,400 arcs draws its first 500 in 44 ms and pans at a p95 of 9.9 ms.
 
-Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3d, against the caps in `packages/genome-browser/size-caps.json`. The Row column is the value in `packages/genome-browser/size-budget.json`, and `tests/docs-genome-browser.test.ts` checks that it equals that file and is at least the size. A row rises to the next KiB above its size, and a size above 94,208 takes 95,232, the cap. The last column is the size at the head of the prep for 3d branch.
+Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3d, against the caps in `packages/genome-browser/size-caps.json`. The Row column is the value in `packages/genome-browser/size-budget.json`, and `tests/docs-genome-browser.test.ts` checks that it equals that file and is at least the size. A row is the next KiB above its size, and a size above 94,208 takes 95,232, the cap. The `style.css` and `genome-browser.global.js` rows stay at their caps, as in the earlier releases. The last column is the size at the head of the prep for 3d branch.
 
 | Entry | Cap | Row | Size | Size at prep head |
 |---|---:|---:|---:|---:|
-| `index.js` | 95,232 | 89,088 | 88,259 | 79,162 |
-| `react.js` | 95,232 | 90,112 | 89,329 | 80,232 |
-| `svelte.js` | 95,232 | 90,112 | 89,129 | 80,033 |
-| `vue.js` | 95,232 | 90,112 | 89,473 | 80,376 |
-| `element.js` | 95,232 | 90,112 | 89,645 | 80,548 |
-| `formats.js` | none | 24,576 | 24,243 | 22,103 |
+| `index.js` | 95,232 | 82,944 | 82,918 | 79,162 |
+| `react.js` | 95,232 | 84,992 | 83,989 | 80,232 |
+| `svelte.js` | 95,232 | 83,968 | 83,789 | 80,033 |
+| `vue.js` | 95,232 | 84,992 | 84,133 | 80,376 |
+| `element.js` | 95,232 | 84,992 | 84,304 | 80,548 |
+| `formats.js` | none | 24,576 | 23,608 | 22,103 |
 | `jbrowse.js` | none | 7,168 | 6,854 | 6,694 |
-| `cli.js` | none | 29,696 | 29,040 | 28,860 |
-| `browser-worker.js` | 41,984 | 38,912 | 38,019 | 36,501 |
-| `genome-browser.global.js` | 204,800 | 204,800 | 156,325 | 149,006 |
+| `cli.js` | none | 29,696 | 29,038 | 28,860 |
+| `browser-worker.js` | 41,984 | 38,912 | 38,068 | 36,501 |
+| `genome-browser.global.js` | 204,800 | 204,800 | 155,803 | 149,006 |
 | `style.css` | 14,336 | 14,336 | 6,498 | 6,498 |
-| `selector-*.js` | none | 6,144 | 5,301 | 5,303 |
-| `menu-*.js` | none | 6,144 | 5,284 | 5,149 |
-| `dialogs-*.js` | none | 4,096 | 3,970 | 3,959 |
+| `selector-*.js` | none | 6,144 | 5,302 | 5,303 |
+| `menu-*.js` | none | 6,144 | 5,283 | 5,149 |
+| `dialogs-*.js` | none | 4,096 | 3,969 | 3,959 |
 | `detail-*.js` | none | 4,096 | 3,821 | 3,548 |
-| `host-*.js` | none | 15,360 | 14,765 | 14,682 |
+| `host-*.js` | none | 15,360 | 14,768 | 14,682 |
 
-Release 3d takes `element.js` from 80,548 to 89,645 gzip bytes (+9,097) against the spec estimate of +2,372 (high end +3,132, 83,678 in all). The 5 entries stay under 94,208, so no entry reached the line that goes to the maintainer, and `element.js` is 5,587 bytes under its cap of 95,232. `browser-worker.js` goes from 36,501 to 38,019 (+1,518), 194 above the spec's high end of 37,825 and 3,965 under its cap of 41,984. `formats.js` goes from 22,103 to 24,243 and `jbrowse.js` from 6,694 to 6,854. `cli.js` goes from 28,860 to 29,040, and its row of 29,696 stays. The genome-canvas `genome-worker.js` stays at 11,565 bytes, and `git diff` of `src/genome` against the base is empty.
+Release 3d takes `element.js` from 80,548 to 84,304 gzip bytes (+3,756) against the spec estimate of +2,372 (high end +3,132, 83,678 in all), 626 above the high end. The arc modules import `normContig` from `src/genome/contigs.ts`: through `src/formats/tabix-file.ts` they put the tabix reader into the static closure of the 5 entries, and `element.js` measured 89,645 before that fix. The 5 entries stay under 94,208, so no entry reached the line that goes to the maintainer, and `element.js` is 10,928 bytes under its cap of 95,232. `browser-worker.js` goes from 36,501 to 38,068 (+1,567), 243 above the spec's high end of 37,825 and 3,916 under its cap of 41,984. `formats.js` goes from 22,103 to 23,608 and `jbrowse.js` from 6,694 to 6,854. `cli.js` goes from 28,860 to 29,038, and its row of 29,696 stays. The genome-canvas `genome-worker.js` stays at 11,565 bytes, and `git diff` of `src/genome` against the base is empty.
 
 ## Synteny atlas
 
