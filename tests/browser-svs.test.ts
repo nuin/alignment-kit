@@ -6,13 +6,14 @@ import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome
 import {BrowserWorker} from '../src/browser/worker-client';
 import type {TrackView} from '../src/browser/track-view';
 import type {Pane} from '../src/browser/pane';
+import {panelLoaded} from './lazy-helpers';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n));
 const H='https://h.test/';
 let files:Record<string,string|Uint8Array>={},W=870,made:{b:GenomeBrowser;el:HTMLElement}[]=[];
 const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
 beforeEach(()=>{
-  files={'ref.2bit':'ref.2bit','variants.vcf':'variants.vcf','svs.vcf.gz':'svs/svs.vcf.gz','svs.vcf.gz.tbi':'svs/svs.vcf.gz.tbi'};W=870;
+  files={'ref.2bit':'ref.2bit','variants.vcf':'variants.vcf','svs.vcf.gz':'svs/svs.vcf.gz','svs.vcf.gz.tbi':'svs/svs.vcf.gz.tbi','svs.bedpe':'svs/svs.bedpe','svs.mirror.bedpe.gz':'svs/svs.mirror.bedpe.gz','svs.mirror.bedpe.gz.tbi':'svs/svs.mirror.bedpe.gz.tbi'};W=870;
   vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
     const f=files[String(url).replace(H,'').replace(/\?.*$/,'')];if(f===undefined)return new Response('',{status:404});
     const b=typeof f==='string'?raw(f):f,m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
@@ -116,5 +117,44 @@ describe('arc readout and keys',()=>{
     track.focus();key(track,']');expect(sr.textContent).toMatch(/^dl1, bnd, chr1:1,000-1,000, mate chr1:5,001, item 1 of \d+$/);
     const l=await mk({tracks:[sv],locus:'chr1:21001-22000'}),u=l.tv('SV'),o=open(l);await until(()=>u.cells[0].last?.type==='variant'&&recs(u).some(r=>r.id==='sL1'));await frame();
     o.track.focus();key(o.track,']');expect(o.sr.textContent).toMatch(/^sL1, bnd, chr1:21,500-21,500, single breakend, item 3 of 4$/);
+  });
+});
+
+describe('arc detail',()=>{
+  const rows=(d:Element)=>Object.fromEntries([...d.querySelectorAll('dl > dt')].map(t=>[t.textContent,t.nextElementSibling as HTMLElement]));
+  const text=(d:Element)=>Object.fromEntries(Object.entries(rows(d)).map(([k,v])=>[k,v.textContent]));
+  /** Opens the detail of the record that `pick` finds in the first column, by a click on its arc or glyph. */
+  const open=async(config:BrowserConfig,name:string,pick:(r:{id:string;start:number}[])=>number)=>{
+    const m=await mk(config),t=m.tv(name);await until(()=>t.cells[0].last?.type==='variant'&&t.cells[0].arcs);await frame();
+    const i=pick(recs(t) as {id:string;start:number}[]),h=t.cells[0].hits.find(x=>x.i===i)??t.cells[0].hits[0],{x,y}=arcBox(m.b,t,0,h.i??0);
+    ptr(t.body,'pointerdown',{x,y});ptr(t.body,'pointerup',{x,y});await panelLoaded();await frame();
+    const d=m.el.querySelector<HTMLElement>('.ak-detail')!;await until(()=>d.querySelector('dl'));return {...m,d};
+  };
+  const id=(s:string)=>(r:{id:string}[])=>r.findIndex(x=>x.id===s);
+  it('shows Join and Strands for a bracket form, and Breakend for a single breakend',async()=>{
+    const a=await open({tracks:[sv],locus:'chr1:10900-11800'},'SV',id('fB1')),r=text(a.d);
+    expect(r.Join).toBe('after this base: chr1:11,700 and the bases to its left, reverse complemented');expect(r.Strands).toBe('+ +');expect(r.Breakend).toBeUndefined();
+    const b=await open({tracks:[sv],locus:'chr1:21801-22200'},'SV',id('sL2')),q=text(b.d);
+    expect(q.Breakend).toBe('single, open to the left');expect(q.Join).toBeUndefined();expect(q.Strands).toBeUndefined();
+  });
+  it('shows both anchors and the pair subtitle for a BEDPE row, alike from the in-memory and the mirrored file',async()=>{
+    const want={'This anchor':'chr1:1,000 (+)','Other anchor':'chr1:5,001 (-)'};
+    for(const t of [{url:H+'svs.bedpe',name:'P'},{url:H+'svs.mirror.bedpe.gz',name:'P'}]){
+      const a=await open({tracks:[t],locus:'chr1:900-5200'},'P',r=>r.findIndex(x=>x.start===999)),r=text(a.d);
+      expect(a.d.textContent).toContain('pair, chr1:1,000 (+) to chr1:5,001 (-)');expect(r['This anchor']).toBe(want['This anchor']);expect(r['Other anchor']).toBe(want['Other anchor']);
+      expect(rows(a.d)['Other anchor'].querySelector('a')).not.toBeNull();
+    }
+  });
+  it('renders a mate on a contig the assembly lacks as text',async()=>{
+    const a=await open({tracks:[sv],locus:'chr1:24300-24700'},'SV',id('unplaced')),m=rows(a.d).Mate;
+    expect(m.textContent).toContain('chrUn');expect(m.querySelector('a')).toBeNull();
+  });
+  it('names no derived type and no pathogenicity',async()=>{
+    const m=await mk({tracks:[sv],locus:'chr1:1-40000'}),t=m.tv('SV');await until(()=>t.cells[0].last?.type==='variant'&&t.cells[0].arcs);await frame();
+    let n=0;for(const id of ['dl1','fB1','sL2','del1','x1','far2']){
+      const i=recs(t).findIndex(r=>r.id===id);if(!t.cells[0].hits.some(h=>h.i===i))continue;const {x,y}=arcBox(m.b,t,0,i);n++;ptr(t.body,'pointerdown',{x,y});ptr(t.body,'pointerup',{x,y});await panelLoaded();await frame();
+      const d=m.el.querySelector<HTMLElement>('.ak-detail');if(d){await until(()=>d.querySelector('dl'));expect(d.textContent).not.toMatch(/pathogenic|benign|deletion of|inversion of/i);}
+    }
+    expect(n).toBeGreaterThan(2);
   });
 });
