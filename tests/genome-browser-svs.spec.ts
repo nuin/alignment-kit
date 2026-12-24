@@ -33,10 +33,10 @@ const apex=async(page:Page,name:string)=>{
   const w=(await box(c)).width,s=w/6000,xa=1000*s,xb=5000*s,ah=Math.min(40-6,6+0.35*(xb-xa));
   return {c,x:(xa+xb)/2,y:40-ah};
 };
-/** The pixel of `c` at CSS position x,y, read through getImageData at devicePixelRatio. */
+/** The most opaque of the 3 canvas pixels at CSS x and rows y-1 to y+1. At a ratio of 1 the 1.5 px stroke covers 2 rows in part, and getImageData gives their color unpremultiplied, so the RGB of a partly covered pixel is the stroke color. */
 const pixel=(c:Locator,x:number,y:number)=>c.evaluate((el,[px,py])=>{
-  const k=el as HTMLCanvasElement,r=k.getBoundingClientRect(),sx=k.width/r.width,sy=k.height/r.height;
-  return [...k.getContext('2d')!.getImageData(Math.floor(px*sx),Math.floor(py*sy),1,1).data];
+  const k=el as HTMLCanvasElement,r=k.getBoundingClientRect(),sx=k.width/r.width,sy=k.height/r.height,d=k.getContext('2d')!.getImageData(Math.floor(px*sx),Math.floor(py*sy)-1,1,3).data;
+  let b=0;for(let i=1;i<3;i++)if(d[i*4+3]>d[b*4+3])b=i;return [...d.slice(b*4,b*4+4)];
 },[x,y]);
 /** `--ak-var-bnd` of the page, resolved to RGBA by a canvas. */
 const bnd=(page:Page)=>page.evaluate(()=>{
@@ -58,7 +58,7 @@ const add=async(page:Page,url:string,name:string,locus='chr1:1-6,000')=>{
 
 test.skip(!!process.env.AK_STATIC_PREVIEW,'the fixture path needs the dev server');
 test.describe('structural variant arcs',()=>{
-  test.use({deviceScaleFactor:2});
+  // No deviceScaleFactor 2: Playwright's Linux WebKit drew every canvas of the page at twice its CSS scale under it (CI run 51665122266).
   test.beforeEach(({page})=>raw(page));
   test('an svs.vcf.gz and an svs.bedpe track draw the dl arc in the bnd color',async({page})=>{
     await open(page,{h:1400});
