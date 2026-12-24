@@ -273,7 +273,7 @@ class Rec implements Painter{
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
   measure(s:string){return s.length*5;}
   pixels(){}
-  curve(){}
+  curve(){}curves(){}
 }
 const win=(start:number,end:number,width:number):ViewWindow=>({contig:'c',start,end,width});
 type R=Extract<Call,{k:'rect'}>;

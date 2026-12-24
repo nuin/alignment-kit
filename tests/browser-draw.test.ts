@@ -17,12 +17,14 @@ import {variantKey} from '../src/browser/draw/variant';
 import {lastHit,readout} from '../src/browser/painter';
 import {readArc} from '../src/browser/draw/arcs';
 vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
-type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray}|{k:'curve';x1:number;y1:number;cx:number;cy:number;x2:number;y2:number;stroke:string;width?:number;dash?:number[]};
+type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray}|{k:'curve';x1:number;y1:number;cx:number;cy:number;x2:number;y2:number;stroke:string;width?:number;dash?:number[]}|{k:'curves';n:number;stroke:string;width?:number;dash?:number[]};
 class Rec implements Painter{
   calls:Call[]=[];
   rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,w?:number,dash?:number[]){this.calls.push({k:'line',x1,y1,x2,y2,stroke,w,dash});}
   curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]){this.calls.push({k:'curve',x1,y1,cx,cy,x2,y2,stroke,width,dash});}
+  /** Records the batch, then each of its curves as a `curve` call. */
+  curves(q:number[],stroke:string,width?:number,dash?:number[]){this.calls.push({k:'curves',n:q.length/6,stroke,width,dash});for(let i=0;i<q.length;i+=6)this.curve(q[i],q[i+1],q[i+2],q[i+3],q[i+4],q[i+5],stroke,width,dash);}
   path(pts:number[],stroke:string|null,fill:string|null,a?:number,w?:number){this.calls.push({k:'path',pts,stroke,fill,a,w});}
   text(s:string,x:number,y:number,o:TextOpts){this.calls.push({k:'text',s,x,y,o});}
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
@@ -535,6 +537,19 @@ describe('curve',()=>{
   it('writes no dasharray without a dash',()=>{
     const s=new SvgPainter(10,10);s.curve(1,2,3,4,5,6,'#123456');expect(s.toString()).not.toContain('stroke-dasharray');expect(s.toString()).toContain('stroke-width="1"');
   });
+  it('strokes a batch of quadratics as one path on the canvas and restores the dash',()=>{
+    const log:string[]=[],ctx=new Proxy({lineWidth:0,strokeStyle:''} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:(...a:unknown[])=>{log.push(`${k}(${a.map(x=>JSON.stringify(x)).join(',')})`);},set:(t,k:string,v)=>{t[k]=v;log.push(`${k}=${v}`);return true;}});
+    new CanvasPainter(ctx as any).curves([1,2,3,4,5,6,7,8,9,10,11,12],'#123456',1.5,[4,3]);
+    const n=(p:string)=>log.filter(l=>l.startsWith(p)).length;
+    expect(n('beginPath(')).toBe(1);expect(n('stroke(')).toBe(1);expect(n('strokeStyle=')).toBe(1);expect(n('fill')).toBe(0);
+    expect(log.filter(l=>/^(moveTo|quadraticCurveTo)\(/.test(l))).toEqual(['moveTo(1,2)','quadraticCurveTo(3,4,5,6)','moveTo(7,8)','quadraticCurveTo(9,10,11,12)']);
+    expect(log).toContain('lineWidth=1.5');expect(log).toContain('strokeStyle=#123456');
+    const a=log.indexOf('setLineDash([4,3])'),s=log.indexOf('stroke()'),b=log.indexOf('setLineDash([])');expect(a).toBeGreaterThan(-1);expect(a).toBeLessThan(s);expect(b).toBeGreaterThan(s);
+  });
+  it('writes one M Q path per curve of a batch in SVG',()=>{
+    const s=new SvgPainter(10,10);s.curves([1,2,3,4,5,6,7,8,9,10,11,12],'#123456',1.5,[4,3]);const t=s.toString();
+    expect(t.match(/d="[^"]*"/g)).toEqual(['d="M 1 2 Q 3 4 5 6"','d="M 7 8 Q 9 10 11 12"']);expect((t.match(/stroke-dasharray="4 3"/g)??[]).length).toBe(2);expect((t.match(/fill="none"/g)??[]).length).toBe(2);
+  });
 });
 describe('arcs',()=>{
   const rec=(id:string,pos:number,alt:string,x:Partial<VcfRecord>={}):VcfRecord=>({contig:'chr1',pos,id,ref:'A',alt:[alt],qual:60,filter:'PASS',info:{},start:pos-1,end:pos,cls:'bnd',samples:'',...x});
@@ -571,6 +586,20 @@ describe('arcs',()=>{
     expect(cs).toHaveLength(500);expect(r.arcs).toMatchObject({drawn:500,omitted:100});
     expect(Math.min(...w)).toBeCloseTo(101,9);for(let i=1;i<w.length;i++)expect(w[i]).toBeLessThanOrEqual(w[i-1]);
     expect(w[0]).toBeCloseTo(600,9);
+  });
+  it('strokes one batch per color, width and dash, widest first, the selected arc last, and keeps the hits widest first',()=>{
+    const rs=[bnd(1,4001),bnd(2,2002),bnd(3,1003),pick('impbnd')[0],pick('del1')[0],mt('x1',1000,'chr2',3000,true,true)];
+    const {p,r}=run(rs,{arcs:'on',selected:variantKey(rs[2])}),cg=p.calls.filter((q):q is Extract<Call,{k:'curves'}>=>q.k==='curves');
+    expect(cg.map(({stroke,width,dash,n})=>({stroke,width,dash,n}))).toEqual([{stroke:c.variant.bnd,width:1.5,dash:undefined,n:3},{stroke:c.variant.bnd,width:1.5,dash:[4,3],n:1},{stroke:c.variant.del,width:1.5,dash:undefined,n:1},{stroke:c.variant.bnd,width:3,dash:undefined,n:1}]);
+    expect(cv(p).slice(0,3).map(q=>Math.round(Math.abs(q.x2-q.x1)))).toEqual([14,400,200]);
+    const order=r.hits.filter(h=>h.i!==undefined).map(h=>h.i).filter((i,k,a)=>i!==a[k-1]);expect(order).toEqual([5,0,1,2,3,4]);
+    const last=p.calls.lastIndexOf(cg[cg.length-1]),txt=p.calls.findIndex(q=>q.k==='text'&&q.o.fill===c.muted);expect(txt).toBeGreaterThan(last);
+  });
+  it('draws arcs of equal width in record order, and the same records array drawn at a second view as a fresh one',()=>{
+    expect(cv(run([bnd(1001,2001),bnd(1,1001),bnd(3001,4001)]).p).map(q=>Math.round(q.x1))).toEqual([100,0,300]);
+    const rs=[...pick('dl1','dl2','far1','far2','del1','dup1','fA1','impbnd'),mt('x1',1000,'chr2',3000,true,true)],d=vd(rs),o={band:true,arcs:'on'},a=v1(0,6000,600),b=v1(2000,8000,600);
+    draw(d,a,70,o);const again=draw(d,b,70,o),fresh=draw(vd([...rs]),b,70,o);
+    expect(again.p.calls).toEqual(fresh.p.calls);expect(again.r).toEqual(fresh.r);expect(cv(again.p).length).toBeGreaterThan(3);
   });
   it('dashes an IMPRECISE arc 4 3',()=>{
     expect(cv(run(pick('impbnd')).p)[0].dash).toEqual([4,3]);expect(cv(run(pick('dl1')).p)[0].dash).toBeUndefined();

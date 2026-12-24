@@ -125,7 +125,7 @@ describe('canvas text and rows follow the text sizes',()=>{
     text(s:string,x:number,y:number,o:TextOpts){this.texts.push({s,x,y,o});}
     measure(s:string){return s.length*5;}
     pixels(){}
-    curve(){}
+    curve(){}curves(){}
   }
   const big:Colors={...LIGHT,textXs:12,textSm:14},win=(start:number,end:number,width:number):ViewWindow=>({contig:'c',start,end,width});
   const sizes=(p:Rec)=>[...new Set(p.texts.map(t=>/(\d+)px/.exec(t.o.font!)![1]))];
@@ -196,7 +196,7 @@ describe('the footer legend',()=>{
   const busy=(root:HTMLElement)=>!!root.querySelector('[role=progressbar]');
   const ALL=['seq','snv','mnv','ins','del','sv','bnd','quiet-fwd','quiet-rev','shared','single','insertion','deletion','softclip','cds','utr','signal-pos','signal-neg'];
   /** A painter that draws nothing, for the legend a drawing returns. */
-  const none:Painter={rect(){},line(){},path(){},text(){},clip(_x,_y,_w,_h,fn){fn();},measure:s=>s.length*5,pixels(){},curve(){}};
+  const none:Painter={rect(){},line(){},path(){},text(){},clip(_x,_y,_w,_h,fn){fn();},measure:s=>s.length*5,pixels(){},curve(){},curves(){}};
   it('is a fixed list per track type, so panning across windows with and without an MNV keeps the same footer nodes',async()=>{
     const draw=vi.spyOn(TrackView.prototype,'draw'),{b,root}=await mk({tracks:[vcf,bam,genes,bw],locus:'chr1:1101-1900'});
     await until(()=>!busy(root)&&keys(root).length);await frame();

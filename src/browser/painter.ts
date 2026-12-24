@@ -17,6 +17,8 @@ export interface Painter{
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]):void;
   /** A quadratic Bézier from x1,y1 to x2,y2 with control cx,cy, stroked, never filled. `dash` as in `line`. */
   curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]):void;
+  /** Quadratics in one stroke: `q` holds x1,y1,cx,cy,x2,y2 of each, as in `curve`. A canvas strokes them as one path; SVG writes one path each. */
+  curves(q:number[],stroke:string,width?:number,dash?:number[]):void;
   /** `pts` is x,y pairs. The path closes when `fill` is set. */
   path(pts:number[],stroke:string|null,fill:string|null,alpha?:number,width?:number):void;
   text(s:string,x:number,y:number,o:TextOpts):void;
@@ -50,7 +52,8 @@ export class CanvasPainter implements Painter{
   private a(alpha:number|undefined,fn:()=>void){const c=this.ctx,o=c.globalAlpha;if(alpha!==undefined&&alpha!==1)c.globalAlpha=o*alpha;fn();c.globalAlpha=o;}
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number){this.a(alpha,()=>{this.ctx.fillStyle=fill;this.ctx.fillRect(x,y,w,h);});}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,width=1,dash?:number[]){const c=this.ctx;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.strokeStyle=stroke;c.lineWidth=width;if(dash)c.setLineDash(dash);c.stroke();if(dash)c.setLineDash([]);}
-  curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width=1,dash?:number[]){const c=this.ctx;c.beginPath();c.moveTo(x1,y1);c.quadraticCurveTo(cx,cy,x2,y2);c.strokeStyle=stroke;c.lineWidth=width;if(dash)c.setLineDash(dash);c.stroke();if(dash)c.setLineDash([]);}
+  curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]){this.curves([x1,y1,cx,cy,x2,y2],stroke,width,dash);}
+  curves(q:number[],stroke:string,width=1,dash?:number[]){const c=this.ctx;c.beginPath();for(let i=0;i<q.length;i+=6){c.moveTo(q[i],q[i+1]);c.quadraticCurveTo(q[i+2],q[i+3],q[i+4],q[i+5]);}c.strokeStyle=stroke;c.lineWidth=width;if(dash)c.setLineDash(dash);c.stroke();if(dash)c.setLineDash([]);}
   path(pts:number[],stroke:string|null,fill:string|null,alpha?:number,width=1){
     const c=this.ctx;c.beginPath();c.moveTo(pts[0],pts[1]);for(let i=2;i<pts.length;i+=2)c.lineTo(pts[i],pts[i+1]);
     this.a(alpha,()=>{if(fill){c.closePath();c.fillStyle=fill;c.fill();}if(stroke){c.strokeStyle=stroke;c.lineWidth=width;c.lineJoin='round';c.stroke();}});
@@ -82,7 +85,8 @@ export class SvgPainter implements Painter{
   group(x:number,y:number,fn:()=>void,tag?:string){this.o.push(`<g transform="translate(${f(x)} ${f(y)})"${tag===undefined?'':` data-part="${esc(tag)}"`}>`);fn();this.o.push('</g>');}
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number){this.o.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" ${this.at(fill,alpha)}/>`);}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,width=1,dash?:number[]){this.o.push(`<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="${esc(stroke)}" stroke-width="${f(width)}"${dash?` stroke-dasharray="${dash.map(f).join(' ')}"`:''}/>`);}
-  curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width=1,dash?:number[]){this.o.push(`<path d="M ${f(x1)} ${f(y1)} Q ${f(cx)} ${f(cy)} ${f(x2)} ${f(y2)}" fill="none" stroke="${esc(stroke)}" stroke-width="${f(width)}"${dash?` stroke-dasharray="${dash.map(f).join(' ')}"`:''}/>`);}
+  curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]){this.curves([x1,y1,cx,cy,x2,y2],stroke,width,dash);}
+  curves(q:number[],stroke:string,width=1,dash?:number[]){const a=` fill="none" stroke="${esc(stroke)}" stroke-width="${f(width)}"${dash?` stroke-dasharray="${dash.map(f).join(' ')}"`:''}/>`;for(let i=0;i<q.length;i+=6)this.o.push(`<path d="M ${f(q[i])} ${f(q[i+1])} Q ${f(q[i+2])} ${f(q[i+3])} ${f(q[i+4])} ${f(q[i+5])}"${a}`);}
   path(pts:number[],stroke:string|null,fill:string|null,alpha?:number,width=1){
     let d='';for(let i=0;i<pts.length;i+=2)d+=`${i?'L':'M'}${f(pts[i])} ${f(pts[i+1])}`;
     this.o.push(`<path d="${d}${fill?'z':''}" ${this.at(fill,alpha)}${stroke?` stroke="${esc(stroke)}" stroke-width="${f(width)}" stroke-linejoin="round"${alpha!==undefined&&alpha!==1?` stroke-opacity="${f(alpha)}"`:''}`:''}/>`);
