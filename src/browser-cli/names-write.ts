@@ -1,4 +1,5 @@
-import {NAMES,cmpKey,fold,formatLine,type NameLine} from '../browser/names';
+import {NAMES,fold,type NameLine} from '../browser/names';
+import {cmpKey,formatLine} from '../browser/names-index';
 import {dc,gff3Attrs,gtfAttrs} from '../formats/gff';
 import {BgzfWriter} from './bgzf-write';
 import type {Sorted} from './input';

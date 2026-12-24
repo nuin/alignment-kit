@@ -56,7 +56,7 @@ export { BrowserReact, genomeBrowser, BrowserSvelte, BrowserVue, made, props, re
 if(!renderToString(createElement(R,{})).includes('<div')||typeof action!=='function'||typeof core.createBrowser!=='function'||typeof formats.BamFile!=='function')throw Error('Browser SSR failed');
 if(await renderVue(createSSRApp(()=>h(V,{class:'host'})))!=='<div class="host"></div>')throw Error('Browser Vue SSR failed');
 if(typeof E!=='function'||typeof customElements!=='undefined')throw Error('Browser element import is not SSR-safe');`,
-    worker:'browser-worker',global:{file:'genome-browser.global.js',name:'MsaBrowser',tag:'msa-browser',api:'createBrowser',el:'MsaBrowserElement',cls:'.ak-browser',prop:'config',init:`{worker:false,assembly:{chromSizes:'https://x.test/sizes'},locus:'chr1:1-100'}`},define:'msa-browser',required:['dist/svelte/GenomeBrowser.svelte','dist/svelte/GenomeBrowser.svelte.d.ts','bin/genome-browser.mjs','dist/cli.js']
+    worker:'browser-worker',lazy:['Filter tracks','Retry failed sources','Close shortcuts','Copy location'],global:{file:'genome-browser.global.js',name:'MsaBrowser',tag:'msa-browser',api:'createBrowser',el:'MsaBrowserElement',cls:'.ak-browser',prop:'config',init:`{worker:false,assembly:{chromSizes:'https://x.test/sizes'},locus:'chr1:1-100'}`},define:'msa-browser',required:['dist/svelte/GenomeBrowser.svelte','dist/svelte/GenomeBrowser.svelte.d.ts','bin/genome-browser.mjs','dist/cli.js']
   },
   'synteny-canvas':{
     types:`import { createSyntenyViewer, type SyntenyLoad, type SyntenyViewerOptions } from '@nuin/synteny-canvas';
@@ -114,6 +114,7 @@ for(const [name,spec] of Object.entries(specs).filter(([name])=>!process.argv[2]
   await build({configFile:false,root:tmp,plugins:[svelte()],logLevel:'warn',esbuild:{jsx:'automatic'},build:{outDir:join(tmp,'build'),rollupOptions:{input:{app:join(tmp,'index.html')}}}});
   const assets=await readdir(join(tmp,'build/assets')),built=(await Promise.all(assets.filter(file=>file.endsWith('.js')).map(file=>readFile(join(tmp,'build/assets',file),'utf8')))).join('\n'),css=(await Promise.all(assets.filter(file=>file.endsWith('.css')).map(file=>readFile(join(tmp,'build/assets',file),'utf8')))).join('\n');
   assert.ok(assets.some(file=>new RegExp(`^${spec.worker}-.*\\.js$`).test(file)),`Vite did not emit ${spec.worker}-*.js from ${scope}`);
+  for(const t of spec.lazy??[])assert.ok(built.includes(t),`The ${scope} consumer build lacks "${t}": a lazy panel chunk did not reach it`);
   assert.match(built,new RegExp(`customElements\\.define\\(["']${spec.define}["']`),`The ${spec.define} registration was tree-shaken out`);
   assert.ok(css.includes('--ak-bg:#fff')&&css.includes(spec.global.cls+'{'),`${scope}/style.css did not reach the consumer build`);
   // The emitted worker is the package's worker, not an empty module.
@@ -130,6 +131,7 @@ console.log('${scope}: server imports pass');`;
   // The global bundle from a plain HTML file. jsdom has no ResizeObserver, canvas or Worker, so the page runs worker: false.
   const g=spec.global,globalJs=await readFile(join(dir,'dist',g.file),'utf8');
   assert.ok(!globalJs.includes('import.meta')&&globalJs.includes('createObjectURL(new Blob(['),`${g.file} must inline its worker and hold no import.meta`);
+  for(const t of spec.lazy??[])assert.ok(globalJs.includes(t),`${g.file} lacks "${t}": it must inline the lazy panels`);
   await writeFile(join(tmp,'global.html'),`<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="./node_modules/${scope}/dist/style.css"><script src="./node_modules/${scope}/dist/${g.file}"></script></head><body><${g.tag} id="viewer"></${g.tag}><script>document.getElementById('viewer').${g.prop??'options'}=${g.init??'{worker:false}'};</script></body></html>`);
   const page=await JSDOM.fromFile(join(tmp,'global.html'),{url:pathToFileURL(join(tmp,'global.html')).href,runScripts:'dangerously',resources:'usable',pretendToBeVisual:true,beforeParse(window){window.ResizeObserver=class{observe(){}disconnect(){}};window.TextDecoder??=TextDecoder;window.fetch??=async()=>new Response('chr1\t1000\n');window.TextEncoder??=TextEncoder;window.HTMLCanvasElement.prototype.getContext=()=>null;}});
   await new Promise(done=>page.window.addEventListener('load',done));await new Promise(done=>setTimeout(done,g.init?500:0));

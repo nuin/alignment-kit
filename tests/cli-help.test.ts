@@ -4,7 +4,7 @@ import {run} from '../src/browser-cli/main';
 import {HELP_OPT,M,helpText} from '../src/browser-cli/msg';
 import {OPTS} from '../src/browser-cli/prep';
 import {MSG} from '../src/browser/msgs';
-import {parseIdx} from '../src/browser/names';
+import {parseIdx} from '../src/browser/names-index';
 const io=()=>{const o:string[]=[],e:string[]=[];return {o,e,io:{out:(s:string)=>{o.push(s);},err:(s:string)=>{e.push(s);},cwd:'/'}};};
 const CMD=/^(genome-browser|samtools|tabix|bgzip|bcftools|gzip|sed|sort|grep|cat|curl|ls|chmod|mv|mkdir|npm|python3|Access-Control-|\{|LC_ALL=C|"\w+": |\()/,BAN=/[–—]|\b(significant|robust|comprehensive|leverage|scoped|precisely|buildable|seamless|simply|just|easy|powerful)\b/i;
 const ERR=(code:string,message:string)=>({code,message});

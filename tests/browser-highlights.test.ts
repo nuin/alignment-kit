@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser,type Highlight} from '../src/genome-browser';
@@ -190,17 +191,17 @@ describe('highlights: the ruler',()=>{
   it('a press and release under 3 px on a band opens the popover with the locus, Zoom to and Remove',async()=>{
     const {b,ruler,dialog,root,states}=await mk({...TEN,highlights:['chr1:11,001-11,400',{locus:'chr1:11,201-12,000',color:'#c33'},'chr2:1-50']}),l=b.getLocus();
     ptr(ruler,'pointerdown',{x:500});ptr(ruler,'pointerup',{x:501});expect(dialog('Highlight')).toBeNull();
-    ptr(ruler,'pointerdown',{x:110});ptr(ruler,'pointerup',{x:111});
+    ptr(ruler,'pointerdown',{x:110});ptr(ruler,'pointerup',{x:111});await panelLoaded();
     let d=dialog('Highlight')!;expect(d.classList.contains('ak-pop')).toBe(true);expect(d.textContent).toContain('chr1:11,001-11,400');expect([...d.querySelectorAll('button')].map(x=>x.textContent)).toEqual(['Zoom to','Remove']);
     expect(b.getLocus()).toEqual(l);expect(ruler.hasAttribute('aria-expanded')).toBe(false);
     by(d,'Zoom to').click();expect(dialog('Highlight')).toBeNull();expect(b.getLocus()).toEqual({contig:'chr1',start:11001,end:11400});expect(root.contains(document.activeElement)).toBe(true);
     // The view is now 400 bases on 870 px; where 2 bands overlap the later one is on top.
-    ptr(ruler,'pointerdown',{x:600});ptr(ruler,'pointerup',{x:600});d=dialog('Highlight')!;expect(d.textContent).toContain('chr1:11,201-12,000');
+    ptr(ruler,'pointerdown',{x:600});ptr(ruler,'pointerup',{x:600});await panelLoaded();d=dialog('Highlight')!;expect(d.textContent).toContain('chr1:11,201-12,000');
     // A press on another band moves the popover.
-    ptr(root,'pointerdown',{x:100});ptr(ruler,'pointerdown',{x:100});ptr(ruler,'pointerup',{x:100});d=dialog('Highlight')!;expect(root.querySelectorAll('[role=dialog][aria-label=Highlight]')).toHaveLength(1);expect(d.textContent).toContain('chr1:11,001-11,400');
+    ptr(root,'pointerdown',{x:100});ptr(ruler,'pointerdown',{x:100});ptr(ruler,'pointerup',{x:100});await panelLoaded();d=dialog('Highlight')!;expect(root.querySelectorAll('[role=dialog][aria-label=Highlight]')).toHaveLength(1);expect(d.textContent).toContain('chr1:11,001-11,400');
     const n=states.length;by(d,'Remove').click();expect(dialog('Highlight')).toBeNull();expect(b.getHighlights()).toEqual([{locus:'chr1:11,201-12,000',color:'#c33'},{locus:'chr2:1-50'}]);expect(states.length).toBe(n+1);
     ptr(ruler,'pointerdown',{x:100});ptr(ruler,'pointerup',{x:100});expect(dialog('Highlight')).toBeNull();
-    ptr(ruler,'pointerdown',{x:600});ptr(ruler,'pointerup',{x:600});key(dialog('Highlight')!,'Escape');expect(dialog('Highlight')).toBeNull();expect(b.getHighlights()).toHaveLength(2);
+    ptr(ruler,'pointerdown',{x:600});ptr(ruler,'pointerup',{x:600});await panelLoaded();key(dialog('Highlight')!,'Escape');expect(dialog('Highlight')).toBeNull();expect(b.getHighlights()).toHaveLength(2);
   });
 });
 
@@ -234,7 +235,7 @@ describe('highlights: the panel',()=>{
   it('the Highlights button opens a panel that lists all highlights; Zoom to, Remove and Clear all act',async()=>{
     const {b,btn,dialog,states,root}=await mk({...TEN,highlights:HL}),o=btn('Highlights');
     expect(o.getAttribute('aria-haspopup')).toBe('dialog');expect(o.getAttribute('aria-expanded')).toBe('false');expect(o.className).toContain('gb:@max-narrow:hidden');
-    o.click();const d=dialog('Highlights')!;expect(o.getAttribute('aria-expanded')).toBe('true');expect(d.classList.contains('ak-pop')&&d.classList.contains('ak-sheet')).toBe(true);
+    o.click();await panelLoaded();const d=dialog('Highlights')!;expect(o.getAttribute('aria-expanded')).toBe('true');expect(d.classList.contains('ak-pop')&&d.classList.contains('ak-sheet')).toBe(true);
     const rows=()=>[...d.querySelectorAll('li')];
     expect(rows().map(x=>x.querySelector('[data-locus]')!.textContent)).toEqual(['chr1:11,001-11,400','chr2:101-900','chr1:150-250']);
     expect([...d.querySelectorAll('button')].map(x=>x.getAttribute('aria-label')??x.textContent)).toEqual(['Close highlights','Zoom to chr1:11,001-11,400','Remove chr1:11,001-11,400','Zoom to chr2:101-900','Remove chr2:101-900','Zoom to chr1:150-250','Remove chr1:150-250','Clear all']);
@@ -249,16 +250,16 @@ describe('highlights: the panel',()=>{
     expect(rows()).toHaveLength(0);expect(d.textContent).toContain('No highlights');expect(by(d,'Clear all').hasAttribute('disabled')).toBe(true);expect(d.contains(document.activeElement)).toBe(true);
     key(d,'Escape');expect(dialog('Highlights')).toBeNull();expect(document.activeElement).toBe(o);expect(root.contains(o)).toBe(true);
     // A second press on the button closes the open panel.
-    o.click();expect(dialog('Highlights')).not.toBeNull();o.click();expect(dialog('Highlights')).toBeNull();
-    o.click();by(dialog('Highlights')!,'Close highlights').click();expect(dialog('Highlights')).toBeNull();
+    o.click();await panelLoaded();expect(dialog('Highlights')).not.toBeNull();o.click();expect(dialog('Highlights')).toBeNull();
+    o.click();await panelLoaded();by(dialog('Highlights')!,'Close highlights').click();expect(dialog('Highlights')).toBeNull();
   });
   it('the More menu opens the same panel under 560 px',async()=>{
     W=400;const {b,btn,$$,dialog}=await mk({...TEN,highlights:HL});btn('More: export, share, highlights, theme, shortcuts').click();
-    $$('[role=menuitem]').find(x=>x.textContent==='Highlights')!.click();const d=dialog('Highlights')!;expect(d.querySelectorAll('li')).toHaveLength(3);
+    $$('[role=menuitem]').find(x=>x.textContent==='Highlights')!.click();await panelLoaded();const d=dialog('Highlights')!;expect(d.querySelectorAll('li')).toHaveLength(3);
     by(d,'Remove chr1:150-250').click();expect(b.getHighlights()).toHaveLength(2);
   });
   it('the h key and the single keys wait while the panel is open',async()=>{
-    const {b,btn,dialog}=await mk(TEN);btn('Highlights').click();key(dialog('Highlights')!,'h');expect(b.getHighlights()).toEqual([]);
+    const {b,btn,dialog}=await mk(TEN);btn('Highlights').click();await panelLoaded();key(dialog('Highlights')!,'h');expect(b.getHighlights()).toEqual([]);
   });
 });
 

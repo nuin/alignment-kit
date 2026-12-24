@@ -90,7 +90,7 @@ Method and limits:
 
 - The generator writes one `Name=GENE<n>` per line on 20 contigs in shuffled order, so the index holds 1,000,000 names. An `ID` attribute beside `Name` gives 3 names per gene and about 3,000,000 index lines; a first exact search then fetched 207 KB because its block crossed a 64 KiB page, which is over 200 KB. This case is recorded as measured and has no gate; the gate keeps 1,000,000 names with one `Name` per line. The worst case for the 1,000,000-name index is the 25 KB index plus 2 pages, 153 KB.
 - Requests and bytes come from the local server, which sends `cache-control: no-store`; every names scenario runs in a fresh browser context.
-- The prefix search `GE` reads 4 blocks of about 16 KB each in one range, which fits one 64 KiB page. The script counts the blocks from the `.idx` file by the rule in `names.ts` and fails unless the count is 4 and the fetched range covers them. The worst case for 4 blocks is the index plus 3 pages, 217 KB.
+- The prefix search `GE` reads 4 blocks of about 16 KB each in one range, which fits one 64 KiB page. The script counts the blocks from the `.idx` file by the rule in `names-index.ts` and fails unless the count is 4 and the fetched range covers them. The worst case for 4 blocks is the index plus 3 pages, 217 KB.
 - The sequence track view is the canvas width divided by the pixels per base, rounded down. At 0.5 px per base that is exactly 2 bases per pixel, the limit at which bases still draw.
 - At a 120 Hz display a pan p95 shows only whether a frame was missed.
 
@@ -274,6 +274,35 @@ Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3c, a
 Rows raised, each to the next KiB above its size: `index.js` 83,968 to 91,136, `react.js` 84,992 to 92,160, `svelte.js` 84,992 to 92,160, `vue.js` 86,016 to 92,160, `element.js` 86,016 to 92,160, `browser-worker.js` 34,816 to 36,864, `jbrowse.js` 6,144 to 7,168 and `cli.js` 27,648 to 29,696. `formats.js`, `style.css` and `genome-browser.global.js` keep their rows.
 
 Release 3c takes `element.js` from 85,232 (master `a3891d4`) to 91,860 gzip bytes (+6,628) against the plan estimate of +3,980. The merged tree stays 3,372 bytes under the 95,232 cap and 928 bytes above the 90,932 line of ruling B17, where the task report says so. `browser-worker.js` goes from 34,779 to 36,281 (+1,502), 5,703 under its cap of 41,984. `jbrowse.js` measures 6,694 (the spec expected near 6,242), 474 bytes under its row.
+
+### Prep for 3d size rows
+
+Gzip bytes under Node 22.14.0 after `npm run build` at the head of the prep for 3d branch (base `b1363d3`, which adds only docs to `1fe36e2`), against the caps in `packages/genome-browser/size-caps.json`. Each row is the value in `packages/genome-browser/size-budget.json`. The 5 entry rows go to the next KiB above the size, the 5 glob rows likewise; the other rows are unchanged. `tests/docs-genome-browser.test.ts` checks that each row here equals `size-budget.json`.
+
+| Entry | Row | Size | Size at 1fe36e2 | Cap | File alone |
+|---|---:|---:|---:|---:|---:|
+| `index.js` | 79,872 | 79,162 | 90,732 | 95,232 | none |
+| `react.js` | 80,896 | 80,232 | 91,806 | 95,232 | none |
+| `svelte.js` | 80,896 | 80,033 | 91,606 | 95,232 | none |
+| `vue.js` | 80,896 | 80,376 | 91,945 | 95,232 | none |
+| `element.js` | 80,896 | 80,548 | 92,117 | 95,232 | none |
+| `browser-worker.js` | 36,864 | 36,501 | 36,517 | 41,984 | none |
+| `style.css` | 14,336 | 6,498 | 6,498 | 14,336 | none |
+| `genome-browser.global.js` | 204,800 | 149,006 | 147,076 | 204,800 | none |
+| `formats.js` | 22,528 | 22,103 | 21,799 | none | none |
+| `jbrowse.js` | 7,168 | 6,694 | 6,694 | none | none |
+| `cli.js` | 29,696 | 28,860 | 28,850 | none | none |
+| `selector-*.js` | 6,144 | 5,303 | none | none | 5,303 |
+| `menu-*.js` | 6,144 | 5,149 | none | none | 4,631 |
+| `dialogs-*.js` | 4,096 | 3,959 | none | none | 3,441 |
+| `detail-*.js` | 4,096 | 3,548 | none | none | 3,548 |
+| `host-*.js` | 15,360 | 14,682 | 12,754 | none | 14,682 |
+
+The 4 panels leave the entry closure: `element.js` goes from 92,117 to 80,548 gzip bytes (-11,569) and `index.js` from 90,732 to 79,162. `formats.js` rises by 304 bytes (21,799 to 22,103) from a moved chunk boundary, with no source change. `browser-worker.js` goes from 36,517 to 36,501. `genome-browser.global.js` goes from 147,076 to 149,006 (+1,930), because it holds the panels inline and fetches none.
+
+The first open of the menu or of a dialog fetches 2 files (the panel and the shared segmented-control chunk). The first open of the selector or of the detail panel fetches 1 file. The first use of the host (`worker: false`) fetches 2 files: `host-*.js` (14,682) and `chunk-MKUATRLD.js` (16,078), 30,760 gzip bytes in all. No browser entry holds that chunk; only `formats.js` does. The host row (14,682) therefore does not equal the bytes of a first use.
+
+A glob key in `size-budget.json` holds one `*` and matches exactly one file in `dist/`; the check fails naming the key and the match count otherwise. A glob row counts the matched file plus each file of its static closure that no plain row holds. This differs from the approved rule, which counted the chunk file alone: the 518-byte `seg.ts` chunk that the menu and dialogs share counts in both rows (menu 5,149 against 4,631 alone, dialogs 3,959 against 3,441), and the 16,078-byte chunk that `formats.js` holds does not count in the host row. The maintainer has not confirmed this refinement.
 
 ## Synteny atlas
 

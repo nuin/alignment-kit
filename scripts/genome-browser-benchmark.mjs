@@ -151,7 +151,10 @@ function lib() {
       const el = document.getElementById('host'); el.textContent = '';
       let t0 = performance.now(); window.b = await window.MsaBrowser.createBrowser(el, cfg); const bootMs = performance.now() - t0; await frame();
       const q = (r, l) => r.querySelector(`[aria-label="${l}"]`), lay = e => e.getBoundingClientRect();
-      t0 = performance.now(); q(el, 'Tracks').click(); const dlg = el.querySelector('[role=dialog]'); lay(dlg); const selMs = performance.now() - t0; await frame();
+      t0 = performance.now(); q(el, 'Tracks').click(); let dlg = el.querySelector('[role=dialog]');
+      for (let i = 0; !dlg && i < 1000; i++) { await Promise.resolve(); dlg = el.querySelector('[role=dialog]'); }
+      if (!dlg) throw new Error('selector did not open');
+      lay(dlg); const selMs = performance.now() - t0; await frame();
       const f = q(dlg, 'Filter tracks'), keys = []; f.focus();
       for (const c of 'donor1') { t0 = performance.now(); f.value += c; f.dispatchEvent(new Event('input', { bubbles: true })); lay(dlg); keys.push(performance.now() - t0); await frame(); }
       q(dlg, 'Clear filter and facets').click(); await frame(); await new Promise(r => setTimeout(r, 300));
@@ -265,7 +268,7 @@ async function scenarios(page) {
 // Name search against the 1,000,000-name index: every page is a fresh context, so the worker and the HTTP cache start empty.
 const NAMES_URL = `http://127.0.0.1:${port}/gen/out/names.tsv.bgz`, NCFG = { assembly: { chromSizes: `http://127.0.0.1:${port}/gen/chrom.sizes` }, names: NAMES_URL, tracks: [], locus: 'chr1:1-100000' };
 const tally = from => { const a = served.slice(from); return { requests: a.length, bytes: a.reduce((n, x) => n + x.bytes, 0), files: a.map(x => `${x.path} ${x.range ?? 'whole'} ${x.bytes}`) }; };
-// Blocks a prefix search reads: from the last block whose key is below the prefix, up to 4 following blocks whose keys start with it (the rule of src/browser/names.ts), counted from the .idx file; the fetched ranges must cover them all.
+// Blocks a prefix search reads: from the last block whose key is below the prefix, up to 4 following blocks whose keys start with it (the rule of src/browser/names-index.ts), counted from the .idx file; the fetched ranges must cover them all.
 function prefixBlocks(k, reqs) {
   const [head, ...rows] = readFileSync(join(gen, 'out/names.tsv.bgz.idx'), 'utf8').split('\n').filter(Boolean), bl = rows.map(r => { const [key, off, size] = r.split('\t'); return { key, off: +off, size: +size }; });
   let a = 0; while (a + 1 < bl.length && bl[a + 1].key < k) a++;

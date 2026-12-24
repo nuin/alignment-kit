@@ -5,7 +5,7 @@ import {LIGHT} from '../src/browser/colors';
 import {parseCytobands,type Cyto} from '../src/browser/cytobands';
 import {drawRuler} from '../src/browser/draw/ruler';
 import type {Painter} from '../src/browser/painter';
-import {NameIndex} from '../src/browser/names';
+import {NameIndex} from '../src/browser/names-index';
 import {writeNames} from '../src/browser-cli/names-write';
 import {BamFile,BigBed,BigWig,BrowserTrackError,GffReader,IndexedFasta,TabixFile,TwoBit,VcfReader} from '../src/formats';
 const fx='tests/fixtures/browser/',raw=(f:string)=>new Uint8Array(readFileSync(fx+f)),te=new TextEncoder();

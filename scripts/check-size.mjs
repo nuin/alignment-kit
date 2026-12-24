@@ -7,7 +7,7 @@ let failed=false,total=0;
 for(const {name,budget,dist} of targets){
   const limits=JSON.parse(readFileSync(budget,'utf8')),capsFile=budget.replace('size-budget.json','size-caps.json');
   if(existsSync(capsFile))for(const b of capBreaches(limits,JSON.parse(readFileSync(capsFile,'utf8')))){failed=true;console.error(`${name}: the ${b.entry} budget row is ${b.row??'missing'} bytes, above the maintainer cap of ${b.cap} in ${capsFile}. Only the maintainer raises a cap.`);}
-  const rows=sizeRows(limits,path=>readFileSync(`${dist}/${path}`)),over=overBudget(rows);total+=rows.length;
+  const rows=sizeRows(limits,path=>readFileSync(`${dist}/${path}`),()=>readdirSync(dist)),over=overBudget(rows);total+=rows.length;
   console.log(`${name}\n${sizeTable(rows)}`);
   if(over.length){failed=true;console.error(`${name} is over the gzip budget: ${over.map(row=>`${row.entry} by ${row.gzip-row.limit} bytes`).join(', ')}. Shrink the entry or raise its limit in ${budget}.`);}
 }

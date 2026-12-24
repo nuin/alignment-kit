@@ -9,8 +9,7 @@ import type {AlignmentData,FeatureData,GroupKind,SourceFail,TrackData} from './d
 import type {Feature} from '../formats/gff';
 import {frame,h,icon,num} from './dom';
 import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} from './export';
-import {DetailPanel,type DetailFor} from './detail';
-import {exportDialog,highlightPopover,highlightsPanel,sharePanel} from './dialogs';
+import type {DetailPanel,DetailFor} from './detail';
 import {bandOn,changeAt,countsText,groupLabel,maxDepth,tagKey} from './draw/alignment';
 import {modsNote,modsText,modView} from './draw/mods';
 import {layoutOf,lineTexts,scaleOf,signalRange} from './draw/signal';
@@ -21,14 +20,14 @@ import {needsFetch,padWindow,READS_MAX,readKey,readName,type TrackInfo} from './
 import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
-import {trackMenu} from './menu';
-import {cytobandRead,err,line,metaRead,modsBad,modsCut,namesUnavailable,sourceFailed,sourcesMissing,type Msg} from './msg';
+import {cytobandRead,err,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,type Msg} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,readout,type DrawOpts,type ViewWindow} from './painter';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
 import {filesOf,isFiles} from './drop';
 import type {SelRow,SelView} from './folders';
-import {selector,type LocalFile} from './selector';
+import type {LocalFile} from './selector';
+import {panelMods,type Loaded,type PanelMods} from './lazy';
 import {mergeMeta,parseTrackMeta,type MetaRow} from './trackmeta';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
@@ -84,8 +83,8 @@ export class GenomeBrowser{
   /** The windows side by side, and the index of the one that keys, the toolbar and the chrome act on. */
   private panes:Pane[];private active=0;private colors:Colors;private theme:Theme;private large:boolean;
   private subs=new Map<string,Set<Fn>>();private early:BrowserTrackError[]|undefined=[];private queued=false;private dead=false;private off:(()=>void)[]=[];
-  private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private meta=new Map<string,MetaRow>();private mgen=0;private metaErr?:string;private sv:SelView={};private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
-  private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};private dseq=0;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
+  private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private meta=new Map<string,MetaRow>();private mgen=0;private metaErr?:string;private sv:SelView={};private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private mods:PanelMods=panelMods();private opens=new Map<string,number>();private pend=new Set<string>();private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
+  private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};private dseq=0;private dwait=false;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
   private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private mbad=new Set<string>();private ndown=false;
   private hls:Mark[]=[];private hpanel?:{refresh():void};
@@ -111,7 +110,7 @@ export class GenomeBrowser{
       if(typeof p!=='string'&&picks?.length===p.toks.length&&p.toks.length<=PANES_MAX)picks.forEach((x,i)=>{const l=x&&this.hitLocus(x);if(x&&l){p.ls[i]=l;hs.push(x);}});
       const w=typeof p!=='string'&&!!this.nsrc&&(p.ls.includes(undefined)||p.toks.length>PANES_MAX);
       return w?this.resolve(p,t,live,hs).then(r=>live()?this.shown(r,this.ndown?'Name search unavailable':false):false):this.shown(this.form(p,hs),false);
-    },zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else if(n==='highlights')this.marksPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
+    },zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else if(n==='highlights')this.marksPanel(o);else if(n==='keys')this.keysPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
     this.ft=footer();
     const lc='gb:text-xs gb:text-muted gb:truncate',name=h('span','gb:semibold gb:truncate'),len=h('span',lc),bd=h('span',lc);
     this.head=h('canvas','gb:absolute gb:left-0 gb:top-0 gb:pointer-events-none',{'aria-hidden':'true'}) as HTMLCanvasElement;
@@ -196,7 +195,7 @@ export class GenomeBrowser{
     const root=this.root,lane=this.lane,ruler=this.ruler;
     this.listen(root,'pointerdown',(e:PointerEvent)=>{root.dataset.pointer=e.pointerType==='touch'?'coarse':'fine';if(e.pointerType==='touch')this.point();this.panels.outside(e.target);},true);
     this.listen(root,'keydown',(e:KeyboardEvent)=>{
-      if(e.key==='Escape'){if(this.panels.close())e.preventDefault();else if(this.sel){this.sel=undefined;this.sr.textContent='';this.refresh();}else if((e.target as Element).tagName!=='INPUT'&&this.tracks.some(t=>t.options.group!==undefined)){for(const t of this.tracks)this.ungroup(t);this.sr.textContent='Grouping cleared';}return;}
+      if(e.key==='Escape'){if(this.dwait||this.pend.size){this.cancelLoads();e.preventDefault();}else if(this.panels.close())e.preventDefault();else if(this.sel){this.sel=undefined;this.sr.textContent='';this.refresh();}else if((e.target as Element).tagName!=='INPUT'&&this.tracks.some(t=>t.options.group!==undefined)){for(const t of this.tracks)this.ungroup(t);this.sr.textContent='Grouping cleared';}return;}
       const t=e.target as HTMLElement,k=KEYS[e.key],tv=t.classList?.contains('ak-track')?this.tracks.find(x=>x.el===t):undefined,txt=t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable;
       // `,` and `.` move the active region; at 1 region they are left alone.
       if((e.key===','||e.key==='.')&&this.panes.length>1&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!this.panels.blocking()&&!txt){e.preventDefault();this.activate(this.panes[Math.max(0,Math.min(this.panes.length-1,this.active+(e.key==='.'?1:-1)))],true);return;}
@@ -311,16 +310,21 @@ export class GenomeBrowser{
   /** A press and release at `x` px of the ruler: the popover of the highlight there, the last of the list when several overlap, with 2 px to spare at each side. */
   private bandAt(x:number,p=this.cur):void{
     const v=p.view,k=this.width(p)/(v.end-v.start),m=[...this.hls].reverse().find(q=>q.l.contig===v.contig&&x>=(q.l.start-1-v.start)*k-2&&x<=(q.l.end-v.start)*k+2);
-    this.panels.close('highlight');if(!m)return;this.hp=p;
-    // The popover hangs from a mark at the press, so the ruler takes no `aria-expanded`.
-    const at=h('span','gb:absolute gb:inset-y-0',{'aria-hidden':'true'}),done=()=>{this.panels.close('highlight');};at.style.left=this.box(p).left+x+'px';this.ruler.append(at);
-    this.panels.show('highlight',highlightPopover(formatLocus(m.l),()=>{done();this.setView(fromLocus(m.l),p);},()=>{done();this.hls=this.hls.filter(q=>q!==m);this.marked();}),undefined,false,
-      {anchor:true,at,onClose:()=>{at.remove();this.hp=undefined;if(!this.root.contains(document.activeElement))this.root.focus();}});
+    this.panels.close('highlight');if(!m)return;
+    this.openPanel('highlight','Highlight popover','dialogs',({highlightPopover})=>{
+      if(!this.panes.includes(p)||!this.hls.includes(m))return;this.hp=p;
+      // The popover hangs from a mark at the press, so the ruler takes no `aria-expanded`.
+      const at=h('span','gb:absolute gb:inset-y-0',{'aria-hidden':'true'}),done=()=>{this.panels.close('highlight');};at.style.left=this.box(p).left+x+'px';this.ruler.append(at);
+      this.panels.show('highlight',highlightPopover(formatLocus(m.l),()=>{done();this.setView(fromLocus(m.l),p);},()=>{done();this.hls=this.hls.filter(q=>q!==m);this.marked();}),undefined,false,
+        {anchor:true,at,onClose:()=>{at.remove();this.hp=undefined;if(!this.root.contains(document.activeElement))this.root.focus();}});
+    });
   }
   private marksPanel(opener:HTMLElement):void{
     if(this.panels.has('highlights')){this.panels.close('highlights');return;}
-    const p=highlightsPanel({list:()=>this.getHighlights(),zoom:i=>{const m=this.hls[i];if(m)this.setView(fromLocus(m.l));},remove:i=>{this.hls.splice(i,1);this.marked();},clear:()=>{this.hls=[];this.marked();},close:()=>{this.panels.close('highlights');}});
-    this.hpanel=p;this.panels.show('highlights',p.el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{this.hpanel=undefined;}});
+    this.openPanel('highlights','Highlights panel','dialogs',({highlightsPanel})=>{
+      const p=highlightsPanel({list:()=>this.getHighlights(),zoom:i=>{const m=this.hls[i];if(m)this.setView(fromLocus(m.l));},remove:i=>{this.hls.splice(i,1);this.marked();},clear:()=>{this.hls=[];this.marked();},close:()=>{this.panels.close('highlights');}});
+      this.hpanel=p;this.panels.show('highlights',p.el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{this.hpanel=undefined;}});
+    });
   }
   private zoomBy(f:number,at=0.5,p=this.cur):void{this.setView(zoom(p.view,f,at,this.length(p),this.width(p)),p);}
   /** Puts `v`, clamped to its contig and the pane's width, in a pane. True when the view of the pane changed. */
@@ -587,9 +591,26 @@ export class GenomeBrowser{
   }
   private menu(tv:TrackView,opener:HTMLElement):void{
     const same=this.menuFor===tv&&this.panels.has('menu');this.panels.close('menu');if(same)return;
-    const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if('layout' in p&&tv.t?.sources){const n=tv.t.sources.length;tv.setHeight(sigHeight(n,layoutOf(n,p.layout),this.large));}if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv),retry:()=>{void this.open(tv);}},this.cur.view.contig,this.colors);
-    this.menuFor=tv;this.mnote=el.renote;this.mref=el.refresh;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=this.mref=undefined;}});
+    this.openPanel('menu','Track menu','menu',({trackMenu})=>{
+      if(!this.tracks.includes(tv))return;
+      const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if('layout' in p&&tv.t?.sources){const n=tv.t.sources.length;tv.setHeight(sigHeight(n,layoutOf(n,p.layout),this.large));}if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv),retry:()=>{void this.open(tv);}},this.cur.view.contig,this.colors);
+      this.menuFor=tv;this.mnote=el.renote;this.mref=el.refresh;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=this.mref=undefined;}});
+    });
   }
+  /** Resolves a panel module. A failure is reported once, by the latest click on its panel, and resolves undefined; a failed `import()` stays failed until a page reload. */
+  private async loadMod<K extends keyof PanelMods>(k:K,label:string,current:()=>boolean):Promise<Loaded<K>|undefined>{
+    try{return await this.mods[k]() as Loaded<K>;}catch(e){
+      if(current()&&!this.dead){const m=panelLoad(label,(e as Error)?.message||String(e));this.emit('error',err('http',m));this.refuse(`${m.what}. Reload the page to try again.`);}
+      return undefined;
+    }
+  }
+  /** Opens panel `key` once its module has loaded. The latest click wins; the late panel is dropped when the browser is gone, a newer click took over, Esc cancelled it or the panel is open. */
+  private openPanel<K extends keyof PanelMods>(key:string,label:string,k:K,show:(m:Loaded<K>)=>void):void{
+    const n=(this.opens.get(key)??0)+1,cur=()=>this.opens.get(key)===n;this.opens.set(key,n);this.pend.add(key);
+    void this.loadMod(k,label,cur).then(m=>{if(!cur())return;this.pend.delete(key);if(m&&!this.dead&&!this.panels.has(key))show(m);});
+  }
+  /** Esc: every open that still waits for its module becomes stale. */
+  private cancelLoads():void{for(const k of this.pend)this.opens.set(k,(this.opens.get(k)??0)+1);this.pend.clear();if(this.dwait){this.dwait=false;this.dseq++;}}
   /** The rows of the track selector: each track with its folder path and metadata, the inline values over the trackMeta row. */
   private selRows():SelRow[]{return this.tracks.map(t=>({id:t.id,name:t.name,kind:t.kind,swatch:t.swatch,shown:t.shown,...mergeMeta(t.options,this.meta.get(t.id))}));}
   /** Shows the tracks of `ids`, with one `state` event. */
@@ -600,13 +621,15 @@ export class GenomeBrowser{
   }
   private tracksPanel(opener:HTMLElement):void{
     if(this.panels.has('tracks')){this.panels.close('tracks');return;}
-    const p=selector({
-      rows:()=>this.selRows(),locals:()=>this.locals,view:this.sv,gen:()=>this.mgen,warn:()=>this.metaErr,showAll:ids=>this.showAll(ids),
-      toggle:(id,on)=>{const t=this.tracks.find(x=>x.id===id);if(t)this.toggle(t,on);},
-      menu:(id,o)=>{const t=this.tracks.find(x=>x.id===id);if(t)this.menu(t,o);},
-      addUrl:u=>{void this.addTrack(u);},addFiles:f=>{void this.addFiles(f);},reopen:(id,f)=>this.reopen(id,f),close:()=>{this.panels.close('tracks');}
+    this.openPanel('tracks','Track selector','selector',({selector})=>{
+      const p=selector({
+        rows:()=>this.selRows(),locals:()=>this.locals,view:this.sv,gen:()=>this.mgen,warn:()=>this.metaErr,showAll:ids=>this.showAll(ids),
+        toggle:(id,on)=>{const t=this.tracks.find(x=>x.id===id);if(t)this.toggle(t,on);},
+        menu:(id,o)=>{const t=this.tracks.find(x=>x.id===id);if(t)this.menu(t,o);},
+        addUrl:u=>{void this.addTrack(u);},addFiles:f=>{void this.addFiles(f);},reopen:(id,f)=>this.reopen(id,f),close:()=>{this.panels.close('tracks');}
+      });
+      this.picker=p;this.panels.show('tracks',p.el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{this.picker=undefined;}});
     });
-    this.picker=p;this.panels.show('tracks',p.el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{this.picker=undefined;}});
   }
   /** Drag of a label by its grip: the track follows the pointer, a line marks the gap it would land in, and the drop reorders. */
   private grab(tv:TrackView):void{
@@ -721,8 +744,8 @@ export class GenomeBrowser{
     if(best)this.groupAt(tv,best[0],best[1],false,p);else this.sr.textContent='No shared change in view';
   }
   /** The detail panel, made on first use. */
-  private panel():DetailPanel{
-    return this.detail??=new DetailPanel({
+  private panel(DP:typeof import('./detail').DetailPanel):DetailPanel{
+    return this.detail??=new DP({
       close:()=>{this.panels.close('detail');},
       zoom:()=>{const c=this.dctx;if(c)this.setView(fromLocus(this.extent(c.f)),c.p);},
       beside:()=>this.beside(),off:()=>this.panes.length>=PANES_MAX?`Open beside is off at ${PANES_MAX} regions, the most the browser shows.`:undefined,
@@ -736,22 +759,26 @@ export class GenomeBrowser{
   }
   /** The shown alignment tracks whose data holds a read over the 1-based position `pos` of the contig of the open detail, while that contig is in view: a column whose depth plus deletions is above 0. */
   private over(pos:number):TrackView[]{const q=this.dctx?.p;return q&&this.dctx!.f.contig===q.view.contig?this.tracks.filter(t=>{const c=t.shown?this.reads(t,q)?.cov:undefined,j=c?pos-1-c.start:-1;return !!c&&c.depth[j]+c.del[j]>0;}):[];}
-  /** Shows the detail panel for `f`, an item or a coverage column of `tv`. A fill that is still on its way is dropped. */
-  private showDetail(tv:TrackView,f:DetailFor,focus:boolean,p:Pane):[DetailPanel,number]{
-    const d=this.panel();this.dctx={tv,f,p};
+  /** Shows the detail panel for `f`, an item or a coverage column of `tv`, once its module has loaded. Resolves undefined when the module is missing, the open went stale or Esc cancelled it, or the track or the region left. A fill that is still on its way is dropped. */
+  private async showDetail(tv:TrackView,f:DetailFor,focus:boolean,p:Pane):Promise<[DetailPanel,number]|undefined>{
+    const n=++this.dseq;this.dwait=true;
+    const m=await this.loadMod('detail','Detail panel',()=>n===this.dseq);
+    if(n===this.dseq)this.dwait=false;
+    if(!m||this.dead||n!==this.dseq||!this.tracks.includes(tv)||!this.panes.includes(p))return undefined;
+    const d=this.panel(m.DetailPanel);this.dctx={tv,f,p};
     if(!this.panels.has('detail'))this.panels.show('detail',d.el,undefined,false,{mount:this.row,sticky:true,quiet:!focus,onClose:()=>{this.dctx=undefined;this.dseq++;d.dispose();}});
     else if(focus)d.el.querySelector<HTMLElement>('button')?.focus();
-    return [d,++this.dseq];
+    return [d,n];
   }
   /** The counts of coverage column `j`, from the data in hand: no item becomes current and nothing is read. */
   private coverage(tv:TrackView,d:AlignmentData,j:number,p:Pane):void{
     const v=p.view,pos=d.cov.start+j,f:DetailFor={name:`Coverage ${v.contig}:${num(pos+1)}`,what:'coverage',kind:tv.name,contig:v.contig,file:'',start:pos,end:pos+1,canonical:n=>this.asm.canonical(n)};
-    this.showDetail(tv,f,false,p)[0].coverage(f,d.cov,j,d.mods&&tv.options.colorBy==='modifications'?{d,m:modView(tv.options)}:undefined);
+    const m=d.mods&&tv.options.colorBy==='modifications'?{d,m:modView(tv.options)}:undefined;void this.showDetail(tv,f,false,p).then(r=>{r?.[0].coverage(f,d.cov,j,m);});
   }
   /** Junction `i` of the data in hand: no item becomes current and nothing is read. */
   private junction(tv:TrackView,d:AlignmentData,i:number,p:Pane):void{
     const v=p.view,J=d.junctions,s=J.start[i],e=J.end[i],f:DetailFor={name:`Junction ${v.contig}:${num(s+1)}-${num(e)}`,what:'junction',kind:tv.name,contig:v.contig,file:'',start:s,end:e,canonical:n=>this.asm.canonical(n)};
-    this.showDetail(tv,f,false,p)[0].junction(f,J.count[i],J.strand[i]);
+    void this.showDetail(tv,f,false,p).then(r=>{r?.[0].junction(f,J.count[i],J.strand[i]);});
   }
   /** The 1-based locus of a detail's item. */
   private extent(c:DetailFor):Locus{return {contig:c.contig,start:c.start+1,end:Math.max(c.end,c.start+1)};}
@@ -764,8 +791,14 @@ export class GenomeBrowser{
   }
   private openDetail(tv:TrackView,it:Item,focus:boolean,p:Pane):void{
     const v=p.view,f:DetailFor={name:it.name,what:tv.type==='feature'?'feature':tv.type==='variant'?'variant':'read',kind:it.kind,contig:v.contig,file:tv.t?fileOf(tv.t):tv.name,start:it.start,end:it.end,canonical:n=>this.asm.canonical(n)};
-    const [d,n]=this.showDetail(tv,f,focus,p);d.loading(f);
-    this.worker.detail(tv.id,it.di).then(res=>{if(this.dead||n!==this.dseq)return;d.fill(f,res);this.emit('select',{trackId:tv.id,item:res});},e=>{if(this.dead||n!==this.dseq||isAbort(e))return;d.message((e as Error)?.message||String(e));});
+    const w=this.worker.detail(tv.id,it.di);w.catch(()=>{});
+    const sd=this.showDetail(tv,f,focus,p),n=this.dseq;
+    void sd.then(r=>{if(r&&n===this.dseq)r[0].loading(f);});
+    void Promise.all([sd,w.then(res=>({res}),e=>({e}))]).then(([r,o])=>{
+      if(this.dead||n!==this.dseq)return;
+      if('res' in o){r?.[0].fill(f,o.res);if(this.tracks.includes(tv))this.emit('select',{trackId:tv.id,item:o.res});}
+      else if(r&&!isAbort(o.e))r[0].message((o.e as Error)?.message||String(o.e));
+    });
   }
   /** Tells the page the state changed, and the track list. It waits while `setState` applies a state, which ends in one call. */
   private state():void{if(this.hold)return;clearTimeout(this.moved);this.moved=undefined;this.picker?.refresh();this.emit('state',this.getState());this.link();}
@@ -944,15 +977,22 @@ export class GenomeBrowser{
   async exportPng(o?:{ratio?:number}):Promise<Blob>{return figurePng(this.figure(),o?.ratio??2);}
   private exportPanel(opener:HTMLElement):void{
     if(this.panels.has('export')){this.panels.close('export');return;}
-    const f=this.figure(),l=toLocus(this.view);
-    this.panels.show('export',exportDialog({name:stem(l),locus:this.locText(),tracks:f.tracks.length,size:figureSize(f),svg:()=>this.exportSvg(),png:ratio=>this.exportPng({ratio}),close:()=>{this.panels.close('export');}}),opener,true,{focus:'opener'});
+    this.openPanel('export','Export dialog','dialogs',({exportDialog})=>{
+      const f=this.figure(),l=toLocus(this.view);
+      this.panels.show('export',exportDialog({name:stem(l),locus:this.locText(),tracks:f.tracks.length,size:figureSize(f),svg:()=>this.exportSvg(),png:ratio=>this.exportPng({ratio}),close:()=>{this.panels.close('export');}}),opener,true,{focus:'opener'});
+    });
   }
   private sharePanel(opener:HTMLElement):void{
     if(this.panels.has('share')){this.panels.close('share');return;}
-    const state=this.getState();
-    const sp=sharePanel({state,link:this.hashOn?location.href.replace(/#.*$/,'')+writeHash(state,location.hash):undefined,
-      save:()=>download(new Blob([JSON.stringify(this.exportSession(),null,2)],{type:'application/json'}),'session.json'),close:()=>{this.panels.close('share');}});
-    this.panels.show('share',sp.el,opener,false,{anchor:true,focus:'opener',onClose:sp.dispose});
+    this.openPanel('share','Share panel','dialogs',({sharePanel})=>{
+      const state=this.getState();
+      const sp=sharePanel({state,link:this.hashOn?location.href.replace(/#.*$/,'')+writeHash(state,location.hash):undefined,
+        save:()=>download(new Blob([JSON.stringify(this.exportSession(),null,2)],{type:'application/json'}),'session.json'),close:()=>{this.panels.close('share');}});
+      this.panels.show('share',sp.el,opener,false,{anchor:true,focus:'opener',onClose:sp.dispose});
+    });
+  }
+  private keysPanel(opener:HTMLElement):void{
+    this.openPanel('keys','Shortcuts sheet','dialogs',({keysSheet})=>{this.panels.show('keys',keysSheet(()=>this.panels.close()),opener,true);});
   }
   /** Subscribes to an event and returns the function that unsubscribes. */
   on<K extends keyof BrowserEvents>(type:K,fn:(v:BrowserEvents[K])=>void):()=>void{

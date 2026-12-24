@@ -39,3 +39,18 @@ it('every genome-browser budget row is at or under the maintainer cap',()=>{
   expect(caps).toEqual({'index.js':95232,'react.js':95232,'svelte.js':95232,'vue.js':95232,'element.js':95232,'browser-worker.js':41984,'style.css':14336,'genome-browser.global.js':204800});
   expect(capBreaches(JSON.parse(readFileSync('packages/genome-browser/size-budget.json','utf8')),caps)).toEqual([]);
 });
+const GLOB:Record<string,string>={
+  'index.js':'import"./chunk-A.js";','chunk-A.js':'export const a=1;',
+  'panel-X1.js':'import{a}from"./chunk-A.js";import"./chunk-S.js";','other-Y2.js':'import"./chunk-S.js";','chunk-S.js':'export const s=2;',
+  'twin-1.js':'export const t=1;','twin-2.js':'export const t=2;'
+},globRead=(p:string)=>Buffer.from(GLOB[p]),globList=()=>Object.keys(GLOB);
+it('a glob row counts the matched file and the closure files no plain row holds',()=>{
+  const rows=sizeRows({'index.js':10,'panel-*.js':10,'other-*.js':10},globRead,globList),g=(n:string)=>gzipSync(globRead(n),{level:9}).length;
+  expect(rows[1]).toEqual({entry:'panel-*.js',files:2,raw:GLOB['panel-X1.js'].length+GLOB['chunk-S.js'].length,gzip:g('panel-X1.js')+g('chunk-S.js'),limit:10});
+  expect(rows[2].files).toBe(2);   // chunk-S counts in both glob rows; chunk-A, held by index.js, in neither
+});
+it('a glob key that matches 0 or 2 files, or holds 2 stars, fails naming the key',()=>{
+  expect(()=>sizeRows({'gone-*.js':1},globRead,globList)).toThrow('size-budget key "gone-*.js" matches 0 files, not 1');
+  expect(()=>sizeRows({'twin-*.js':1},globRead,globList)).toThrow('size-budget key "twin-*.js" matches 2 files, not 1');
+  expect(()=>sizeRows({'a-*-*.js':1},globRead,globList)).toThrow('size-budget key "a-*-*.js" has more than one *');
+});

@@ -1,4 +1,3 @@
-import {keysSheet} from './dialogs';
 import {frame,h,icon,kbd,type IconName} from './dom';
 import {formatLocus,tokenAt,tokens} from './locus';
 import type {NameHit} from './types';
@@ -85,7 +84,7 @@ export interface ToolbarHooks{
   pick?:(h:NameHit)=>Promise<boolean>;
   zoom(factor:number):void;
   /** Open the track selector, the export dialog, the share panel or the Highlights panel. */
-  panel(name:'tracks'|'export'|'share'|'highlights',opener:HTMLElement):void;
+  panel(name:'tracks'|'export'|'share'|'highlights'|'keys',opener:HTMLElement):void;
   /** Switch to the next theme and return it. */
   theme():Theme;
 }
@@ -207,7 +206,7 @@ export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
     h('div','gb:flex gb:items-center',{role:'group','aria-label':'Zoom'},out,inn),h('span','gb:flex-1 gb:@max-narrow:hidden'),tracks,exp,share,marks,
     h('span','gb:w-px gb:h-4 gb:bg-line gb:mx-1 gb:@max-narrow:hidden'),th,keys,more);
   let now=theme;
-  const showKeys=()=>panels.show('keys',keysSheet(()=>panels.close()),keys,true);
+  const showKeys=()=>{hk.panel('keys',keys);};
   const nextTheme=()=>{api.theme(hk.theme());};
   const api:Toolbar={el,input,keys:showKeys,names:lf.names,status:lf.status,locus:lf.locus,
     theme:t=>{now=t;th.setAttribute('aria-label','Theme: '+t);}};

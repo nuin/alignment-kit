@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
@@ -367,7 +368,7 @@ async function mk(config:BrowserConfig={}){
   /** Waits for the fetch of the view to settle. */
   const settle=async(name='Reads')=>{await frame();await until(()=>!/Loading/.test(sub(name)));await frame();};
   const click=(x:number,y:number,name='Reads')=>{ptr(body(name),'pointerdown',{x,y});ptr(body(name),'pointerup',{x,y});};
-  const open=async(name='Reads')=>{track(name).querySelector<HTMLElement>('.ak-more')!.click();await frame();return $<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
+  const open=async(name='Reads')=>{track(name).querySelector<HTMLElement>('.ak-more')!.click();await panelLoaded();await frame();return $<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
   const go=async(l:string)=>{b.setLocus(l);await settle();};
   await settle(track()?'Reads':'Sequence');
   return {b,el,root,$,$$,track,sub,body,states,st,live,settle,click,open,go};
@@ -398,7 +399,7 @@ describe('reads: clicks',()=>{
   });
   it('Esc clears the grouping when no panel is open and no item is current; Clear in the menu clears it',async()=>{
     const m=await mk({tracks:[{...rdt,group:3001}],locus:SNV}),t=m.track();
-    t.focus();key(t,']');key(t,'Enter');await frame();expect(m.$('.ak-detail')).not.toBeNull();
+    t.focus();key(t,']');key(t,'Enter');await panelLoaded();await frame();expect(m.$('.ak-detail')).not.toBeNull();
     key(m.root,'Escape');expect(m.$('.ak-detail')).toBeNull();expect(m.st().group).toBe(3001);
     key(m.root,'Escape');expect(m.st().group).toBe(3001);expect(m.live()).toBe('');
     // Esc in the locus field leaves the grouping and says nothing.
@@ -487,7 +488,7 @@ describe('reads: readout and panels',()=>{
   });
   it('a click on the coverage of a column that is not shared opens the coverage panel without a detail call',async()=>{
     const detail=vi.spyOn(BrowserWorker.prototype,'detail'),m=await mk({tracks:[rdt],locus:'chr1:1,901-2,100'}),n=m.states.length;
-    m.click(437,20);const d=m.$('.ak-detail')!;expect(d).not.toBeNull();expect(d.getAttribute('aria-label')).toBe('Coverage detail');
+    m.click(437,20);await panelLoaded();const d=m.$('.ak-detail')!;expect(d).not.toBeNull();expect(d.getAttribute('aria-label')).toBe('Coverage detail');
     expect(d.querySelector('[role=heading]')!.textContent).toBe('Coverage chr1:2,001');expect([...d.querySelectorAll('dt')].map(x=>x.textContent)).toEqual(['Depth','A','C','G','T','Insertions','Deletions']);
     expect([...d.querySelectorAll('dd')].map(x=>+x.textContent!).slice(1,5).reduce((a,x)=>a+x,0)).toBe(+d.querySelector('dd')!.textContent!);
     expect(detail).not.toHaveBeenCalled();expect('group' in m.st()).toBe(false);expect(m.states.length).toBe(n);

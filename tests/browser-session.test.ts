@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
@@ -157,14 +158,14 @@ describe('session file',()=>{
     const ses=a.b.exportSession(),c=await mk(ses);
     expect(c.b.getLocus()).toEqual({contig:'chr1',start:301,end:900});
     expect(c.order()).toEqual(a.order().filter(n=>n!=='Peaks'));
-    c.btn('Tracks').click();await frame();expect(c.root.textContent).toContain('peaks.bed');expect(c.$$('button').some(x=>x.textContent==='Choose file')).toBe(true);
+    c.btn('Tracks').click();await panelLoaded();await frame();expect(c.root.textContent).toContain('peaks.bed');expect(c.$$('button').some(x=>x.textContent==='Choose file')).toBe(true);
   });
 });
 
 describe('selector state',()=>{
   it('selector state stays out of getState and the hash',async()=>{
     const m={category:['Reads','Tumor'],metadata:{tissue:'liver'},visible:false},d=await mk({tracks:[{url:H+'signal.bw',id:'a',...m},{url:H+'signal.bw',id:'b',...m}]});
-    d.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();
+    d.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();await panelLoaded();
     const p=d.el.querySelector<HTMLElement>('[role=dialog][aria-label=Tracks]')!,f=p.querySelector<HTMLInputElement>('[aria-label="Filter tracks"]')!;
     f.value='liver';f.dispatchEvent(new Event('input',{bubbles:true}));
     p.querySelector<HTMLElement>('[aria-label="Metadata"]')!.click();p.querySelector<HTMLElement>('[aria-label="tissue: liver"]')!.click();p.querySelector<HTMLElement>('[aria-label="Reads folder"]')?.click();
@@ -290,7 +291,7 @@ describe('figure',()=>{
       const r=svgOf(b.exportSvg()).documentElement,w=+r.getAttribute('width')!,h=+r.getAttribute('height')!;await b.exportPng({ratio:1});await b.exportPng({ratio:2});expect(sizes).toEqual([[w,h],[2*w,2*h]]);
     });
     it('the export panel shows the joined loci and the size of the 2-region figure',async()=>{
-      const {b,root,btn}=await two();btn('Export').click();const d=root.querySelector<HTMLElement>('[role=dialog][aria-label="Export figure"]')!,r=svgOf(b.exportSvg()).documentElement;
+      const {b,root,btn}=await two();btn('Export').click();await panelLoaded();const d=root.querySelector<HTMLElement>('[role=dialog][aria-label="Export figure"]')!,r=svgOf(b.exportSvg()).documentElement;
       expect(d.textContent).toContain(R.join(' '));expect(d.textContent).toContain(`1,022 x ${r.getAttribute('height')} px`);
     });
   });
@@ -315,13 +316,13 @@ describe('dialogs',()=>{
   const radios=(d:HTMLElement,g:string)=>[...d.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)];
   it('the export dialog is modal, with Format, Pixel ratio for PNG, File name and the size',async()=>{
     W=514;const {b,root,btn}=await mk({...five}),dl=saves();vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(cb=>cb(new Blob(['x'],{type:'image/png'})));
-    btn('Export').click();const d=dialog(root,'Export figure');expect(d.getAttribute('aria-modal')).toBe('true');expect(d.matches('[role=dialog][aria-modal=true]')).toBe(true);
+    btn('Export').click();await panelLoaded();const d=dialog(root,'Export figure');expect(d.getAttribute('aria-modal')).toBe('true');expect(d.matches('[role=dialog][aria-modal=true]')).toBe(true);
     expect(radios(d,'Format').map(x=>x.textContent)).toEqual(['SVG','PNG']);expect(radios(d,'Pixel ratio')).toHaveLength(0);
     const name=d.querySelector<HTMLInputElement>('input[aria-label="File name"]')!;expect(name.value).toBe('chr1_1-40000');expect(d.textContent).toContain('666 x 391 px');
     const svg=vi.spyOn(b,'exportSvg'),png=vi.spyOn(b,'exportPng');
     const go=()=>[...d.querySelectorAll('button')].find(x=>/^Export (SVG|PNG)$/.test(x.textContent!))!;
     expect(go().textContent).toBe('Export SVG');go().click();expect(svg).toHaveBeenCalledOnce();expect(dl.names).toEqual(['chr1_1-40000.svg']);expect(dl.blobs[0].type).toBe('image/svg+xml');expect(dialog(root,'Export figure')).toBeNull();
-    btn('Export').click();const e=dialog(root,'Export figure');radios(e,'Format')[1].click();
+    btn('Export').click();await panelLoaded();const e=dialog(root,'Export figure');radios(e,'Format')[1].click();
     expect(radios(e,'Pixel ratio').map(x=>x.textContent)).toEqual(['1x','2x','3x']);expect(radios(e,'Pixel ratio').find(x=>x.getAttribute('aria-checked')==='true')!.textContent).toBe('2x');
     expect(e.textContent).toContain('1,332 x 782 px');radios(e,'Pixel ratio')[2].click();expect(e.textContent).toContain('1,998 x 1,173 px');radios(e,'Pixel ratio')[1].click();
     const nm=e.querySelector<HTMLInputElement>('input[aria-label="File name"]')!;nm.value='my/fig:1';
@@ -329,30 +330,30 @@ describe('dialogs',()=>{
     expect(png).toHaveBeenCalledWith({ratio:2});expect(dl.names[1]).toBe('my_fig_1.png');
   });
   it('switching to SVG while a Pixel ratio radio has focus moves focus to the checked Format radio',async()=>{
-    W=514;const {root,btn}=await mk({...five});btn('Export').click();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();
+    W=514;const {root,btn}=await mk({...five});btn('Export').click();await panelLoaded();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();
     radios(d,'Pixel ratio')[2].focus();expect(document.activeElement!.textContent).toBe('3x');radios(d,'Format')[0].click();
     expect(radios(d,'Pixel ratio')).toHaveLength(0);expect(document.activeElement!.textContent).toBe('SVG');expect(d.contains(document.activeElement)).toBe(true);
   });
   it('Export PNG is disabled while the PNG encodes, so a second click starts no second download',async()=>{
-    W=514;const {b,root,btn}=await mk({...five}),dl=saves();btn('Export').click();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();
+    W=514;const {b,root,btn}=await mk({...five}),dl=saves();btn('Export').click();await panelLoaded();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();
     let done!:(v:Blob)=>void;const png=vi.spyOn(b,'exportPng').mockReturnValue(new Promise<Blob>(r=>{done=r;}));
     const go=[...d.querySelectorAll('button')].find(x=>x.textContent==='Export PNG')!;go.click();go.click();
     expect(png).toHaveBeenCalledOnce();expect(go.disabled).toBe(true);done(new Blob(['x'],{type:'image/png'}));await until(()=>dl.names.length===1);expect(dl.names).toHaveLength(1);
   });
   it('the Copy link reset timer is cleared when the share panel closes',async()=>{
     W=514;const {root,btn}=await mk({...five,hash:true});Object.assign(navigator,{clipboard:{writeText:()=>Promise.resolve()}});
-    btn('Share').click();const p=dialog(root,'Share this view');vi.useFakeTimers();
+    btn('Share').click();await panelLoaded();const p=dialog(root,'Share this view');vi.useFakeTimers();
     try{const n0=vi.getTimerCount();[...p.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!.click();await vi.advanceTimersByTimeAsync(0);
       expect(vi.getTimerCount()).toBe(n0+1);const clr=vi.spyOn(globalThis,'clearTimeout');key(p,'Escape');expect(dialog(root,'Share this view')).toBeNull();expect(clr).toHaveBeenCalled();clr.mockRestore();}
     finally{vi.useRealTimers();}
   });
   it('Tab stays inside the export dialog',async()=>{
-    W=514;const {root,btn}=await mk({...five});btn('Export').click();const d=dialog(root,'Export figure');
+    W=514;const {root,btn}=await mk({...five});btn('Export').click();await panelLoaded();const d=dialog(root,'Export figure');
     for(let i=0;i<12;i++){key(document.activeElement!,'Tab',{shiftKey:i%5===4});expect(d.contains(document.activeElement)).toBe(true);}
     key(d,'Escape');expect(dialog(root,'Export figure')).toBeNull();
   });
   it('a Format or Pixel ratio change keeps focus in the export dialog, a segmented control is one Tab stop, and Esc closes',async()=>{
-    W=514;const {root,btn}=await mk({...five});btn('Export').click();const d=dialog(root,'Export figure'),[svg,png]=radios(d,'Format');
+    W=514;const {root,btn}=await mk({...five});btn('Export').click();await panelLoaded();const d=dialog(root,'Export figure'),[svg,png]=radios(d,'Format');
     svg.focus();key(svg,'ArrowRight');expect(document.activeElement).toBe(png);expect(png.getAttribute('aria-checked')).toBe('true');expect(radios(d,'Pixel ratio')).toHaveLength(3);
     const r2=radios(d,'Pixel ratio')[1];r2.focus();key(r2,'ArrowRight');expect(document.activeElement).toBe(radios(d,'Pixel ratio')[2]);expect(d.textContent).toContain('1,998 x 1,173 px');
     // Close, Format, Pixel ratio, File name, Cancel and Export PNG: 6 stops, then round again.
@@ -362,14 +363,14 @@ describe('dialogs',()=>{
     key(document.activeElement!,'Escape');expect(dialog(root,'Export figure')).toBeNull();expect(document.activeElement).toBe(btn('Export'));
   });
   it('a PNG that is too large says so and stays open',async()=>{
-    W=514;const {b,root,btn}=await mk({...five});btn('Export').click();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();
+    W=514;const {b,root,btn}=await mk({...five});btn('Export').click();await panelLoaded();const d=dialog(root,'Export figure');radios(d,'Format')[1].click();
     vi.spyOn(b,'exportPng').mockRejectedValue(new RangeError('A PNG of 99,999 x 99,999 px is too large. Use a lower pixel ratio, or SVG.'));
     [...d.querySelectorAll('button')].find(x=>x.textContent==='Export PNG')!.click();await until(()=>d.querySelector('[role=alert]')!.textContent);
     expect(d.querySelector('[role=alert]')!.textContent).toContain('too large');expect(dialog(root,'Export figure')).toBe(d);
   });
   it('the share panel shows the link, what is in it, and the decoded state with hidden tracks',async()=>{
     const {b,root,btn}=await mk({hash:true,tracks:[genes,bam]});const s0=b.getState().tracks;b.setState({...b.getState(),tracks:s0.map((t,i)=>i===2?{...t,visible:false}:t)});
-    btn('Share').click();const d=dialog(root,'Share this view');expect(d.getAttribute('aria-modal')).toBeNull();
+    btn('Share').click();await panelLoaded();const d=dialog(root,'Share this view');expect(d.getAttribute('aria-modal')).toBeNull();
     const link=d.querySelector<HTMLInputElement>('input[aria-label="Link to this view"]')!;expect(link.readOnly).toBe(true);
     expect(link.value).toBe(location.href.replace(/#.*$/,'')+writeHash(b.getState(),location.hash));expect(readHash(link.value.slice(link.value.indexOf('#')))).toEqual(b.getState());
     const lists=[...d.querySelectorAll('ul')];expect([...lists[0].children].map(x=>x.textContent)).toEqual(['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights','Read filters and tag values']);expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample columns of VCF files']);
@@ -380,7 +381,7 @@ describe('dialogs',()=>{
   });
   it('Copy link writes the link to the clipboard and reads Copied for 2 s',async()=>{
     const {root,btn}=await mk({hash:true,tracks:[genes]}),writeText=vi.fn(async()=>{});vi.stubGlobal('navigator',{...navigator,clipboard:{writeText}});
-    btn('Share').click();const d=dialog(root,'Share this view');vi.useFakeTimers({toFake:['setTimeout']});
+    btn('Share').click();await panelLoaded();const d=dialog(root,'Share this view');vi.useFakeTimers({toFake:['setTimeout']});
     const copy=[...d.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!;copy.click();await vi.advanceTimersByTimeAsync(0);
     expect(writeText).toHaveBeenCalledWith(d.querySelector<HTMLInputElement>('input[aria-label="Link to this view"]')!.value);
     expect(copy.textContent).toBe('Copied');expect(d.querySelector('[role=status]')!.textContent).toBe('The link is on the clipboard.');
@@ -388,35 +389,35 @@ describe('dialogs',()=>{
   });
   it('Copy link without a clipboard selects the link and says how to copy',async()=>{
     const {root,btn}=await mk({hash:true,tracks:[genes]});vi.stubGlobal('navigator',{...navigator,clipboard:undefined});
-    btn('Share').click();const d=dialog(root,'Share this view');[...d.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!.click();
+    btn('Share').click();await panelLoaded();const d=dialog(root,'Share this view');[...d.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!.click();
     expect(d.querySelector('[role=status]')!.textContent).toBe('Press Ctrl+C or Cmd+C to copy.');
   });
   it('without hash:true the share panel hides the link and says the page does not show the view in its address',async()=>{
     for(const hash of [false,undefined]){
-      const {root,btn}=await mk({hash,tracks:[genes]});btn('Share').click();const d=dialog(root,'Share this view');
+      const {root,btn}=await mk({hash,tracks:[genes]});btn('Share').click();await panelLoaded();const d=dialog(root,'Share this view');
       expect(d.querySelector('input')).toBeNull();expect([...d.querySelectorAll('button')].some(x=>x.textContent==='Copy link')).toBe(false);expect(d.querySelector('pre')).toBeNull();
       expect(d.textContent).toContain('This page does not put the view in its address.');expect([...d.querySelectorAll('button')].some(x=>x.textContent==='Save session.json')).toBe(true);
     }
   });
   it('Save session.json downloads exportSession() beside a contains URLs chip',async()=>{
     const {b,root,btn}=await mk({tracks:[genes]}),dl=saves(),spy=vi.spyOn(b,'exportSession');
-    btn('Share').click();const d=dialog(root,'Share this view');expect(d.querySelector('.ak-chip[data-tone=warn]')!.textContent).toBe('contains URLs');
+    btn('Share').click();await panelLoaded();const d=dialog(root,'Share this view');expect(d.querySelector('.ak-chip[data-tone=warn]')!.textContent).toBe('contains URLs');
     [...d.querySelectorAll('button')].find(x=>x.textContent==='Save session.json')!.click();
     expect(spy).toHaveBeenCalled();expect(dl.names).toEqual(['session.json']);expect(dl.blobs[0].type).toBe('application/json');expect(JSON.parse(await dl.blobs[0].text())).toEqual(b.exportSession());
   });
   it('the share panel closes on Esc and returns focus to Share',async()=>{
-    const {root,btn}=await mk({tracks:[genes]});btn('Share').click();key(dialog(root,'Share this view'),'Escape');
+    const {root,btn}=await mk({tracks:[genes]});btn('Share').click();await panelLoaded();key(dialog(root,'Share this view'),'Escape');
     expect(dialog(root,'Share this view')).toBeNull();expect(document.activeElement).toBe(btn('Share'));
   });
   it('the shortcuts sheet lists 15 rows in 3 groups and closes on Esc',async()=>{
-    const {root,btn}=await mk({tracks:[genes]});btn('Keyboard shortcuts').click();const d=dialog(root,'Keyboard shortcuts');
+    const {root,btn}=await mk({tracks:[genes]});btn('Keyboard shortcuts').click();await panelLoaded();const d=dialog(root,'Keyboard shortcuts');
     expect(d.getAttribute('aria-modal')).toBe('true');expect([...d.querySelectorAll('[role=heading][aria-level="3"]')].map(x=>x.textContent)).toEqual(['Move','Tracks','Panels']);expect(d.querySelectorAll('li')).toHaveLength(15);expect([...d.querySelectorAll('li')].map(x=>x.textContent)).toEqual(expect.arrayContaining(['Highlight the selected item, or the viewh','Highlight a regionShiftdrag on the ruler','Group reads at the nearest shared changeg']));
     expect([...d.querySelectorAll('[role=heading][aria-level="3"]')][1].parentElement!.textContent).toContain('Group reads at the nearest shared changeg');
     key(d,'Escape');expect(dialog(root,'Keyboard shortcuts')).toBeNull();
   });
   it('Export and Share open from the More menu under 560 px',async()=>{
     W=400;const {root,btn,$$}=await mk({tracks:[genes]});btn('More: export, share, highlights, theme, shortcuts').click();
-    $$('[role=menuitem]').find(x=>x.textContent==='Export')!.click();expect(dialog(root,'Export figure')).not.toBeNull();expect(dialog(root,'Export figure').textContent).toContain('552 x');
+    $$('[role=menuitem]').find(x=>x.textContent==='Export')!.click();await panelLoaded();expect(dialog(root,'Export figure')).not.toBeNull();expect(dialog(root,'Export figure').textContent).toContain('552 x');
   });
 });
 

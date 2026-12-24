@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {pack,rowOf} from '../src/browser/data/pack';
@@ -528,7 +529,7 @@ describe('readout',{timeout:30000},()=>{
 });
 describe('menu',{timeout:30000},()=>{
   beforeEach(stubDom);afterEach(unstubDom);
-  const open=async(m:{el:HTMLElement},name='Set')=>{[...m.el.querySelectorAll<HTMLElement>('.ak-track')].find(x=>x.getAttribute('aria-label')!.startsWith(name+' track'))!.querySelector<HTMLElement>('.ak-more')!.click();await frame();return m.el.querySelector<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
+  const open=async(m:{el:HTMLElement},name='Set')=>{[...m.el.querySelectorAll<HTMLElement>('.ak-track')].find(x=>x.getAttribute('aria-label')!.startsWith(name+' track'))!.querySelector<HTMLElement>('.ak-more')!.click();await panelLoaded();await frame();return m.el.querySelector<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
   const rg=(d:HTMLElement,g:string)=>[...d.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)];
   const groups=(d:HTMLElement)=>[...d.querySelectorAll('[role=radiogroup]')].map(x=>x.getAttribute('aria-label'));
   const by=(d:HTMLElement,t:string)=>rg(d,'Layout').concat(rg(d,'Scale'),rg(d,'Style')).find(x=>x.textContent===t)!;
@@ -607,7 +608,7 @@ describe('session',{timeout:30000},()=>{
   });
   const L4=()=>[{local:'a.bw'},{local:'b.bw'},{local:'c.bw'},{local:'d.bw'},{url:H+'signal.bw'}];
   const fl=(n:string)=>new File([new Uint8Array(raw('signal.bw'))],n);
-  const tracksBtn=async(m:{el:HTMLElement})=>{m.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();await frame();};
+  const tracksBtn=async(m:{el:HTMLElement})=>{m.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();await panelLoaded();await frame();};
   it('layout and scale round trip in the hash and the state holds no source data',async()=>{
     const m=await mk({tracks:[{name:'Set',sources:srcs(3),layout:'stacked',scale:'shared'}]});await drawn(m,'Set');
     const st=m.b.getState();expect(st.tracks[0]).toMatchObject({layout:'stacked',scale:'shared'});

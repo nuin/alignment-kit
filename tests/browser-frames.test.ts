@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
@@ -191,7 +192,7 @@ describe('frames: a value that checkConfig reports is not applied',()=>{
 describe('frames: option, menu, state',()=>{
   const radios=(m:HTMLElement,g:string)=>[...m.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)];
   const H1=(m:Awaited<ReturnType<typeof mk>>,n='Sequence')=>m.track(n).style.getPropertyValue('--h');
-  const menu=async(m:Awaited<ReturnType<typeof mk>>)=>{m.track('Sequence').querySelector<HTMLElement>('.ak-more')!.click();await frame();return m.$<HTMLElement>('[role=dialog][aria-label="Sequence track menu"]')!;};
+  const menu=async(m:Awaited<ReturnType<typeof mk>>)=>{m.track('Sequence').querySelector<HTMLElement>('.ak-more')!.click();await panelLoaded();await frame();return m.$<HTMLElement>('[role=dialog][aria-label="Sequence track menu"]')!;};
   it('the sequence menu has a Translation radiogroup: Off, 3 frames, 6 frames',async()=>{
     const m=await mk({locus:'chr1:1-100'}),d=await menu(m);
     expect(radios(d,'Translation').map(x=>x.textContent)).toEqual(['Off','3 frames','6 frames']);expect(radios(d,'Translation')[0].getAttribute('aria-checked')).toBe('true');

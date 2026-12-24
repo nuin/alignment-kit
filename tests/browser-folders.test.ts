@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {readFileSync} from 'node:fs';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {gzipSync} from 'node:zlib';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
@@ -160,7 +161,7 @@ describe('browser trackMeta',()=>{
     const d=await mk({trackMeta:H+'missing.tsv',tracks:T8});
     await vi.waitFor(()=>{if(!mine(d.errors).length)throw new Error('no error yet');},{timeout:30000,interval:5});
     expect(mine(d.errors)).toHaveLength(1);expect(mine(d.errors)[0]).toMatchObject({code:'http',trackId:'trackMeta'});
-    d.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')?.click();
+    d.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')?.click();await panelLoaded();
     const ul=d.el.querySelector('[role=dialog][aria-label=Tracks] ul')!,p=ul.previousElementSibling!;
     expect(p.tagName).toBe('P');expect(p.textContent).toBe(mine(d.errors)[0].message);
   });

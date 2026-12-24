@@ -222,7 +222,7 @@ describe('genome browser release 2a docs',()=>{
     for(const t of ['reads without a sequence still mark shared insertions and deletions and show `Load a sequence to mark shared base changes`','29 bytes per base','`other values: N reads`','`filterTag` holds at most 200 characters','cut a tag value past 32 characters','counts the junctions that overlap the fetched window','`not known: no XS or TS tag, or the tags differ`','one top row, keyed by its leftmost mate over the column','Precedence','no keyboard path','`first-of-pair forward`','`No reads at chr1:51`','`Grouped by HP: N groups`','`Grouping cleared`','Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0','a pair can appear or drop on a pan','insertions and deletions are counted','the junction keys follow the fetched window'])expect(ref,t).toContain(t);
   });
   it('documents the dynamic host chunk and the highlights state rule',()=>{
-    for(const t of ['`worker: false` loads the track host by dynamic import, one extra file on first use','a state without the `highlights` key keeps `config.highlights`','`setState` replaces the whole view state'])expect(ref,t).toContain(t);
+    for(const t of ['`worker: false` loads the track host by dynamic import, two extra files on first use','a state without the `highlights` key keeps `config.highlights`','`setState` replaces the whole view state'])expect(ref,t).toContain(t);
     const d=read('docs/superpowers/specs/2026-12-06-genome-browser-r2a-design.md');
     for(const t of ['dynamic import','one extra file on first use','a state without the key clears the highlights'])expect(d,t).toContain(t);
   });
@@ -337,7 +337,7 @@ describe('genome browser release 2b docs',()=>{
     for(const t of ['## Track folders and metadata','| `trackMeta` |','`category`','`metadata`','`trackId` `trackMeta`','at most 1,000 tracks','10,000 rows','give explicit IDs'])expect(ref,t).toContain(t);
   });
   it('names the new browser modules in CLAUDE.md',()=>{
-    const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts','trackmeta.ts','folders.ts','drop.ts'])expect(md,t).toContain('`'+t+'`');
+    const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts','trackmeta.ts','folders.ts','drop.ts','names-index.ts','lazy.ts','seg.ts'])expect(md,t).toContain('`'+t+'`');
   });
   it('says which path reads the name index for the locus prop, and names the redirect code',()=>{
     const guide=read('docs/reference/genome-browser-guide.md'),log=read('CHANGELOG.md'),u=log.slice(log.indexOf('## 0.8.0'),log.indexOf('## 0.7.0'));
@@ -412,13 +412,13 @@ describe('genome browser release 3b docs',()=>{
     for(const s of spans){expect(s).toMatch(/^src\/(browser\/data\/mods|browser\/draw\/mods|formats\/tags)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
     expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
   });
-  it('records the release 3b size rows: size after <= row after <= the size-budget.json row <= cap',()=>{
+  it('records the release 3b size rows: size after <= recorded row <= cap',()=>{
     const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3b size rows');expect(i).toBeGreaterThan(perf.indexOf('### Release 3a gates'));
-    const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+    const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),n=(x:string)=>+x.replace(/,/g,'');
     for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js','formats.js']){
       const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
       const c=l.split('|').map(x=>x.trim()),cap=c[6]==='none'?Infinity:n(c[6]);
-      expect(n(c[5]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(budget[e]);expect(budget[e],e).toBeLessThanOrEqual(cap);
+      expect(n(c[5]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);
       if(e!=='formats.js')expect(cap,e).toBe(caps[e]);expect(n(c[2]),e).toBeLessThanOrEqual(n(c[3]));
     }
   });
@@ -446,12 +446,25 @@ describe('genome browser release 3c docs',()=>{
       expect(num(measured),name).toBe(+g.value.toFixed(dec(measured)));
     }
   });
-  it('records the release 3c size rows: size <= the size-budget.json row <= cap',()=>{
-    const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3c gates'),sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+  it('records the release 3c size rows: size <= recorded row <= cap',()=>{
+    const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3c gates'),sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),n=(x:string)=>+x.replace(/,/g,'');
     for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js','formats.js','jbrowse.js','cli.js']){
       const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
-      const c=l.split('|').map(x=>x.trim());expect(n(c[3]),e).toBeLessThanOrEqual(n(c[4]));expect(n(c[4]),e).toBe(budget[e]);if(caps[e])expect(n(c[2]),e).toBe(caps[e]);expect(budget[e],e).toBeLessThanOrEqual(caps[e]??Infinity);
+      const c=l.split('|').map(x=>x.trim());expect(n(c[3]),e).toBeLessThanOrEqual(n(c[4]));if(caps[e]){expect(n(c[2]),e).toBe(caps[e]);expect(n(c[4]),e).toBeLessThanOrEqual(caps[e]);}
     }
+  });
+  it('records the prep for 3d size rows: each row equals size-budget.json and each entry row is at most its cap',()=>{
+    const perf=read('docs/performance.md'),i=perf.indexOf('### Prep for 3d size rows');expect(i).toBeGreaterThan(perf.indexOf('### Release 3c gates'));
+    const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+    for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js','formats.js','jbrowse.js','cli.js','selector-*.js','menu-*.js','dialogs-*.js','detail-*.js','host-*.js']){
+      const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
+      const c=l.split('|').map(x=>x.trim());expect(n(c[2]),e).toBe(budget[e]);expect(n(c[3]),e).toBeLessThanOrEqual(n(c[2]));if(caps[e])expect(n(c[2]),e).toBeLessThanOrEqual(caps[e]);
+    }
+  });
+  it('documents the first-open loading of the four panels, the panelLoad error, the asynchronous open and the CSP rule',()=>{
+    const ref=read('docs/reference/genome-browser.md');
+    for(const t of ['load on first open','could not load','Reload the page to try again','for the files of these panels','once its file arrives'])expect(ref,t).toContain(t);
+    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'));for(const t of ['load on first open','once its file arrives','reload'])expect(un,t).toContain(t);
   });
   it('lists the 3c lines under Unreleased',()=>{
     const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));

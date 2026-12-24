@@ -78,3 +78,21 @@ describe('genome-browser base modification parser',()=>{
     for(const f of [host[0],'browser-worker.js'])for(const n of ['parseMods','readCalls'])expect(rd(f).toString(),f).toContain(n);
   },180000);
 });
+describe('genome-browser lazy panels',()=>{
+  const d='packages/genome-browser/dist',ENTRIES5=['index.js','react.js','svelte.js','vue.js','element.js'],rd=(f:string)=>readFileSync(join(d,f));
+  const built=()=>{if(!existsSync(d+'/index.js')||statSync(d+'/index.js').mtimeMs<newest('src'))execFileSync('node',['scripts/build-packages.mjs'],{stdio:'ignore'});};
+  it('keeps the name index reader out of the static closure of the 5 entries and in the host chunk and the worker',()=>{
+    built();
+    for(const e of ENTRIES5)for(const f of staticClosure(e,rd))expect(rd(f).toString(),f).not.toMatch(/\b(NameIndex|parseIdx|startBlock)\b/);
+    const host=readdirSync(d).filter(f=>/^host-.*\.js$/.test(f));expect(host).toHaveLength(1);
+    for(const f of [host[0],'browser-worker.js'])expect(rd(f).toString(),f).toContain('NameIndex');
+  },180000);
+  it('keeps the selector with its folders, the track menu, the dialogs and the detail panel out of the 5 entries, each in one chunk of its own',()=>{
+    built();
+    for(const [pre,lit] of [['selector','Filter tracks'],['menu','Retry failed sources'],['dialogs','Close shortcuts'],['detail','Copy location']]){
+      const f=readdirSync(d).filter(x=>new RegExp(`^${pre}-.*\\.js$`).test(x));expect(f,pre).toHaveLength(1);expect(rd(f[0]).toString()).toContain(lit);
+      for(const e of ENTRIES5)for(const g of staticClosure(e,rd))expect(rd(g).toString(),g).not.toContain(lit);
+    }
+    expect(rd(readdirSync(d).find(x=>/^selector-/.test(x))!).toString()).toContain('listView');   // folders.ts stays in the selector chunk (R6)
+  },180000);
+});

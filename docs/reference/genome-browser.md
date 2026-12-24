@@ -10,6 +10,8 @@ Nothing leaves the browser except fetches of the URLs the page passes and the in
 
 The package also ships a command, `genome-browser`, that sorts, compresses and indexes feature and variant files, writes a gene-name index, checks a host and converts a JBrowse 2 config. See [Genome browser command line](genome-browser-cli.md).
 
+The track selector, the track menu, the export, share, highlight and shortcut dialogs and the detail panel load on first open, one file from the folder of the entry file (the menu and the dialogs also load a second small file). A click opens the panel once its file arrives, so code that clicks a control and reads the panel in the same tick must wait. `genome-browser.global.js` holds them inline and fetches none.
+
 ## Setup
 
 ```ts
@@ -390,6 +392,8 @@ Each track shows its own error in place, with the fix. `on('error')` reports the
 
 Each failed source of a multi-signal track fires one `error` event, with the source's own code and the `trackId` of the track, once per open. A warn chip `N sources not loaded` shows on the track, and the track error shows only when every source fails.
 
+A panel file that fails to load fires one `error` event with code `http` and a message that reads `<Panel> could not load: <cause>`. The status line under the locus field reads `<Panel> could not load. Reload the page to try again.` The failure stays until the page reloads, and each later click on the control fires the same error again. A reload drops local files, and the view too when `hash` is `false`. After a new deploy of the package files, an open page needs a reload too: the old file names answer 404. Keep the previous version's files on the server for a while after a deploy, so pages already open still load their panels.
+
 | Code | Title | Message | Fix line | Command |
 |---|---|---|---|---|
 | `cors` | Request blocked | `<host> sent no CORS headers, or the network failed.` | Send these headers from the file host: | `Access-Control-Allow-Origin`, `Access-Control-Allow-Headers: Range`, `Access-Control-Expose-Headers: Content-Range, Content-Length` |
@@ -420,7 +424,8 @@ LC_ALL=C sort -k1,1 -k2,2n '<f>' | bgzip > '<f>.gz' && tabix -p bed '<f>.gz'
 
 - The ESM build loads `browser-worker.js` from the package URL. The page needs `worker-src 'self'`, or the origin the bundler serves it from.
 - `genome-browser.global.js` creates its worker from a blob. The page needs `worker-src blob:`.
-- With the ESM build, `worker: false` loads the track host by dynamic import, one extra file on first use, and then runs on the main thread under any policy. `script-src` must allow the package's own origin for that file. The entries that run a worker do not carry the host. `genome-browser.global.js` carries the host inline and loads no extra file.
+- With the ESM build, `worker: false` loads the track host by dynamic import, two extra files on first use (`host-*.js` and a shared chunk of 16,078 gzip bytes), and then runs on the main thread under any policy. `script-src` must allow the package's own origin for those files. The entries that run a worker do not carry the host. `genome-browser.global.js` carries the host inline and loads no extra file.
+- With the ESM build these panels load by dynamic import, so `script-src` must allow the package's own origin for the files of these panels.
 - The package uses no `eval` and no `new Function`. File text reaches the DOM only through `textContent`.
 - Data fetches need `connect-src` for each host that serves a file.
 

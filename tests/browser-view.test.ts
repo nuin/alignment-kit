@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync,readdirSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -453,14 +454,14 @@ describe('chrome',()=>{
     expect([...tb.querySelectorAll('input,button')].map(x=>x.getAttribute('aria-label'))).toEqual(['Locus or feature name','Zoom out','Zoom in','Tracks','Export','Share','Highlights','Theme: auto','Keyboard shortcuts','More: export, share, highlights, theme, shortcuts']);
     expect(tb.getAttribute('aria-label')).toBe('Genome browser');const chip=$('.ak-field .ak-chip')!;expect(chip.textContent).toBe('24 kb');
     b.setLocus('big:1001-1080');expect(chip.textContent).toBe('80 bp');b.setLocus('big');expect(chip.textContent).toBe('5 Mb');
-    for(const n of ['Tracks','Export','Share','Highlights']){expect(btn(n).getAttribute('aria-haspopup')).toBe('dialog');expect(btn(n).getAttribute('aria-expanded')).toBe('false');if(n!=='Tracks'){btn(n).click();expect(btn(n).getAttribute('aria-expanded')).toBe('true');key(root,'Escape');expect(btn(n).getAttribute('aria-expanded')).toBe('false');}}
+    for(const n of ['Tracks','Export','Share','Highlights']){expect(btn(n).getAttribute('aria-haspopup')).toBe('dialog');expect(btn(n).getAttribute('aria-expanded')).toBe('false');if(n!=='Tracks'){btn(n).click();await panelLoaded();expect(btn(n).getAttribute('aria-expanded')).toBe('true');key(root,'Escape');expect(btn(n).getAttribute('aria-expanded')).toBe('false');}}
     const more=btn('More: export, share, highlights, theme, shortcuts');more.click();
     const menu=$('[role=menu]')!;expect(menu.classList.contains('ak-pop')&&menu.classList.contains('ak-sheet')).toBe(true);expect(more.getAttribute('aria-expanded')).toBe('true');
     const items=[...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];expect(items.map(x=>x.textContent)).toEqual(['Export','Share','Highlights','Theme: auto','Keyboard shortcuts']);expect([...menu.children].filter(x=>x.tagName==='BUTTON')).toHaveLength(5);
     expect(document.activeElement).toBe(items[0]);key(items[0],'ArrowDown');expect(document.activeElement).toBe(items[1]);key(items[1],'ArrowUp');key(items[0],'ArrowUp');expect(document.activeElement).toBe(items[4]);key(items[4],'ArrowDown');expect(document.activeElement).toBe(items[0]);
     expect(root.style.getPropertyValue('--ak-vh')).not.toBe('');
     items[3].click();expect(root.dataset.theme).toBe('light');expect($('[role=menu]')).toBeNull();expect(more.getAttribute('aria-expanded')).toBe('false');expect(root.style.getPropertyValue('--ak-vh')).toBe('');
-    more.click();[...$$('[role=menuitem]')].find(x=>x.textContent==='Keyboard shortcuts')!.click();expect($('[role=menu]')).toBeNull();expect($('[role=dialog][aria-label="Keyboard shortcuts"]')).toBeTruthy();
+    more.click();[...$$('[role=menuitem]')].find(x=>x.textContent==='Keyboard shortcuts')!.click();await panelLoaded();expect($('[role=menu]')).toBeNull();expect($('[role=dialog][aria-label="Keyboard shortcuts"]')).toBeTruthy();
   });
   it('/ focuses the locus field',async()=>{
     const {$,root,track}=await mk({tracks:[genes]}),inp=$<HTMLInputElement>('input[aria-label="Locus or feature name"]')!;
@@ -470,22 +471,22 @@ describe('chrome',()=>{
     key(inp,'Escape');expect(document.activeElement).toBe(inp);
   });
   it('? opens the shortcuts sheet',async()=>{
-    const {$,root,btn}=await mk();key(root,'?');
+    const {$,root,btn}=await mk();key(root,'?');await panelLoaded();
     const d=$('[role=dialog][aria-label="Keyboard shortcuts"]')!;expect(d.getAttribute('aria-modal')).toBe('true');expect(d.classList.contains('ak-modal')).toBe(true);expect(d.parentElement!.className).toContain('gb:bg-scrim');
     expect([...d.querySelectorAll('[role=heading]')].map(x=>x.textContent)).toEqual(['Keyboard shortcuts','Move','Tracks','Panels']);expect([...d.querySelectorAll('kbd')].map(k=>k.textContent)).toEqual(expect.arrayContaining(['/','?','Esc','+','-','[',']','Enter','Tab','Alt']));
     const close=d.querySelector<HTMLElement>('button[aria-label="Close shortcuts"]')!;expect(document.activeElement).toBe(close);
     // Focus stays inside the modal sheet, and a second ? opens no second sheet.
     expect(key(close,'Tab').defaultPrevented).toBe(true);expect(document.activeElement).toBe(close);key(close,'Tab',{shiftKey:true});expect(document.activeElement).toBe(close);
-    key(root,'?');expect(root.querySelectorAll('[role=dialog]')).toHaveLength(1);
+    key(root,'?');await panelLoaded();expect(root.querySelectorAll('[role=dialog]')).toHaveLength(1);
     close.click();expect($('[role=dialog]')).toBeNull();expect(btn('Keyboard shortcuts').getAttribute('aria-expanded')).toBe('false');
-    btn('Keyboard shortcuts').click();expect($('[role=dialog]')).toBeTruthy();expect(btn('Keyboard shortcuts').getAttribute('aria-expanded')).toBe('true');
+    btn('Keyboard shortcuts').click();await panelLoaded();expect($('[role=dialog]')).toBeTruthy();expect(btn('Keyboard shortcuts').getAttribute('aria-expanded')).toBe('true');
     $('[role=dialog]')!.parentElement!.dispatchEvent(new MouseEvent('pointerdown',{bubbles:true}));expect($('[role=dialog]')).toBeNull();
   });
   it('Esc closes the top panel and returns focus to its opener',async()=>{
     const {$,root,btn,track}=await mk({tracks:[genes]}),keys=btn('Keyboard shortcuts');
-    keys.focus();keys.click();expect(document.activeElement).not.toBe(keys);key(document.activeElement!,'Escape');expect($('[role=dialog]')).toBeNull();expect(document.activeElement).toBe(keys);
+    keys.focus();keys.click();await panelLoaded();expect(document.activeElement).not.toBe(keys);key(document.activeElement!,'Escape');expect($('[role=dialog]')).toBeNull();expect(document.activeElement).toBe(keys);
     // Opened by key, focus goes back to where it was.
-    track('Genes').focus();key(track('Genes'),'?');key(document.activeElement!,'Escape');expect(document.activeElement).toBe(track('Genes'));
+    track('Genes').focus();key(track('Genes'),'?');await panelLoaded();key(document.activeElement!,'Escape');expect(document.activeElement).toBe(track('Genes'));
     const more=btn('More: export, share, highlights, theme, shortcuts');more.focus();more.click();key(document.activeElement!,'Escape');expect($('[role=menu]')).toBeNull();expect(document.activeElement).toBe(more);
     expect(key(root,'Escape').defaultPrevented).toBe(false);
     // A press outside a menu closes it.
@@ -494,7 +495,7 @@ describe('chrome',()=>{
   it('sheets follow the visible part of the root',async()=>{
     const {root,btn}=await mk();vi.spyOn(root,'getBoundingClientRect').mockReturnValue({top:-200,bottom:800,height:1000,left:0,right:400,width:400,x:0,y:-200,toJSON:()=>({})});
     const vv=Object.assign(new EventTarget(),{offsetTop:0,height:640});vi.stubGlobal('visualViewport',vv);const into=vi.fn();btn('Keyboard shortcuts').scrollIntoView=into;
-    btn('Keyboard shortcuts').click();expect(into).toHaveBeenCalledWith({block:'nearest'});
+    btn('Keyboard shortcuts').click();await panelLoaded();expect(into).toHaveBeenCalledWith({block:'nearest'});
     expect(['--ak-vt','--ak-vb','--ak-vh'].map(p=>root.style.getPropertyValue(p))).toEqual(['200px','160px','640px']);
     vv.height=500;vv.dispatchEvent(new Event('resize'));await until(()=>root.style.getPropertyValue('--ak-vh')==='500px');
     key(root,'Escape');expect(root.style.getPropertyValue('--ak-vt')).toBe('');vv.height=300;window.dispatchEvent(new Event('resize'));await frame();expect(root.style.getPropertyValue('--ak-vh')).toBe('');
@@ -567,7 +568,7 @@ describe('chrome',()=>{
   });
   it('destroy removes the root, the listeners and the worker',async()=>{
     const off=vi.spyOn(window,'removeEventListener'),kill=vi.spyOn(BrowserWorker.prototype,'destroy'),{b,el,root}=await mk({tracks:[genes]});
-    const seen:Locus[]=[];b.on('locus',l=>seen.push(l));key(root,'?');b.destroy();expect(el.children).toHaveLength(0);expect(kill).toHaveBeenCalled();expect(off).toHaveBeenCalled();
+    const seen:Locus[]=[];b.on('locus',l=>seen.push(l));key(root,'?');await panelLoaded();b.destroy();expect(el.children).toHaveLength(0);expect(kill).toHaveBeenCalled();expect(off).toHaveBeenCalled();
     b.destroy();b.setLocus('chr1:1-10');await frame();expect(seen).toEqual([]);
   });
   it('the state types and events exist',()=>{

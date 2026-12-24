@@ -1,13 +1,18 @@
 {
-  "index.js": 91136,
-  "react.js": 92160,
-  "svelte.js": 92160,
-  "vue.js": 92160,
-  "element.js": 92160,
+  "index.js": 79872,
+  "react.js": 80896,
+  "svelte.js": 80896,
+  "vue.js": 80896,
+  "element.js": 80896,
   "formats.js": 22528,
   "jbrowse.js": 7168,
   "cli.js": 29696,
   "browser-worker.js": 36864,
   "genome-browser.global.js": 204800,
-  "style.css": 14336
+  "style.css": 14336,
+  "selector-*.js": 6144,
+  "menu-*.js": 6144,
+  "dialogs-*.js": 4096,
+  "detail-*.js": 4096,
+  "host-*.js": 15360
 }

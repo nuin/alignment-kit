@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
@@ -241,7 +242,7 @@ async function mk(config:BrowserConfig={}){
   const st=(name='Reads')=>{const i=$$('.ak-track').indexOf(track(name));return b.getState().tracks[i] as Record<string,unknown>;};
   const settle=async(name='Reads')=>{await frame();await until(()=>!/Loading/.test(sub(name)));await frame();};
   const click=(x:number,y:number,name='Reads')=>{ptr(body(name),'pointerdown',{x,y});ptr(body(name),'pointerup',{x,y});};
-  const open=async(name='Reads')=>{track(name).querySelector<HTMLElement>('.ak-more')!.click();await frame();return $<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
+  const open=async(name='Reads')=>{track(name).querySelector<HTMLElement>('.ak-more')!.click();await panelLoaded();await frame();return $<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
   const jobs=()=>fetch.mock.calls.map((x,i)=>({j:x[0],i})).filter(x=>x.j.track===track().dataset.id),data=async(k:number)=>await fetch.mock.results[jobs().at(k)!.i].value as AlignmentData;
   const tv=()=>(b as unknown as {tracks:{id:string;options:TrackConfig;hits:Hit[];legend:(c:typeof LIGHT)=>(string|object)[]}[]}).tracks.find(t=>t.id===track().dataset.id)!;
   const go=async(l:string)=>{b.setLocus(l);await settle();};
@@ -283,7 +284,7 @@ describe('junctions: the browser',()=>{
     expect(arr(d.junctions).count).toEqual([41,12,5]);
     // The top of the widest arc: the box of j0 with the smallest y.
     const hs=m.tv().hits.filter(x=>x.key==='j0'),hit=hs.reduce((a,x)=>x.y<a.y?x:a);expect(hs.length).toBeGreaterThan(1);
-    m.click(hit.x+hit.w/2,hit.y+hit.h/2);const p=m.$('.ak-detail')!;expect(p).not.toBeNull();
+    m.click(hit.x+hit.w/2,hit.y+hit.h/2);await panelLoaded();const p=m.$('.ak-detail')!;expect(p).not.toBeNull();
     expect(p.getAttribute('aria-label')).toBe('Junction detail');expect(p.querySelector('[role=heading]')!.textContent).toBe('Junction chr1:15,901-17,400');
     expect([...p.querySelectorAll('dt')].map((x,i)=>`${x.textContent} ${p.querySelectorAll('dd')[i].textContent}`)).toEqual(['Reads 41','Strand +','Intron 1,500 bp']);
     expect([...p.querySelectorAll('button')].some(x=>x.textContent==='Zoom to junction')).toBe(true);
@@ -294,9 +295,9 @@ describe('junctions: the browser',()=>{
   });
   it('the panel of a minus junction and of one with no strand tag',async()=>{
     const m=await mk({tracks:[rdt],locus:SPLICE}),rows=()=>[...m.$('.ak-detail')!.querySelectorAll('dd')].map(x=>x.textContent),head=()=>m.$('.ak-detail [role=heading]')!.textContent;
-    const top=(k:string)=>m.tv().hits.filter(x=>x.key===k).reduce((a,x)=>x.y<a.y?x:a),cl=(k:string)=>{const q=top(k);m.click(q.x+q.w/2,q.y+q.h/2);};
-    cl('j1');expect(head()).toBe('Junction chr1:16,001-16,500');expect(rows()).toEqual(['12','-','500 bp']);
-    cl('j2');expect(head()).toBe('Junction chr1:18,001-18,200');expect(rows()).toEqual(['5','not known: no XS or TS tag, or the tags differ','200 bp']);
+    const top=(k:string)=>m.tv().hits.filter(x=>x.key===k).reduce((a,x)=>x.y<a.y?x:a),cl=async(k:string)=>{const q=top(k);m.click(q.x+q.w/2,q.y+q.h/2);await panelLoaded();};
+    await cl('j1');expect(head()).toBe('Junction chr1:16,001-16,500');expect(rows()).toEqual(['12','-','500 bp']);
+    await cl('j2');expect(head()).toBe('Junction chr1:18,001-18,200');expect(rows()).toEqual(['5','not known: no XS or TS tag, or the tags differ','200 bp']);
   });
   it('the legend lists the 3 keys whenever the band shows, whatever strands the window holds',async()=>{
     // chr1:18,001-18,200 holds only the junction without a strand tag.
