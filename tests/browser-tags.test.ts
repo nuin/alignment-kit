@@ -420,7 +420,7 @@ describe('tags: menu, state, config, share',()=>{
   });
   it('the Share panel lists Read filters and tag values last in the link',async()=>{
     const m=await mk({hash:true,tracks:[{...rdt,filterTag:'RG:rg1'}],locus:PAIRS});
-    [...m.root.querySelectorAll<HTMLElement>('button')].find(x=>x.getAttribute('aria-label')==='Share'||x.textContent==='Share')!.click();await frame();
+    [...m.root.querySelectorAll<HTMLElement>('button')].find(x=>x.getAttribute('aria-label')==='Share'||x.textContent==='Share')!.click();await panelLoaded();await frame();
     const d=m.root.querySelector('[role=dialog][aria-label="Share this view"]')!,lists=[...d.querySelectorAll('ul')];
     expect([...lists[0].children].map(x=>x.textContent)).toEqual(['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights','Read filters and tag values']);
     expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample columns of VCF files']);expect(d.querySelector('pre')!.textContent).toContain('"filterTag":"RG:rg1"');

@@ -399,7 +399,7 @@ describe('reads: clicks',()=>{
   });
   it('Esc clears the grouping when no panel is open and no item is current; Clear in the menu clears it',async()=>{
     const m=await mk({tracks:[{...rdt,group:3001}],locus:SNV}),t=m.track();
-    t.focus();key(t,']');key(t,'Enter');await frame();expect(m.$('.ak-detail')).not.toBeNull();
+    t.focus();key(t,']');key(t,'Enter');await panelLoaded();await frame();expect(m.$('.ak-detail')).not.toBeNull();
     key(m.root,'Escape');expect(m.$('.ak-detail')).toBeNull();expect(m.st().group).toBe(3001);
     key(m.root,'Escape');expect(m.st().group).toBe(3001);expect(m.live()).toBe('');
     // Esc in the locus field leaves the grouping and says nothing.

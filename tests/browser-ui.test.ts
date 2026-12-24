@@ -150,7 +150,7 @@ describe('track menu',()=>{
     const {root,track,open,sub,states}=await mk({tracks:[bam],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(sub('Sample A')));
     const more=track('Sample A').querySelector<HTMLElement>('.ak-more')!;
     // Enter on the button opens the menu once, whatever the default action of the key does.
-    const e=key(more,'Enter');expect(e.defaultPrevented).toBe(true);await frame();const m=root.querySelector<HTMLElement>('[role=dialog]')!;expect(m.getAttribute('aria-label')).toBe('Sample A track menu');
+    const e=key(more,'Enter');expect(e.defaultPrevented).toBe(true);await panelLoaded();await frame();const m=root.querySelector<HTMLElement>('[role=dialog]')!;expect(m.getAttribute('aria-label')).toBe('Sample A track menu');
     expect(document.activeElement).toBe(m.querySelector('button'));expect(document.activeElement!.getAttribute('aria-label')).toBe('Lower');
     const ctrls=[...m.querySelectorAll<HTMLElement>('button,input')].filter(x=>x.tabIndex>=0);expect(ctrls[0].getAttribute('aria-label')).toBe('Lower');
     // Tab is the browser's: every control that is not a roving radio is a stop, and each group is one stop.
@@ -213,7 +213,7 @@ describe('selector',()=>{
     files['sampleB.bam']='amp.bam';files['sampleB.bam.csi']='amp.bam.csi';
     const {b,root,$,$$,btn,track,sub,states}=await mk({tracks:[genes,bam,{url:H+'amp.bam',name:'Sample B'},bw,{url:H+'crlf.vcf.bgz',name:'Variants'}],locus:'chr1:1-2000'});
     for(const n of ['Genes','Sample A','Sample B','ATAC','Variants'])await until(()=>!/^Loading/.test(sub(n)));
-    btn('Tracks').click();await frame();const s=$('[role=dialog][aria-label=Tracks]')!;expect(s).not.toBeNull();expect(s.hasAttribute('aria-modal')).toBe(false);
+    btn('Tracks').click();await panelLoaded();await frame();const s=$('[role=dialog][aria-label=Tracks]')!;expect(s).not.toBeNull();expect(s.hasAttribute('aria-modal')).toBe(false);
     const rows=[...s.querySelectorAll<HTMLElement>('li')].filter(x=>x.querySelector('[role=checkbox]'));
     expect(rows.map(x=>x.querySelector('[role=checkbox]')!.getAttribute('aria-label'))).toEqual(['Show Sequence','Show Genes','Show Sample A','Show Sample B','Show ATAC','Show Variants']);
     const fm=(r:HTMLElement)=>r.querySelector('[data-format]')!.textContent;expect(rows.map(fm)).toEqual(['2bit','GFF3, tabix','BAM, BAI','BAM, CSI','BigWig','VCF, tabix']);
@@ -225,7 +225,7 @@ describe('selector',()=>{
     const nm=(n:string)=>show(n).closest('li')!.querySelector<HTMLElement>('[data-name]')!;expect(nm('ATAC').hasAttribute('data-off')).toBe(true);expect(nm('Genes').hasAttribute('data-off')).toBe(false);expect(nm('ATAC').className).toBe(nm('Genes').className);
     show('ATAC').click();expect(track('ATAC')).toBeDefined();expect($$('.ak-track').map(x=>x.getAttribute('aria-label')!.replace(' track','')).indexOf('ATAC')).toBe(4);
     // A track menu opens from its row.
-    s.querySelector<HTMLElement>('[aria-label="Genes track menu"]')!.click();await frame();expect($('[role=dialog][aria-label="Genes track menu"]')).not.toBeNull();key(document.activeElement!,'Escape');
+    s.querySelector<HTMLElement>('[aria-label="Genes track menu"]')!.click();await panelLoaded();await frame();expect($('[role=dialog][aria-label="Genes track menu"]')).not.toBeNull();key(document.activeElement!,'Escape');
     // Add by URL.
     const url=s.querySelector<HTMLInputElement>('input[aria-label="Track URL"]')!;url.value=H+'bed3.bed';url.dispatchEvent(new Event('input',{bubbles:true}));expect(s.textContent).not.toContain('bed3.bed.bai');
     [...s.querySelectorAll<HTMLElement>('button')].find(x=>x.textContent==='Add')!.click();await until(()=>track('bed3.bed'));expect(url.value).toBe('');expect(s.textContent).toContain('7 of 7 shown');expect(show('bed3.bed')).not.toBeUndefined();
@@ -235,12 +235,12 @@ describe('selector',()=>{
     expect(root.querySelector('[role=dialog][aria-label=Tracks]')).not.toBeNull();
   });
   it('the URL hint reads the same idle and typed',async()=>{
-    const {$,btn}=await mk();btn('Tracks').click();await frame();const hint=()=>$('input[aria-label="Track URL"]')!.closest('div')!.parentElement!.querySelector('p.gb\\:text-xs')!.textContent;
+    const {$,btn}=await mk();btn('Tracks').click();await panelLoaded();await frame();const hint=()=>$('input[aria-label="Track URL"]')!.closest('div')!.parentElement!.querySelector('p.gb\\:text-xs')!.textContent;
     expect(hint()).toBe('The file name sets the type. The index is read from the same folder: sampleD.bam.bai.');
     const u=$('input[aria-label="Track URL"]') as HTMLInputElement;u.value='https://x/y.bam';u.dispatchEvent(new Event('input'));expect(hint()).toBe('The file name sets the type. The index is read from the same folder: y.bam.bai.');
   });
   it('a drag over the panel sets data-over on .ak-drop',async()=>{
-    const {$,btn,root}=await mk();btn('Tracks').click();await frame();const z=$('.ak-drop')!;expect(z.hasAttribute('data-over')).toBe(false);expect(z.textContent).toContain('Drop data files with their index files');
+    const {$,btn,root}=await mk();btn('Tracks').click();await panelLoaded();await frame();const z=$('.ak-drop')!;expect(z.hasAttribute('data-over')).toBe(false);expect(z.textContent).toContain('Drop data files with their index files');
     const e=drop(z,[file('a.bam','reads.bam'),file('a.bam.bai','reads.bam.bai')],'dragover');expect(e.defaultPrevented).toBe(true);
     expect(z.hasAttribute('data-over')).toBe(true);expect(z.textContent).toContain('Drop to add 1 track');const cls=z.className;expect(z.textContent).toContain('a.bam with a.bam.bai');
     z.dispatchEvent(new Event('dragleave',{bubbles:true}));expect(z.hasAttribute('data-over')).toBe(false);expect(z.className).toBe(cls);expect(cls).toContain('gb:py-3 gb:data-over:py-4');expect(z.textContent).toContain('Drop data files');
@@ -267,7 +267,7 @@ describe('selector',()=>{
   });
   it('local files from a restored session wait in their own rows',async()=>{
     const {btn,$,track,sub}=await mk({tracks:[genes,{local:'sampleC.bam',id:'c1',name:'Sample C'},{local:'peaks.bed',id:'c2',name:'Peaks'}],locus:'chr1:1-2000'});
-    btn('Tracks').click();await frame();const s=$('[role=dialog][aria-label=Tracks]')!;expect(s.textContent).toContain('2 local files to reopen');expect(s.textContent).toMatch(/\d of \d shown/);
+    btn('Tracks').click();await panelLoaded();await frame();const s=$('[role=dialog][aria-label=Tracks]')!;expect(s.textContent).toContain('2 local files to reopen');expect(s.textContent).toMatch(/\d of \d shown/);
     const rows=[...s.querySelectorAll<HTMLElement>('[data-local]')];expect(rows).toHaveLength(2);expect(rows[0].textContent).toContain('Sample C');expect(rows[0].textContent).toContain('sampleC.bam with sampleC.bam.bai');
     expect([...rows[0].querySelectorAll('button')].map(x=>x.textContent)).toEqual(['Choose file']);
     const input=rows[0].querySelector<HTMLInputElement>('input[type=file]')!;Object.defineProperty(input,'files',{value:[file('sampleC.bam','reads.bam'),file('sampleC.bam.bai','reads.bam.bai')],configurable:true});input.dispatchEvent(new Event('change',{bubbles:true}));
@@ -286,7 +286,7 @@ describe('keyboard and detail panel',()=>{
     key(t,']');expect(sr.textContent).toBe('SYN4-202, mRNA, synth1:1,206,901-1,221,000, item 2 of 4');key(t,']');key(t,']');expect(sr.textContent).toContain('SYN5-201');expect(sr.textContent).toContain('item 4 of 4');
     key(t,']');expect(sr.textContent).toContain('item 4 of 4');key(t,'[');expect(sr.textContent).toContain('SYN6-AS1, mRNA, synth1:1,221,901-1,223,700, item 3 of 4');
     key(t,'[');key(t,'[');key(t,'[');expect(sr.textContent).toContain('item 1 of 4');
-    expect($('.ak-detail')).toBeNull();key(t,'Enter');await frame();const d=$('.ak-detail')!;expect(d).not.toBeNull();expect(d.contains(document.activeElement)).toBe(true);
+    expect($('.ak-detail')).toBeNull();key(t,'Enter');await panelLoaded();await frame();const d=$('.ak-detail')!;expect(d).not.toBeNull();expect(d.contains(document.activeElement)).toBe(true);
     await until(()=>d.querySelector('table'));expect(d.querySelector('[role=heading]')!.textContent).toBe('SYN4-201');
     // The view did not move.
     expect(m.b.getLocus()).toEqual({contig:'synth1',start:1204001,end:1228000});
@@ -310,7 +310,7 @@ describe('keyboard and detail panel',()=>{
     // The center, 1,224,000, is 300 bp from SYN6-AS1 (ends 1,223,700) and 600 bp from SYN5-201 (starts 1,224,601).
     t.focus();key(t,'[');expect(sr.textContent).toBe('SYN6-AS1, mRNA, synth1:1,221,901-1,223,700, item 1 of 2');key(t,']');expect(sr.textContent).toContain('SYN5-201, mRNA, synth1:1,224,601-1,252,000, item 2 of 2');
     key(t,'Escape');expect(sr.textContent).toBe('');key(t,'Escape');
-    const n=await mk(syn);await ready4(n);const u=n.track('Genes');u.focus();key(u,'Enter');await frame();expect(n.$('.ak-detail')).not.toBeNull();
+    const n=await mk(syn);await ready4(n);const u=n.track('Genes');u.focus();key(u,'Enter');await panelLoaded();await frame();expect(n.$('.ak-detail')).not.toBeNull();
     await until(()=>n.$('.ak-detail')!.querySelector('[role=heading]')!.textContent==='SYN4-201');
   });
   it('[ and ] step only through items the track draws',async()=>{
@@ -326,7 +326,7 @@ describe('keyboard and detail panel',()=>{
   it('a click on a feature opens its detail and moves nothing else',async()=>{
     const m=await mk(syn),{$,track,b}=m;await ready4(m);const body=track('Genes').querySelector<HTMLElement>('.ak-body')!;
     // SYN4-201 is the first row, centered on y 24 and 90 px from the left edge.
-    ptr(body,'pointerdown',{x:300,y:24});ptr(body,'pointerup',{x:300,y:24});await frame();const d=$('.ak-detail')!;expect(d).not.toBeNull();
+    ptr(body,'pointerdown',{x:300,y:24});ptr(body,'pointerup',{x:300,y:24});await panelLoaded();await frame();const d=$('.ak-detail')!;expect(d).not.toBeNull();
     await until(()=>d.querySelector('[role=heading]')!.textContent==='SYN4-201'&&d.querySelector('table'));expect(b.getLocus()).toEqual({contig:'synth1',start:1204001,end:1228000});
     // A press that moves is a pan, and a press on empty space opens nothing new.
     ptr(body,'pointerdown',{x:300,y:60});ptr(body,'pointerup',{x:300,y:60});expect(d.querySelector('[role=heading]')!.textContent).toBe('SYN4-201');
@@ -337,25 +337,25 @@ describe('keyboard and detail panel',()=>{
   it('the detail panel sets file text with textContent',async()=>{
     files['n.bed']=te.encode('chr1\t100\t500\t<img src=x onerror=alert(1)>\n');
     const {b,root,$,track,sub}=await mk({tracks:[{url:H+'n.bed',name:'Beds'}],locus:'chr1:1-1000'});
-    await until(()=>/1 in view/.test(sub('Beds')));const t=track('Beds');t.focus();key(t,']');key(t,'Enter');await frame();
+    await until(()=>/1 in view/.test(sub('Beds')));const t=track('Beds');t.focus();key(t,']');key(t,'Enter');await panelLoaded();await frame();
     await until(()=>$('.ak-detail')!.querySelector('[role=heading]')!.textContent==='<img src=x onerror=alert(1)>');expect(root.querySelectorAll('img')).toHaveLength(0);expect(b.getLocus().contig).toBe('chr1');
     expect($('.ak-detail')!.querySelector('[role=heading]')!.innerHTML).toBe('&lt;img src=x onerror=alert(1)&gt;');
   });
   it('the detail header holds the feature name as a heading, a subtitle, Zoom to feature and Copy location',async()=>{
     const write=vi.fn(async()=>{});Object.defineProperty(navigator,'clipboard',{value:{writeText:write},configurable:true});
-    const m=await mk(syn),{b,$,track}=m;await ready4(m);const t=track('Genes');t.focus();key(t,']');key(t,'Enter');await frame();const d=$('.ak-detail')!;await until(()=>d.querySelector('table'));
+    const m=await mk(syn),{b,$,track}=m;await ready4(m);const t=track('Genes');t.focus();key(t,']');key(t,'Enter');await panelLoaded();await frame();const d=$('.ak-detail')!;await until(()=>d.querySelector('table'));
     const head=d.querySelector('[role=heading]')!;expect(head.textContent).toBe('SYN4-201');expect(d.textContent).toContain('mRNA of gene SYN4, minus strand');
     const by=(x:string)=>[...d.querySelectorAll<HTMLElement>('button')].find(y=>y.textContent===x||y.getAttribute('aria-label')===x)!;
     by('Copy location').click();expect(write).toHaveBeenCalledWith('synth1:1,206,501-1,221,000');
     by('Zoom to feature').click();expect(b.getLocus()).toEqual({contig:'synth1',start:1206501,end:1221000});
     by('Close detail').click();expect($('.ak-detail')).toBeNull();
     // Without a clipboard the button still works: it says what to press.
-    Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true});key(t,'Enter');await frame();await until(()=>$('.ak-detail')!.querySelector('table'));
+    Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true});key(t,'Enter');await panelLoaded();await frame();await until(()=>$('.ak-detail')!.querySelector('table'));
     [...$('.ak-detail')!.querySelectorAll<HTMLElement>('button')].find(y=>y.textContent==='Copy location')!.click();expect($('.ak-detail')!.textContent).toContain('Press Ctrl+C or Cmd+C to copy.');
   });
   it('feature detail queries the full extent and lists every child',async()=>{
     const detail=vi.spyOn(BrowserWorker.prototype,'detail');
-    const m=await mk({...syn,locus:'synth1:1,206,001-1,207,000'}),{$,track}=m;await until(()=>/in view/.test(m.sub('Genes')));const t=track('Genes');t.focus();key(t,']');key(t,'Enter');await frame();const d=$('.ak-detail')!;await until(()=>d.querySelector('table'));
+    const m=await mk({...syn,locus:'synth1:1,206,001-1,207,000'}),{$,track}=m;await until(()=>/in view/.test(m.sub('Genes')));const t=track('Genes');t.focus();key(t,']');key(t,'Enter');await panelLoaded();await frame();const d=$('.ak-detail')!;await until(()=>d.querySelector('table'));
     expect(detail).toHaveBeenCalledTimes(1);expect(detail.mock.calls[0][1]).toMatchObject({start:1206500,end:1221000,contig:'synth1'});
     const rows=[...d.querySelectorAll('table tbody tr')].map(r=>[...r.children].map(c=>c.textContent));
     expect(rows).toEqual([['CDS','1,206,501','1,207,300','800'],['CDS','1,208,901','1,209,051','151'],['three_prime_UTR','1,220,851','1,221,000','150']]);
@@ -367,17 +367,17 @@ describe('keyboard and detail panel',()=>{
     key(t,']');key(t,'Enter');await until(()=>d.querySelector('[role=heading]')!.textContent==='SYN4-202');expect($('.ak-detail')).toBe(d);expect(detail).toHaveBeenCalledTimes(2);
   });
   it('variant detail lists INFO keys with their descriptions',async()=>{
-    const m=await mk({tracks:[vcf],locus:'chr1:1-2000'}),{$,track}=m;await until(()=>/record/.test(m.sub('Variants')));const t=track('Variants');t.focus();key(t,']');key(t,'Enter');await frame();const d=$('.ak-detail')!;
+    const m=await mk({tracks:[vcf],locus:'chr1:1-2000'}),{$,track}=m;await until(()=>/record/.test(m.sub('Variants')));const t=track('Variants');t.focus();key(t,']');key(t,'Enter');await panelLoaded();await frame();const d=$('.ak-detail')!;
     await until(()=>d.querySelector('table'));expect(d.querySelector('[role=heading]')!.textContent).toBe('snv1');expect(d.textContent).toContain('snv, A to C');
     const rows=[...d.querySelectorAll('table tbody tr')].map(r=>[...r.children].map(c=>c.textContent));expect(rows).toContainEqual(['DP','30','Depth']);expect(rows).toContainEqual(['AF','0.25','Allele frequency']);
     {const sm=d.querySelector('[aria-label=Samples]');if(sm){expect(sm.getAttribute('tabindex')).toBe('0');expect(sm.getAttribute('role')).toBe('group');}}expect(d.textContent).toContain('chr1:1,000');expect(d.textContent).toContain('60');expect(d.textContent).toContain('PASS');expect(d.textContent).not.toMatch(/pathogenic|benign/i);
   });
   it('a BND mate link moves the view',async()=>{
-    const m=await mk({tracks:[{url:H+'bnd.vcf',name:'SV'}],locus:'chr1:1-1000'}),{b,$,track}=m;await until(()=>/record/.test(m.sub('SV')));const t=track('SV');t.focus();key(t,']');key(t,'Enter');await frame();const d=$('.ak-detail')!;
+    const m=await mk({tracks:[{url:H+'bnd.vcf',name:'SV'}],locus:'chr1:1-1000'}),{b,$,track}=m;await until(()=>/record/.test(m.sub('SV')));const t=track('SV');t.focus();key(t,']');key(t,'Enter');await panelLoaded();await frame();const d=$('.ak-detail')!;
     await until(()=>d.querySelector('a'));const a=d.querySelector<HTMLAnchorElement>('a')!;expect(a.textContent).toBe('chr2:500');a.click();expect(b.getLocus().contig).toBe('chr2');const l=b.getLocus();expect(l.start).toBeLessThanOrEqual(500);expect(l.end).toBeGreaterThanOrEqual(500);
   });
   it('read detail decodes the flag to words',async()=>{
-    const m=await mk({tracks:[bam],locus:'chr1:1-10'}),{$,track}=m;await until(()=>/depth/.test(m.sub('Sample A')));const t=track('Sample A');t.focus();key(t,']');key(t,'Enter');await frame();const d=$('.ak-detail')!;
+    const m=await mk({tracks:[bam],locus:'chr1:1-10'}),{$,track}=m;await until(()=>/depth/.test(m.sub('Sample A')));const t=track('Sample A');t.focus();key(t,']');key(t,'Enter');await panelLoaded();await frame();const d=$('.ak-detail')!;
     await until(()=>/Flag/.test(d.textContent!));expect(d.querySelector('[role=heading]')!.textContent).toBe('r1825');expect(d.textContent).toContain('150 bp read, plus strand');
     expect(d.textContent).toContain('paired, proper pair, mate reverse strand, first in pair');expect(d.textContent).toContain('150M');expect(d.textContent).toContain('chr1:5-154');
     const mate=[...d.querySelectorAll('a')].find(x=>/chr1:107/.test(x.textContent!));expect(mate).toBeDefined();
@@ -385,11 +385,11 @@ describe('keyboard and detail panel',()=>{
   it('a detail that finds nothing says so, and a failed one shows the message',async()=>{
     const m=await mk(syn),{$,track}=m;await ready4(m);const t=track('Genes');t.focus();
     vi.spyOn(BrowserWorker.prototype,'detail').mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('boom'));
-    key(t,']');key(t,'Enter');await frame();await until(()=>$('.ak-detail')!.textContent!.includes('No details found'));
+    key(t,']');key(t,'Enter');await panelLoaded();await frame();await until(()=>$('.ak-detail')!.textContent!.includes('No details found'));
     key(t,'Enter');await until(()=>$('.ak-detail')!.textContent!.includes('boom'));
   });
   it('the detail panel is a sheet under 560 px and closes with the track',async()=>{
-    W=400;const m=await mk(syn);await ready4(m);const t=m.track('Genes');t.focus();key(t,']');key(t,'Enter');await frame();expect(m.$('.ak-detail')).not.toBeNull();expect(m.root.style.getPropertyValue('--ak-vh')).not.toBe('');
+    W=400;const m=await mk(syn);await ready4(m);const t=m.track('Genes');t.focus();key(t,']');key(t,'Enter');await panelLoaded();await frame();expect(m.$('.ak-detail')).not.toBeNull();expect(m.root.style.getPropertyValue('--ak-vh')).not.toBe('');
     expect(m.$('.ak-detail > .ak-grab')).not.toBeNull();
     m.b.removeTrack(t.dataset.id!);expect(m.$('.ak-detail')).toBeNull();expect(m.root.style.getPropertyValue('--ak-vh')).toBe('');
   });

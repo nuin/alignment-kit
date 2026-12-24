@@ -546,7 +546,7 @@ describe('one y range across columns of a track',()=>{
     const m=await mk({tracks:[bw],locus:'chr1:1-1,000'});await m.landed('ATAC');m.b.setLoci(['chr1:1-1,000','chr1:2,500-3,500']);await m.landed('ATAC');await frame();
     m.tv('ATAC').cells[1].data={...m.tv('ATAC').cells[1].data,values:Float32Array.of(0,40)} as never;
     const top=(c:Cell)=>{let t=0;for(const v of (c.data as SignalData).values)if(v>t)t=v;return t;},both=Math.max(...m.tv('ATAC').cells.map(top));
-    const tvx=m.tv('ATAC') as unknown as {el:HTMLElement};tvx.el.querySelector<HTMLButtonElement>('button[aria-label*=enu]')?.click();await frame();
+    const tvx=m.tv('ATAC') as unknown as {el:HTMLElement};tvx.el.querySelector<HTMLButtonElement>('button[aria-label*=enu]')?.click();await panelLoaded();await frame();
     const fixed=[...m.root.querySelectorAll<HTMLButtonElement>('[role=radio]')].find(q=>q.textContent==='Fixed');fixed?.click();await frame();
     const f=m.root.querySelector<HTMLInputElement>('input[aria-label="Scale maximum"]')!;expect(both).toBeGreaterThan(top(m.tv('ATAC').cells[0]));expect(Number(f.value)).toBe(+both.toPrecision(3));
   });
