@@ -14,7 +14,7 @@ The prep PR moves four panels out of the first load of `@nuin/genome-browser` an
 - 2026-12-23: the worker cap is decided at the 3e spec.
 - 2026-12-24, "Reload to retry": a failed panel load stays failed until the page reloads. The `panelLoad` message says to reload, and each later click emits the same error again, so a click is never silent. Chromium 145 and WebKit 26 keep a failed `import()` of a URL in the module map: a second `import()` of it sends no request and rejects (probe of 2026-12-24), so a retry on the next click cannot work. This replaces "the next click retries" of the approval above.
 - Standing: zero runtime dependencies, no fetch target beyond the caller's URLs, Node 22.14.0 for all gates.
-- 2026-12-23: "yes": this short design is approved, with the small-change size, no builder check, load on first open without a preload, the `panelLoad` error event with a retry on the next click, and glob rows that count the chunk file alone.
+- 2026-12-23: "yes": this short design is approved, with the small-change size, no builder check, load on first open without a preload, the `panelLoad` error event with a retry on the next click (retry replaced on 2026-12-24, see the line above), and glob rows that count the chunk file alone.
 
 Every other choice below is marked "(my call)".
 
@@ -46,6 +46,8 @@ Load rule (my call):
 - One helper, `once(f)`, keeps one promise per module. A double click starts one load.
 - A rejected load keeps its promise, so `once` never calls the loader again (user decision 2026-12-24). Each later click emits the same error again; a reload of the page is the retry.
 - On rejection the browser emits one `error` event, `err('http', panelLoad(name, cause))`, and writes its `what` to the live region. `panelLoad` is a new `Msg` in `msg.ts` and `msgs.ts`: "<Panel> could not load: <cause>. Check the connection to the server that serves the package files, then reload the page and open it again."
+- The failure shows through `refuse` (`browser.ts:303`): the live region, which is visually hidden, and the toolbar status line, which a sighted user sees for 6 s. Its text is `<what>. Reload the page to try again.` (my call, 2026-12-24).
+- When the detail chunk fails, `select` still fires once `worker.detail` resolves and the open is current; the panel stays closed (my call, 2026-12-24). A failed chunk then stops no `select` event.
 - A late load does nothing when the browser is destroyed (`dead`), when the panel is already open, or when the selection moved on (`dseq` changed).
 - The detail panel starts `worker.detail` at the click, in parallel with its chunk. The `select` event fires once both arrive, so the first detail waits for the slower of the two.
 - `showDetail` (private, `browser.ts:740`) returns a Promise. No public method, option or event signature changes.
