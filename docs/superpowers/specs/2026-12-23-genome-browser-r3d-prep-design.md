@@ -23,7 +23,7 @@ The user picked O6 among O1 to O8 (3d spec, item 1). Inside O6, two ways to load
 
 | Way | First click | Bytes on every page | Pick |
 |---|---|---|---|
-| Load on first open, one cached promise per module | Waits one chunk fetch, about 3.4 to 5.3 KB gzip | none until a click | yes (my call) |
+| Load on first open, one cached promise per module | Waits one chunk fetch of 3,442 to 5,303 gzip bytes; the menu and the dialogs also fetch the 518-byte `seg` chunk | none until a click | yes (my call) |
 | Preload all 4 chunks at idle after the first draw | No wait once loaded | about 17,069 gzip on every page | no |
 
 Preloading fetches the 17,069 bytes on every page and adds idle-callback code to the entry. Load on first open matches the prototype commits `ce64518`, `f2763ba`, `6e8309b` and `e384f29` on `scratch/r3d-lazy`.
@@ -50,25 +50,30 @@ Load rule (my call):
 - `showDetail` (private, `browser.ts:740`) returns a Promise. No public method, option or event signature changes.
 - Focus: Enter on a track moves focus to the detail panel once its chunk arrives. Esc before that cancels the open.
 
-Fetches: a chunk loads from the folder the entry file came from, a CDN included, as `host-*.js` does today (`worker-client.ts:42`). No caller data goes with it, and no new fetch target appears. `genome-browser.global.js` inlines every `import()`, so the global build makes no chunk fetch.
+Fetches: a chunk loads from the folder the entry file came from, a CDN included, as `host-*.js` does today (`worker-client.ts:42`). The first open of the menu or of a dialog fetches 2 files: the panel chunk and the chunk that holds `seg.ts` (518 gzip on the prototype), which only those two chunks import. No caller data goes with it, and no new fetch target appears. `genome-browser.global.js` inlines every `import()`, so the global build makes no chunk fetch.
 
 Build and size rows:
 
 - The 5 entries already build with `splitting: true` (`scripts/build-packages.mjs:65`). The build needs no change.
 - `sizeRows` in `scripts/package-tools.mjs` accepts a budget key with one `*` (my call). It matches exactly one file in `dist/`, else the check fails with the key and the match count.
-- A glob row counts the matched file alone, with no static closure. A chunk imports the shared `chunk-*.js` files statically, so its closure would repeat most of the entry. On the all-7 build of `scratch/r3d-lazy`, `selector-*.js` is 5,338 alone and 20,795 with its closure; `dialogs-*.js` 3,497 and 42,228.
-- New rows in `packages/genome-browser/size-budget.json`: `selector-*.js`, `menu-*.js`, `dialogs-*.js`, `detail-*.js`, each at the next KiB above its measured size, with no entry in `size-caps.json`.
+- A glob row counts the matched file plus each file of its static closure that no non-glob row's closure holds (my call, 2026-12-23, after measurement; it refines the approved "file alone" rule). A chunk imports the shared `chunk-*.js` files statically, so its whole closure would repeat most of the entry: on the all-7 build of `scratch/r3d-lazy`, `selector-*.js` is 5,338 alone and 20,795 with its closure; `dialogs-*.js` 3,497 and 42,228. The file alone misses one file on the click-only build: the `seg.ts` chunk (518 gzip), which only `menu-*.js` and `dialogs-*.js` import, sits in no entry closure and so in no row. With the refined rule each glob row is the bytes the first open of that panel fetches. The `host-*.js` closure holds a 16,078-byte chunk that `formats.js` also holds, so the `formats.js` row counts it and the `host-*.js` row does not.
+- New rows in `packages/genome-browser/size-budget.json`: `selector-*.js`, `menu-*.js`, `dialogs-*.js`, `detail-*.js`, each at the next KiB above its measured size, with no entry in `size-caps.json`. On the prototype: selector 5,303, menu 4,632 + 518, dialogs 3,442 + 518, detail 3,548.
 - Rows of the 5 entries drop to the next KiB above their measured size. Caps stay as they are.
-- The `host-*.js` chunk grows about 1,792 with the name-index code. It gets a glob row too (my call).
+- The `host-*.js` chunk grows 1,929 with the name-index code (12,754 on `1fe36e2`, 14,683 on the prototype). It gets a glob row too (my call).
+- `formats.js` grows 304 on the prototype with no source change: a shared chunk boundary moved (`1fe36e2`: 164 + 5,570 + 16,065; prototype: 179 + 2,355 + 3,491 + 16,078). It has no cap, and its row of 22,528 holds 22,103.
 
-Tests:
+Tests (measured on `scratch/r3d-click`, 1fe36e2 plus the 5 prototype commits, 2026-12-23):
 
-- 33 to 68 browser tests assume a panel opens in the same tick (recon count: names 14, browser-names 10, highlights 4, ui 3, folders 1, final-fixes 1, plus session 18, regions 11, view 5, size 1 to attribute).
-- A shared helper in `tests/` awaits the pending load (my call). Each changed test awaits it and keeps its assertions.
+- `npx vitest run`: 72 of 3,006 tests fail; all 72 pass on `1fe36e2`.
+- 23 fail on imports of the moved names (`parseIdx`, `NameIndex`, `parseLine`, `cmpKey`, `formatLine`, `startBlock`): `names` 13, `browser-names` 7, `browser-final-fixes` 1, `cli-help` 1, `formats-fuzz` 1. They import from `names-index.ts` after the move. `npm run check` reports 15 type errors, all in these 4 test files.
+- 49 assume a panel opens in the same tick as the click. By the prototype step that first breaks them: selector 7, dialogs 28, detail 11, menu 3. Files: `browser-session` 18, `browser-regions` 11, `browser-view` 5, `browser-highlights` 4, `browser-names` 3, `browser-ui` 2, `browser-junctions` 2, `names` 1, `browser-folders` 1, `browser-frames` 1, `browser-reads` 1.
+- A shared helper in `tests/` awaits the pending load (my call). `await vi.dynamicImportSettled()` (Vitest 4.1.12) after the click makes the 3 `Copy link` tests of `browser-session` pass, including the one under `vi.useFakeTimers({toFake:['setTimeout']})`. The detail panel also waits for `worker.detail`, so its helper may need one more settle. Each changed test awaits the helper and keeps its assertions.
+- Playwright (`genome-browser.spec.ts`, `genome-browser-mods.spec.ts`, `package.spec.ts`, Chromium and WebKit): 144 of 146 pass. `genome-browser.spec.ts:333` fails in both: line 339 reads `isVisible()` on the menu right after the click, then clicks the label under the menu's scrim. It waits for the menu before that check.
+- `scripts/genome-browser-benchmark.mjs:154` clicks `Tracks` and reads the dialog in the same tick. The benchmark drives the global build, where the selector's `import()` is an already resolved promise with no fetch. The step waits for the dialog and still times from the click to the forced layout; the 100 ms gate stays.
 - New cases: a double click loads once; a rejected load emits `panelLoad` and the next click retries; a stale detail open does nothing; `destroy()` during a load opens nothing.
 - `tests/docs-genome-browser.test.ts:421` (3b) and `:453` (3c) compare their recorded rows with the live `size-budget.json`. After this PR they check only that each recorded row is at most its cap.
 - A new test reads `### Prep for 3d size rows`: each recorded row equals the live `size-budget.json` row, and each entry row is at most its cap.
-- `tests/package-tools.test.ts` gains the glob cases: one match counts the file alone; 0 or 2 matches fail. `tests/package-entries.test.ts:74-76` and `:147` pin no key list, so the new keys pass.
+- `tests/package-tools.test.ts` gains the glob cases: one match counts the file and its closure files that no other row holds; 0 or 2 matches fail. `tests/package-entries.test.ts:74-76` and `:147` pin no key list, so the new keys pass.
 - `tests/split-packages.test.ts:73-78` and `tests/package-entries.test.ts:79-85` pass with every split on the prototype.
 
 Docs:
@@ -90,10 +95,11 @@ At the branch head, under Node 22.14.0: `npm test`, `npm run check`, `npm run ch
 
 ## Estimates
 
-- `element.js`: 92,117 less about 9,642 plus about 240 for `once`, `panelLoad` and the guards, so near 82,700. The 9,642 is a sum of single builds; this PR measures the real figure.
-- `browser-worker.js`: about 36,517, unchanged within 50 bytes.
-- `genome-browser.global.js`: up about 1,000 for the async wrappers, near 148,100, under 204,800.
-- Tasks: about 5 (opinion): the name-index move; `once`, `panelLoad` and the glob rows; selector and menu; dialogs and detail; test rewrites, docs and size rows.
+- Measured on the prototype, against `1fe36e2`: `element.js` 79,926 (down 12,191), `index.js` 78,541, `react.js` 79,610, `svelte.js` 79,410, `vue.js` 79,755. The sum of single builds said 9,642; moving the 4 panels together frees more.
+- `element.js` after this PR: about 80,200, with about 240 for `once`, `panelLoad` and the guards. Its row would drop from 92,160 to 80,896.
+- `browser-worker.js`: 36,501 on the prototype, unchanged within 50 bytes.
+- `genome-browser.global.js`: 148,747 on the prototype (up 1,671), under 204,800.
+- Tasks: about 5 (opinion): the name-index move; `once`, `panelLoad` and the glob rows; selector and menu; dialogs and detail; size rows and docs.
 
 ## Left to the builder
 
