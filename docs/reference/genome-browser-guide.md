@@ -342,6 +342,26 @@ The browser infers each track type from the file suffix and looks for the index 
 
 The page also sets `theme` (`'auto'`, `'light'` or `'dark'`), `size` (`'compact'` or `'large'`) and `hash`. The full tables are in [Genome browser](genome-browser.md).
 
+### Structural variants and BEDPE
+
+A VCF with breakend records and a BEDPE file draw as arcs in a band above the marks of a variant track. The band shows once the window holds a pair:
+
+```json config
+{
+  assembly: { name: 'sv-demo', chromSizes: 'https://data.example.org/hg38/chrom.sizes' },
+  tracks: [
+    { url: 'https://data.example.org/hg38/svs.vcf.gz', name: 'SV calls', arcs: 'on' },
+    { url: 'https://data.example.org/hg38/svs.mirror.bedpe.gz', name: 'Pairs' }
+  ],
+  locus: 'chr1:900-5200'
+}
+```
+
+- `arcs` takes `'on'` or `'off'`. `'on'` also draws `<DEL>`, `<DUP>` and `<INV>` records and shows the band with no breakend in view. Leave it out to draw breakend pairs and BEDPE rows only. `'off'` shows no band.
+- The second track is a mirrored BEDPE file with its `.tbi`, found next to it. A `.bedpe` file loads whole. A `.bedpe.gz` with a `.tbi` from `tabix -p bed` finds a pair by its first anchor only. For a large file, write the mirrored file of the recipe under Structural variants in [Genome browser](genome-browser.md), so a pair shows from either end.
+- `prep` does not write BEDPE files. `genome-browser check` reads them like BED.
+- Rows that cannot be read are counted and reported once per track, as a `format` error that names the first one.
+
 ### Many signal files in one track
 
 A `signal` track with a `sources` list joins several BigWig or bedGraph files. Each source takes an optional `name` and `color`.

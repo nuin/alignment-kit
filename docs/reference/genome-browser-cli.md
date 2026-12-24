@@ -138,7 +138,7 @@ genome-browser check [options] [<url|path>...]
 | `origin` | the same | `Access-Control-Allow-Origin` is `*` or the origin, or the URL has the same origin as `--origin` (a same-origin fetch needs no CORS headers) | | missing, or another origin |
 | `expose` | the same | `Access-Control-Expose-Headers` lists `Content-Range` | `*` while `-H` sends credentials | missing |
 | `encoding` | the same | no `Content-Encoding`, or `identity` | | any other encoding: offsets would point into decoded bytes |
-| `format` | the first bytes | BGZF for `.gz`, `.bgz` and `.bam`, the BigWig or BigBed signature, the 2bit signature, text for plain suffixes | plain gzip of 64 MiB or less, or a suffix that names no format | plain gzip above 64 MiB, plain text above 64 MiB (a BED, bedGraph, GFF3, GTF or VCF file, or a chromSizes or alias table), or a BAM that is not BGZF |
+| `format` | the first bytes | BGZF for `.gz`, `.bgz` and `.bam`, the BigWig or BigBed signature, the 2bit signature, text for plain suffixes | plain gzip of 64 MiB or less, or a suffix that names no format | plain gzip above 64 MiB, plain text above 64 MiB (a BED, bedGraph, BEDPE, GFF3, GTF or VCF file, or a chromSizes or alias table), or a BAM that is not BGZF |
 | `preflight` | OPTIONS asking to send `Range` and any `-H` names | allowed with `Access-Control-Allow-Origin` of `*` or the origin on the answer, or a same-origin URL | refused with no `-H`: only browsers older than Chrome 99, Firefox 117 and Safari 16.0 send it for one range | refused with `-H`, or an answer with no `Access-Control-Allow-Origin` (browsers block the request) |
 | `index` | the same checks on each candidate URL, in order; a `.tsv.bgz` URL checks `<url>.idx` | the first candidate passes, or the format needs none | none found for a file of 64 MiB or less (not a BAM) | none found above 64 MiB, or a missing `.bai`, `.csi`, `.fai`, `.gzi` or `.idx`: the browser cannot open a BAM without its index. A signed URL whose index answers 401 or 403 says the signature covers one file and shows the config line for a signed index URL |
 
@@ -180,6 +180,7 @@ What maps:
 | Assembly `cytobands` with a `CytobandAdapter` and its `cytobandLocation`, or a `uri` shorthand | `assembly.cytobands` |
 | `BamAdapter`, with `index` and `csi` | an alignment track |
 | `VcfTabixAdapter`, `VcfAdapter` | a variant track |
+| `BedpeAdapter`, with its `bedpeLocation` | a variant track with `format: 'bedpe'`; a `LinearArcDisplay` or `LinearPairedArcDisplay` on a variant track sets `arcs: 'on'`; `columnNames` is skipped with a note |
 | `Gff3TabixAdapter`, `Gff3Adapter`, `GtfTabixAdapter`, `GtfAdapter`, `BedTabixAdapter`, `BedAdapter`, `BigBedAdapter` | a feature track, with `format` set from the adapter |
 | `BigWigAdapter`, `BedGraphTabixAdapter`, `BedGraphAdapter` | a signal track |
 | `MultiQuantitativeTrack` with `MultiWiggleAdapter` | a signal track with `sources`, a `layout` from its `LinearWiggleDisplay` or `MultiLinearWiggleDisplay`, and up to 64 sources |

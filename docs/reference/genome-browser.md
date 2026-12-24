@@ -91,6 +91,7 @@ Suffixes are matched case-insensitively after removing a query string. A derived
 | `.vcf.gz`, `.vcf.bgz` | variant | `.tbi`, `.csi` appended |
 | `.gff3.gz`, `.gff.gz`, `.gtf.gz`, `.bed.gz`, `.bedgraph.gz`, and the same with `.bgz` | feature or signal | `.tbi`, `.csi` appended |
 | `.vcf`, `.gff3`, `.gff`, `.gtf`, `.bed`, `.bedgraph` | as above | none, loaded whole |
+| `.bedpe`, `.bedpe.gz`, `.bedpe.bgz` | variant | none for `.bedpe`, loaded whole; `.tbi`, `.csi` appended for the other two |
 | `.bb`, `.bigbed` | feature | built in |
 | `.bw`, `.bigwig` | signal | built in |
 | `.fa`, `.fasta`, `.fna` | sequence | `.fai` |
@@ -105,11 +106,49 @@ A `.gz` or `.bgz` file without a tabix or CSI index loads whole if it is under t
 |---|---|---|
 | Sequence | FASTA with `.fai` (and `.gzi`), 2bit | Letters at 7 px per base or more, colored blocks down to 0.5 px per base, forward and reverse complement rows. 2bit soft-mask shows as lowercase |
 | Feature | GFF3, GTF, BED3 to BED12, BigBed | Genes, transcripts, exons and CDS. GFF3 joins features by `ID` and `Parent`; GTF groups by `transcript_id`, then `gene_id`. BED12 blocks and thick ranges draw exons and CDS. BigBed extra fields show in the detail panel |
-| Variant | VCF | One mark per record, colored by class: SNV, MNV, insertion, deletion, symbolic SV, BND. The detail panel lists every INFO key with its `##INFO` description. Sample columns are not drawn |
+| Variant | VCF, BEDPE | One mark per record, colored by class: SNV, MNV, insertion, deletion, symbolic SV, BND. Breakend pairs and BEDPE rows also draw as arcs in a band on top of the track (see Structural variants). The detail panel lists every INFO key with its `##INFO` description. Sample columns are not drawn |
 | Signal | BigWig, bedGraph | Bars, line or points. Negative values draw below the zero line. Give `url` or `sources`: 1 to 64 BigWig or bedGraph files in one track |
 | Alignment | BAM | Coverage and packed reads |
 
 CRLF and LF text files give the same records. Plain or gzip.
+
+### Structural variants and BEDPE
+
+A variant track draws a band of arcs above its marks when the fetched window holds a breakend pair or a BEDPE row. The browser reads what the file says and draws it. It derives no structural variant type, and nothing in the band or the detail panel judges a call.
+
+- Band: `min(40, h - 22)` px on top of the track. The 22 px strip below it holds the marks, with the glyphs centered 11 px into the strip. A track under 34 px has no band and its marks stay at half the height. The default height is 70 px (88 px large) when `arcs` is `'on'` or the track is BEDPE, and stays 40 px (50 px large) otherwise. A set `height` wins.
+- When the band shows: with `arcs` unset, once the window holds a breakend or a BEDPE row, and it stays while you pan to windows without one, until `arcs` is set or the track reloads. `arcs: 'on'` shows it always and adds symbolic `<DEL>`, `<DUP>` and `<INV>` records as arcs. `arcs: 'off'` shows no band. The band shows in every region of the track when it shows in one.
+- One arc draws per join. The 2 lines of a breakend pair, and the 2 views of a BEDPE row, share one key and draw once. Equal feet of one class share a key too, so 2 events with the same feet draw 1 arc; each keeps its own mark, keyboard item and detail panel.
+- At most 500 arcs draw per region, the longest first by pixels. A note counts the rest. The band draws at 5,000 records or fewer in the fetched window; above that the track switches to density and draws no arc.
+- An arc is a quadratic curve from one foot to the other on the baseline of the band, 1.5 px wide, 3 px for the selected record, dashed for `IMPRECISE`. Its height is `min(band - 6, 6 + 0.35 x distance)`. `CIPOS` and `CIEND` draw as a 2 px bar on the baseline. An end whose mate lies more than one region width away, or on another contig, draws a stub, 14 px wide, with the label `<contig>:<pos>` of the mate. A single breakend draws its stub toward its open side and no label.
+- Colors: the 4 variant tokens by class, `--ak-var-del` (DEL), `--ak-var-ins` (DUP), `--ak-var-sv` (INV) and `--ak-var-bnd` (breakend pairs and BEDPE rows). No token is new. Each is 3:1 or more on `--ak-bg` in both themes, 3.42 the least.
+
+VCF fields read as given from the first ALT: the 4 bracket forms and single breakends (`A.`, `.A`), `SVTYPE` (or the tag of a symbolic ALT), `END`, `SVLEN`, `CIPOS`, `CIEND`, `MATEID`, `EVENT` and `IMPRECISE`. A record whose fields do not parse draws as a plain variant and shows its INFO table as given.
+
+BEDPE columns, after the bedtools definition: 1 to 3 chrom1, start1, end1; 4 to 6 chrom2, start2, end2; 7 name; 8 score; 9, 10 strand1, strand2; 11 on are extra columns. Starts are 0-based and ends 1-based, so an anchor is 0-based half open. Lines that start with `#`, `track` or `browser` are skipped. The rules:
+
+- An anchor is unknown when its chrom is `.` or its start is `-1`. A row with no known anchor gives no record. A row with one known anchor gives one mark and no arc.
+- A row with fewer than 6 columns, or a known anchor whose start is not a whole number from 0 to its end, is malformed. It is counted, skipped and reported once per track (see Errors).
+- A zero-length anchor draws as 1 base at its start.
+- Every row has class `bnd`. The record seen from an anchor holds the other anchor as its mate, and both anchors, with their strands, in `sv.anchors`.
+- Strands give the join: `+ -` is `t[p[`, `+ +` is `t]p]`, `- +` is `]p]t` and `- -` is `[p[t`. A `.` strand leaves that side unknown and the foot at the anchor midpoint.
+- A row whose anchors both lie outside the window is not found, so a view between the anchors of a long pair shows nothing. Two distinct rows with equal anchors, strands and name collapse into one.
+
+Which route finds which row:
+
+| File | Finds a row by |
+|---|---|
+| `.bedpe`, or `.bedpe.gz` with no index, up to 64 MiB inflated | either anchor, from memory |
+| `.bedpe.gz` with a `.tbi` or `.csi` from `tabix -p bed` | anchor 1 only, since the index reads columns 1 to 3. A contig that holds anchor 2 only is not in the index and the track draws nothing there |
+| a mirrored `.bedpe.gz` with its index | either anchor |
+
+Large BEDPE files should be mirrored: each row is written twice, as given and with the anchors and strands swapped, then sorted and indexed. Replace `<f>` with the file name:
+
+```sh
+awk -F'\t' -v OFS='\t' '/^(#|track|browser)/{next} $1!="."&&$2>=0{print} $4!="."&&$5>=0{t=$1;$1=$4;$4=t;t=$2;$2=$5;$5=t;t=$3;$3=$6;$6=t;if(NF>=10){t=$9;$9=$10;$10=t}print}' '<f>' | LC_ALL=C sort -k1,1 -k2,2n | bgzip > '<f>.gz' && tabix -p bed '<f>.gz'
+```
+
+The mirrored file returns the same records as the file read whole. Rows that cannot be read are skipped in every route. `genome-browser prep` does not write BEDPE files.
 
 ### Display options
 
@@ -177,6 +216,16 @@ Each row reads like the rows of release 2a. A wrong value is reported once, as a
 | `modThreshold` | alignment with `colorBy: 'modifications'` | A number from 0.1 to 0.9 in steps of 0.1 | `0.5` | `modThreshold: 0.7` | `tracks[0].modThreshold: 0.55 is not 0.1 to 0.9 in steps of 0.1` |
 | `modCode` | alignment with `colorBy: 'modifications'` | `'m'` (5mC), `'h'` (5hmC), `'a'` (6mA) or `'other'` | all codes | `modCode: 'm'` | `tracks[0].modCode: "x" is not 'm' or 'h' or 'a' or 'other'` |
 
+### Options of release 3d
+
+One option, with the shape of the rows of release 3b. A wrong value is reported once, as a `format` error with `trackId` `config`. On a track that is not a variant track it stays and does nothing. It changes drawing only, so a change fetches nothing.
+
+| Option | Applies to | Type | Default | Example | Error when wrong |
+|---|---|---|---|---|---|
+| `arcs` | variant | `'on'` or `'off'` | unset (Auto) | `arcs: 'off'` | `tracks[0].arcs: "x" is not 'on' or 'off'` |
+
+Unset (Auto) draws arcs for breakend pairs and BEDPE rows when the window holds one. `'on'` also draws `<DEL>`, `<DUP>` and `<INV>` records and shows the band always. `'off'` shows no band. The menu row `Arcs` (Auto, On, Off) sets it, and a change on a track with no `height` also sets the default height of the new value.
+
 ### Alignment rules
 
 - The default filter drops unmapped (0x4), QC-fail (0x200) and duplicate (0x400) reads.
@@ -206,6 +255,8 @@ Each row reads like the rows of release 2a. A wrong value is reported once, as a
 ### Limits
 
 Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), 4,000,000 base modification calls per alignment fetch under `colorBy: 'modifications'`, divided among the regions in view (reads from the first one left out draw without calls), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000, and 6 HTTP requests in flight per origin for tracks with sources. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory. A signal track holds at most 64 sources. Each source of a track gets its own share of a query: bytes `256 MiB / n` and records `1,000,000 / n` for n sources, 4 MiB and 15,625 records at 64, with no lending between sources. One source past its share truncates the track. The bedGraph files of one track that load whole, without an index, share 256 MiB in all; the source that would pass it fails with `too-large` and the others draw. A source that shares its file with another track shares its reader, and the track that opened it first sets whether it waits for the 6-request gate.
+
+Variant arcs: 500 arcs per region, longest first; arcs only at 5,000 records or fewer in the fetched window; a band needs a track of 34 px or more; the band is at most 40 px and the marks strip 22 px; a true arc's far foot lies within one region width of the view, else the end draws a stub; one mate per record, from the first ALT; 1 hit box per arc under 16 px wide and 8 above; a BEDPE file read whole is at most 64 MiB inflated and a BEDPE line at most 16 MiB.
 
 ## Locus box and API
 
@@ -324,7 +375,7 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 | Shift+drag on the ruler | Highlight the dragged region. A drag of 3 px or more counts. A plain drag zooms |
 | `g` on a focused alignment track | Group reads by allele at the shared change nearest the center line. `g` again clears the grouping |
 | Tab, Shift+Tab | Toolbar, then each track and its menu button, then the detail panel |
-| `]`, `[` on a focused track | Next or previous item in view (feature, variant or read) |
+| `]`, `[` on a focused track | Next or previous item in view (feature, variant or read). A variant whose arc shows in view is an item too, even when its mark lies outside the view |
 | Enter on a focused track | Open the detail panel for the current item and move focus to it. With no current item, take the first item in view. On a track with 2 or more sources, Enter writes `<track> at <contig>:<pos>: <name> <value>, ...` for the center of the active region to the live region, in config order. A single-source signal track does nothing. |
 | Enter or Space on a track menu button | Open its menu |
 | Tab in the track menu | Move through the controls of the menu |
@@ -333,7 +384,7 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 | Esc | Close the name list, then the top menu, panel or dialog, and return focus. With no panel open, Esc clears the current item, and with no current item it clears an allele grouping |
 | `?` | Open the shortcuts sheet |
 
-The root holds one `aria-live=polite` region. Each `]` or `[` step writes `<name>, <type>, <locus>, item <i> of <n>` there, for example `SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4`. Export and Keyboard shortcuts are modal sheets: `aria-modal="true"`, focus trapped, scrim. The track menu, the selector, Share and the detail panel are not modal. Esc clears the current item when no panel is open, and closing the detail panel returns focus to the track. The name list announces `<n> names found` (`1 name found` for one) in the same region, and `Name search unavailable` while the index cannot be read. `h` writes `Highlighted chr1:1,001-2,000`. `g` writes the grouping lines under Reads track. Under Color by base modifications, the pointer readout over the coverage or the strip and the `g` line end with the share at the column, for example `; 2 of 3 called bases at or above 0.5`, or `; no calls` when no read has one there.
+The root holds one `aria-live=polite` region. Each `]` or `[` step writes `<name>, <type>, <locus>, item <i> of <n>` there, for example `SYN4-201, mRNA, synth1:1,206,501-1,221,000, item 1 of 4`. Export and Keyboard shortcuts are modal sheets: `aria-modal="true"`, focus trapped, scrim. The track menu, the selector, Share and the detail panel are not modal. Esc clears the current item when no panel is open, and closing the detail panel returns focus to the track. The name list announces `<n> names found` (`1 name found` for one) in the same region, and `Name search unavailable` while the index cannot be read. `h` writes `Highlighted chr1:1,001-2,000`. `g` writes the grouping lines under Reads track. A variant with a mate adds `, mate <contig>:<pos>` to the `]` and `[` line, and a single breakend adds `, single breakend`, for example `bnd1, bnd, chr1:10,000-10,000, mate 2:3,000, item 3 of 9`. Arcs have no key path of their own: the record is the keyboard target, and Enter or a click on its arc opens its detail panel. The pointer over an arc or stub shows up to 4 lines in the arc color: `<ID or class>: <contig>:<pos> to <mate contig>:<mate pos>` (or `, single breakend, open to the <side>`), `<n> bp apart` on one contig or `other contig`, `IMPRECISE, CIPOS <a>,<b>, CIEND <a>,<b>` for the parts that are set, and `Join: <text>` when the strand sides are known. A pointer over a mark with no arc box gives no lines. Under Color by base modifications, the pointer readout over the coverage or the strip and the `g` line end with the share at the column, for example `; 2 of 3 called bases at or above 0.5`, or `; no calls` when no read has one there.
 
 ## Track folders and metadata
 
@@ -409,6 +460,8 @@ A wrong config value is a `format` error with `trackId` `config`, and a name ind
 
 Two messages come from base modifications under Color by `modifications`. `<n> reads of <file>: their MM and ML cannot be read (<cause>), so they draw without calls` is a `format` error with the `trackId` of the track. It goes out once per track for the life of the browser, and the fix prints the first MM, ML and MN tags of the file. `Base modifications from <locus>: the window holds more calls than its share of the 4,000,000-call cap, so reads from there on draw without them` is not an error: it shows in the truncation note of the column, with its fix as the title and the Zoom in button kept. A records truncation takes the note when both apply.
 
+The message `bedpeBad` belongs to a BEDPE file with rows that cannot be read. It reads `<n> rows of <file>: cannot be read as BEDPE (<why>), so they draw nothing` and is a `format` error with the `trackId` of the track. It goes out once per track for the life of the browser. `<why>` is the first cause: `fewer than 6 columns`, `start1 must be a whole number from 0 to end1` or `start2 must be a whole number from 0 to end2`. The fix says each row needs chrom1, start1, end1, chrom2, start2, end2, tab-separated, with -1 for an unknown position, and prints `sed -n '<line>p' '<file>'` for the first one when the file is read whole. Through an index the line is not known, and each malformed line counts once however often a pan reads it.
+
 `too-large` commands, with `<f>` the file name. Each keeps header lines first, splits on tabs and sorts in the C locale:
 
 ```sh
@@ -416,7 +469,7 @@ Two messages come from base modifications under Color by `modifications`. `<n> r
 (grep '^#' '<f>'; grep -v '^#' '<f>' | LC_ALL=C sort -t$'\t' -k1,1 -k4,4n) | bgzip > '<f>.gz' && tabix -p gff '<f>.gz'
 # VCF
 bcftools sort -Oz -o '<f>.gz' '<f>' && tabix -p vcf '<f>.gz'
-# BED
+# BED, and BEDPE (that file finds a pair by anchor 1 only; Structural variants gives the mirrored recipe)
 LC_ALL=C sort -k1,1 -k2,2n '<f>' | bgzip > '<f>.gz' && tabix -p bed '<f>.gz'
 ```
 
@@ -441,6 +494,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 - Without `hash`, the Share panel hides the link field and says `This page does not put the view in its address.`
 - `exportSession()` returns JSON that includes URLs. A user saves it on purpose, so it must be treated as a file that holds the same access as the URLs it lists, including any signature in a query. `File` tracks appear as `{ local: name }` and must be opened again.
 - Folder open state, the filter text, facet picks and the rows of a `trackMeta` table are never saved in the state, the address or the session. `exportSession()` keeps `trackMeta` when it is a URL and leaves out a `File`.
+- `arcs` in the state: `'on'` or `'off'` for a variant track, written only when set. The hash holds no BEDPE file name, anchor or record value. `setState` with `arcs: 'on'` on a BEDPE track keeps it.
 - `layout` and `scale` of a multi-signal track are state keys, written only when set. Source URLs, file names and colors stay out of the hash and the share link.
 - A session file turns the `File` sources of a track into `{ local: name }` and drops a `File` index. URL and text sources stay. The track waits as one row in the track list, which names up to 3 files and then `and N more`. One `Choose file` pick must hold every named file. A missing name shows a note under the row and opens nothing.
 - `getState()` holds no URLs and no file names. It always writes `highlights`. A link from release 1 has no such key, and the config highlights stay.
@@ -483,7 +537,7 @@ The root carries `data-theme` (`auto`, `light`, `dark`), `data-size` (`compact`,
 
 Canvas text follows `--ak-text-xs` (ruler, feature and value labels) and `--ak-text-sm` (base letters), and the two sequence rows move with the letter size. A track with an explicit `height` keeps it, and heights stay within 24 to 1,000 px. Read rows follow `readHeight` the same way in both sizes. The export figure uses the same sizes as the screen. The SV length label inside its 10 px box stays at 11 px at most. A host that sets `--ak-text-xs` or `--ak-text-sm` on `.ak-browser`, in a rule after the package stylesheet, gives the screen and the canvas that size in both sizes; the canvas reads px values only.
 
-The footer legend lists fixed keys for each shown track, from its type and display mode: feature `CDS`, `UTR`; variant `SNV`, `MNV`, insertion, deletion, `SV`, `BND`; alignment `forward` and `reverse` (the quiet bodies, or the strand tints under Color by strand), `first-of-pair forward` and `first-of-pair reverse` under Color by first-of-pair strand, the 6 pair colors under Color by insert size and orientation, `shared change`, `single-read change`, insertion, deletion and soft clip, and the 3 junction keys while the junction band shows; under Color by base modifications the quiet bodies, `5mC`, `5hmC`, `6mA`, `other modification` (or the one code shown), `under the cutoff`, `shared change`, insertion, deletion and soft clip, without `single-read change`; sequence bases, with `start codon` and `stop codon` when `frames` is on; signal `mean signal` (or `max`, `min` as its summary) and below zero; a multi-signal track lists its sources by name with their colors, a line mark in the line style and a box otherwise, with `, not loaded` after a failed source, and a heatmap lists 2 ramp keys, `above zero` and `below zero`. A feature or variant track with `mode: 'density'` lists one per-bin key, and an alignment track with `mode: 'density'` lists `shared change`. A key shows once, under the first track that lists it. Under Color by base modifications the note of the group says `Cutoff 0.5 picks colors only. Reads without MM and ML draw plain.`, with the cutoff in view. It adds `5 reads have MM and ML that cannot be read.` for reads whose tags fail the rules and `1 read lists calls without ML probabilities and draws plain.` for reads with `MM` calls and no `ML`. It says `No read in view has MM and ML tags.` when no read in view has both tags, and it stays absent while the calls are loading or the view is too wide for reads. Panning, loading and errors leave the legend as it is. Two parts follow the data in hand: the junction keys follow the fetched window, and the tag values of Color by Tag follow the reads. Adding, removing, hiding or showing a track, or changing its mode, summary, `frames` or `colorBy`, changes it. The pointer position keeps the width of the longest position of the contig in view, so the legend keeps its width when the pointer moves or leaves.
+The footer legend lists fixed keys for each shown track, from its type and display mode: feature `CDS`, `UTR`; variant `SNV`, `MNV`, insertion, deletion, `SV`, `BND`; a variant track with arcs in view adds the line keys `DEL arc`, `DUP arc`, `INV arc` and `BND arc` (`BEDPE pair` on a BEDPE track), and 3 plain notes under the group: `N arcs not drawn: 500 draw per region, longest first`, `Arcs show at 5,000 records or fewer in the window` and `Arcs need a track 34 px or taller`; alignment `forward` and `reverse` (the quiet bodies, or the strand tints under Color by strand), `first-of-pair forward` and `first-of-pair reverse` under Color by first-of-pair strand, the 6 pair colors under Color by insert size and orientation, `shared change`, `single-read change`, insertion, deletion and soft clip, and the 3 junction keys while the junction band shows; under Color by base modifications the quiet bodies, `5mC`, `5hmC`, `6mA`, `other modification` (or the one code shown), `under the cutoff`, `shared change`, insertion, deletion and soft clip, without `single-read change`; sequence bases, with `start codon` and `stop codon` when `frames` is on; signal `mean signal` (or `max`, `min` as its summary) and below zero; a multi-signal track lists its sources by name with their colors, a line mark in the line style and a box otherwise, with `, not loaded` after a failed source, and a heatmap lists 2 ramp keys, `above zero` and `below zero`. A feature or variant track with `mode: 'density'` lists one per-bin key, and an alignment track with `mode: 'density'` lists `shared change`. A key shows once, under the first track that lists it. Under Color by base modifications the note of the group says `Cutoff 0.5 picks colors only. Reads without MM and ML draw plain.`, with the cutoff in view. It adds `5 reads have MM and ML that cannot be read.` for reads whose tags fail the rules and `1 read lists calls without ML probabilities and draws plain.` for reads with `MM` calls and no `ML`. It says `No read in view has MM and ML tags.` when no read in view has both tags, and it stays absent while the calls are loading or the view is too wide for reads. Panning, loading and errors leave the legend as it is. Two parts follow the data in hand: the junction keys follow the fetched window, and the tag values of Color by Tag follow the reads. Adding, removing, hiding or showing a track, or changing its mode, summary, `frames` or `colorBy`, changes it. The pointer position keeps the width of the longest position of the contig in view, so the legend keeps its width when the pointer moves or leaves.
 
 ## Browser support
 
@@ -507,7 +561,7 @@ Shared code is bundled into each package, so installing two packages duplicates 
 
 ## Readers
 
-`@nuin/genome-browser/formats` exports the readers without the UI: `BamFile`, `BigWig`, `BigBed`, `TwoBit`, `IndexedFasta`, `TabixFile`, `VcfReader` and `GffReader`, plus `BrowserTrackError` and `budget`, and the type `FetchGate` for the `gate` option of `OpenOptions`. Each takes a URL, `File`, `Blob`, `ArrayBuffer` or `Uint8Array`. A query given a `budget` stops when it runs out and sets `budget.truncated`; a query without one throws `too-large` past 256 MiB decompressed or 1,000,000 records.
+`@nuin/genome-browser/formats` exports the readers without the UI: `BamFile`, `BigWig`, `BigBed`, `TwoBit`, `IndexedFasta`, `TabixFile`, `VcfReader`, `BedpeReader` and `GffReader`, plus `BrowserTrackError` and `budget`, and the type `FetchGate` for the `gate` option of `OpenOptions`. Each takes a URL, `File`, `Blob`, `ArrayBuffer` or `Uint8Array`. A query given a `budget` stops when it runs out and sets `budget.truncated`; a query without one throws `too-large` past 256 MiB decompressed or 1,000,000 records. `VcfReader` records carry `mate` and `sv` when the file has them. `BedpeReader` returns one record per row with an anchor in the window, seen from that anchor, and its `bad()` gives the count, first cause and, for a file in memory, the line of the rows it could not read. The types `Mate`, `Sv` and `Anchor` come from `formats.js` too. `Mate` holds (`contig`, `pos`, `lead`, `right`), `Sv` holds (`type`, `end`, `len`, `ci`, `ce`, `mateId`, `event`, `imprecise`, `single`, `anchors`) and `Anchor` holds (`contig`, `start`, `end`, `strand`).
 
 ## Entries
 

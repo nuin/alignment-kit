@@ -469,12 +469,12 @@ describe('genome browser release 3c docs',()=>{
       const c=l.split('|').map(x=>x.trim());expect(n(c[3]),e).toBeLessThanOrEqual(n(c[4]));if(caps[e]){expect(n(c[2]),e).toBe(caps[e]);expect(n(c[4]),e).toBeLessThanOrEqual(caps[e]);}
     }
   });
-  it('records the prep for 3d size rows: each row equals size-budget.json and each entry row is at most its cap',()=>{
+  it('records the prep for 3d size rows: size <= recorded row <= cap',()=>{
     const perf=read('docs/performance.md'),i=perf.indexOf('### Prep for 3d size rows');expect(i).toBeGreaterThan(perf.indexOf('### Release 3c gates'));
-    const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+    const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),n=(x:string)=>+x.replace(/,/g,'');
     for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js','formats.js','jbrowse.js','cli.js','selector-*.js','menu-*.js','dialogs-*.js','detail-*.js','host-*.js']){
       const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
-      const c=l.split('|').map(x=>x.trim());expect(n(c[2]),e).toBe(budget[e]);expect(n(c[3]),e).toBeLessThanOrEqual(n(c[2]));if(caps[e])expect(n(c[2]),e).toBeLessThanOrEqual(caps[e]);
+      const c=l.split('|').map(x=>x.trim());expect(n(c[3]),e).toBeLessThanOrEqual(n(c[2]));if(caps[e])expect(n(c[2]),e).toBeLessThanOrEqual(caps[e]);
     }
   });
   it('documents the first-open loading of the four panels, the panelLoad error, the asynchronous open and the CSP rule',()=>{
@@ -486,5 +486,53 @@ describe('genome browser release 3c docs',()=>{
     const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));
     for(const k of ['sources','--ak-series-1','FetchGate','Painter.pixels','MultiQuantitativeTrack','A track needs exactly one of url, file, text or sources','more than 200,000 cells'])expect(sec,k).toContain(k);
     expect(sec).not.toMatch(BAN);expect(sec.split('### Added: `@nuin/genome-browser`').length-1).toBe(1);expect(sec.split('### Changed').length-1).toBe(1);
+  });
+});
+
+describe('genome browser release 3d docs',()=>{
+  const ref=read('docs/reference/genome-browser.md'),ui=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md'),rows=(t:string,k:string)=>t.split('\n').filter(l=>l.startsWith('| `'+k+'`'));
+  const perf=read('docs/performance.md'),i3=perf.indexOf('### Release 3d gates'),sec3=perf.slice(i3,perf.indexOf('\n## ',i3));
+  it('gives arcs a row with type, default, example and the checkConfig message, and lists BEDPE',()=>{
+    const r=rows(ref.slice(ref.indexOf('### Options of release 3d')),'arcs');expect(r.length).toBe(1);expect(r[0].split(' | ').length).toBeGreaterThanOrEqual(6);
+    const e=checkConfig(T({url:'x.vcf.gz',arcs:'x'}) as never);expect(e.length).toBeGreaterThan(0);expect(r[0]).toContain('`'+e[0].message+'`');expect(r[0]).toContain("`arcs: 'off'`");
+    expect(ref).toContain('| `.bedpe`, `.bedpe.gz`, `.bedpe.bgz` | variant |');expect(ref).toContain('| Variant | VCF, BEDPE |');
+    for(const t of ['BedpeReader','`Mate`, `Sv` and `Anchor`','`bedpeBad`','500 arcs per region','34 px','awk -F','BEDPE pair','`arcs` in the state','tabix -p bed'])expect(ref,t).toContain(t);
+  });
+  it('records the 2 release 3d gates of the frozen results file in performance.md, with exact values',()=>{
+    const res=JSON.parse(read('docs/genome-browser-benchmark-results-3d.json'));
+    expect(i3).toBeGreaterThan(perf.indexOf('### Prep for 3d size rows'));expect((res.gates as {pass:boolean}[]).filter(g=>g.pass)).toHaveLength(31);expect(sec3).toContain('31 of 31');
+    const cells=(label:string)=>{const l=sec3.split('\n').find(x=>x.startsWith('| '+label));if(!l)throw new Error('no row for '+label);return l.split('|').map(x=>x.trim()).slice(1,5);};
+    const num=(t:string)=>+/[\d.]+/.exec(t)![0],dec=(t:string)=>(/\.(\d+)/.exec(t)?.[1]??'').length;
+    const gates:[string,string][]=[['8 regions of 3 kb, VCF','arcs 8 regions of 3 kb, VCF, 500 arcs each, pan p95 ms'],['8 regions of 3 kb, BEDPE','arcs 8 regions of 3 kb, BEDPE, 500 arcs each, pan p95 ms']];
+    for(const [row,name] of gates){
+      const g=(res.gates as {name:string;value:number;limit:number;pass:boolean}[]).find(x=>x.name===name)!,[,limit,measured,result]=cells(row);
+      expect(g,name).toBeDefined();expect(g.pass,name).toBe(true);expect(num(limit),name).toBe(g.limit);expect(result,name).toBe('met');expect(num(measured),name).toBe(+g.value.toFixed(dec(measured)));
+    }
+  });
+  it('records the release 3d size rows: size <= the live row of size-budget.json <= cap',()=>{
+    const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+    expect(Object.keys(budget)).toHaveLength(16);
+    for(const e of Object.keys(budget)){
+      const l=sec3.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
+      const c=l.split('|').map(x=>x.trim()),cap=c[2]==='none'?Infinity:n(c[2]);
+      expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBe(budget[e]);expect(n(c[3]),e).toBeLessThanOrEqual(cap);if(caps[e])expect(cap,e).toBe(caps[e]);
+      if(cap===95232&&n(c[4])>94208)expect(n(c[3]),e).toBe(95232);
+    }
+    expect(budget['browser-worker.js']).toBeLessThanOrEqual(41984);
+  });
+  it('gives the UI spec the Arcs menu row, the arc keys, the notes, the detail rows and the 3.42 contrast',()=>{
+    expect(ui).toMatch(/\| Variant \| Arcs: Auto, On, Off\./);expect(ui).not.toContain('| Variant | none |');
+    for(const t of ['`DEL arc`','`DUP arc`','`INV arc`','`BND arc`','`BEDPE pair`','`Arcs need a track 34 px or taller`','`Join`','`Strands`','`Breakend`','`This anchor`','3.42','mark: line','CIPOS'])expect(ui,t).toContain(t);
+    expect(ui).toMatch(/`--ak-var-del`[^\n]*arc/);expect(ui).toMatch(/`\]`, `\[` on a focused track[^\n]*arc/);
+  });
+  it('names the 3d readers, the 3d files and the BEDPE rows in the CLI page and CLAUDE.md',()=>{
+    const cli=read('docs/reference/genome-browser-cli.md'),md=read('CLAUDE.md');
+    expect(cli).toContain('BedpeAdapter');expect(cli).toMatch(/BEDPE/);
+    for(const t of ['BEDPE','`bedpe.ts`','`data/arcs.ts`','`draw/arcs.ts`'])expect(md,t).toContain(t);
+  });
+  it('lists the 3d lines under Unreleased',()=>{
+    const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));
+    for(const k of ['arcs','BEDPE','Mate.lead','Painter.curve','bedpeBad'])expect(sec,k).toContain(k);
+    expect(sec).not.toMatch(BAN);expect(sec.split('### Added: `@nuin/genome-browser`').length-1).toBe(1);
   });
 });
