@@ -300,8 +300,8 @@ for(const scheme of ['light','dark'] as const)for(const w of [1280,400])test.des
   test('the page, the track menu, the selector and the detail panel report no violations',async({page})=>{
     await open(page,{win:w,h:800});
     await audit(page);
-    await page.getByRole('button',{name:'Sample A track menu'}).click();await audit(page);await page.keyboard.press('Escape');
-    await page.getByRole('button',{name:'Tracks',exact:true}).first().click().catch(()=>page.getByRole('button',{name:'Tracks'}).first().click());await audit(page);await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Sample A track menu'}).click();await expect(dialog(page,'Sample A track menu')).toBeVisible();await audit(page);await page.keyboard.press('Escape');
+    await page.getByRole('button',{name:'Tracks',exact:true}).first().click().catch(()=>page.getByRole('button',{name:'Tracks'}).first().click());await expect(dialog(page,'Tracks')).toBeVisible();await audit(page);await page.keyboard.press('Escape');
     await track(page,'Genes').focus();await page.keyboard.press('Enter');await expect(page.getByRole('complementary',{name:'Detail'})).toBeVisible();await audit(page);
   });
 });
@@ -338,6 +338,7 @@ test.describe('layout rules of UI spec section 6',()=>{
     for(const b of await page.locator('.ak-body').all())expect(Math.abs((await box(b)).width-(r.width-2))).toBeLessThanOrEqual(0.5);
     const bottom=r.y+r.height;expect(bottom).toBeLessThan(1500);
     await page.getByRole('button',{name:'Sample A track menu'}).click().catch(()=>{});
+    await dialog(page,'Sample A track menu').waitFor({state:'visible',timeout:1000}).catch(()=>{});
     if(!await dialog(page,'Sample A track menu').isVisible())await track(page,'Sample A').locator('.ak-label').click();
     const m=dialog(page,'Sample A track menu');await expect(m).toBeVisible();
     expect(Math.abs((await box(m)).y+(await box(m)).height-bottom)).toBeLessThanOrEqual(1);

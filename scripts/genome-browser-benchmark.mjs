@@ -151,7 +151,10 @@ function lib() {
       const el = document.getElementById('host'); el.textContent = '';
       let t0 = performance.now(); window.b = await window.MsaBrowser.createBrowser(el, cfg); const bootMs = performance.now() - t0; await frame();
       const q = (r, l) => r.querySelector(`[aria-label="${l}"]`), lay = e => e.getBoundingClientRect();
-      t0 = performance.now(); q(el, 'Tracks').click(); const dlg = el.querySelector('[role=dialog]'); lay(dlg); const selMs = performance.now() - t0; await frame();
+      t0 = performance.now(); q(el, 'Tracks').click(); let dlg = el.querySelector('[role=dialog]');
+      for (let i = 0; !dlg && i < 1000; i++) { await Promise.resolve(); dlg = el.querySelector('[role=dialog]'); }
+      if (!dlg) throw new Error('selector did not open');
+      lay(dlg); const selMs = performance.now() - t0; await frame();
       const f = q(dlg, 'Filter tracks'), keys = []; f.focus();
       for (const c of 'donor1') { t0 = performance.now(); f.value += c; f.dispatchEvent(new Event('input', { bubbles: true })); lay(dlg); keys.push(performance.now() - t0); await frame(); }
       q(dlg, 'Clear filter and facets').click(); await frame(); await new Promise(r => setTimeout(r, 300));

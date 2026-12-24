@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
@@ -204,7 +205,7 @@ describe('name search',()=>{
     const s=l.b.exportSession();expect(s.names).toEqual({local:'names.tsv.bgz'});expect(JSON.stringify(s)).not.toContain('.idx');
     // The session opens again without a config error and waits for the names files.
     const again=await mk(s);await frame();expect(again.errors).toEqual([]);expect(await again.b.search('yonly')).toEqual([]);expect(again.b.exportSession().names).toEqual({local:'names.tsv.bgz'});
-    again.root.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();
+    again.root.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();await panelLoaded();
     const row=again.root.querySelector<HTMLElement>('[data-local="names"]')!;expect(row.textContent).toContain('names.tsv.bgz with names.tsv.bgz.idx');
     const pick=row.querySelector<HTMLInputElement>('input[type=file]')!;
     Object.defineProperty(pick,'files',{value:[pair()[0]],configurable:true});pick.dispatchEvent(new Event('change',{bubbles:true}));expect(again.root.querySelector('[data-local="names"]')).not.toBeNull();
@@ -223,13 +224,13 @@ describe('name search',()=>{
     const e=new Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(e,'dataTransfer',{value:{files:fs,types:['Files']}});root.dispatchEvent(e);
     await until(async()=>(await b.search('gene1')).length);expect(b.getState().tracks).toHaveLength(1);expect(b.exportSession().names).toEqual({local:'names.tsv.bgz'});expect(errors).toEqual([]);
     // The drop zone counts the names pair apart from the tracks.
-    root.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();const z=root.querySelector<HTMLElement>('.ak-drop')!;
+    root.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();await panelLoaded();const z=root.querySelector<HTMLElement>('.ak-drop')!;
     const over=new Event('dragover',{bubbles:true,cancelable:true});Object.defineProperty(over,'dataTransfer',{value:{files:fs,types:['Files']}});z.dispatchEvent(over);
     expect(z.textContent).toContain('Drop to add 1 track');expect(z.textContent).toContain('names.tsv.bgz with names.tsv.bgz.idx as the name index');
   });
   it('a local track with the ID names still reopens when the config has no name index',async()=>{
     const r=writeNames(await gff()),{b,root}=await mk({names:undefined,tracks:[{local:'bed3.bed',id:'names',name:'Peaks'}]});
-    root.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();expect(root.querySelector('[data-local="names"]')!.textContent).toContain('bed3.bed');
+    root.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();await panelLoaded();expect(root.querySelector('[data-local="names"]')!.textContent).toContain('bed3.bed');
     // A names drop leaves the row of that track.
     const e=new Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(e,'dataTransfer',{value:{files:[file('names.tsv.bgz',r.data),file('names.tsv.bgz.idx',te.encode(r.idx))],types:['Files']}});root.dispatchEvent(e);
     await until(async()=>(await b.search('gene1')).length);expect(root.querySelector('[data-local="names"]')).not.toBeNull();

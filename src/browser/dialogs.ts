@@ -1,6 +1,6 @@
 import {copier,h,icon,kbd,num,type Copier} from './dom';
 import {cleanName,download,sizeText} from './export';
-import {seg} from './menu';
+import {seg} from './seg';
 import {sm} from './track-view';
 import {stateText} from './session';
 import type {BrowserState,Highlight} from './types';

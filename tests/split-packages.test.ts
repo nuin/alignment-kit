@@ -87,4 +87,12 @@ describe('genome-browser lazy panels',()=>{
     const host=readdirSync(d).filter(f=>/^host-.*\.js$/.test(f));expect(host).toHaveLength(1);
     for(const f of [host[0],'browser-worker.js'])expect(rd(f).toString(),f).toContain('NameIndex');
   },180000);
+  it('keeps the selector with its folders and the track menu out of the 5 entries, each in one chunk of its own',()=>{
+    built();
+    for(const [pre,lit] of [['selector','Filter tracks'],['menu','Retry failed sources']]){
+      const f=readdirSync(d).filter(x=>new RegExp(`^${pre}-.*\\.js$`).test(x));expect(f,pre).toHaveLength(1);expect(rd(f[0]).toString()).toContain(lit);
+      for(const e of ENTRIES5)for(const g of staticClosure(e,rd))expect(rd(g).toString(),g).not.toContain(lit);
+    }
+    expect(rd(readdirSync(d).find(x=>/^selector-/.test(x))!).toString()).toContain('listView');   // folders.ts stays in the selector chunk (R6)
+  },180000);
 });

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
@@ -42,7 +43,7 @@ async function mk(config:BrowserConfig={}){
   const track=(name:string)=>$$('.ak-track').find(x=>x.getAttribute('aria-label')!.startsWith(name+' track'))!;
   const sub=(name:string)=>track(name).querySelector('[data-sub]')!.textContent!;
   const menu=(name:string)=>$<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;
-  const open=async(name:string)=>{track(name).querySelector<HTMLElement>('.ak-more')!.click();await frame();return menu(name);};
+  const open=async(name:string)=>{track(name).querySelector<HTMLElement>('.ak-more')!.click();await panelLoaded();await frame();return menu(name);};
   const states:BrowserState[]=[];b.on('state',s=>states.push(s));
   return {b,el,root,$,$$,btn,track,sub,menu,open,states};
 }
@@ -139,7 +140,7 @@ describe('track menu',()=>{
   it('the root takes focus when a press lands on a control that takes none, so Esc still reaches it in Safari',async()=>{
     const {root,track,sub}=await mk({tracks:[bam],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(sub('Sample A')));
     expect(root.getAttribute('tabindex')).toBe('-1');
-    track('Sample A').querySelector<HTMLElement>('.ak-more')!.click();await frame();expect(root.querySelector('[role=dialog]')).not.toBeNull();
+    track('Sample A').querySelector<HTMLElement>('.ak-more')!.click();await panelLoaded();await frame();expect(root.querySelector('[role=dialog]')).not.toBeNull();
     // Safari leaves focus on the root after a press on a button; the keydown then starts at the root.
     root.focus();expect(document.activeElement).toBe(root);key(root,'Escape');expect(root.querySelector('[role=dialog]')).toBeNull();
     // the root is not a Tab stop
@@ -159,7 +160,7 @@ describe('track menu',()=>{
     // Tab order is DOM order: each stop follows the one before it in the document.
     const all=[...m.querySelectorAll<HTMLElement>('*')];expect(ctrls.map(x=>all.indexOf(x))).toEqual(ctrls.map(x=>all.indexOf(x)).sort((p,q)=>p-q));
     const n=states.length;key(document.activeElement!,'Escape');expect(root.querySelector('[role=dialog]')).toBeNull();expect(document.activeElement).toBe(more);expect(more.getAttribute('aria-expanded')).toBe('false');expect(states.length).toBe(n);
-    more.click();expect(root.querySelector('[role=dialog]')).not.toBeNull();more.click();
+    more.click();await panelLoaded();expect(root.querySelector('[role=dialog]')).not.toBeNull();more.click();
   });
   it('a press outside closes the menu and a second menu replaces the first',async()=>{
     const {root,open,sub,track}=await mk({tracks:[bam,genes],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(sub('Sample A')));
@@ -398,7 +399,7 @@ describe('state',()=>{
   it('getState lists every track in order with its options, hidden ones included, and no names or URLs',async()=>{
     const {b,btn,$,sub}=await mk({tracks:[{...bam,height:150,colorBy:'mapq'},{...genes,visible:false}],locus:'chr1:101-200'});await until(()=>/^BAM/.test(sub('Sample A')));
     const s=b.getState();expect(s.v).toBe(1);expect(s.locus).toBe('chr1:101-200');expect(s.tracks).toHaveLength(3);expect(s.tracks[1]).toMatchObject({visible:true,height:150,colorBy:'mapq'});expect(s.tracks[2]).toMatchObject({visible:false});
-    expect(JSON.stringify(s)).not.toMatch(/h\.test|reads\.bam|Sample/);btn('Tracks').click();expect($('[role=dialog]')).not.toBeNull();
+    expect(JSON.stringify(s)).not.toMatch(/h\.test|reads\.bam|Sample/);btn('Tracks').click();await panelLoaded();expect($('[role=dialog]')).not.toBeNull();
   });
   it('a moved view emits one state a moment after the last move, and setState emits one',async()=>{
     const {b,states}=await mk({tracks:[genes,bw],locus:'chr1:1-2000'}),rest=()=>new Promise(r=>setTimeout(r,300));await rest();const n=states.length;

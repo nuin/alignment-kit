@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser,type NameHit} from '../src/genome-browser';
@@ -345,7 +346,7 @@ describe('typeahead in the browser',()=>{
   });
   it('Escape closes the list and leaves an open track menu open',async()=>{
     const {root,input,shown}=await mk({tracks:[{url:H+'genes.gff3.gz',id:'g',name:'Genes'}]}),menu=()=>root.querySelector('[role=dialog][aria-label="Genes track menu"]');
-    root.querySelector<HTMLElement>('.ak-track .ak-more')!.click();await frame();expect(menu()).not.toBeNull();
+    root.querySelector<HTMLElement>('.ak-track .ak-more')!.click();await panelLoaded();await frame();expect(menu()).not.toBeNull();
     input.focus();type(input,'ge');await until(shown);expect(menu()).not.toBeNull();
     key(input,'Escape');expect(shown()).toBe(false);expect(menu()).not.toBeNull();key(input,'Escape');expect(menu()).toBeNull();
   });

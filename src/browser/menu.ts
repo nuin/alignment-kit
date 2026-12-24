@@ -3,6 +3,7 @@ import {ALLOWED,okCut,okFilter,okTag} from './config';
 import {MOD_NAME} from './draw/mods';
 import {layoutOf,scaleOf,STACK_MAX,styleOf} from './draw/signal';
 import {h,icon,kbd,num} from './dom';
+import {seg} from './seg';
 import {HEIGHT_MAX,HEIGHT_MIN,sm as small,type TrackView} from './track-view';
 import type {TrackConfig} from './types';
 /** What the menu does to its track. `set` writes options; a key whose value is undefined is deleted. `group` acts as the `g` key on the track and `ungroup` ends its allele grouping. */
@@ -10,17 +11,6 @@ export interface MenuHooks{set(patch:Partial<TrackConfig>):void;height(n:number)
 const sm={type:'button','data-variant':'outline','data-size':'sm'};
 /** A row of the menu: a muted label and its control. */
 const mrow=(label:string|HTMLElement,control:HTMLElement):HTMLElement=>h('div','gb:flex gb:items-center gb:justify-between gb:gap-2 gb:px-2 gb:py-1',undefined,typeof label==='string'?h('span','gb:text-muted gb:whitespace-nowrap',undefined,label):label,control);
-/** A segmented control: a radiogroup of buttons. One is a Tab stop; Left and Right move focus and select, and wrap. `on` is the value that shows as checked. A value in `off` is `aria-disabled` and described by `desc`: a click does nothing and the arrow keys skip it. */
-export function seg(label:string,opts:[string,string][],on:string,pick:(v:string)=>void,off:string[]=[],desc?:string):HTMLElement{
-  const dis=(v:string)=>off.includes(v),bs=opts.map(([v,t])=>h('button','',{type:'button',role:'radio','aria-checked':String(v===on),tabindex:v===on?0:-1,'data-value':v,...dis(v)?{'aria-disabled':'true','aria-describedby':desc}:{}},t));
-  const set=(i:number)=>{bs.forEach((b,k)=>{b.setAttribute('aria-checked',String(k===i));b.tabIndex=k===i?0:-1;});pick(opts[i][0]);};
-  const g=h('div','ak-seg',{role:'radiogroup','aria-label':label},...bs);
-  bs.forEach((b,i)=>{
-    b.addEventListener('click',()=>{if(!dis(opts[i][0]))set(i);});
-    b.addEventListener('keydown',e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(!d)return;e.preventDefault();let n=i;do n=(n+d+bs.length)%bs.length;while(dis(opts[n][0])&&n!==i);if(n===i)return;bs[n].focus();set(n);});
-  });
-  return g;
-}
 /** A radio list for more options than a segmented row holds: a muted label over a vertical radiogroup of rows with the check mark. One is a Tab stop; Up and Down move focus and select, and wrap. */
 function radios(label:string,opts:[string,string][],on:string,pick:(v:string)=>void):HTMLElement{
   const bs=opts.map(([v,t])=>h('button','ak-item',{type:'button',role:'radio','aria-checked':String(v===on),tabindex:v===on?0:-1,'data-value':v},h('span','ak-check',undefined,icon('check',12)),h('span','gb:flex-1',undefined,t)));

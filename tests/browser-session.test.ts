@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
@@ -157,14 +158,14 @@ describe('session file',()=>{
     const ses=a.b.exportSession(),c=await mk(ses);
     expect(c.b.getLocus()).toEqual({contig:'chr1',start:301,end:900});
     expect(c.order()).toEqual(a.order().filter(n=>n!=='Peaks'));
-    c.btn('Tracks').click();await frame();expect(c.root.textContent).toContain('peaks.bed');expect(c.$$('button').some(x=>x.textContent==='Choose file')).toBe(true);
+    c.btn('Tracks').click();await panelLoaded();await frame();expect(c.root.textContent).toContain('peaks.bed');expect(c.$$('button').some(x=>x.textContent==='Choose file')).toBe(true);
   });
 });
 
 describe('selector state',()=>{
   it('selector state stays out of getState and the hash',async()=>{
     const m={category:['Reads','Tumor'],metadata:{tissue:'liver'},visible:false},d=await mk({tracks:[{url:H+'signal.bw',id:'a',...m},{url:H+'signal.bw',id:'b',...m}]});
-    d.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();
+    d.el.querySelector<HTMLElement>('button[aria-label="Tracks"]')!.click();await panelLoaded();
     const p=d.el.querySelector<HTMLElement>('[role=dialog][aria-label=Tracks]')!,f=p.querySelector<HTMLInputElement>('[aria-label="Filter tracks"]')!;
     f.value='liver';f.dispatchEvent(new Event('input',{bubbles:true}));
     p.querySelector<HTMLElement>('[aria-label="Metadata"]')!.click();p.querySelector<HTMLElement>('[aria-label="tissue: liver"]')!.click();p.querySelector<HTMLElement>('[aria-label="Reads folder"]')?.click();

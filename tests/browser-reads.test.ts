@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
@@ -367,7 +368,7 @@ async function mk(config:BrowserConfig={}){
   /** Waits for the fetch of the view to settle. */
   const settle=async(name='Reads')=>{await frame();await until(()=>!/Loading/.test(sub(name)));await frame();};
   const click=(x:number,y:number,name='Reads')=>{ptr(body(name),'pointerdown',{x,y});ptr(body(name),'pointerup',{x,y});};
-  const open=async(name='Reads')=>{track(name).querySelector<HTMLElement>('.ak-more')!.click();await frame();return $<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
+  const open=async(name='Reads')=>{track(name).querySelector<HTMLElement>('.ak-more')!.click();await panelLoaded();await frame();return $<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
   const go=async(l:string)=>{b.setLocus(l);await settle();};
   await settle(track()?'Reads':'Sequence');
   return {b,el,root,$,$$,track,sub,body,states,st,live,settle,click,open,go};

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,GenomeBrowser,type BrowserConfig} from '../src/genome-browser';
@@ -149,7 +150,7 @@ describe('mods: browser',()=>{
   const body=(m:Awaited<ReturnType<typeof mk>>)=>m.track().querySelector('.ak-body')!,tip=(m:Awaited<ReturnType<typeof mk>>)=>m.$('.ak-tip span')!.textContent!;
   const live=(m:Awaited<ReturnType<typeof mk>>)=>m.$('div.ak-sr[aria-live=polite]')!.textContent!,legend=(m:Awaited<ReturnType<typeof mk>>)=>m.$('.ak-legend')!.textContent!;
   const jobs=(m:Awaited<ReturnType<typeof mk>>)=>{const id=m.track().dataset.id;return m.fetch.mock.calls.filter(x=>x[0].track===id).map(x=>x[0]);};
-  const menu=async(m:Awaited<ReturnType<typeof mk>>)=>{m.track().querySelector<HTMLElement>('.ak-more')!.click();await frame();return m.$<HTMLElement>('[role=dialog][aria-label="Reads track menu"]')!;};
+  const menu=async(m:Awaited<ReturnType<typeof mk>>)=>{m.track().querySelector<HTMLElement>('.ak-more')!.click();await panelLoaded();await frame();return m.$<HTMLElement>('[role=dialog][aria-label="Reads track menu"]')!;};
   const pick=(mn:HTMLElement,g:string,t:string)=>[...mn.querySelectorAll<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [role=radio]`)].find(x=>x.textContent===t)!.click();
   const click=(m:Awaited<ReturnType<typeof mk>>,x:number,y:number)=>{ptr(body(m),'pointerdown',{x,y});ptr(body(m),'pointerup',{x,y});};
   it('switching Color by to Base modifications fetches once; each modThreshold or modCode change fetches 0 times',async()=>{
