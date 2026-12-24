@@ -26,8 +26,6 @@ const box=async(l:Locator)=>(await l.boundingBox())!;
 const track=(page:Page,name:string)=>page.getByRole('group',{name:`${name} track`,exact:true});
 const dialog=(page:Page,name:string)=>page.getByRole('dialog',{name,exact:true});
 const frames=(page:Page,n=3)=>page.evaluate(k=>new Promise<void>(r=>{const f=()=>--k<=0?r():requestAnimationFrame(f);requestAnimationFrame(f);}),n);
-const ruler=(page:Page)=>page.locator('.ak-ruler:has(.ak-tag)');
-
 
 /** The first drawn BND arc of `dl` (feet 1000 and 5000) at chr1:1-6,000: the apex of its curve, in CSS pixels of the track canvas. The band is 40 px at a 70 px track and `ah` is min(band - 6, 6 + 0.35 * width), so the apex is at y = band - ah. */
 const apex=async(page:Page,name:string)=>{

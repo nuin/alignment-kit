@@ -428,7 +428,7 @@ describe('BEDPE',()=>{
     expect([z.start,z.end,z.pos,z.alt]).toEqual([500,501,501,['chr1:801']]);expect(z.mate!.pos).toBe(801);
     expect([y.start,y.end,y.pos,y.alt]).toEqual([800,801,801,['chr1:501']]);expect(z.sv!.anchors![0]).toEqual({contig:'chr1',start:500,end:500,strand:'-'});
   });
-  it('skips #, track and browser lines, keeps field11 and field12, and leaves "." values out of info',async()=>{
+  it('skips #, track and browser lines, keeps field11 and field13, and leaves "." values, here field12, out of info',async()=>{
     const r=rd(['#h','track name=x','browser position chr1:1-9','chr1\t10\t20\tchr1\t30\t40\tn1\t.\t+\t-\tx\t.\ty','chr1\t50\t60\tchr1\t70\t80\t.\t2.5']),v=await r.records('chr1',0,big);
     expect(v.length).toBe(2);expect(v[0].info).toEqual({name:'n1',field11:'x',field13:'y'});expect(v[0].qual).toBeNull();
     expect(v[1].info).toEqual({score:'2.5'});expect([v[1].id,v[1].qual]).toEqual(['',2.5]);expect(r.bad()).toBeUndefined();
