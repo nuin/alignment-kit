@@ -1,0 +1,54 @@
+##fileformat=VCFv4.3
+##contig=<ID=chr1,length=40000>
+##contig=<ID=chr2,length=12000>
+##INFO=<ID=SVTYPE,Number=1,Type=String,Description="Type of structural variant">
+##INFO=<ID=END,Number=1,Type=Integer,Description="End position">
+##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="Length of the variant">
+##INFO=<ID=CIPOS,Number=2,Type=Integer,Description="Confidence interval around POS">
+##INFO=<ID=CIEND,Number=2,Type=Integer,Description="Confidence interval around END">
+##INFO=<ID=MATEID,Number=.,Type=String,Description="ID of the mate breakend">
+##INFO=<ID=EVENT,Number=1,Type=String,Description="ID of the event">
+##INFO=<ID=IMPRECISE,Number=0,Type=Flag,Description="Imprecise structural variation">
+##ALT=<ID=DEL,Description="Deletion">
+##ALT=<ID=DUP,Description="Duplication">
+##ALT=<ID=INV,Description="Inversion">
+##ALT=<ID=INS,Description="Insertion">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+chr1	1000	dl1	C	C[chr1:5001[	60	PASS	SVTYPE=BND;MATEID=dl2;EVENT=evdl
+chr1	1000	far1	G	G[chr1:38000[	60	PASS	SVTYPE=BND;MATEID=far2
+chr1	3000	del1	T	<DEL>	60	PASS	SVTYPE=DEL;END=3500;SVLEN=-500
+chr1	5001	dl2	T	]chr1:1000]T	60	PASS	SVTYPE=BND;MATEID=dl1;EVENT=evdl
+chr1	6000	del2imp	T	<DEL>	60	PASS	IMPRECISE;SVTYPE=DEL;END=6500;SVLEN=-500;CIPOS=-50,50;CIEND=-40,60
+chr1	7000	dup1	A	<DUP>	60	PASS	SVTYPE=DUP;SVLEN=400
+chr1	8000	inv1	G	<INV>	60	PASS	SVTYPE=INV;END=8400
+chr1	9000	ins1	C	<INS>	60	PASS	SVTYPE=INS;SVLEN=300
+chr1	9100	ins2	A	ACGTACGTAC	60	PASS	SVTYPE=INS;SVLEN=9
+chr1	10000	fA1	C	C[chr1:10600[	60	PASS	SVTYPE=BND;MATEID=fA2
+chr1	10600	fA2	T	]chr1:10000]T	60	PASS	SVTYPE=BND;MATEID=fA1
+chr1	11000	fB1	G	G]chr1:11700]	60	PASS	SVTYPE=BND;MATEID=fB2
+chr1	11700	fB2	A	A]chr1:11000]	60	PASS	SVTYPE=BND;MATEID=fB1
+chr1	12000	fC1	T	]chr1:12800]T	60	PASS	SVTYPE=BND;MATEID=fC2
+chr1	12800	fC2	C	C[chr1:12000[	60	PASS	SVTYPE=BND;MATEID=fC1
+chr1	13000	fD1	A	[chr1:13900[A	60	PASS	SVTYPE=BND;MATEID=fD2
+chr1	13900	fD2	C	[chr1:13000[C	60	PASS	SVTYPE=BND;MATEID=fD1
+chr1	15000	x1	A	A[chr2:3000[	60	PASS	SVTYPE=BND;MATEID=x2
+chr1	16000	nomate	C	C]chr1:30500]	60	PASS	SVTYPE=BND
+chr1	17000	orphan	T	T[chr1:19500[	60	PASS	SVTYPE=BND;MATEID=ghost
+chr1	18000	two	G	G[chr1:26000[	60	PASS	SVTYPE=BND;MATEID=twoX,twoY
+chr1	19000	impbnd	A	A]chr1:27000]	60	PASS	IMPRECISE;SVTYPE=BND;CIPOS=-20,20
+chr1	20000	delboth	T	<DEL>	60	PASS	SVTYPE=DEL;END=21000;SVLEN=-500
+chr1	21000	sR1	A	A.	60	PASS	SVTYPE=BND
+chr1	21500	sL1	A	.A	60	PASS	SVTYPE=BND
+chr1	22000	sL2	A	.TGCA	60	PASS	SVTYPE=BND
+chr1	22500	sR2	T	TCC.	60	PASS	SVTYPE=BND
+chr1	23000	delneg	T	<DEL>	60	PASS	SVTYPE=DEL;END=22900
+chr1	24000	alias	C	C[1:5000[	60	PASS	SVTYPE=BND
+chr1	24500	unplaced	G	G[chrUn:100[	60	PASS	SVTYPE=BND
+chr1	25000	tel	T	T[chr1:0[	60	PASS	SVTYPE=BND
+chr1	26500	ctg	A	A[<ctg1>:1[	60	PASS	SVTYPE=BND
+chr1	27500	twoalt	A	<DEL>,<DUP>	60	PASS	SVTYPE=DEL;END=28000;CIPOS=-10,10,-20,20
+chr1	29000	lenpos	G	<DEL>	60	PASS	SVTYPE=DEL;SVLEN=500
+chr1	29500	lenneg	G	<DEL>	60	PASS	SVTYPE=DEL;SVLEN=-500
+chr1	31000	multi	A	A[chr1:32000[,A]chr2:100]	60	PASS	SVTYPE=BND
+chr1	38000	far2	T	]chr1:1000]T	60	PASS	SVTYPE=BND;MATEID=far1
+chr2	3000	x2	G	]chr1:15000]G	60	PASS	SVTYPE=BND;MATEID=x1

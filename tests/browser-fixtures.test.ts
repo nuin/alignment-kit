@@ -148,3 +148,36 @@ describe('browser fixtures',()=>{
     expect(fs.reduce((a,f)=>a+statSync(f).size,0)).toBeLessThan(3*1024*1024);
   });
 });
+describe('svs fixtures',()=>{
+  const D=join(fx,'svs'),P=()=>JSON.parse(readFileSync(join(D,'planted.json'),'utf8')),txt=(f:string)=>readFileSync(join(D,f),'utf8'),sha=(f:string)=>createHash('sha256').update(readFileSync(join(D,f))).digest('hex');
+  it('holds 11 files under 64 KiB in all, with the planted sha256 of both text inputs',()=>{
+    const p=P(),names=readdirSync(D).sort();
+    expect(names).toEqual(['planted.json','svs.bedpe','svs.bedpe.gz','svs.bedpe.gz.tbi','svs.mirror.bedpe.gz','svs.mirror.bedpe.gz.tbi','svs.query.txt','svs.vcf','svs.vcf.gz','svs.vcf.gz.tbi','svs.windows.txt']);
+    expect(names.reduce((a,f)=>a+statSync(join(D,f)).size,0)).toBeLessThan(65536);
+    expect(p.sha256).toEqual({'svs.vcf':sha('svs.vcf'),'svs.bedpe':sha('svs.bedpe')});
+    expect(p.contigs).toEqual({chr1:40000,chr2:12000});
+  });
+  it('ties every planted VCF record to a line of the bcftools text',()=>{
+    const p=P(),q=txt('svs.query.txt').trim().split('\n').map(l=>l.split('\t')),data=txt('svs.vcf').split('\n').filter(l=>l&&l[0]!=='#');
+    expect(p.vcf.length).toBe(data.length);expect(q.length).toBe(data.length);expect(data.length).toBeGreaterThanOrEqual(30);
+    for(const r of p.vcf)expect(q.some(l=>l[0]===r.contig&&+l[1]===r.pos&&l[2]===r.id),r.id).toBe(true);
+    for(const id of ['del1','del2imp','dup1','inv1','ins1','ins2','fA1','fA2','fB1','fB2','fC1','fC2','fD1','fD2','far1','far2','x1','x2','nomate','orphan','two','impbnd','sR1','sL1','sL2','sR2','delneg','delboth','alias','unplaced','tel','ctg','twoalt','lenpos','lenneg','multi','dl1','dl2'])expect(p.vcf.some((r:any)=>r.id===id),id).toBe(true);
+  });
+  it('lists 6 windows and a tabix output of each of the 3 indexed files for each window',()=>{
+    const p=P(),w=txt('svs.windows.txt').split('\n').filter(l=>l.startsWith('## '));
+    expect(p.windows).toHaveLength(6);
+    for(const f of ['svs.vcf.gz','svs.bedpe.gz','svs.mirror.bedpe.gz'])for(const x of p.windows)expect(w,`${f} ${x}`).toContain(`## ${f} ${x}`);
+    expect(w).toHaveLength(18);
+  });
+  it('window (d): the plain BEDPE prints nothing and the mirror prints row p2',()=>{
+    const p=P(),sec=(f:string,x:string)=>{const L=txt('svs.windows.txt').split('\n'),i=L.indexOf(`## ${f} ${x}`);let j=i+1;while(j<L.length&&!L[j].startsWith('## '))j++;return L.slice(i+1,j).filter(Boolean)};
+    expect(sec('svs.bedpe.gz',p.windows[3])).toEqual([]);
+    const m=sec('svs.mirror.bedpe.gz',p.windows[3]);expect(m).toHaveLength(1);expect(m[0].split('\t')[6]).toBe('p2');
+  });
+  it('plants the deletion-like pair and its BEDPE row with equal feet 1000 and 5000',()=>{
+    const p=P(),f=(id:string)=>[...p.vcf.find((r:any)=>r.id===id).feet].sort((a:number,b:number)=>a-b);
+    expect(f('dl1')).toEqual([1000,5000]);expect(f('dl2')).toEqual([1000,5000]);
+    const line=txt('svs.bedpe').split('\n').findIndex(l=>l.startsWith('chr1\t999\t1000\tchr1\t5000\t5001'))+1,row=p.bedpe.find((r:any)=>r.line===line);
+    expect(line).toBeGreaterThan(0);expect(row.feet).toEqual([1000,5000]);
+  });
+});

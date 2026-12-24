@@ -1,0 +1,36 @@
+## svs.vcf.gz chr1:900-5200
+chr1	1000	dl1	C	C[chr1:5001[	60	PASS	SVTYPE=BND;MATEID=dl2;EVENT=evdl
+chr1	1000	far1	G	G[chr1:38000[	60	PASS	SVTYPE=BND;MATEID=far2
+chr1	3000	del1	T	<DEL>	60	PASS	SVTYPE=DEL;END=3500;SVLEN=-500
+chr1	5001	dl2	T	]chr1:1000]T	60	PASS	SVTYPE=BND;MATEID=dl1;EVENT=evdl
+## svs.bedpe.gz chr1:900-5200
+chr1	999	1000	chr1	5000	5001	.	.	+	-
+chr1	2000	2100	chr1	30000	30100	p1	50	+	-
+## svs.mirror.bedpe.gz chr1:900-5200
+chr1	999	1000	chr1	5000	5001	.	.	+	-
+chr1	2000	2100	chr1	30000	30100	p1	50	+	-
+chr1	5000	5001	chr1	999	1000	.	.	-	+
+## svs.vcf.gz chr1:37500-38500
+chr1	38000	far2	T	]chr1:1000]T	60	PASS	SVTYPE=BND;MATEID=far1
+## svs.bedpe.gz chr1:37500-38500
+## svs.mirror.bedpe.gz chr1:37500-38500
+## svs.vcf.gz chr2:2500-3500
+chr2	3000	x2	G	]chr1:15000]G	60	PASS	SVTYPE=BND;MATEID=x1
+## svs.bedpe.gz chr2:2500-3500
+## svs.mirror.bedpe.gz chr2:2500-3500
+chr2	3000	3100	chr1	9000	9100	p2	80	-	+	ex1	12
+## svs.vcf.gz chr2:3001-3100
+## svs.bedpe.gz chr2:3001-3100
+## svs.mirror.bedpe.gz chr2:3001-3100
+chr2	3000	3100	chr1	9000	9100	p2	80	-	+	ex1	12
+## svs.vcf.gz chr1:34001-35000
+## svs.bedpe.gz chr1:34001-35000
+## svs.mirror.bedpe.gz chr1:34001-35000
+## svs.vcf.gz chr1:9001-9400
+chr1	9100	ins2	A	ACGTACGTAC	60	PASS	SVTYPE=INS;SVLEN=9
+## svs.bedpe.gz chr1:9001-9400
+chr1	9000	9100	chr2	3000	3100	p2	80	+	-	ex1	12
+chr1	9300	9300	chr1	25000	25100	zero	10	-	+
+## svs.mirror.bedpe.gz chr1:9001-9400
+chr1	9000	9100	chr2	3000	3100	p2	80	+	-	ex1	12
+chr1	9300	9300	chr1	25000	25100	zero	10	-	+

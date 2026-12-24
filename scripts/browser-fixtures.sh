@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a|reads|mods] <outdir>
+# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs] <outdir>
 # Needs node, samtools, bcftools, bgzip, tabix and the UCSC tools faToTwoBit, twoBitToFa, bedGraphToBigWig, bigWigToBedGraph, bedToBigBed, bigBedToBed.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" LC_ALL=C
-mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods] <outdir>}
-need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"; { [ "$mode" = reads ] || [ "$mode" = mods ]; } && need="node samtools"
+mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs] <outdir>}
+need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"; { [ "$mode" = reads ] || [ "$mode" = mods ]; } && need="node samtools"; [ "$mode" = svs ] && need="node bgzip tabix bcftools"
 for t in $need; do command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 1; }; done
 root=$(cd "$(dirname "$0")/.." && pwd); flag=; [ "$mode" = test ] || flag=--$mode
 mkdir -p "$out"; out=$(cd "$out" && pwd)
@@ -32,6 +32,20 @@ if [ "$mode" = mods ]; then
   shasum -a 256 mods.sam mods-other.sam > expected/sam.sha256
   samtools mpileup -M --no-output-ins-mods -B -Q 0 -A --output-QNAME -f "$root/tests/fixtures/browser/ref.fa" mods.bam > expected/mpileup.txt
   rm mods.sam mods-other.sam
+  exit 0
+fi
+if [ "$mode" = svs ]; then
+  # structural variant fixture: bgzip and tabix of the VCF, the BEDPE and its mirror (spec recipe over the well-formed rows), bcftools text and tabix output of 6 windows
+  node "$root/scripts/browser-fixtures.mjs" "$out" --svs
+  cd "$out"
+  bgzip -c svs.vcf > svs.vcf.gz && tabix -f -p vcf svs.vcf.gz
+  bgzip -c svs.bedpe > svs.bedpe.gz && tabix -f -S 1 -p bed svs.bedpe.gz # -S 1: tabix rejects the track line, which is line 1
+  awk -F'\t' '/^(#|track|browser)/||NF>=6&&$5<=$6' svs.bedpe | awk -F'\t' -v OFS='\t' '/^(#|track|browser)/{next} $1!="."&&$2>=0{print} $4!="."&&$5>=0{t=$1;$1=$4;$4=t;t=$2;$2=$5;$5=t;t=$3;$3=$6;$6=t;if(NF>=10){t=$9;$9=$10;$10=t}print}' | sort -k1,1 -k2,2n | bgzip > svs.mirror.bedpe.gz && tabix -f -p bed svs.mirror.bedpe.gz
+  bcftools query -f '%CHROM\t%POS\t%ID\t%REF\t%ALT\t%INFO/SVTYPE\t%INFO/END\t%INFO/SVLEN\t%INFO/MATEID\t%INFO/CIPOS\t%INFO/CIEND\t%INFO/IMPRECISE\n' svs.vcf.gz > svs.query.txt
+  : > svs.windows.txt
+  for x in $(node -e "console.log(JSON.parse(require('fs').readFileSync('planted.json','utf8')).windows.join(' '))"); do
+    for f in svs.vcf.gz svs.bedpe.gz svs.mirror.bedpe.gz; do echo "## $f $x" >> svs.windows.txt; tabix "$f" "$x" >> svs.windows.txt; done
+  done
   exit 0
 fi
 node "$root/scripts/browser-fixtures.mjs" "$out" $flag
