@@ -198,6 +198,13 @@ describe('arc menu, legend and messages',()=>{
     const f=await mk({tracks:[{...sv,height:55}],locus:'chr1:1-6000'}),u=f.tv('SV'),w=await open(f,'SV');
     [...w.querySelectorAll<HTMLElement>('[role=radiogroup][aria-label=Arcs] [role=radio]')].find(y=>y.textContent==='On')!.click();expect(u.height).toBe(55);
   });
+  it('keeps a dragged height on a menu change of arcs',async()=>{
+    const m=await mk({tracks:[sv],locus:'chr1:1-6000'}),t=m.tv('SV');await until(()=>t.cells[0].last);
+    const edge=[...m.el.querySelectorAll<HTMLElement>('.ak-track')].find(x=>x.getAttribute('aria-label')!.startsWith('SV track'))!.querySelector<HTMLElement>('.ak-edge')!;
+    ptr(edge,'pointerdown',{y:100});ptr(edge,'pointermove',{y:155});ptr(edge,'pointerup',{y:155});expect(t.height).toBe(95);expect(t.options.height).toBeUndefined();
+    const v=await open(m,'SV'),pick=(x:string)=>[...v.querySelectorAll<HTMLElement>('[role=radiogroup][aria-label=Arcs] [role=radio]')].find(y=>y.textContent===x)!.click();
+    pick('On');expect(t.options.arcs).toBe('on');expect(t.height).toBe(95);pick('Off');expect(t.height).toBe(95);pick('Auto');expect(t.height).toBe(95);
+  });
   it('lists the arc keys drawn after the glyph keys, BEDPE pair on a BEDPE track',async()=>{
     const m=await mk({tracks:[{...sv,arcs:'on'}],locus:'chr1:1-6000'}),t=m.tv('SV');await until(()=>t.cells[0].arcs&&t.cells[0].arcs.drawn>0);await frame();
     const k=keys(m.el).slice(1);expect(k.slice(0,6)).toEqual(['snv','mnv','ins','del','sv','bnd']);expect(k.slice(6)).toEqual(t.cells[0].arcs!.cls.map(c=>`${{del:'DEL',dup:'DUP',inv:'INV',bnd:'BND'}[c]} arc:line`));

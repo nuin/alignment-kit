@@ -224,7 +224,7 @@ One option, with the shape of the rows of release 3b. A wrong value is reported 
 |---|---|---|---|---|---|
 | `arcs` | variant | `'on'` or `'off'` | unset (Auto) | `arcs: 'off'` | `tracks[0].arcs: "x" is not 'on' or 'off'` |
 
-Unset (Auto) draws arcs for breakend pairs and BEDPE rows when the window holds one. `'on'` also draws `<DEL>`, `<DUP>` and `<INV>` records and shows the band always. `'off'` shows no band. The menu row `Arcs` (Auto, On, Off) sets it, and a change on a track with no `height` also sets the default height of the new value.
+Unset (Auto) draws arcs for breakend pairs and BEDPE rows when the window holds one. `'on'` also draws `<DEL>`, `<DUP>` and `<INV>` records and shows the band always. `'off'` shows no band. The menu row `Arcs` (Auto, On, Off) sets it, and a change on a track with no `height` that sits at the default height of the old value also sets the default height of the new value. A height set by a drag of the bottom edge stays.
 
 ### Alignment rules
 
