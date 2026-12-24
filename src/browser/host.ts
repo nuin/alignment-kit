@@ -25,7 +25,8 @@ import type {AlignmentData,FeatureData,SignalData,SourceFail,TrackData,VariantDa
 import {variantArrays} from './data/variants';
 import {fileOf,isGzi,leaf} from './config';
 import {sourceFormat} from './msg';
-import {NameIndex,type NameLine} from './names';
+import {NameIndex} from './names-index';
+import type {NameLine} from './names';
 import {pack} from './data/pack';
 import type {ResolvedTrack} from './types';
 import {READS_MAX,variantKey,readName,readKey,type FetchJob,type TrackInfo,type HostAssembly,type DetailItem,type IndexType,type NameSource} from './host-util';

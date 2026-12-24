@@ -337,7 +337,7 @@ describe('genome browser release 2b docs',()=>{
     for(const t of ['## Track folders and metadata','| `trackMeta` |','`category`','`metadata`','`trackId` `trackMeta`','at most 1,000 tracks','10,000 rows','give explicit IDs'])expect(ref,t).toContain(t);
   });
   it('names the new browser modules in CLAUDE.md',()=>{
-    const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts','trackmeta.ts','folders.ts','drop.ts'])expect(md,t).toContain('`'+t+'`');
+    const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts','trackmeta.ts','folders.ts','drop.ts','names-index.ts'])expect(md,t).toContain('`'+t+'`');
   });
   it('says which path reads the name index for the locus prop, and names the redirect code',()=>{
     const guide=read('docs/reference/genome-browser-guide.md'),log=read('CHANGELOG.md'),u=log.slice(log.indexOf('## 0.8.0'),log.indexOf('## 0.7.0'));
