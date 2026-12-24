@@ -2,7 +2,7 @@
 
 ## Intent
 
-On 2026-12-16 the maintainer asked what `@nuin/genome-browser` lacks against JBrowse 2. The constraint stays: nothing leaves the browser except fetches of URLs the caller passes. From the gap list the maintainer chose 6 features: CRAM, sample genotypes, structural variant arcs with a breakpoint split view, base modifications (MM/ML), multi-signal tracks, and track folders with metadata facets.
+On 2026-12-16 the maintainer asked what `@nuin/genome-browser` lacks against JBrowse 2. The constraint stays: nothing leaves the browser except fetches of URLs the caller passes. From the gap list the maintainer chose 6 features: CRAM, sample genotypes, structural variant arcs with a breakpoint split view, base modifications (MM/ML), multi-signal tracks, and track folders with metadata facets. On 2026-12-24 the maintainer added Hi-C contact maps as release 3h, after 3g.
 
 A read-only recon (workflow `wf_81d7d63f-32a`, 2026-12-17, on `9f33f33`) split the 6 features into 7 releases. This page holds what the 7 share: the order, the owner of each shared piece, the byte ledger and the rules every release follows. Each release has its own spec, written in the order below.
 
@@ -21,6 +21,7 @@ A read-only recon (workflow `wf_81d7d63f-32a`, 2026-12-17, on `9f33f33`) split t
   8. Base modifications: one probability cutoff (default 0.5, 0.1 steps), a 14 px fraction strip between coverage and reads, strands merged per reference base.
 - Accepted by reference: the per-report picks under "Questions from this report" on the recon page (listed in the appendix). They were on the page the maintainer approved but were not discussed one by one, so each release spec repeats the ones it uses and review can reopen them.
 - 2026-12-17, "go": the entry cap gets option B now and option A later. A prep PR turns on esbuild `minifySyntax` for the genome-browser build, and the rest of the cap policy is decided when the 3d spec is written, with the measured 3a to 3c figures. The similarity screen runs on 3b's MM/ML parser, and `../audit-corpora` stays until 3b merges. The overview and the 3a, 3b and 3c specs are approved.
+- 2026-12-24: "add Hi-C to the plan after 3g". Hi-C becomes release 3h. Its spec is written after 3g merges.
 - Standing: zero runtime dependencies, clean-room code, no pathogenicity or pass/fail logic, gates under Node 22.14.0.
 
 Every other choice below is marked "(my call)".
@@ -33,14 +34,19 @@ Every other choice below is marked "(my call)".
 | 3a | Track folders, metadata facets, `trackMeta` TSV | now | none | 3b, 3c |
 | 3b | Base modifications (MM/ML) | now | none | 3a, 3c |
 | 3c | Multi-signal tracks | now | none | 3a, 3b |
-| 3d | SV arcs, VCF SV fields, BEDPE | after 3c merges; spec written 2026-12-23 | 3c (legend keys with color) | none |
+| prep 3d | Selector with folders, track menu, dialogs and detail panel behind `import()`; host-only name-index code out of the main closure; glob size rows for lazy chunks | 2026-12-23 | none | 3g size prototype (merges before 3d) |
+| 3d | SV arcs, VCF SV fields, BEDPE | after 3c merges; spec written 2026-12-23 | prep 3d (cap policy), 3c (legend keys with color) | none |
 | 3e | Sample genotypes | after 3d merges | 3c (`Painter.pixels`, readout, packed transfer), 3d (variant row model) | none |
 | 3f | Breakpoint split view, read links | after 3e merges | 3d (mate and orientation fields) | none |
 | 3g | CRAM | after a size prototype | none in code; last by priority | can start during 3d to 3f |
+| 3h | Hi-C contact maps (`.hic` v8 and v9) | after 3g merges | 3c (`Painter.pixels`), prep 3d (glob size rows for lazy chunks) | none |
 
 - The prep PR merges first. 3a, 3b and 3c build in 3 worktrees at once (my call) and merge in the order 3a, 3b, 3c. Before merging, each later branch rebases onto master and re-measures its size rows.
 - Specs for 3d to 3g are written once the code they build on exists, so they cite real interfaces (my call).
 - 3g waits on a prototype: a gzipped rANS4x16 decoder plus container parse, built in a scratch worktree, measured, then thrown away. Its size settles the 19,000 to 32,000 byte range before any size row is set.
+- 3h adds the one new track type of release 3, `hic`. A contact map fits none of `alignment`, `signal`, `variant` or `feature`, and pick 3 named genotypes, BEDPE and multi-signal only (my call).
+- The 3h reader goes in a lazy worker chunk with its own size row, as `cram.js` does. The worker forecast after 3g is 40,288 to 41,949 against the 41,984 cap (my call).
+- 3h reads `.hic` only. `.mcool` needs an HDF5 reader and is out (my call).
 - One branch and one PR per release (my call). Branch names: `feat/genome-browser-r3a` and so on.
 - `npm run benchmark:genome-browser` has 22 gates at `9f33f33`. 3a adds 5 (27), 3b adds none (27) and 3c adds `multi50` and `multi12` (29). Each branch head must pass all gates present after its rebase.
 
@@ -63,7 +69,7 @@ A shared piece is built once, by the release named here. Later releases reuse it
 | VCF SV fields (BND orientation, MATEID, CIPOS, CIEND) and the variant row model (marks strip, arc band) | 3d | 3e, 3f |
 | `--ak-gt-*` tokens | 3e | none |
 | Cross-pane link pass after the column loop | 3f | none |
-| Lazy-chunk build path in `scripts/build-packages.mjs` | 3g, or pick 1 if an entry would pass its cap | none |
+| Lazy-chunk build path in `scripts/build-packages.mjs` | prep 3d (answer of 2026-12-23); before it, 3g or pick 1 if an entry would pass its cap | 3d to 3g |
 
 Files that 2 or 3 of the parallel releases edit, rebased by hand (no release edits `src/tokens.json`; data tokens live in `src/browser/style.css`):
 
@@ -97,6 +103,7 @@ Cost per release. The 3a and 3b figures come from scratch prototypes built the w
 | 3e | 2,600 | not written | 900 | 93,019 at the guess |
 | 3f | 2,400 | not written | 500 | 95,419 at the guess, 187 over |
 | 3g | 250 | not written | 300 | 95,669 at the guess, plus `cram.js` 19,000 to 32,000 in its own row |
+| 3h | none (added 2026-12-24) | not written | a lazy chunk, sized by a prototype | not forecast |
 
 - The recon guesses for 3a to 3c ran low by 50%, 161% and 66% (1.77 times overall). At that ratio, 3d to 3g add about 11,700, and `element.js` ends near 100,759, about 5,500 over 95,232.
 - `browser-worker.js` reaches 35,425 after 3c and about 38,425 after 3g, under 41,984.
@@ -139,17 +146,17 @@ The 3d recon measured these on 2026-12-23 under Node 22.14.0, from `docs/perform
 - Path L scales the 3e to 3g guesses by 1.59 and path H by 2.41. Both paths pass 95,232 first at 3e.
 - The worker reaches 40,288 (path L) to 41,949 (path H) after 3g, 35 under 41,984 on H.
 - Pick 1, the selector with folders behind `import()`, saves 3,820 on `1fe36e2`. The 2,633 above is the 3a prototype figure.
-- The 3d spec lists the levers and options measured on `1fe36e2` under its Pending maintainer item 1. No cap choice is decided.
+- The 3d spec lists the levers and options measured on `1fe36e2` under its Maintainer answers item 1. The maintainer answered on 2026-12-23 (see Answered by the maintainer (3d)).
 
 ## Rules every release follows
 
 - Inputs may be patient data. A release adds no fetch target beyond URLs and `File`s the caller passes: track URLs, `sources`, `trackMeta`, index files beside them. CRAM takes no `@SQ UR` reference and no remote reference service.
 - Colors and thresholds choose colors only. Genotype cells never dim or hide by FILTER, GQ or DP. The base-modification cutoff never labels a call as passed or failed. Variant colors mark class only.
-- Clean room: no igv.js, JBrowse, `@gmod`, htslib, htscodecs, modkit or pysam source is opened. Format behavior comes from the published specs (SAMv1, SAMtags, VCFv4.3, CRAMv3, CRAMcodecs, UCSC bigWig and bedGraph pages, JBrowse 2 public config docs).
+- Clean room: no igv.js, JBrowse, `@gmod`, htslib, htscodecs, modkit, pysam, Juicer, juicebox.js, hic-straw or straw source is opened. Format behavior comes from the published specs (SAMv1, SAMtags, VCFv4.3, CRAMv3, CRAMcodecs, UCSC bigWig and bedGraph pages, the Aiden lab `.hic` format pages for v8 and v9, JBrowse 2 public config docs).
 - Every error and refusal a user sees is a `Msg` in `src/browser/msg.ts`, listed in `msgs.ts`, in the 3-part style. Status counts, notices, legend notes, chips and menu notes may be plain text, as the legend note at `browser.ts:394` is today (my call).
 - Each release records its tokens, menu rows and keys in the UI spec, `docs/superpowers/specs/2026-12-06-genome-browser-ui.md`, because `tests/docs-genome-browser.test.ts:211-214` keeps that spec current.
-- `scripts/similarity-audit.mjs` runs on new format parsers only. 3b's MM/ML parser qualifies; 3a reuses the existing table reader and 3c adds no format reader (my call). The maintainer approved the 3b run on 2026-12-17.
-- No new track type (pick 3). New behavior is an option on `alignment`, `signal`, `variant` or `feature` tracks.
+- `scripts/similarity-audit.mjs` runs on new format parsers only. 3b's MM/ML parser qualifies; 3a reuses the existing table reader and 3c adds no format reader (my call). 3h's `.hic` reader qualifies (my call). The maintainer approved the 3b run on 2026-12-17.
+- No new track type (pick 3), except `hic` in 3h. New behavior is an option on `alignment`, `signal`, `variant` or `feature` tracks.
 - Selector state, metadata TSV rows and per-source file names never go into the `gb` hash or the share link.
 - Changelog: each release adds its lines under `## Unreleased`. No version bump is part of release 3 (my call). The maintainer picks the version, and 0.8.0 is still untagged.
 - Gates for each PR: the acceptance gates of the r2c spec (`2026-12-14-genome-browser-r2c-design.md`), plus the release's own gates.
@@ -159,16 +166,18 @@ The 3d recon measured these on 2026-12-23 under Node 22.14.0, from `docs/perform
 - The entry-cap policy (2026-12-17): `minifySyntax` now, the rest decided when the 3d spec is written. Measured on `9f33f33`, `minifySyntax` takes `element.js` from 77,996 to 76,790 and `browser-worker.js` from 33,221 to 32,691. The spec figures above count from 77,996, so each `element.js after` value drops by about 1,206 once prep merges.
 - The similarity screen on 3b's MM/ML parser (2026-12-17): approved.
 
-## Pending maintainer (3d)
+## Answered by the maintainer (3d)
 
-The 3d spec, `2026-12-23-genome-browser-r3d-sv-arcs-design.md`, asks 2 questions under its "Pending maintainer" section. Neither is decided here.
+The 3d spec, `2026-12-23-genome-browser-r3d-sv-arcs-design.md`, holds the figures and options under "Maintainer answers". Answers of 2026-12-23:
 
-- Item 1, the entry cap policy from 3d to 3g. Option A of 2026-12-17 left it to the 3d spec, with measured figures.
-- The spec gives 8 options, the levers measured on `1fe36e2` and its writer's recommendation, marked as that writer's call.
-- Item 1 also asks about the worker cap and about size rows for lazy chunks.
-- Until the answer, pick 1 and the stop rule of the byte ledger stand as written above.
-- Item 2, the similarity screen for `src/formats/bedpe.ts`, the 2 arc modules and the `svFields` hunk of `src/formats/vcf.ts`.
-- The screen runs under the rule on new format parsers. Item 2 asks which clones it reads: `../audit-corpora` kept until 3d merges, or a fresh clone.
+- The entry cap from 3d to 3g: option O6. A prep PR before 3d moves the selector with folders, the track menu, the dialogs and the detail panel behind `import()`. It also moves the host-only name-index code out of the main closure.
+- The 4 splits and the move save about 9,642 on `element.js`, a sum of single builds. The prep PR measures the real figure.
+- Further levers are decided by the maintainer when a measured release passes 94,208. None is approved in advance, and options C and D stay open.
+- Pick 1 is spent by the prep PR. From then on an entry over 95,232 stops the release, and the maintainer picks the lever.
+- The worker cap is decided at the 3e spec, with its prototype.
+- Lazy chunks get one size row each, matched by glob, without a cap.
+- The similarity screen for 3d reads `../audit-corpora`, kept until 3d merges. The clones are deleted after 3d's final review.
+- The 3d spec is approved (2026-12-23).
 
 ## Process for each release
 

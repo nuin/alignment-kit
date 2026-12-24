@@ -24,8 +24,14 @@ Every other choice below is marked "(my call)" and is open to correction at revi
 
 ### Answered by the maintainer
 
-- 2026-12-17, "go": the entry cap gets option B now and option A later. Option B, esbuild `minifySyntax`, is done. Option A decides the rest of the cap policy when this spec is written, with measured figures. Options C (full minify) and D (cap 102,400) were not picked then and stay open. Pending maintainer, item 1, asks the question with the figures.
-- 2026-12-17, "go": `scripts/similarity-audit.mjs` ran on 3b's parser against `../audit-corpora`, kept until 3b merged. The folder still exists. Pending maintainer, item 2, asks about 3d.
+- 2026-12-17, "go": the entry cap gets option B now and option A later. Option B, esbuild `minifySyntax`, is done. Option A decides the rest of the cap policy when this spec is written, with measured figures. Options C (full minify) and D (cap 102,400) were not picked then and stay open. Maintainer answers, item 1, holds the figures.
+- 2026-12-17, "go": `scripts/similarity-audit.mjs` ran on 3b's parser against `../audit-corpora`, kept until 3b merged. The folder still exists. Maintainer answers, item 2, covers 3d.
+- 2026-12-23, item 1, the cap policy: option O6. A prep PR before 3d moves the selector with folders, the track menu, the dialogs and the detail panel behind `import()`. It also moves the host-only name-index code out of the main closure.
+- 2026-12-23, item 1: further levers are decided by the maintainer when a measured release passes 94,208. None is approved in advance, and options C and D stay open.
+- 2026-12-23, item 1, the worker cap: decided at the 3e spec, with its prototype.
+- 2026-12-23, item 1, lazy chunks: one size row per chunk, matched by glob, without a cap.
+- 2026-12-23, item 2: `../audit-corpora` stays until 3d merges. The clones are deleted after 3d's final review.
+- 2026-12-23, "y": this spec is approved. 3d's plan is written after the prep PR merges, from its measured rows.
 
 ## Goals
 
@@ -83,13 +89,13 @@ Every other choice below is marked "(my call)" and is open to correction at revi
 | `style.css` | 6,498 | 14,336 | 14,336 |
 | genome-canvas `genome-worker.js` | 11,565 | 12,288 | none |
 
-- The 3d figures count from whatever master holds when 3d starts. If a prep PR lands first, its measured figures replace this table.
+- 3d branches from master after the prep PR of item 1 merges. That PR's measured figures replace this table, and the 3d figures count from them.
 - `element.js` headroom on master is 3,115: 95,232 less 92,117. The recon's prior report gave 3,372, from the 3c head of 91,860 before PR #65 added 257.
-- Stop rule: a measured entry above 95,232 stops the build, and pick 1 applies (overview:14, :111).
-- Pick 1 moves the selector with folders behind `import()`, measured at 3,820 bytes on master.
-- If the prep PR of Pending maintainer item 1 made the selector lazy already, the controller asks the maintainer.
+- Stop rule: a measured entry above 95,232 stops the build (overview:111).
+- Pick 1 moves the selector with folders behind `import()`, measured at 3,820 bytes on master. The prep PR of item 1 does that already, so pick 1 has nothing left to move.
+- So a stop in 3d goes to the maintainer, who picks the next lever (answer of 2026-12-23).
 - A worker above 41,984 also stops the build. No pick covers the worker, so the controller asks the maintainer (overview:111).
-- Report line: an entry above 94,208 is reported to the controller, and the build goes on. 94,208 is the last size whose next-KiB row stays under the cap (`docs/performance.md:274`).
+- Report line: an entry above 94,208 is reported to the maintainer, who decides on a further lever (answer of 2026-12-23). The build goes on. 94,208 is the last size whose next-KiB row stays under the cap (`docs/performance.md:274`).
 - Only the maintainer raises a cap (`scripts/check-size.mjs:5`).
 - 3d ships static. The lazy prototype `5ce629c` measured `element.js` at 94,292 against 93,882 static, 410 bytes worse. Its worker rose 806 and `formats.js` 1,479.
 - All gates run under Node 22.14.0: `PATH=/Users/nuin/.nvm/versions/node/v22.14.0/bin:$PATH`.
@@ -98,7 +104,7 @@ Every other choice below is marked "(my call)" and is open to correction at revi
 - Sonnet implements and reviews each task, and Opus reviews the whole branch.
 - Each Workflow run holds at most 8 concurrent agents and 40 in total.
 - There is no version bump, and changelog lines go under `## Unreleased` (`CHANGELOG.md:29`).
-- If the prep PR of Pending maintainer item 1 lands first, it edits `menu.ts`, `detail.ts`, `dialogs.ts`, `selector.ts`, `names.ts`, `host.ts`, `browser.ts` and `size-budget.json`. 3d rebases those files by hand.
+- The prep PR edits `menu.ts`, `detail.ts`, `dialogs.ts`, `selector.ts`, `names.ts`, `host.ts`, `browser.ts` and `size-budget.json`. 3d branches after it merges, so the plan cites those files as the prep PR leaves them.
 
 ## Approaches
 
@@ -651,7 +657,7 @@ Every file 3d edits, and the part it owns:
 - `docs/performance.md`: a `### Release 3d gates` section with the 2 gates, `31 of 31`, and the size rows.
 - `CHANGELOG.md`: lines under `## Unreleased`, in the one `### Added: @nuin/genome-browser` heading.
 - `CLAUDE.md`: `11 files in src/formats/ and src/browser/ import` becomes 14, since `bedpe.ts`, `data/arcs.ts` and `draw/arcs.ts` import `normContig`. The reader list gains BEDPE.
-- `docs/source-similarity-audit.md`: a `### Release 3d files` section with the counts and spans of the screen, after the run of Pending maintainer item 2.
+- `docs/source-similarity-audit.md`: a `### Release 3d files` section with the counts and spans of the screen, after the run of item 2.
 - `package.json` `files`: `docs/genome-browser-benchmark-results-3d.json` and `docs/source-similarity-results-browser-3d.json`.
 
 ### Tests and fixtures
@@ -800,12 +806,12 @@ Entry, `element.js`:
 - High end: 1,765 x 1.2 + 607 x 1.67 = 2,118 + 1,014 = 3,132.
 - `element.js` after 3d: 92,117 + 2,372 = 94,489, up to 95,249 at the high end.
 - So 3d lands at the cap, on either side. The point estimate passes the 94,208 report line and sits 743 under 95,232. The high end sits 17 over.
-- On master the stop rule can fire inside 3d, and pick 1 then applies (overview:14, :111).
-- The selector's 3,820 takes the high end from 95,249 to about 91,429. That sum was measured on master and not built with 3d.
+- These sums count from master `1fe36e2`. The prep PR of item 1 merges first and lowers the base by about 9,642, an unbuilt sum.
+- So `element.js` after 3d sits near 84,400 to 85,200, also unbuilt. Part of 3d's `menu.ts` and `detail.ts` bytes then land in lazy chunks.
+- The plan re-counts these figures from the prep PR's measured rows.
 - The Join texts come from one template, as in the prototype, so they are inside the measured 1,765. The mirror recipe stays out of the bundle (Messages).
-- No cut of a 3d feature is approved in advance, and pick 1 leaves none needed.
-- The pick 1 task comes from the recon's O1 row. It is 1 split, a pending guard in `tracksPanel` and about 1 test (`browser-folders`).
-- Its lazy chunk, `selector-*.js` at about 5,293, counts against no entry. Its size row follows the answer to the chunk-row question of item 1.
+- No cut of a 3d feature is approved in advance. 3d needs no pick 1 task, since the prep PR moves the selector.
+- The prep PR's lazy chunks, `selector-*.js` at about 5,293 among them, count against no entry. Each gets a glob row without a cap (answer of 2026-12-23).
 - The other 4 entries move by the same amount and stay under the cap at the high end: `index.js` 93,104 to 93,864, `react.js` 94,178 to 94,938, `svelte.js` 93,978 to 94,738, `vue.js` 94,317 to 95,077.
 - Each row rises to the next KiB above its measured size. A size above 94,208 takes the 95,232 row, equal to the cap.
 - Against the recon forecast (94,267 and 94,767), this design adds about 220 on path L and 480 on path H.
@@ -845,13 +851,15 @@ Tasks: about 16 (opinion), in 3 lanes and 1 closing step:
 - Lane U, UI, 4 tasks: config, session and menu; detail, items and `say`; messages and legend notes; the JBrowse import.
 - Closing, 4 tasks: fixtures and the Playwright spec; the benchmark; docs, similarity record and size rows; the re-pinned tests.
 
-## Pending maintainer
+## Maintainer answers
 
-Two questions change what gets built. Each gives a recommendation (my call). Item 1 adds the measured figures, and item 2 the two ways to run the screen.
+Both items were answered on 2026-12-23, each with its recommendation. The questions, figures and options stay below as the record.
 
 ### 1. The entry cap policy from 3d to 3g
 
 Question: which path keeps the 5 entries under 95,232 from 3d to 3g? Overview options C (full minify) and D (cap 102,400) stay open.
+
+Answer (2026-12-23): O6, the recommendation below. The worker cap is decided at the 3e spec. Lazy chunks get one size row each, matched by glob, without a cap.
 
 Recommendation (my call):
 
@@ -859,10 +867,10 @@ Recommendation (my call):
 - The same prep PR moves the host-only name-index code out of the main closure.
 - That saves about 9,642 bytes on `element.js`. It is a sum of 4 separate builds; the subset was never built, and the prep PR measures it.
 - Further levers are decided by the maintainer when a measured release passes 94,208, and none is approved in advance: alignment draw, modification draw and multi-signal draw behind `import()`, full minify, or a cap change.
-- 3d starts after the answer (my call), since a yes and a no give 2 different task graphs.
+- 3d starts after the prep PR merges.
 - Its high end, 95,249, passes the cap on master by 17. Its point estimate, 94,489, passes the report line.
 - Without the prep PR, 3d builds on master. If a measured entry passes 95,232, pick 1 applies inside 3d (overview:14, :111).
-- That case costs the pick 1 task of Estimates and gives about 91,429 at the high end.
+- That case would have cost a pick 1 task and given about 91,429 at the high end.
 - With the prep PR first, 3d's edits to `menu.ts` and `detail.ts` land in lazy chunks. `element.js` after 3d would be near 84,400, also unbuilt.
 - The prep PR opens lazy chunks before 3g. The owner table gives that build path to 3g, or to pick 1 past the cap (overview:66).
 
@@ -907,6 +915,8 @@ Also asked under this item:
 - Rows for lazy chunks: a chunk counts against no entry (`package-tools.mjs:21-29` skips `import()`), and chunk names carry a hash. Options: no row; one row per chunk by glob, without a cap (the recon's pick); a cap per chunk, which only the maintainer sets.
 
 ### 2. The similarity screen for the 3d files
+
+Answer (2026-12-23): keep the clones until 3d merges, and delete them after its final review.
 
 Question: may the clones in `../audit-corpora` stay until 3d merges, for `scripts/similarity-audit.mjs` to run on `src/formats/bedpe.ts`, `src/browser/data/arcs.ts`, `src/browser/draw/arcs.ts` and the `svFields` hunk of `src/formats/vcf.ts`? The other way is to delete them and re-clone at the pinned commits for the 3d run, as the recon's question 4 put it.
 
