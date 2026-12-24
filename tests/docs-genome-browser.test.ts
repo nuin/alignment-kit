@@ -222,7 +222,7 @@ describe('genome browser release 2a docs',()=>{
     for(const t of ['reads without a sequence still mark shared insertions and deletions and show `Load a sequence to mark shared base changes`','29 bytes per base','`other values: N reads`','`filterTag` holds at most 200 characters','cut a tag value past 32 characters','counts the junctions that overlap the fetched window','`not known: no XS or TS tag, or the tags differ`','one top row, keyed by its leftmost mate over the column','Precedence','no keyboard path','`first-of-pair forward`','`No reads at chr1:51`','`Grouped by HP: N groups`','`Grouping cleared`','Grouped at chr1:3,001: T 12 reads, reference 19 reads; depth 31, A 0, C 19, G 0, T 12, ins 0, del 0','a pair can appear or drop on a pan','insertions and deletions are counted','the junction keys follow the fetched window'])expect(ref,t).toContain(t);
   });
   it('documents the dynamic host chunk and the highlights state rule',()=>{
-    for(const t of ['`worker: false` loads the track host by dynamic import, one extra file on first use','a state without the `highlights` key keeps `config.highlights`','`setState` replaces the whole view state'])expect(ref,t).toContain(t);
+    for(const t of ['`worker: false` loads the track host by dynamic import, two extra files on first use','a state without the `highlights` key keeps `config.highlights`','`setState` replaces the whole view state'])expect(ref,t).toContain(t);
     const d=read('docs/superpowers/specs/2026-12-06-genome-browser-r2a-design.md');
     for(const t of ['dynamic import','one extra file on first use','a state without the key clears the highlights'])expect(d,t).toContain(t);
   });

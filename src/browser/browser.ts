@@ -610,7 +610,7 @@ export class GenomeBrowser{
     void this.loadMod(k,label,cur).then(m=>{if(!cur())return;this.pend.delete(key);if(m&&!this.dead&&!this.panels.has(key))show(m);});
   }
   /** Esc: every open that still waits for its module becomes stale. */
-  private cancelLoads():void{for(const k of this.pend)this.opens.set(k,(this.opens.get(k)??0)+1);this.pend.clear();this.dwait=false;this.dseq++;}
+  private cancelLoads():void{for(const k of this.pend)this.opens.set(k,(this.opens.get(k)??0)+1);this.pend.clear();if(this.dwait){this.dwait=false;this.dseq++;}}
   /** The rows of the track selector: each track with its folder path and metadata, the inline values over the trackMeta row. */
   private selRows():SelRow[]{return this.tracks.map(t=>({id:t.id,name:t.name,kind:t.kind,swatch:t.swatch,shown:t.shown,...mergeMeta(t.options,this.meta.get(t.id))}));}
   /** Shows the tracks of `ids`, with one `state` event. */

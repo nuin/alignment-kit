@@ -106,7 +106,7 @@ it('a menu that arrives after focus moved to the locus field still opens and tak
   root.querySelector<HTMLInputElement>('input[aria-label="Locus or feature name"]')!.focus();await panelLoaded();expect($('[role=dialog]')!.contains(document.activeElement)).toBe(true);
 });
 interface TV{id:string}
-interface In{panes:Pane[];tracks:TV[];dseq:number;dwait:boolean;dctx?:{f:{name:string}};hp?:unknown;bandAt(x:number,p:Pane):void;showDetail(tv:TV,f:DetailFor,focus:boolean,p:Pane):Promise<[unknown,number]|undefined>}
+interface In{panes:Pane[];tracks:TV[];dseq:number;dwait:boolean;dctx?:{f:{name:string}};hp?:unknown;bandAt(x:number,p:Pane):void;openDetail(tv:TV,it:{name:string;kind:string;start:number;end:number;di:number},focus:boolean,p:Pane):void;showDetail(tv:TV,f:DetailFor,focus:boolean,p:Pane):Promise<[unknown,number]|undefined>}
 const F:DetailFor={name:'SYN4-201',what:'feature',kind:'mRNA',contig:'synth1',file:'syn.gff3',start:1206500,end:1221000,canonical:n=>n};
 it('the shortcuts sheet loads after ?, and a failed load emits one panelLoad error per ? without a new load',async()=>{
   const {b,root,$}=await mk(),errs:BrowserTrackError[]=[];await frame();b.on('error',e=>errs.push(e));let n=0;
@@ -172,6 +172,15 @@ it('a failed detail load emits one panelLoad error, leaves dwait unset so one Es
   expect(await x.showDetail(x.tracks[0],F,false,x.panes[0])).toBeUndefined();expect(errs.map(e=>e.message)).toEqual(['Detail panel could not load: Failed to fetch dynamically imported module']);
   expect(x.dwait).toBe(false);btn('Export').click();await panelLoaded();key(root,'Escape');expect($('[role=dialog][aria-label="Export figure"]')).toBeNull();
   expect(await x.showDetail(x.tracks[0],F,false,x.panes[0])).toBeUndefined();expect(errs).toHaveLength(2);expect(n).toBe(1);expect($('.ak-detail')).toBeNull();
+});
+it('Esc during a menu load leaves a detail fill that waits for no chunk alone',async()=>{
+  const orig=BrowserWorker.prototype.detail;let gate:()=>void=()=>{},hold=false;
+  vi.spyOn(BrowserWorker.prototype,'detail').mockImplementation(function(this:BrowserWorker,...a:Parameters<typeof orig>){const r=orig.apply(this,a);return hold?new Promise<Awaited<typeof r>>((ok,no)=>{gate=()=>r.then(ok,no);}) as typeof r:r;});
+  const {b,root,track,$,sub}=await mk(syn),x=b as unknown as In,sel:unknown[]=[];b.on('select',v=>sel.push(v));await ready(()=>sub('Genes'));
+  const t=track('Genes');t.focus();key(t,'Enter');await panelLoaded();await until(()=>sel.length===1&&$('.ak-detail'));
+  hold=true;x.openDetail(x.tracks[0],{name:'SYN4-202',kind:'mRNA',start:1206900,end:1221000,di:1},false,x.panes[0]);await frame();
+  track('Genes').querySelector<HTMLElement>('.ak-more')!.click();key(root,'Escape');await panelLoaded();
+  gate();await until(()=>sel.length===2);expect(sel).toHaveLength(2);expect($('.ak-detail')!.textContent).not.toMatch(/Loading/);
 });
 it('a failed detail chunk still fires select once when worker.detail resolves, and opens no panel',async()=>{   // Review Focus 6, R16
   const {b,track,$,sub}=await mk(syn),sel:unknown[]=[],errs:unknown[]=[];b.on('select',v=>sel.push(v));b.on('error',e=>errs.push(e));await ready(()=>sub('Genes'));

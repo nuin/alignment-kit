@@ -293,16 +293,16 @@ Gzip bytes under Node 22.14.0 after `npm run build` at the head of the prep for 
 | `jbrowse.js` | 7,168 | 6,694 | 6,694 | none | none |
 | `cli.js` | 29,696 | 28,860 | 28,850 | none | none |
 | `selector-*.js` | 6,144 | 5,303 | none | none | 5,303 |
-| `menu-*.js` | 6,144 | 5,149 | none | none | 4,632 |
-| `dialogs-*.js` | 4,096 | 3,959 | none | none | 3,442 |
+| `menu-*.js` | 6,144 | 5,149 | none | none | 4,631 |
+| `dialogs-*.js` | 4,096 | 3,959 | none | none | 3,441 |
 | `detail-*.js` | 4,096 | 3,548 | none | none | 3,548 |
-| `host-*.js` | 15,360 | 14,682 | 12,754 | none | 14,683 |
+| `host-*.js` | 15,360 | 14,682 | 12,754 | none | 14,682 |
 
 The 4 panels leave the entry closure: `element.js` goes from 92,117 to 80,548 gzip bytes (-11,569) and `index.js` from 90,732 to 79,162. `formats.js` rises by 304 bytes (21,799 to 22,103) from a moved chunk boundary, with no source change. `browser-worker.js` goes from 36,517 to 36,501. `genome-browser.global.js` goes from 147,076 to 149,006 (+1,930), because it holds the panels inline and fetches none.
 
-The first open of the menu or of a dialog fetches 2 files (the panel and the shared segmented-control chunk). The first open of the selector, of the detail panel or of the host fetches 1.
+The first open of the menu or of a dialog fetches 2 files (the panel and the shared segmented-control chunk). The first open of the selector or of the detail panel fetches 1 file. The first use of the host (`worker: false`) fetches 2 files: `host-*.js` (14,682) and `chunk-MKUATRLD.js` (16,078), 30,760 gzip bytes in all. No browser entry holds that chunk; only `formats.js` does. The host row (14,682) therefore does not equal the bytes of a first use.
 
-A glob key in `size-budget.json` holds one `*` and matches exactly one file in `dist/`; the check fails naming the key and the match count otherwise. A glob row counts the matched file plus each file of its static closure that no plain row holds. This differs from the approved rule, which counted the chunk file alone: the 518-byte `seg.ts` chunk that the menu and dialogs share counts in both rows (menu 5,149 against 4,632 alone, dialogs 3,959 against 3,442), and the 16,078-byte chunk that `formats.js` holds does not count in the host row. The maintainer has not confirmed this refinement.
+A glob key in `size-budget.json` holds one `*` and matches exactly one file in `dist/`; the check fails naming the key and the match count otherwise. A glob row counts the matched file plus each file of its static closure that no plain row holds. This differs from the approved rule, which counted the chunk file alone: the 518-byte `seg.ts` chunk that the menu and dialogs share counts in both rows (menu 5,149 against 4,631 alone, dialogs 3,959 against 3,441), and the 16,078-byte chunk that `formats.js` holds does not count in the host row. The maintainer has not confirmed this refinement.
 
 ## Synteny atlas
 

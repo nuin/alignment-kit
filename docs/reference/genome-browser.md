@@ -424,7 +424,7 @@ LC_ALL=C sort -k1,1 -k2,2n '<f>' | bgzip > '<f>.gz' && tabix -p bed '<f>.gz'
 
 - The ESM build loads `browser-worker.js` from the package URL. The page needs `worker-src 'self'`, or the origin the bundler serves it from.
 - `genome-browser.global.js` creates its worker from a blob. The page needs `worker-src blob:`.
-- With the ESM build, `worker: false` loads the track host by dynamic import, one extra file on first use, and then runs on the main thread under any policy. `script-src` must allow the package's own origin for that file. The entries that run a worker do not carry the host. `genome-browser.global.js` carries the host inline and loads no extra file.
+- With the ESM build, `worker: false` loads the track host by dynamic import, two extra files on first use (`host-*.js` and a shared chunk of 16,078 gzip bytes), and then runs on the main thread under any policy. `script-src` must allow the package's own origin for those files. The entries that run a worker do not carry the host. `genome-browser.global.js` carries the host inline and loads no extra file.
 - With the ESM build these panels load by dynamic import, so `script-src` must allow the package's own origin for the files of these panels.
 - The package uses no `eval` and no `new Function`. File text reaches the DOM only through `textContent`.
 - Data fetches need `connect-src` for each host that serves a file.
