@@ -6,6 +6,7 @@ import type {TrackInput} from '../src/browser/types';
 import {Assembly} from '../src/browser/assembly';
 import {MAXTEXT,formatLocus,isLocus,parseLocus,tokenAt,tokens} from '../src/browser/locus';
 import {BrowserTrackError} from '../src/formats/errors';
+import {TrackView,varHeight} from '../src/browser/track-view';
 const bp=Blob.prototype as {arrayBuffer?:()=>Promise<ArrayBuffer>};
 bp.arrayBuffer??=function(this:Blob){return new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result as ArrayBuffer);f.readAsArrayBuffer(this);});};
 const F=(n:string,s=1)=>new File([new Uint8Array(s)],n);
@@ -198,5 +199,32 @@ describe('release 3a config',()=>{
     const es=checkConfig({tracks:[{url:'a.bw',category:['a/b']},{url:'b.bw',metadata:{tissue:'liver',n:5 as never,m:6 as never}},{url:'c.bw',category:['A'],metadata:{t:'x'}}]});
     expect(es.map(e=>e.message)).toEqual(['tracks[0].category: ["a/b"] is not a list of 1 to 8 names of 1 to 64 characters without a slash','tracks[1].metadata.n: 5 is not a text of at most 200 characters']);
     expect(es.every(e=>e.trackId==='config'&&e.code==='format')).toBe(true);
+  });
+  it('infers bedpe from .bedpe, .bedpe.gz and .bedpe.bgz, as a variant track, and tries .tbi then .csi for the gzip names',()=>{
+    for(const u of ['https://h/x.bedpe','https://h/x.bedpe.gz','https://h/x.BEDPE.bgz'])expect([resolveTrack(u).format,resolveTrack(u).type]).toEqual(['bedpe','variant']);
+    expect(indexCandidates('x.bedpe.gz','bedpe')).toEqual(['x.bedpe.gz.tbi','x.bedpe.gz.csi']);expect(indexCandidates('x.bedpe.bgz','bedpe')).toEqual(['x.bedpe.bgz.tbi','x.bedpe.bgz.csi']);expect(indexCandidates('x.bedpe','bedpe')).toEqual([]);
+    expect(formatOf('x.bed.gz')).toBe('bed');expect(formatOf('x.bedpe')).toBe('bedpe');
+  });
+  it('loads a {text, format: "bedpe"} track in memory',()=>{
+    const [t]=all([{text:'chr1\t1\t2\tchr2\t3\t4\n',format:'bedpe'}]);expect(t).not.toBeInstanceOf(BrowserTrackError);const r=t as {format:string;type:string};expect([r.format,r.type]).toEqual(['bedpe','variant']);
+  });
+  it('refuses a wrong arcs value with the badKey text and keeps arcs on a signal track',()=>{
+    const e=checkConfig({tracks:[{url:'a.vcf.gz',arcs:'x' as 'on'}]});expect(e).toHaveLength(1);expect(e[0].message).toBe('tracks[0].arcs: "x" is not \'on\' or \'off\'');expect(e[0].fix).toContain("arcs: 'off'");
+    expect(checkConfig({tracks:[{url:'a.vcf.gz',arcs:'on'},{url:'b.vcf.gz',arcs:'off'},{url:'a.bw',arcs:'on'}]})).toEqual([]);
+    expect(resolveTrack({url:'https://h/a.bw',arcs:'on'}).options.arcs).toBe('on');
+  });
+  it('lists .bedpe in the Cannot tell the format fix',()=>{
+    try{resolveTrack('https://h/mystery.dat');expect.unreachable();}catch(x){expect((x as BrowserTrackError).fix).toContain('.bed, .bedpe, .bb');}
+  });
+  it('defaults a variant track to 70 px (88 large) under arcs on or for bedpe, else 40 (50); a set height wins',()=>{
+    expect([varHeight('on','vcf',false),varHeight(undefined,'bedpe',true),varHeight(undefined,'vcf',false),varHeight('off','vcf',true),varHeight(undefined,undefined,false)]).toEqual([70,88,40,50,40]);
+    expect(varHeight('off','bedpe',false)).toBe(70);
+    const mk=(o:object,large=false)=>new TrackView('a','A',resolveTrack({url:'https://h/a.vcf.gz',...o}),o,{} as never,large).height;
+    expect([mk({arcs:'on'}),mk({arcs:'on'},true),mk({}),mk({arcs:'on',height:33}),mk({height:33})]).toEqual([70,88,40,33,33]);
+    expect(new TrackView('b','B',resolveTrack('https://h/b.bedpe'),{},{} as never).height).toBe(70);
+  });
+  it('drops an arcs value outside ALLOWED in the track view, as for junctions',()=>{
+    const v=new TrackView('a','A',resolveTrack('https://h/a.vcf.gz'),{arcs:'x' as 'on'},{} as never);expect('arcs' in v.options).toBe(false);expect(v.height).toBe(40);
+    expect(new TrackView('a','A',resolveTrack('https://h/a.vcf.gz'),{arcs:'off'},{} as never).options.arcs).toBe('off');
   });
 });

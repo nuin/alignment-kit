@@ -496,13 +496,15 @@ describe('2b state: locus cap and groupContig',()=>{
     // The 2b build keeps the key of the same link.
     expect(cleanState(link)!.tracks[0]).toEqual(tracks[0]);
     // Every value the 2b build accepts is one the pinned 0.7.0 reads the same way, so a later widening of a list or bound shows here.
-    const live=[...Object.entries(ALLOWED).filter(([k])=>k!=='layout'&&k!=='scale').flatMap(([k,vs])=>vs.filter(v=>k!=='modCode'&&v!=='modifications').map(v=>tr({id:`${k}-${v}`,[k]:v,...k==='groupKind'?{group:5}:{}}))),...READ_H.map(n=>tr({id:`rh${n}`,readHeight:n})),...[HEIGHT_MIN-1,HEIGHT_MAX+1].map(h=>tr({id:`h${h}`,height:h}))];
+    const live=[...Object.entries(ALLOWED).filter(([k])=>k!=='layout'&&k!=='scale'&&k!=='arcs').flatMap(([k,vs])=>vs.filter(v=>k!=='modCode'&&v!=='modifications').map(v=>tr({id:`${k}-${v}`,[k]:v,...k==='groupKind'?{group:5}:{}}))),...READ_H.map(n=>tr({id:`rh${n}`,readHeight:n})),...[HEIGHT_MIN-1,HEIGHT_MAX+1].map(h=>tr({id:`h${h}`,height:h}))];
     // 0.7.0 knows neither 'modifications' nor modCode, so it drops all 3 keys of a 3b link (P22).
     expect(clean070(JSON.parse(JSON.stringify({v:1,locus:'chr1:1-5',tracks:[tr({colorBy:'modifications',modThreshold:0.7,modCode:'m'})]})))!.tracks[0]).toEqual(tr({}));
     const wide={v:1,locus:'chr1:1-5',tracks:live,highlights:Array.from({length:HL_MAX+1},(_,i)=>({locus:`chr1:${i+1}-${i+2}`}))};
     expect(cleanState(JSON.parse(JSON.stringify(wide)))).toEqual(clean070(JSON.parse(JSON.stringify(wide))));
     // 0.7.0 opens a 3c link with the default layout and scale.
     expect(clean070({v:1,locus:'chr1:1-5',tracks:[tr({id:'ms',layout:'heatmap',scale:'each'})]})!.tracks[0]).toEqual({id:'ms',visible:true,height:tr({id:'ms'}).height});expect(clean070(wide)!.highlights).toHaveLength(100);
+    // 0.7.0 opens a 3d link with the default arcs.
+    expect(clean070({v:1,locus:'chr1:1-5',tracks:[tr({id:'av',arcs:'on'})]})!.tracks[0]).toEqual({id:'av',visible:true,height:tr({id:'av'}).height});
     // A link of 8 regions is past the 500 characters 0.7.0 reads, so that build opens with its own config.
     const long={...link,locus:Array.from({length:8},(_,i)=>`chr1:${i+1},000,001-${i+1},100,000`.padEnd(70,' ')).join(' ').trim()};
     expect(long.locus.length).toBeGreaterThan(500);expect(clean070(long)).toBeUndefined();expect(cleanState(long)!.tracks).toHaveLength(2);
@@ -530,5 +532,9 @@ describe('2b state: locus cap and groupContig',()=>{
     expect(e.fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', group: 3001, groupContig: 'chr17' }]");
     for(const g of ['','c'.repeat(201)])expect(checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:g}]})).toHaveLength(1);
     expect(checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:'chr17'},{url:H+'reads.bam',group:5}]})).toEqual([]);
+  });
+  it('arcs on and off round trip through the hash, and the key is written only when set',()=>{
+    for(const a of ['on','off'] as const){const s:BrowserState={v:1,locus:'chr1:1-5',tracks:[tr({arcs:a})]};expect(readHash(writeHash(s,''))).toEqual(s);expect(JSON.parse(stateText(s))).toEqual(s);expect(one({arcs:a})).toEqual(tr({arcs:a}));}
+    expect(one({arcs:'auto'})).toEqual(tr({}));expect(JSON.stringify(readHash(writeHash({v:1,locus:'chr1:1-5',tracks:[tr({})]},'')))).not.toContain('arcs');expect(STATE_KEYS.at(-1)).toBe('arcs');
   });
 });
