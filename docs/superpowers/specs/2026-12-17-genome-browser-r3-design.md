@@ -171,6 +171,7 @@ The 3d spec, `2026-12-23-genome-browser-r3d-sv-arcs-design.md`, holds the figure
 - The worker cap is decided at the 3e spec, with its prototype.
 - Lazy chunks get one size row each, matched by glob, without a cap.
 - The similarity screen for 3d reads `../audit-corpora`, kept until 3d merges. The clones are deleted after 3d's final review.
+- The 3d spec is approved (2026-12-23).
 
 ## Process for each release
 

@@ -31,6 +31,7 @@ Every other choice below is marked "(my call)" and is open to correction at revi
 - 2026-12-23, item 1, the worker cap: decided at the 3e spec, with its prototype.
 - 2026-12-23, item 1, lazy chunks: one size row per chunk, matched by glob, without a cap.
 - 2026-12-23, item 2: `../audit-corpora` stays until 3d merges. The clones are deleted after 3d's final review.
+- 2026-12-23, "y": this spec is approved. 3d's plan is written after the prep PR merges, from its measured rows.
 
 ## Goals
 
