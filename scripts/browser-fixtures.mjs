@@ -1,11 +1,11 @@
 // Writes the text inputs of the genome browser fixtures. Deterministic: seeded PRNG, no timestamps.
-// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--reads <ref.fa>|--mods <ref.fa>]
+// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--reads <ref.fa>|--mods <ref.fa>]
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 const args=process.argv.slice(2),rv=args.includes('--reads')?args.indexOf('--reads')+1:args.includes('--mods')?args.indexOf('--mods')+1:-1,out=args.find((a,i)=>!a.startsWith('--')&&i!==rv),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
-if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--reads <ref.fa>|--mods <ref.fa>]');process.exit(2)}
+if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--reads <ref.fa>|--mods <ref.fa>]');process.exit(2)}
 const P={test:{len:[40000,12000],cov:20,amp:1000,genes:[8,3],snv:40,bins:100},demo:{len:[200000,60000],cov:8,amp:300,genes:[40,12],snv:400,bins:200},bench:{len:[30000,12000],cov:100,amp:10000,genes:[8,3],snv:200,bins:100}}[mode];
 const names=['chr1','chr2'],L=Object.fromEntries(names.map((n,i)=>[n,P.len[i]]));
 let st=20261205>>>0;
@@ -228,6 +228,22 @@ if(args.includes('--svs')){
   const windows=['chr1:900-5200','chr1:37500-38500','chr2:2500-3500','chr2:3001-3100','chr1:34001-35000','chr1:9001-9400'];
   w('svs.vcf',vcfText);w('svs.bedpe',bedText);
   w('planted.json',JSON.stringify({sha256:{'svs.vcf':sha(vcfText),'svs.bedpe':sha(bedText)},contigs:CL,windows,vcf,bedpe},null,1)+'\n');
+  process.exit(0);
+}
+if(args.includes('--arcs')){
+  // arcs bench fixture: seed 20261217, chr1 of 30,000 bp. 8 windows of 3 kb, 400 BND pairs, 125 DEL and 125 DUP in each, both ends inside the window; arcs.bedpe holds 650 rows a window; arcs-dense.vcf holds 2,400 BND pairs over the contig
+  st=20261217>>>0;const WN=8,WW=3000,CLEN=30000,hd=['##fileformat=VCFv4.3',`##contig=<ID=chr1,length=${CLEN}>`,'##INFO=<ID=SVTYPE,Number=1,Type=String,Description="Type of structural variant">','##INFO=<ID=END,Number=1,Type=Integer,Description="End position">','##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="Length of the variant">','##INFO=<ID=MATEID,Number=.,Type=String,Description="ID of the mate breakend">','#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO'];
+  const bnd=(id,a,b,q)=>[[a,`${id}_1`,'A',`A[chr1:${b}[`,`SVTYPE=BND;MATEID=${id}_2`],[b,`${id}_2`,'C',`]chr1:${a}]C`,`SVTYPE=BND;MATEID=${id}_1`]].map(([p,i,r,al,inf])=>({p,s:['chr1',p,i,r,al,q,'PASS',inf].join('\t')})),vsort=a=>a.sort((x,y)=>x.p-y.p).map(x=>x.s);
+  const pair=(lo,hi)=>{const a=ri(lo,hi-60),b=ri(a+50,Math.min(hi,a+2500));return[a,b]};
+  const recs=[],bp=[],per=[];
+  for(let k=0;k<WN;k++){const lo=k*WW+1,hi=(k+1)*WW;let keys=0;
+    for(let i=0;i<400;i++){const[a,b]=pair(lo,hi);recs.push(...bnd(`b${k}_${i}`,a,b,ri(20,99)));bp.push(['chr1',a-1,a,'chr1',b-1,b,`b${k}_${i}`,ri(20,99),'+','-']);keys++}
+    for(const ty of['DEL','DUP'])for(let i=0;i<125;i++){const[a,b]=pair(lo,hi);recs.push({p:a,s:['chr1',a,`${ty.toLowerCase()}${k}_${i}`,'T',`<${ty}>`,ri(20,99),'PASS',`SVTYPE=${ty};END=${b};SVLEN=${ty==='DEL'?a-b:b-a}`].join('\t')});bp.push(['chr1',a-1,a,'chr1',b-1,b,`${ty.toLowerCase()}${k}_${i}`,ri(20,99),'+','-']);keys++}
+    per.push({window:`chr1:${lo}-${hi}`,keys,records:400*2+250})}
+  const dense=[];for(let i=0;i<2400;i++){const a=ri(1,CLEN-60),b=ri(a+50,CLEN);dense.push(...bnd(`d${i}`,a,b,ri(20,99)))}
+  w('arcs.vcf',hd.concat(vsort(recs)).join('\n')+'\n');w('arcs-dense.vcf',hd.concat(vsort(dense)).join('\n')+'\n');
+  w('arcs.bedpe',bp.map(r=>r.join('\t')).join('\n')+'\n');
+  w('arcs.json',JSON.stringify({seed:20261217,contig:'chr1',length:CLEN,windows:per,records:recs.length,rows:bp.length,denseRecords:dense.length,denseKeys:2400})+'\n');
   process.exit(0);
 }
 const ci=n=>names.indexOf(n);
