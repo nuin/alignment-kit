@@ -2,6 +2,8 @@ import type {Colors} from '../colors';
 import type {VariantData} from '../data/types';
 import type {VcfRecord,VariantClass} from '../../formats/vcf';
 import type {Drawn,DrawOpts,LegendKey,Painter,ViewWindow} from '../painter';
+import {variantRows} from '../data/arcs';
+import {drawArcs} from './arcs';
 import {ring} from './util';
 /** The key of a variant in `Hit` and `DrawOpts.selected`. */
 export const variantKey=(r:VcfRecord):string=>`${r.contig}:${r.pos}:${r.ref}:${r.alt.join(',')}`;
@@ -24,7 +26,8 @@ export function drawVariants(p:Painter,d:VariantData,v:ViewWindow,h:number,o:Dra
     if(n&&mx>0){const pts=[x(d.start),by];for(let i=0;i<n;i++){const yy=by-d.density[i]/mx*(h-16),xl=x(d.start)+i*bw;pts.push(xl,yy,xl+bw,yy);}pts.push(x(d.end),by);p.path(pts,null,o.color??c.variant.snv);p.line(0,by+0.5,v.width,by+0.5,c.line);r.legend.push('snv');}
     return;
   }
-  const y=h/2,seen=new Set<string>();
+  if(o.band)drawArcs(p,d,v,h,o,c,r);
+  const y=variantRows(h,!!o.band).mark,seen=new Set<string>();
   for(const q of d.records){
     const xs=x(q.start),xe=x(q.end),cx=(xs+xe)/2;if(xe<-8||xs>v.width+8)continue;
     const k=q.cls,key=variantKey(q),pt=k==='snv'||k==='mnv'||k==='ins';let bx=xs,bw=Math.max(xe-xs,1);
