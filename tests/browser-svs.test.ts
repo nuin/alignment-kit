@@ -5,6 +5,7 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
 import {BrowserWorker} from '../src/browser/worker-client';
 import type {TrackView} from '../src/browser/track-view';
+import type {Pane} from '../src/browser/pane';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n));
 const H='https://h.test/';
@@ -28,7 +29,7 @@ async function mk(config:BrowserConfig={}){
   const b=await createBrowser(el,{worker:false,...SEQ,...config});made.push({b,el});
   const tv=(name:string)=>(b as unknown as {tracks:TrackView[]}).tracks.find(t=>t.name===name)!;
   const set=(name:string,p:Record<string,unknown>)=>{const s=b.getState(),id=tv(name).id;b.setState({...s,tracks:s.tracks.map(t=>{if(t.id!==id)return t;const r={...t,...p} as Record<string,unknown>;for(const k of Object.keys(p))if(p[k]===undefined)delete r[k];return r as typeof t;})});};
-  return {b,tv,set};
+  return {b,el,tv,set};
 }
 const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
 const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();const v=await f();if(!v)throw new Error('not yet');},{timeout:4000,interval:5});
@@ -74,5 +75,46 @@ describe('the arc band',()=>{
   it('exports one Q path per drawn arc at 1 region',async()=>{
     const {b,tv}=await mk({tracks:[sv],locus:'chr1:1-6000'}),t=tv('SV');await until(()=>t.cells[0].arcs);
     expect(t.cells[0].arcs!.drawn).toBeGreaterThan(0);expect(b.exportSvg().split(' Q ').length-1).toBe(t.cells[0].arcs!.drawn);
+  });
+});
+
+const ptr=(el:Element,type:string,o:{x?:number;y?:number}={})=>{
+  const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:o.x??0,clientY:o.y??0,button:0});
+  Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'mouse'},isPrimary:{value:true}});el.dispatchEvent(e);return e;
+};
+const key=(el:Element,k:string)=>{const e=new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true});el.dispatchEvent(e);return e;};
+type In={panes:Pane[];box:(p:Pane)=>{left:number;width:number}};
+const arcBox=(b:GenomeBrowser,t:TrackView,col:number,id:number)=>{const h=t.cells[col].hits.find(x=>x.i===id)!,l=(b as unknown as In).box((b as unknown as In).panes[col]).left;return {x:l+h.x+h.w/2,y:h.y+h.h/2};};
+const lines=(el:HTMLElement)=>[...el.querySelectorAll('.ak-tip [data-read] > div')].map(x=>x.textContent);
+const recs=(t:TrackView)=>(t.cells[0].last as {records:{id:string}[]}).records;
+
+describe('arc readout and keys',()=>{
+  const DL1=['dl1: chr1:1,000 to chr1:5,001','4,000 bp apart','Join: after this base: chr1:5,001 and the bases to its right'];
+  const ready=async(t:TrackView,col=0)=>{await until(()=>t.cells[col].arcs);await frame();};
+  const open=(c:{el:HTMLElement})=>({track:[...c.el.querySelectorAll<HTMLElement>('.ak-track')].find(x=>x.getAttribute('aria-label')!.startsWith('SV track'))!,sr:c.el.querySelector('.ak-sr')!});
+  it('reads the arc of dl1 and no line over a glyph',async()=>{
+    const m=await mk({tracks:[sv],locus:'chr1:1-6000'}),{b,el,tv}=m,t=tv('SV');await ready(t);
+    const i=recs(t).findIndex(r=>r.id==='dl1'),{x,y}=arcBox(b,t,0,i);ptr(t.body,'pointermove',{x,y});expect(lines(el)).toEqual(DL1);
+    const g=t.cells[0].hits.find(h=>h.i===undefined)!;ptr(t.body,'pointermove',{x:g.x+g.w/2,y:g.y+g.h/2});expect(lines(el)).toEqual([]);
+  });
+  it('reaches with ] a record whose arc shows and whose glyph is outside the view, and opens it with Enter and with a click on the arc',async()=>{
+    const detail=vi.spyOn(BrowserWorker.prototype,'detail'),m=await mk({tracks:[sv],locus:'chr1:37001-37999'}),{b,tv}=m,t=tv('SV'),{track,sr}=open(m);
+    await ready(t);const far='38000:T:]chr1:1000]T';
+    track.focus();key(track,']');expect(sr.textContent).toBe('far2, bnd, chr1:38,000-38,000, mate chr1:1,000, item 1 of 1');
+    key(track,'Enter');expect(detail).toHaveBeenCalledTimes(1);expect((detail.mock.calls[0][1] as {key:string}).key).toBe(far);
+    const i=recs(t).findIndex(r=>r.id==='far2'),{x,y}=arcBox(b,t,0,i);ptr(t.body,'pointerdown',{x,y});ptr(t.body,'pointerup',{x,y});
+    expect(detail).toHaveBeenCalledTimes(2);expect((detail.mock.calls[1][1] as {key:string}).key).toBe(far);
+  });
+  it('reads and opens an arc in column 2 of 2 regions',async()=>{
+    const detail=vi.spyOn(BrowserWorker.prototype,'detail'),{b,el,tv}=await mk({tracks:[sv],locus:'chr2:1-6000 chr1:1-6000'}),t=tv('SV');await ready(t,1);
+    const i=(t.cells[1].last as {records:{id:string}[]}).records.findIndex(r=>r.id==='dl1'),{x,y}=arcBox(b,t,1,i);
+    ptr(t.body,'pointermove',{x,y});expect(lines(el)).toEqual(DL1);
+    ptr(t.body,'pointerdown',{x,y});ptr(t.body,'pointerup',{x,y});expect(detail).toHaveBeenCalledTimes(1);expect((detail.mock.calls[0][1] as {key:string}).key).toBe('1000:C:C[chr1:5001[');
+  });
+  it('says the mate or single breakend',async()=>{
+    const m=await mk({tracks:[sv],locus:'chr1:1-1500'}),{track,sr}=open(m);await ready(m.tv('SV'));
+    track.focus();key(track,']');expect(sr.textContent).toMatch(/^dl1, bnd, chr1:1,000-1,000, mate chr1:5,001, item 1 of \d+$/);
+    const l=await mk({tracks:[sv],locus:'chr1:21001-22000'}),u=l.tv('SV'),o=open(l);await until(()=>u.cells[0].last?.type==='variant'&&recs(u).some(r=>r.id==='sL1'));await frame();
+    o.track.focus();key(o.track,']');expect(o.sr.textContent).toMatch(/^sL1, bnd, chr1:21,500-21,500, single breakend, item 3 of 4$/);
   });
 });

@@ -17,7 +17,7 @@ export interface Cell{data?:TrackData;held?:Held;pending?:Held;
   forced:boolean;
   /** The view an alignment result came back for with `zoom` set. */
   capped?:string;
-  /** The clickable boxes of the last drawing, in track coordinates. */
+  /** The clickable boxes of the last drawing, in column coordinates. */
   hits:Hit[];
   /** The data of the last drawing, for the export figure; absent when the track drew a message or nothing. */
   last?:TrackData;

@@ -7,6 +7,7 @@ import {drawFeatures} from './draw/feature';
 import {drawSequence} from './draw/sequence';
 import {drawSignal,readSignal} from './draw/signal';
 import {bands,type Band} from './draw/util';
+import {readArc} from './draw/arcs';
 import {drawVariants,variantGlyph} from './draw/variant';
 /** `alpha` is 1 when absent. `font` is a CSS font shorthand: `600 12px family`. */
 export interface TextOpts{fill:string;font?:string;align?:CanvasTextAlign;alpha?:number}
@@ -128,10 +129,11 @@ export interface ReadLine{text:string;color?:string}
  * - Runs on every pointer move: synchronous, sends no fetch, scans no records (one index per row, or one binary search).
  * - Returns at most `TIP_MAX` (12) lines. A type with many rows returns the line of the row under the pointer.
  * - `color` is a resolved color (`ColorKey` rule). `c` is the same `Colors` that `drawTrack` takes, so a type reads its own tokens there.
+ * - A type with hit boxes passes the hits of the last draw; a box with `i` names the record at that index.
  * - The Enter text of the Keyboard section is 3c's alone. 3e writes its own.
  */
-export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number):ReadLine[]{
-  return d.type==='signal'&&(d.series??1)>1?readSignal(d,v,h,o,x,y):[];
+export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number,hits:Hit[]=[]):ReadLine[]{
+  return d.type==='signal'&&(d.series??1)>1?readSignal(d,v,h,o,x,y):d.type==='variant'?readArc(d,o,c,lastHit(hits,x,y)):[];
 }
 /** Draws one track's data into the box 0,0 to `v.width`,`h`, over the highlights of `o`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. */
 export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors):Drawn{

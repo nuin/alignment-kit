@@ -1,8 +1,8 @@
 import {normContig} from '../../formats/tabix-file';
 import type {Colors} from '../colors';
-import {ARC_MAX,endsOf,variantRows,type ArcClass,type End,type Ends} from '../data/arcs';
+import {ARC_MAX,endsOf,joinText,variantRows,type ArcClass,type End,type Ends} from '../data/arcs';
 import type {VariantData} from '../data/types';
-import type {Drawn,DrawOpts,Painter,ViewWindow} from '../painter';
+import type {Drawn,DrawOpts,Hit,Painter,ReadLine,ViewWindow} from '../painter';
 import {variantKey} from './variant';
 const ORDER:ArcClass[]=['del','dup','inv','bnd'];
 interface Cand{e:Ends;i:number;d:number;a:number;b?:number;ia:boolean;sd:1|-1;fa:End}
@@ -47,4 +47,14 @@ export function drawArcs(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawOpt
     }
   }
   r.arcs={cls:ORDER.filter(k=>got.has(k)),drawn:use.length,omitted:cs.length-use.length};
+}
+/** The tip lines of the arc whose hit box `b` lies under the pointer: at most 4, in the arc color. [] when `b` has no `i`. */
+export function readArc(d:VariantData,_o:DrawOpts,c:Colors,b:Hit|undefined):ReadLine[]{
+  const r=b?.i===undefined?undefined:d.records[b.i],e=r&&endsOf(r);if(!r||!e)return [];
+  const color=c.variant[e.c==='dup'?'ins':e.c==='inv'?'sv':e.c],s=r.sv,m=r.mate,mt=m&&`${m.contig}:${num(m.pos)}`,name=r.id&&r.id!=='.'?r.id:e.c.toUpperCase(),at=`${r.contig}:${num(r.pos)}`;
+  const t:(string|undefined)[]=e.c==='bnd'
+    ?e.b&&mt?[`${name}: ${at} to ${mt}`,normContig(e.a.contig)===normContig(e.b.contig)?`${num(Math.abs(e.b.at-e.a.at))} bp apart`:'other contig']:[`${name}: ${at}, single breakend, open to the ${e.open}`]
+    :[`${name}: ${r.contig}:${num(r.start+2)} to ${r.contig}:${num(r.end)}`,`${num(Math.abs(e.b!.at-e.a.at))} bp`];
+  t.push([s?.imprecise&&'IMPRECISE',s?.ci&&`CIPOS ${s.ci[0]},${s.ci[1]}`,s?.ce&&`CIEND ${s.ce[0]},${s.ce[1]}`].filter(Boolean).join(', ')||undefined,m&&mt?joinText(m,mt)&&`Join: ${joinText(m,mt)}`:undefined);
+  return t.filter((x):x is string=>!!x).map(text=>({text,color}));
 }

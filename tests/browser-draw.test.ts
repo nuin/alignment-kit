@@ -14,7 +14,8 @@ import type {BedRecord} from '../src/formats/bed';
 import type {Feature} from '../src/formats/gff';
 import type {VcfRecord} from '../src/formats/vcf';
 import {variantKey} from '../src/browser/draw/variant';
-import {lastHit} from '../src/browser/painter';
+import {lastHit,readout} from '../src/browser/painter';
+import {readArc} from '../src/browser/draw/arcs';
 vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
 type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray}|{k:'curve';x1:number;y1:number;cx:number;cy:number;x2:number;y2:number;stroke:string;width?:number;dash?:number[]};
 class Rec implements Painter{
@@ -649,5 +650,32 @@ describe('arcs',()=>{
   it('writes one Q path per drawn arc and stub in SVG',()=>{
     const d=vd(pick('dl1','far1','impbnd')),sp=new SvgPainter(600,70),r=drawTrack(sp,d,v1(0,6000,600),70,{band:true},c),t=sp.toString();
     expect((t.match(/ Q /g)??[]).length).toBe(r.arcs!.drawn);expect(r.arcs!.drawn).toBe(3);expect(t).toContain('stroke-dasharray="4 3"');
+  });
+  const hitAt=(i:number)=>({x:0,y:0,w:1,h:1,key:'k',i});
+  const rd=(rs:VcfRecord[],o:any={arcs:'on'})=>readArc(vd(rs),o,c,hitAt(0)).map(l=>l.text);
+  it('reads the 4 lines of an arc box in the arc color',()=>{
+    const q=pick('dl1'),{r}=run(q),a=r.hits.find(h=>h.i!==undefined)!,ls=readout(vd(q),v1(),70,{band:true},c,a.x+a.w/2,a.y+a.h/2,r.hits);
+    expect(ls.map(l=>l.text)).toEqual(['dl1: chr1:1,000 to chr1:5,001','4,000 bp apart','Join: after this base: chr1:5,001 and the bases to its right']);
+    expect(ls.every(l=>l.color===c.variant.bnd)).toBe(true);expect(readArc(vd(q),{},c,{...a,i:0})).toEqual(ls);
+  });
+  it('reads a symbolic DEL, an imprecise breakend, a single breakend and a mate on another contig',()=>{
+    const del=rec('delboth',20000,'<DEL>',{cls:'sv',start:19999,end:21000,sv:{type:'DEL',end:21000}});
+    expect(rd([del])).toEqual(['delboth: chr1:20,001 to chr1:21,000','1,000 bp']);expect(readArc(vd([del]),{},c,hitAt(0))[0].color).toBe(c.variant.del);
+    const ib=mt('impbnd',19000,'chr1',27000,true,false,{sv:{imprecise:true,ci:[-20,20]}});
+    expect(rd([ib])).toEqual(['impbnd: chr1:19,000 to chr1:27,000','8,000 bp apart','IMPRECISE, CIPOS -20,20','Join: after this base: chr1:27,000 and the bases to its left, reverse complemented']);
+    const ce=rec('d2',100,'<DEL>',{cls:'sv',start:99,end:600,sv:{type:'DEL',end:600,imprecise:true,ci:[-5,5],ce:[-3,4]}});expect(rd([ce])[2]).toBe('IMPRECISE, CIPOS -5,5, CIEND -3,4');
+    const sr=rec('sR1',21000,'A.',{sv:{single:'right'}});expect(rd([sr])).toEqual(['sR1: chr1:21,000, single breakend, open to the right']);
+    expect(rd([rec('.',21000,'.A',{sv:{single:'left'}})])).toEqual(['BND: chr1:21,000, single breakend, open to the left']);
+    expect(rd([mt('x1',15000,'chr2',3000,true,true)])).toEqual(['x1: chr1:15,000 to chr2:3,000','other contig','Join: after this base: chr2:3,000 and the bases to its right']);
+    const al=rec('b',1000,'N',{mate:{contig:'1',pos:5001,lead:true}});expect(rd([al])).toEqual(['b: chr1:1,000 to 1:5,001','4,000 bp apart']);
+  });
+  it('gives no lines over a glyph without an arc box, as on the base',()=>{
+    const q=pick('dl1'),{r}=run(q),g=r.hits.find(h=>h.i===undefined)!;
+    expect(readout(vd(q),v1(),70,{band:true},c,g.x+g.w/2,g.y+g.h/2,r.hits)).toEqual([]);expect(readout(vd(q),v1(),70,{band:true},c,5,5)).toEqual([]);
+    expect(readArc(vd(q),{},c,undefined)).toEqual([]);expect(readArc(vd(q),{},c,hitAt(7))).toEqual([]);expect(readArc(vd([rec('p',5,'C')]),{},c,hitAt(0))).toEqual([]);
+  });
+  it('keeps the signal readout with hits',()=>{
+    const s:SignalData={type:'signal',start:0,end:2,truncated:false,how:'mean',values:new Float32Array([1,2,3,4]),series:2};
+    expect(readout(s,v1(0,2,100),60,{} as any,c,10,30)).toEqual(readout(s,v1(0,2,100),60,{} as any,c,10,30,[]));
   });
 });
