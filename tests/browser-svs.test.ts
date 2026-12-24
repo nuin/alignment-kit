@@ -158,3 +158,53 @@ describe('arc detail',()=>{
     expect(n).toBeGreaterThan(2);
   });
 });
+
+const pairs=(n:number)=>Array.from({length:n},(_,i)=>`chr1\t${1000+i*5}\t${1001+i*5}\tchr1\t${20000+i*5}\t${20001+i*5}`).join('\n');
+describe('arc menu, legend and messages',()=>{
+  const open=async(m:Awaited<ReturnType<typeof mk>>,name:string)=>{const t=[...m.el.querySelectorAll<HTMLElement>('.ak-track')].find(x=>x.getAttribute('aria-label')!.startsWith(name+' track'))!;t.querySelector<HTMLElement>('.ak-more')!.click();await panelLoaded();await frame();return m.el.querySelector<HTMLElement>(`[role=dialog][aria-label="${name} track menu"]`)!;};
+  const labels=(m:HTMLElement,g:string)=>[...m.querySelectorAll(`[role=radiogroup][aria-label="${g}"] [role=radio]`)].map(x=>x.textContent);
+  const keys=(el:HTMLElement)=>[...el.querySelectorAll('.ak-legend [data-key],.ak-legend [data-tag]')].map(x=>x.getAttribute('data-key')??`${x.textContent}:${x.getAttribute('data-mark')}`);
+  const notes=(el:HTMLElement)=>[...el.querySelectorAll('.ak-legend [data-note]')].map(x=>x.textContent);
+  const NOTE='Auto joins breakend pairs and BEDPE rows. On adds deletions, duplications and inversions. Up to 500 per region, at 5,000 records or fewer in the window.';
+  it('adds the Arcs row and its note to a variant menu only',async()=>{
+    const m=await mk({tracks:[sv,{url:H+'variants.vcf',name:'V2'}],locus:'chr1:1-6000'});await until(()=>m.tv('SV').cells[0].last);
+    const v=await open(m,'SV');expect(labels(v,'Arcs')).toEqual(['Auto','On','Off']);expect(v.querySelector('[role=radiogroup][aria-label=Arcs] [aria-checked=true]')!.textContent).toBe('Auto');expect(v.textContent).toContain(NOTE);
+  });
+  it('sets arcs from the menu and the default height of the new value',async()=>{
+    const m=await mk({tracks:[sv],locus:'chr1:1-6000'}),t=m.tv('SV');await until(()=>t.cells[0].last);const v=await open(m,'SV');
+    const pick=(x:string)=>[...v.querySelectorAll<HTMLElement>('[role=radiogroup][aria-label=Arcs] [role=radio]')].find(y=>y.textContent===x)!.click();
+    expect(t.height).toBe(40);pick('On');expect(t.options.arcs).toBe('on');expect(t.height).toBe(70);
+    pick('Off');expect(t.options.arcs).toBe('off');expect(t.height).toBe(40);
+    pick('On');pick('Auto');expect(t.options.arcs).toBeUndefined();expect(t.height).toBe(40);
+    const f=await mk({tracks:[{...sv,height:55}],locus:'chr1:1-6000'}),u=f.tv('SV'),w=await open(f,'SV');
+    [...w.querySelectorAll<HTMLElement>('[role=radiogroup][aria-label=Arcs] [role=radio]')].find(y=>y.textContent==='On')!.click();expect(u.height).toBe(55);
+  });
+  it('lists the arc keys drawn after the glyph keys, BEDPE pair on a BEDPE track',async()=>{
+    const m=await mk({tracks:[{...sv,arcs:'on'}],locus:'chr1:1-6000'}),t=m.tv('SV');await until(()=>t.cells[0].arcs&&t.cells[0].arcs.drawn>0);await frame();
+    const k=keys(m.el).slice(1);expect(k.slice(0,6)).toEqual(['snv','mnv','ins','del','sv','bnd']);expect(k.slice(6)).toEqual(t.cells[0].arcs!.cls.map(c=>`${{del:'DEL',dup:'DUP',inv:'INV',bnd:'BND'}[c]} arc:line`));
+    expect(k.slice(6)[0]).toBe('DEL arc:line');expect(k.at(-1)).toBe('BND arc:line');
+    const p=await mk({tracks:[{url:H+'svs.bedpe',name:'P'}],locus:'chr1:900-5200'}),q=p.tv('P');await until(()=>q.cells[0].arcs&&q.cells[0].arcs.drawn>0);await frame();
+    expect(keys(p.el).slice(7)).toEqual(['BEDPE pair:line']);
+  });
+  it('notes omitted arcs, density and a short track',async()=>{
+    const enc=(n:number)=>new TextEncoder().encode(pairs(n));files['p600.bedpe']=enc(600);files['p6000.bedpe']=enc(6000);
+    const a=await mk({tracks:[{url:H+'p600.bedpe',name:'P'}],locus:'chr1:1-30000'}),t=a.tv('P');await until(()=>t.cells[0].arcs&&t.cells[0].arcs.drawn>0);await frame();
+    expect(notes(a.el)).toContain('100 arcs not drawn: 500 draw per region, longest first');
+    const d=await mk({tracks:[{url:H+'p6000.bedpe',name:'D'}],locus:'chr1:1-40000'}),u=d.tv('D');await until(()=>{const x=u.cells[0].last;return x?.type==='variant'&&!!x.density;});await frame();
+    expect(notes(d.el)).toContain('Arcs show at 5,000 records or fewer in the window');
+    const s=await mk({tracks:[{...sv,height:30}],locus:'chr1:1-6000'}),w=s.tv('SV');await until(withBreakends(w));await frame();
+    expect(notes(s.el)).toContain('Arcs need a track 34 px or taller');
+    const n=await mk({tracks:[sv],locus:'chr1:1-6000'});await until(withBreakends(n.tv('SV')));await frame();expect(notes(n.el).join()).not.toMatch(/Arcs need|Arcs show|not drawn/);
+  });
+  it('reports bedpeBad once per track across pans and regions',async()=>{
+    const errs:{code:string;message:string;fix:string;trackId?:string}[]=[],m0=await mk({tracks:[{url:H+'svs.bedpe',name:'P'}],locus:'chr1:900-5200'}),t0=m0.tv('P');m0.b.on('error',e=>errs.push(e as never));
+    await until(()=>t0.cells[0].last?.type==='variant');await frame();
+    const bad=(t0.cells[0].last as {bad?:{n:number;line?:number}}).bad!;
+    for(const l of ['chr1:20000-26000','chr1:1-6000','chr2:1-6000'])m0.b.setLocus(l),await frame(),await frame();
+    const e=errs.filter(x=>x.code==='format');expect(e).toHaveLength(1);expect(e[0].trackId).toBe(t0.id);expect(e[0].message).toContain('2 rows of svs.bedpe');expect(e[0].message).toContain('cannot be read as BEDPE');
+    expect(e[0].fix).toContain('chrom1, start1, end1, chrom2, start2, end2');expect(e[0].fix.endsWith(`sed -n '${bad.line}p' 'svs.bedpe'`)).toBe(true);
+    const errs2:{fix:string;code:string}[]=[],m1=await mk({tracks:[{url:H+'svs.mirror.bedpe.gz',name:'P'}],locus:'chr1:900-5200 chr2:1-6000'});m1.b.on('error',e=>errs2.push(e as never));
+    for(const l of ['chr1:20000-26000 chr2:1-6000','chr1:1-6000 chr1:9001-9400'])m1.b.setLocus(l),await frame(),await frame();
+    expect(errs2.filter(x=>x.code==='format').every(x=>!x.fix.includes('sed -n'))).toBe(true);expect(errs2.filter(x=>x.code==='format').length).toBeLessThanOrEqual(1);
+  });
+});

@@ -20,7 +20,7 @@ import {needsFetch,padWindow,READS_MAX,readKey,readName,type TrackInfo} from './
 import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
-import {cytobandRead,err,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,type Msg} from './msg';
+import {bedpeBad,cytobandRead,err,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,type Msg} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,readout,type DrawOpts,type ViewWindow} from './painter';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
@@ -31,7 +31,7 @@ import {panelMods,type Loaded,type PanelMods} from './lazy';
 import {mergeMeta,parseTrackMeta,type MetaRow} from './trackmeta';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
-import {ITEMS,seqHeight,sigHeight,TrackView,type Held} from './track-view';
+import {ITEMS,seqHeight,sigHeight,TrackView,varHeight,type Held} from './track-view';
 import {BAND_H_MIN} from './data/arcs';
 import type {BrowserConfig,BrowserState,Highlight,Locus,NameHit,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
 import {BrowserWorker} from './worker-client';
@@ -92,7 +92,7 @@ export class GenomeBrowser{
   private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private meta=new Map<string,MetaRow>();private mgen=0;private metaErr?:string;private sv:SelView={};private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private mods:PanelMods=panelMods();private opens=new Map<string,number>();private pend=new Set<string>();private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};private dseq=0;private dwait=false;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
-  private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private mbad=new Set<string>();private ndown=false;
+  private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private mbad=new Set<string>();private pbad=new Set<string>();private ndown=false;
   private hls:Mark[]=[];private hpanel?:{refresh():void};
   /** The track whose next grouped data the live region announces. */
   private gsay?:{tv:TrackView;p?:Pane};
@@ -470,6 +470,7 @@ export class GenomeBrowser{
     const mm=d.type==='alignment'&&tv.options.colorBy==='modifications'?d.mods:undefined;
     cut(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p),mm?.cut!==undefined?modsCut(`${v.contig}:${num(mm.cut+1)}`):undefined);
     if(mm?.bad&&!this.mbad.has(tv.id)){this.mbad.add(tv.id);this.emit('error',err('format',modsBad(tv.t?fileOf(tv.t):tv.file??tv.name,mm.bad,mm.why!),tv.id));}
+    if(d.type==='variant'&&d.bad&&!this.pbad.has(tv.id)){this.pbad.add(tv.id);this.emit('error',err('format',bedpeBad(tv.t?fileOf(tv.t):tv.file??tv.name,d.bad.n,d.bad.why,d.bad.line),tv.id));}
     c.selected=this.selKey(tv,d,p);c.mate=this.mateKey(d,c.selected);
     let more:string|undefined;
     if(dens)more='density';
@@ -599,7 +600,7 @@ export class GenomeBrowser{
     const same=this.menuFor===tv&&this.panels.has('menu');this.panels.close('menu');if(same)return;
     this.openPanel('menu','Track menu','menu',({trackMenu})=>{
       if(!this.tracks.includes(tv))return;
-      const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if('layout' in p&&tv.t?.sources){const n=tv.t.sources.length;tv.setHeight(sigHeight(n,layoutOf(n,p.layout),this.large));}if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv),retry:()=>{void this.open(tv);}},this.cur.view.contig,this.colors);
+      const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('arcs' in p&&tv.type==='variant'&&tv.options.height===undefined)tv.setHeight(varHeight(p.arcs,tv.t?.format,this.large));if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if('layout' in p&&tv.t?.sources){const n=tv.t.sources.length;tv.setHeight(sigHeight(n,layoutOf(n,p.layout),this.large));}if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv),retry:()=>{void this.open(tv);}},this.cur.view.contig,this.colors);
       this.menuFor=tv;this.mnote=el.renote;this.mref=el.refresh;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=this.mref=undefined;}});
     });
   }
@@ -726,8 +727,14 @@ export class GenomeBrowser{
   }
   /** The legend note of an alignment track: the no-sequence note, then in the mode the note of the calls in hand. Cells with no calls, or a zoom request, add none. */
   private legendNote(t:TrackView,rd?:AlignmentData):{note?:string}{
-    const ms=t.options.colorBy==='modifications'?t.cells.flatMap(c=>{const d=c.data;return d?.type==='alignment'&&d.mods&&!d.zoom?[d.mods]:[];}):[],mn=ms.length?modsNote(ms,modView(t.options).k):undefined,n=[rd?.noRef?'Load a sequence to mark shared base changes':undefined,mn].filter(Boolean).join('. ');
+    const ms=t.options.colorBy==='modifications'?t.cells.flatMap(c=>{const d=c.data;return d?.type==='alignment'&&d.mods&&!d.zoom?[d.mods]:[];}):[],mn=ms.length?modsNote(ms,modView(t.options).k):undefined,n=[rd?.noRef?'Load a sequence to mark shared base changes':undefined,mn,...this.arcNotes(t)].filter(Boolean).join('. ');
     return n?{note:n}:{};
+  }
+  /** The notes of the arcs of a variant track: the count left out, the density cut and a track too short for the band. */
+  private arcNotes(t:TrackView):string[]{
+    if(t.type!=='variant')return [];
+    const a=t.options.arcs,ds=t.cells.flatMap(c=>c.data?.type==='variant'?[c.data]:[]),be=ds.some(d=>(d.breakends??0)>0),om=t.cells.reduce((s,c)=>s+(c.arcs?.omitted??0),0);
+    return [om>0?`${num(om)} ${om===1?'arc':'arcs'} not drawn: 500 draw per region, longest first`:'',ds.some(d=>d.density&&((d.breakends??0)>0||a==='on'))?'Arcs show at 5,000 records or fewer in the window':'',a!=='off'&&t.height<BAND_H_MIN&&(a==='on'||t.band||be)?'Arcs need a track 34 px or taller':''];
   }
   /** The alignment data a track holds for the contig in view. */
   private reads(tv:TrackView,p=this.panes[0]):AlignmentData|undefined{const c=tv.cells[this.panes.indexOf(p)],d=c.data;return c.held?.contig===p.view.contig&&d?.type==='alignment'&&!d.zoom?d:undefined;}

@@ -10,6 +10,7 @@ import {cell,type Cell} from './pane';
 import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendItem,type LegendKey,type SeriesInfo,type ViewWindow} from './painter';
 import {layoutOf,styleOf} from './draw/signal';
 import {bandOn,JKEYS} from './draw/alignment';
+import type {ArcClass} from './data/arcs';
 import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import {line,type Msg} from './msg';
 import type {Format,ResolvedTrack,SignalLayout,TrackConfig,TrackType} from './types';
@@ -94,7 +95,9 @@ export class TrackView{
   legend(c:Colors):LegendItem[]{
     const o=this.options,n=this.t?.sources?.length;
     if(n){const l=layoutOf(n,o.layout);return l==='heatmap'?[{label:'above zero',color:c.signal.pos,mark:'ramp'},{label:'below zero',color:c.signal.neg,mark:'ramp'}]:this.series(c)!.map(s=>({label:s.name+(s.bad?', not loaded':''),color:s.color,mark:styleOf(l,o.style)==='line'?'line':'box'}));}
-    return this.keys_();
+    const k=this.keys_();if(this.type!=='variant')return k;
+    const cs=new Set(this.cells.flatMap(x=>x.arcs?.cls??[])),V=c.variant,A:[ArcClass,string,string][]=[['del','DEL arc',V.del],['dup','DUP arc',V.ins],['inv','INV arc',V.sv],['bnd',this.t?.format==='bedpe'?'BEDPE pair':'BND arc',V.bnd]];
+    return [...k,...A.filter(a=>cs.has(a[0])).map(([,label,color])=>({label,color,mark:'line' as const}))];
   }
   private keys_():LegendKey[]{
     const o=this.options,md=this.type==='alignment'&&o.colorBy==='modifications',mk:LegendKey[]=md?o.modCode?['mod-'+o.modCode as LegendKey,'mod-low']:['mod-m','mod-h','mod-a','mod-other','mod-low']:[],k=this.type?md?[...mk,...KEYS.alignment[o.mode==='density'?1:0].filter(x=>x!=='single')]:KEYS[this.type][o.mode==='density'?1:0]:[],j=!this.err&&this.cells.some(x=>{const d=x.last;return d?.type==='alignment'&&!d.zoom&&bandOn(o,d);})?JKEYS:[];

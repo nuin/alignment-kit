@@ -100,6 +100,8 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors
     const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));
     const tf=text('Tag',o.filterTag??'','132px',s=>{if(!s)hk.set({filterTag:undefined});else if(okFilter(s))hk.set({filterTag:s});},()=>tv.options.filterTag??'','RG:sample1',200);
     kids.push(mrow(h('span','gb:text-ink gb:pl-6',undefined,'Minimum MAPQ'),mq),mrow(h('span','gb:text-ink gb:pl-6',undefined,'Tag'),tf),note('Unmapped, QC-fail and duplicate reads are never drawn.'));
+  }else if(type==='variant'){
+    kids.push(S('Arcs',[['auto','Auto'],['on','On'],['off','Off']],o.arcs??'auto','arcs','auto'),note('Auto joins breakend pairs and BEDPE rows. On adds deletions, duplications and inversions. Up to 500 per region, at 5,000 records or fewer in the window.'));
   }else if(type==='sequence'){
     kids.push(mrow('Translation',seg('Translation',[['0','Off'],['3','3 frames'],['6','6 frames']],String(o.frames??0),v=>hk.set({frames:v==='0'?undefined:+v as 3|6}))));
   }else if(type==='feature'){
