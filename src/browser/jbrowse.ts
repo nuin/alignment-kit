@@ -31,6 +31,7 @@ export const SKIP:Record<string,string>={
   group:'source groups do not map and the sources draw in config order; split each group into its own track in browser.json',
   manySubadapters:'a track holds at most 64 sources and the first 64 are imported; split the rest into more tracks in browser.json',
   rowsField:'rows grouped by a metadata field do not map and the sources draw stacked in config order; split each group into its own track in browser.json',
+  columnNames:'column names do not map; the browser names columns 7 to 10 name, score, strand1 and strand2, and later ones field11 and on',
   displays:'display settings do not map; set color, height and mode on each track of the browser config',
   displayDefaults:'display settings do not map; set color, height and mode on each track of the browser config',
   sessionState:'the browser opens at a locus only and drops displayed regions and offsets; set locus in browser.json to the region to open, for example chr1:100-200',
@@ -77,9 +78,9 @@ const ADS:Record<string,Ad>={
   GtfTabixAdapter:{key:'gtfGzLocation',type:'feature',format:'gtf',idx:true},GtfAdapter:{key:'gtfLocation',type:'feature',format:'gtf'},
   BedTabixAdapter:{key:'bedGzLocation',type:'feature',format:'bed',idx:true},BedAdapter:{key:'bedLocation',type:'feature',format:'bed'},
   BigBedAdapter:{key:'bigBedLocation',type:'feature',format:'bigbed'},BigWigAdapter:{key:'bigWigLocation',type:'signal',format:'bigwig'},
-  BedGraphTabixAdapter:{key:'bedGraphGzLocation',type:'signal',format:'bedgraph',idx:true},BedGraphAdapter:{key:'bedGraphLocation',type:'signal',format:'bedgraph'}
+  BedGraphTabixAdapter:{key:'bedGraphGzLocation',type:'signal',format:'bedgraph',idx:true},BedGraphAdapter:{key:'bedGraphLocation',type:'signal',format:'bedgraph'},BedpeAdapter:{key:'bedpeLocation',type:'variant',format:'bedpe'}
 };
-const FMT_AD:Partial<Record<Format,string>>={bam:'BamAdapter',vcf:'VcfAdapter',gff3:'Gff3Adapter',gtf:'GtfAdapter',bed:'BedAdapter',bigbed:'BigBedAdapter',bigwig:'BigWigAdapter',bedgraph:'BedGraphAdapter'};
+const FMT_AD:Partial<Record<Format,string>>={bam:'BamAdapter',vcf:'VcfAdapter',gff3:'Gff3Adapter',gtf:'GtfAdapter',bed:'BedAdapter',bigbed:'BigBedAdapter',bigwig:'BigWigAdapter',bedgraph:'BedGraphAdapter',bedpe:'BedpeAdapter'};
 const TABIX:Partial<Record<Format,string>>={vcf:'VcfTabixAdapter',gff3:'Gff3TabixAdapter',gtf:'GtfTabixAdapter',bed:'BedTabixAdapter',bedgraph:'BedGraphTabixAdapter'};
 /** The adapter a bare `uri` implies, from the suffix. */
 const infer=(u:string):string|undefined=>{if(/\.cram(?:[?#]|$)/i.test(u))return 'CramAdapter';if(/\.hic(?:[?#]|$)/i.test(u))return 'HicTrack';const f=formatOf(u);return f&&(/\.b?gz(?:[?#]|$)/i.test(u)&&TABIX[f]?TABIX[f]:FMT_AD[f]);};
@@ -195,6 +196,8 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     const ix=obj(a.index),il=ix&&ix.location!==undefined?loc(ix.location,a.baseUri,x):undefined;
     if(il&&'skip' in il){sk(`${w} (${il.skip})`,il.skip);continue;}
     if(d.idx){if(il)c.index=il.u;else if(a.csi===true||ix?.indexType==='CSI')c.index=suf(l.u,'.csi');}
+    if(an2==='BedpeAdapter'&&a.columnNames!==undefined)many('columnNames',id??`${n+1}`);
+    if(d.type==='variant'&&(Array.isArray(t.displays)?t.displays:[]).some(v=>/^Linear(Paired)?ArcDisplay$/.test(str(obj(v)?.type)??'')))c.arcs='on';
     fin(c);
   }
   for(const [k,l] of kinds)sk(`${k} of ${IDS(l)}`,k);
@@ -216,7 +219,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   if(Array.isArray(ts)||config.assembly)config.tracks=out;
   return {config,skipped,notes};
 }
-const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases','cytobands'],trk:['id','name','type','sources','layout','scale','format','url','index','category','metadata'],src:['url','index','format','name','color'],seq:['url','format','index','gzi']};
+const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases','cytobands'],trk:['id','name','type','sources','layout','scale','arcs','format','url','index','category','metadata'],src:['url','index','format','name','color'],seq:['url','format','index','gzi']};
 const ord=<T extends object>(o:T,keys:string[]):T=>{const r:Record<string,unknown>={},s=o as Record<string,unknown>;for(const k of [...keys,...Object.keys(s)])if(k in s&&!(k in r))r[k]=s[k];return r as T;};
 /** The config with keys in the fixed order `assembly`, `names`, `locus`, `tracks`; a track starts `id`, `name`, `type`, `format`, `url`, `index`. Two imports then diff cleanly. */
 export function orderConfig(c:BrowserConfig):BrowserConfig{

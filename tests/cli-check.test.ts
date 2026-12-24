@@ -62,7 +62,7 @@ beforeAll(async()=>{
   add('/h/g2.fa',TXT);add('/h/g2.custom.fai',FAI);add('/h/g2.gzi',TXT);add('/h/n2.tsv.bgz',BG);add('/h/n2.custom.idx',IDX);add('/h/t2.bed.gz',BG);add('/h/t2.custom.tbi',BG);add('/h/x.dat',TXT,{},['.bai']);add('/h/miss.bed.gz',BG);
   R.set('/h/forms.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:{url:'g2.fa',index:'g2.custom.fai',gzi:'g2.gzi'}},names:{url:'n2.tsv.bgz',index:'n2.custom.idx'},tracks:[{url:'t2.bed.gz',index:'t2.custom.tbi'},{url:'x.dat',format:'bam'},{url:'miss.bed.gz',index:'miss.custom.tbi'}]})),{}));
   add('/sg/m.bed.gz',BG);for(const x of ['.tbi','.csi','.idx'])R.set('/sg/m.bed.gz'+x,file(BG,{status:403}));add('/sg/names.tsv.bgz',BG);R.set('/sg/names.tsv.bgz.idx',file(BG,{status:403}));
-  add('/big.bed',TXT,{total:MB70});add('/nb.bam',BG);add('/ok.bam',BG,{},['.bai']);add('/nc.bed.gz',BG,{cors:{}},['.tbi']);
+  add('/big.bed',TXT,{total:MB70});add('/sv.bedpe.gz',BG,{},['.tbi']);add('/big.bedpe',TXT,{total:MB70});add('/nb.bam',BG);add('/ok.bam',BG,{},['.bai']);add('/nc.bed.gz',BG,{cors:{}},['.tbi']);
   R.set('/pre2.bed.gz',(q,s)=>{if(q.method==='OPTIONS'){s.writeHead(204,{'Access-Control-Allow-Headers':'Range, Authorization'});s.end();return;}file(BG,{})(q,s);});
   add('/h/abs.json',new TextEncoder().encode(JSON.stringify({tracks:[`${base}/good.bed.gz`]})));
 });
@@ -328,6 +328,10 @@ describe('check',()=>{
     const c=row(await one('/big.bed'),'format');expect(c.status).toBe('fail');expect(c.detail).toContain('64 MiB');expect(c.fix).toContain('bgzip');
     const t=io();expect(await check([U('/big.bed')],t.io)).toBe(1);
     expect(row(await one('/p.bed'),'format').status).toBe('ok');
+  });
+  it('a bedpe.gz with its tbi passes every check, and a plain bedpe above 64 MiB fails with the ckPlain text',async()=>{
+    const r=await one('/sv.bedpe.gz');expect(r.checks.map(c=>c.name)).toEqual(['ranges','origin','expose','encoding','format','preflight','index']);expect(r.checks.every(c=>c.status==='ok')).toBe(true);
+    const c=row(await one('/big.bedpe'),'format');expect(c.status).toBe('fail');expect(c.detail).toContain('plain text of');expect(c.detail).toContain('above the 64 MiB the browser reads whole');expect(c.fix).toContain('bgzip');
   });
   it('a local plain text file above 64 MiB fails and a small one passes',async()=>{
     const f=join(dir,'big.bed');writeFileSync(f,'chr1\t1\t2\n');(await import('node:fs')).truncateSync(f,70*1048576);
