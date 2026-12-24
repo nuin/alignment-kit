@@ -43,18 +43,19 @@ Load rule (my call):
 
 - One helper, `once(f)`, keeps one promise per module. A double click starts one load.
 - A rejected load clears its promise, so the next click tries again.
-- On rejection the browser emits one `error` event, `err('http', panelLoad(name, cause))`, and writes its `what` to the live region. `panelLoad` is a new `Msg` in `msg.ts` and `msgs.ts`: "<Panel> could not load: <cause>. Check the connection to the page's server, then open it again."
+- On rejection the browser emits one `error` event, `err('http', panelLoad(name, cause))`, and writes its `what` to the live region. `panelLoad` is a new `Msg` in `msg.ts` and `msgs.ts`: "<Panel> could not load: <cause>. Check the connection to the server that serves the package files, then open it again."
 - A late load does nothing when the browser is destroyed (`dead`), when the panel is already open, or when the selection moved on (`dseq` changed).
 - The detail panel starts `worker.detail` at the click, in parallel with its chunk. The `select` event fires once both arrive, so the first detail waits for the slower of the two.
 - `showDetail` (private, `browser.ts:740`) returns a Promise. No public method, option or event signature changes.
 - Focus: Enter on a track moves focus to the detail panel once its chunk arrives. Esc before that cancels the open.
 
-Fetches: a chunk loads from the same place as the entry file, as `host-*.js` does today (`worker-client.ts:42`). No caller data goes with it, and no new fetch target appears. `genome-browser.global.js` inlines every `import()`, so the global build makes no chunk fetch.
+Fetches: a chunk loads from the folder the entry file came from, a CDN included, as `host-*.js` does today (`worker-client.ts:42`). No caller data goes with it, and no new fetch target appears. `genome-browser.global.js` inlines every `import()`, so the global build makes no chunk fetch.
 
 Build and size rows:
 
 - The 5 entries already build with `splitting: true` (`scripts/build-packages.mjs:65`). The build needs no change.
 - `sizeRows` in `scripts/package-tools.mjs` accepts a budget key with one `*` (my call). It matches exactly one file in `dist/`, else the check fails with the key and the match count.
+- A glob row counts the matched file alone, with no static closure. A chunk imports the shared `chunk-*.js` files statically, so its closure would repeat most of the entry. On the all-7 build of `scratch/r3d-lazy`, `selector-*.js` is 5,338 alone and 20,795 with its closure; `dialogs-*.js` 3,497 and 42,228.
 - New rows in `packages/genome-browser/size-budget.json`: `selector-*.js`, `menu-*.js`, `dialogs-*.js`, `detail-*.js`, each at the next KiB above its measured size, with no entry in `size-caps.json`.
 - Rows of the 5 entries drop to the next KiB above their measured size. Caps stay as they are.
 - The `host-*.js` chunk grows about 1,792 with the name-index code. It gets a glob row too (my call).
@@ -64,12 +65,14 @@ Tests:
 - 33 to 68 browser tests assume a panel opens in the same tick (recon count: names 14, browser-names 10, highlights 4, ui 3, folders 1, final-fixes 1, plus session 18, regions 11, view 5, size 1 to attribute).
 - A shared helper in `tests/` awaits the pending load (my call). Each changed test awaits it and keeps its assertions.
 - New cases: a double click loads once; a rejected load emits `panelLoad` and the next click retries; a stale detail open does nothing; `destroy()` during a load opens nothing.
-- `tests/docs-genome-browser.test.ts:421` and `:453` read the live `size-budget.json`. They change to read this PR's size section.
+- `tests/docs-genome-browser.test.ts:421` (3b) and `:453` (3c) compare their recorded rows with the live `size-budget.json`. After this PR they check only that each recorded row is at most its cap.
+- A new test reads `### Prep for 3d size rows`: each recorded row equals the live `size-budget.json` row, and each entry row is at most its cap.
+- `tests/package-tools.test.ts` gains the glob cases: one match counts the file alone; 0 or 2 matches fail. `tests/package-entries.test.ts:74-76` and `:147` pin no key list, so the new keys pass.
 - `tests/split-packages.test.ts:73-78` and `tests/package-entries.test.ts:79-85` pass with every split on the prototype.
 
 Docs:
 
-- `docs/reference/genome-browser.md`: the 4 panels load on first open, with one fetch from the page's server.
+- `docs/reference/genome-browser.md`: the 4 panels load on first open, with one fetch from the folder of the entry file.
 - `docs/performance.md`: a `### Prep for 3d size rows` section with the measured rows, the chunk rows and the saving against `1fe36e2`.
 - `CHANGELOG.md` under `## Unreleased`; `CLAUDE.md`: the name index format lives in `names.ts` and `names-index.ts`.
 
