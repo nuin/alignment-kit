@@ -14,11 +14,12 @@ import type {BedRecord} from '../src/formats/bed';
 import type {Feature} from '../src/formats/gff';
 import type {VcfRecord} from '../src/formats/vcf';
 vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
-type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray};
+type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray}|{k:'curve';x1:number;y1:number;cx:number;cy:number;x2:number;y2:number;stroke:string;width?:number;dash?:number[]};
 class Rec implements Painter{
   calls:Call[]=[];
   rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,w?:number,dash?:number[]){this.calls.push({k:'line',x1,y1,x2,y2,stroke,w,dash});}
+  curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]){this.calls.push({k:'curve',x1,y1,cx,cy,x2,y2,stroke,width,dash});}
   path(pts:number[],stroke:string|null,fill:string|null,a?:number,w?:number){this.calls.push({k:'path',pts,stroke,fill,a,w});}
   text(s:string,x:number,y:number,o:TextOpts){this.calls.push({k:'text',s,x,y,o});}
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
@@ -514,5 +515,21 @@ describe('one y range across columns',()=>{
   it('draws the 40 px junction band in a column with no junctions when the options say on, and pitches follow each column',()=>{
     const reads=(n:number)=>aln(Array.from({length:n},(_,i)=>({s:0,e:100,row:i}))),y0=(n:number,o:any)=>body(draw(reads(n),v7,196,o).p)[0].y,pitch=(n:number)=>{const b=body(draw(reads(n),v7,196,{junctions:'on'}).p);return b[1].y-b[0].y;};
     expect(y0(3,{junctions:'on'})-y0(3,{})).toBe(40);expect(pitch(3)).toBe(12);expect(pitch(40)).toBe(2);
+  });
+});
+describe('curve',()=>{
+  it('strokes a quadratic on the canvas and restores the dash',()=>{
+    const log:string[]=[],ctx=new Proxy({lineWidth:0,strokeStyle:''} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:(...a:unknown[])=>{log.push(`${k}(${a.map(x=>JSON.stringify(x)).join(',')})`);},set:(t,k:string,v)=>{t[k]=v;if(k==='lineWidth')log.push(`lineWidth=${v}`);return true;}});
+    new CanvasPainter(ctx as any).curve(1,2,3,4,5,6,'#123456',1.5,[4,3]);
+    expect(log).toContain('moveTo(1,2)');expect(log).toContain('quadraticCurveTo(3,4,5,6)');expect(log).toContain('lineWidth=1.5');
+    expect(log.filter(l=>l.startsWith('stroke(')).length).toBe(1);expect(log.some(l=>l.startsWith('fill'))).toBe(false);
+    const a=log.indexOf('setLineDash([4,3])'),s=log.indexOf('stroke()'),b=log.indexOf('setLineDash([])');expect(a).toBeGreaterThan(-1);expect(a).toBeLessThan(s);expect(b).toBeGreaterThan(s);
+  });
+  it('writes one M Q path in SVG with fill none and the dash',()=>{
+    const s=new SvgPainter(10,10);s.curve(1,2,3,4,5,6,'#123456',1.5,[4,3]);const t=s.toString();
+    expect(t).toContain('d="M 1 2 Q 3 4 5 6"');expect(t).toContain('fill="none"');expect(t).toContain('stroke="#123456"');expect(t).toContain('stroke-width="1.5"');expect(t).toContain('stroke-dasharray="4 3"');expect((t.match(/<path/g)??[]).length).toBe(1);
+  });
+  it('writes no dasharray without a dash',()=>{
+    const s=new SvgPainter(10,10);s.curve(1,2,3,4,5,6,'#123456');expect(s.toString()).not.toContain('stroke-dasharray');expect(s.toString()).toContain('stroke-width="1"');
   });
 });
