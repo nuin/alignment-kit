@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {readFileSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type GenomeBrowser,type Locus} from '../src/genome-browser';
@@ -342,7 +343,7 @@ describe('active region and routing',()=>{
     const t=tv('Genes').el;key(t,'.');expect(x.active).toBe(1);key(t,',');expect(x.active).toBe(0);key(t,']');expect(sr(root)).toBe('GENE1_0, gene, chr1:500-3,414, item 1 of 1');
     // Gated: the locus field, a modifier, a blocking panel.
     const input=root.querySelector('input')!;key(input,'.');expect(x.active).toBe(0);key(root,'.',{ctrlKey:true});key(root,'.',{altKey:true});key(root,'.',{metaKey:true});expect(x.active).toBe(0);
-    key(root,'?');expect(root.querySelector('[role=dialog]')).not.toBeNull();key(root,'.');expect(x.active).toBe(0);
+    key(root,'?');await panelLoaded();expect(root.querySelector('[role=dialog]')).not.toBeNull();key(root,'.');expect(x.active).toBe(0);
   });
   it('at 1 region the comma and period keys change nothing and are not prevented',async()=>{
     const {b,x,root}=await mk({tracks:[genes],locus:'chr1:1-4,000'}),e=events(b);await frame();
@@ -364,7 +365,7 @@ describe('active region and routing',()=>{
     ptr(body,'pointermove',{x:435,y:5});expect($$('.ak-cursor')).toHaveLength(0);
   });
   it('the shortcuts sheet lists 15 rows in 3 groups with the comma and period in Move',async()=>{
-    const {root,$$}=await mk({tracks:[genes]});$$('button').find(x=>x.getAttribute('aria-label')==='Keyboard shortcuts')!.click();
+    const {root,$$}=await mk({tracks:[genes]});$$('button').find(x=>x.getAttribute('aria-label')==='Keyboard shortcuts')!.click();await panelLoaded();
     const d=root.querySelector('[role=dialog]')!;expect(d.querySelectorAll('li')).toHaveLength(15);
     const move=[...d.querySelectorAll('[role=heading][aria-level="3"]')][0].parentElement!;expect(move.textContent).toContain('Previous or next region');expect([...move.querySelectorAll('kbd')].map(k=>k.textContent)).toEqual(expect.arrayContaining([',','.']));
   });
@@ -422,20 +423,20 @@ describe('selection column, Open beside and highlights per column',()=>{
     const m=await mk({tracks:[genes],locus:'chr1:1-4,000',...config});await m.landed('Genes');m.b.setLoci(loci);await frame();await until(()=>ready?ready(m):m.tv('Genes').cells.every(c=>c.held)&&!m.tv('Genes').loading);await frame();
     const body=m.tv('Genes').el.querySelector<HTMLElement>('.ak-body')!,btn=()=>m.$$('button').find(q=>q.textContent==='Open beside') as HTMLButtonElement|undefined;
     /** A press and release on an item of column `i` (the first, or the one of `key`), at the middle of its part inside the column. */
-    const click=(i:number,key?:string)=>{
+    const click=async(i:number,key?:string)=>{
       const b=(m.b as unknown as {box(p:Pane):{left:number;width:number}}).box(m.x.panes[i]),h=m.tv('Genes').cells[i].hits.find(q=>key?q.key===key:q.w>2)!,x=b.left+h.x+Math.min(h.w,b.width-h.x)/2,y=h.y+h.h/2;
-      ptr(body,'pointerdown',{x,y});ptr(body,'pointerup',{x,y});return h;
+      ptr(body,'pointerdown',{x,y});ptr(body,'pointerup',{x,y});await panelLoaded();return h;
     };
     return {...m,body,btn,click,heads:m.x.panes.map(p=>p.head!)};
   };
   it('a click in column 2 selects from column 2 hits, and [, ] and Enter step in the selection column',async()=>{
     // Column 1 holds GENE1_0 at x 215 to 431; column 2 holds both genes, GENE1_1 at x 290 to 400, which column 1's hits would read as GENE1_0.
     const {x,root,tv,click}=await open(['chr1:1-1,000','chr1:1-8,000']);
-    click(1,'chr1g1');const s=S(x)!;expect(s.pane).toBe(x.panes[1]);expect(s.it.name).toBe('GENE1_1');expect(x.active).toBe(1);expect(sr(root)).toBe('GENE1_1, gene, chr1:5,375-7,540, item 2 of 2');
+    await click(1,'chr1g1');const s=S(x)!;expect(s.pane).toBe(x.panes[1]);expect(s.it.name).toBe('GENE1_1');expect(x.active).toBe(1);expect(sr(root)).toBe('GENE1_1, gene, chr1:5,375-7,540, item 2 of 2');
     // Active is column 1 again, the selection stays in column 2: column 1 has 1 item, column 2 has 2.
     x.active=0;key(tv('Genes').el,'[');expect(S(x)!.pane).toBe(x.panes[1]);expect(sr(root)).toBe('GENE1_0, gene, chr1:500-3,414, item 1 of 2');
     key(tv('Genes').el,']');expect(S(x)!.it.name).toBe('GENE1_1');expect(S(x)!.pane).toBe(x.panes[1]);
-    key(tv('Genes').el,'Enter');expect(S(x)!.pane).toBe(x.panes[1]);expect(P(x).panels.has('detail')).toBe(true);
+    key(tv('Genes').el,'Enter');await panelLoaded();expect(S(x)!.pane).toBe(x.panes[1]);expect(P(x).panels.has('detail')).toBe(true);
   });
   it('without a selection the keys step in the active column',async()=>{
     const {x,root,tv}=await open(['chr1:1-1,000','chr1:5,000-8,000']);x.active=1;
@@ -443,51 +444,51 @@ describe('selection column, Open beside and highlights per column',()=>{
   });
   it('Open beside adds a region right of the selection column on the item extent',async()=>{
     const {b,x,btn,click}=await open(['chr1:1-1,000','chr1:5,000-8,000']);
-    click(1);expect(btn()!.disabled).toBe(false);btn()!.click();
+    await click(1);expect(btn()!.disabled).toBe(false);btn()!.click();
     expect(b.getLoci()).toEqual([{contig:'chr1',start:1,end:1000},{contig:'chr1',start:5000,end:8000},{contig:'chr1',start:5375,end:7540}]);expect(x.panes).toHaveLength(3);expect(x.active).toBe(1);
     // From column 1 the new region lands second.
-    click(0);const it=S(x)!.it;btn()!.click();expect(b.getLoci()[1]).toEqual({contig:'chr1',start:it.start+1,end:it.end});expect(b.getLoci()).toHaveLength(4);
+    await click(0);const it=S(x)!.it;btn()!.click();expect(b.getLoci()[1]).toEqual({contig:'chr1',start:it.start+1,end:it.end});expect(b.getLoci()).toHaveLength(4);
   });
   it('at 1 region the detail panel offers Open beside, and it opens region 2 on the item extent',async()=>{
     const {b,x,tv,btn}=await open(['chr1:1-1,000']);
-    key(tv('Genes').el,'Enter');const it=S(x)!.it;expect(btn()).toBeTruthy();btn()!.click();
+    key(tv('Genes').el,'Enter');await panelLoaded();const it=S(x)!.it;expect(btn()).toBeTruthy();btn()!.click();
     expect(x.panes).toHaveLength(2);expect(b.getLoci()[1]).toEqual({contig:'chr1',start:it.start+1,end:it.end});expect(b.getLoci()[0]).toEqual({contig:'chr1',start:1,end:1000});
   });
   it('disables Open beside at the most regions with the reason, and enables it again one below',async()=>{
     const {b,x,tv,btn,heads}=await open(Array.from({length:PANES_MAX},()=>'chr1:1-1,000'));
-    key(tv('Genes').el,'Enter');expect(btn()!.disabled).toBe(true);expect(btn()!.title).toBe(OFF);
+    key(tv('Genes').el,'Enter');await panelLoaded();expect(btn()!.disabled).toBe(true);expect(btn()!.title).toBe(OFF);
     heads[PANES_MAX-1].querySelector<HTMLElement>('button:last-child')!.click();expect(x.panes).toHaveLength(PANES_MAX-1);expect(btn()!.disabled).toBe(false);expect(btn()!.title).toBe('');
     expect(b.getLoci()).toHaveLength(PANES_MAX-1);
   });
   it('refuses Open beside in a view too narrow for another column, and adds no region',async()=>{
     W=250;const {b,x,root,tv,btn}=await open(['chr1:1-1,000','chr1:5,000-8,000']);
-    key(tv('Genes').el,'Enter');btn()!.click();
+    key(tv('Genes').el,'Enter');await panelLoaded();btn()!.click();
     expect(sr(root)).toBe('3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.');expect(x.panes).toHaveLength(2);expect(b.getLoci()).toHaveLength(2);
   });
   it('Open beside refuses past MAXTEXT characters of locus text',async()=>{
     const ln=(i:number)=>'c'+'x'.repeat(378)+i,names=[0,1,2,3,4,5].map(ln);sizes(['chr1\t40000',...names.map(n=>n+'\t10000')].join('\n'));
     const {b,x,root,btn,click}=await open([names[0],names[1],'chr1:1-1,000',...names.slice(2)],{assembly:{chromSizes:H+'long.sizes'}},m=>m.tv('Genes').cells[2].held);
-    expect(b.getLoci()).toHaveLength(7);click(2);btn()!.click();
+    expect(b.getLoci()).toHaveLength(7);await click(2);btn()!.click();
     const len=6*(380+':10,000-10,000'.length)+2*'chr1:40,000-40,000'.length+7,msg=`${PANES_MAX} regions need ${len.toLocaleString('en-US')} characters of locus text; a link holds at most ${MAXTEXT.toLocaleString('en-US')}. Close a region or open fewer.`;
     expect(b.getLoci()).toHaveLength(7);expect(x.panes).toHaveLength(7);expect(sr(root)).toBe(msg);
     const inp=root.querySelector('input[aria-label="Locus or feature name"]')!;expect(document.getElementById(inp.getAttribute('aria-describedby')!)!.textContent).toBe(msg);
   });
   it('draws the selected extent bar on the ruler of every column on the item contig and no other',async()=>{
     const {x,click}=await open(['chr1:1-1,000','chr2:1-500','chr1:400-3,500']);
-    click(0);const it=S(x)!.it;await frame();await frame();
+    await click(0);const it=S(x)!.it;await frame();await frame();
     const calls=vi.mocked(drawRuler).mock.calls.slice(-3).map(c=>(c[4] as {selected?:[number,number]}).selected);
     expect(calls).toEqual([[it.start,it.end],undefined,[it.start,it.end]]);
   });
   it('at 1 region the extent bar goes when the view moves to another contig',async()=>{
     const {b,x,click}=await open(['chr1:1-1,000']);
-    click(0);const it=S(x)!.it;await frame();await frame();
+    await click(0);const it=S(x)!.it;await frame();await frame();
     expect((vi.mocked(drawRuler).mock.calls.at(-1)![4] as {selected?:[number,number]}).selected).toEqual([it.start,it.end]);
     b.setLocus('chr2:1-5,000');await frame();await frame();
     expect(vi.mocked(drawRuler).mock.calls.at(-1)![4]).not.toHaveProperty('selected');
   });
   it('keeps the extent bar on the item contig when the selection pane moves to another contig',async()=>{
     const {x,click}=await open(['chr1:1-1,000','chr2:1-500','chr1:400-3,500']);
-    click(0);const it=S(x)!.it;x.panes[0].view={...x.panes[0].view,contig:'chr2'};(x as unknown as {paint():void}).paint();
+    await click(0);const it=S(x)!.it;x.panes[0].view={...x.panes[0].view,contig:'chr2'};(x as unknown as {paint():void}).paint();
     const calls=vi.mocked(drawRuler).mock.calls.slice(-3).map(c=>(c[4] as {selected?:[number,number]}).selected);
     expect(calls).toEqual([undefined,undefined,[it.start,it.end]]);
   });
@@ -497,21 +498,21 @@ describe('selection column, Open beside and highlights per column',()=>{
     const hl=b.getHighlights();expect(hl).toHaveLength(1);expect(hl[0].locus).toBe('chr2:1,001-2,000');expect(x.active).toBe(1);
     await frame();await frame();const bands=vi.mocked(drawRuler).mock.calls.slice(-2).map(c=>(c[4] as {highlights:unknown[]}).highlights.length);expect(bands).toEqual([0,1]);
     // A click on the mark opens its popover; Zoom to moves region 2 to the mark and leaves region 1.
-    ptr(ruler,'pointerdown',{x:439+150});ptr(ruler,'pointerup',{x:439+150});expect(P(x).panels.has('highlight')).toBe(true);
+    ptr(ruler,'pointerdown',{x:439+150});ptr(ruler,'pointerup',{x:439+150});await panelLoaded();expect(P(x).panels.has('highlight')).toBe(true);
     const z=[...root.querySelectorAll('button')].find(q=>/^Zoom to/.test(q.textContent??''))!;z.click();
     expect(formatLocus(b.getLoci()[1])).toBe(b.getHighlights()[0].locus);expect(P(x).panels.has('highlight')).toBe(false);expect(b.getLoci()[0]).toEqual({contig:'chr1',start:1,end:1000});
   });
   it('closing the region of the selection clears it and the detail panel; closing another keeps both',async()=>{
     const {x,click,heads}=await open(['chr1:1-1,000','chr1:5,000-8,000']);
-    click(0);expect(P(x).panels.has('detail')).toBe(true);heads[1].querySelector<HTMLElement>('button:last-child')!.click();
+    await click(0);expect(P(x).panels.has('detail')).toBe(true);heads[1].querySelector<HTMLElement>('button:last-child')!.click();
     expect(x.panes).toHaveLength(1);expect(S(x)?.pane).toBe(x.panes[0]);expect(P(x).panels.has('detail')).toBe(true);
-    const m=await open(['chr1:1-1,000','chr1:5,000-8,000']);m.click(1);expect(S(m.x)).toBeTruthy();expect(P(m.x).panels.has('detail')).toBe(true);
+    const m=await open(['chr1:1-1,000','chr1:5,000-8,000']);await m.click(1);expect(S(m.x)).toBeTruthy();expect(P(m.x).panels.has('detail')).toBe(true);
     m.heads[1].querySelector<HTMLElement>('button:last-child')!.click();expect(S(m.x)).toBeUndefined();expect(P(m.x).panels.has('detail')).toBe(false);expect(sr(m.root)).toBe('');
   });
   it('closing the region whose highlight popover is open closes it; closing another keeps it',async()=>{
     for(const [at,gone] of [[439+150,true],[150,false]] as const){
       const {b,x,$$,heads}=await open(['chr1:1-1,000','chr2:1-4,310']);b.setHighlights(['chr1:100-900','chr2:100-4,000']);await frame();
-      const ruler=$$('.ak-ruler')[1];ptr(ruler,'pointerdown',{x:at});ptr(ruler,'pointerup',{x:at});expect(P(x).panels.has('highlight')).toBe(true);
+      const ruler=$$('.ak-ruler')[1];ptr(ruler,'pointerdown',{x:at});ptr(ruler,'pointerup',{x:at});await panelLoaded();expect(P(x).panels.has('highlight')).toBe(true);
       heads[1].querySelector<HTMLElement>('button:last-child')!.click();expect(P(x).panels.has('highlight')).toBe(!gone);
     }
   });

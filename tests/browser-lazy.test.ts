@@ -5,6 +5,8 @@ import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
 import {BrowserWorker} from '../src/browser/worker-client';
 import {BrowserTrackError} from '../src/formats/errors';
+import type {Pane} from '../src/browser/pane';
+import type {DetailFor} from '../src/browser/detail';
 import {once} from '../src/browser/lazy';
 import {panelLoaded,mods} from './lazy-helpers';
 /** The text of a control without its key hints. */
@@ -102,4 +104,77 @@ it('Esc during a menu load cancels it and is consumed, and the next click opens 
 it('a menu that arrives after focus moved to the locus field still opens and takes focus',async()=>{
   const {root,track,$}=await mk({tracks:[genes]});track('Genes').querySelector<HTMLElement>('.ak-more')!.click();
   root.querySelector<HTMLInputElement>('input[aria-label="Locus or feature name"]')!.focus();await panelLoaded();expect($('[role=dialog]')!.contains(document.activeElement)).toBe(true);
+});
+interface TV{id:string}
+interface In{panes:Pane[];tracks:TV[];dseq:number;dwait:boolean;dctx?:{f:{name:string}};hp?:unknown;bandAt(x:number,p:Pane):void;showDetail(tv:TV,f:DetailFor,focus:boolean,p:Pane):Promise<[unknown,number]|undefined>}
+const F:DetailFor={name:'SYN4-201',what:'feature',kind:'mRNA',contig:'synth1',file:'syn.gff3',start:1206500,end:1221000,canonical:n=>n};
+it('the shortcuts sheet loads after ?, and a failed load emits one panelLoad error per ? without a new load',async()=>{
+  const {b,root,$}=await mk(),errs:BrowserTrackError[]=[];await frame();b.on('error',e=>errs.push(e));let n=0;
+  key(root,'?');await panelLoaded();expect($('[role=dialog][aria-label="Keyboard shortcuts"]')).not.toBeNull();key(root,'Escape');
+  mods(b).dialogs=once(()=>(n++,Promise.reject(new Error('Failed to fetch dynamically imported module'))));
+  key(root,'?');await panelLoaded();expect(errs.map(e=>e.message)).toEqual(['Shortcuts sheet could not load: Failed to fetch dynamically imported module']);expect($('[role=dialog]')).toBeNull();
+  key(root,'?');await panelLoaded();expect($('[role=dialog]')).toBeNull();expect(errs).toHaveLength(2);expect(n).toBe(1);
+});
+it('Tracks and Export clicked in one tick both open',async()=>{
+  const {btn,$}=await mk({tracks:[genes]});btn('Tracks').click();btn('Export').click();await panelLoaded();
+  expect($('[role=dialog][aria-label="Tracks"]')).not.toBeNull();expect($('[role=dialog][aria-label="Export figure"]')).not.toBeNull();
+});
+it('a failed highlight popover load leaves no span in the ruler and no hp',async()=>{          // Review Focus 1
+  const {b,$$}=await mk({...syn,highlights:['synth1:1,204,001-1,228,000']}),x=b as unknown as In,r=$$('.ak-ruler')[1],n=r.children.length;   // the first .ak-ruler is the overview
+  mods(b).dialogs=once(()=>Promise.reject(new Error('Failed to fetch dynamically imported module')));x.bandAt(50,x.panes[0]);await panelLoaded();
+  expect(r.children.length).toBe(n);expect(x.hp).toBeUndefined();
+});
+it('a region closed, or a highlight removed, while the popover chunk loads opens no popover and leaves no span',async()=>{   // Review Focus 1
+  const {b,$$}=await mk({...syn,highlights:['synth1:1,204,001-1,228,000']}),x=b as unknown as In,r=$$('.ak-ruler')[1],n=r.children.length;
+  b.setLoci(['synth1:1-9,000','synth1:1,204,001-1,228,000']);await frame();x.bandAt(50,x.panes[1]);b.setLoci(['synth1:1-9,000']);await panelLoaded();
+  expect($$('[role=dialog]')).toHaveLength(0);expect(r.children.length).toBe(n);expect(x.hp).toBeUndefined();
+  b.setLoci(['synth1:1,204,001-1,228,000']);await frame();x.bandAt(50,x.panes[0]);b.setHighlights([]);await panelLoaded();
+  expect($$('[role=dialog]')).toHaveLength(0);expect(r.children.length).toBe(n);expect(x.hp).toBeUndefined();
+});
+it('an Export dialog describes the view at arrival, not at the click',async()=>{                 // Review Focus 5
+  const {b,btn,$}=await mk(syn);btn('Export').click();b.setLocus('synth1:1-9,000');await panelLoaded();
+  const d=$('[role=dialog][aria-label="Export figure"]')!,l=b.getLoci()[0],nm=d.querySelector<HTMLInputElement>('input[aria-label="File name"]')!;
+  expect(nm.value).toBe(`${l.contig}_${l.start}-${l.end}`);expect(d.textContent).toContain(`${l.contig}:`);
+});
+it('Enter starts worker.detail at once, opens the panel and fires select once both have arrived, and moves focus into the panel',async()=>{
+  const detail=vi.spyOn(BrowserWorker.prototype,'detail'),{b,track,$,sub}=await mk(syn),sel:unknown[]=[];b.on('select',v=>sel.push(v));await ready(()=>sub('Genes'));
+  const t=track('Genes');t.focus();key(t,'Enter');expect(detail).toHaveBeenCalledOnce();expect($('.ak-detail')).toBeNull();expect(sel).toHaveLength(0);expect(document.activeElement).toBe(t);
+  await panelLoaded();await until(()=>sel.length===1);expect($('.ak-detail')!.contains(document.activeElement)).toBe(true);
+});
+it('Esc before the detail chunk arrives cancels the open',async()=>{
+  const {b,root,track,$,sub}=await mk(syn),sel:unknown[]=[];b.on('select',v=>sel.push(v));await ready(()=>sub('Genes'));
+  const t=track('Genes');t.focus();key(t,'Enter');key(root,'Escape');await panelLoaded();await frame();expect($('.ak-detail')).toBeNull();expect(sel).toHaveLength(0);
+});
+it('with the Export dialog open, the first Esc cancels a pending detail open and the second closes the dialog',async()=>{   // Review Focus 3
+  const {b,btn,root,$,sub}=await mk(syn),x=b as unknown as In;await ready(()=>sub('Genes'));btn('Export').click();await panelLoaded();
+  void x.showDetail(x.tracks[0],F,false,x.panes[0]);key(root,'Escape');await panelLoaded();expect($('.ak-detail')).toBeNull();expect($('[role=dialog][aria-label="Export figure"]')).not.toBeNull();
+  key(root,'Escape');expect($('[role=dialog][aria-label="Export figure"]')).toBeNull();
+});
+it('a stale detail open resolves undefined and the newer one opens',async()=>{
+  const {b,$,sub}=await mk(syn),x=b as unknown as In;await ready(()=>sub('Genes'));const a=x.showDetail(x.tracks[0],{...F,name:'A'},false,x.panes[0]),c=x.showDetail(x.tracks[0],{...F,name:'B'},false,x.panes[0]);
+  expect(await a).toBeUndefined();expect((await c)![1]).toBe(x.dseq);expect($('.ak-detail')).not.toBeNull();expect(x.dctx!.f.name).toBe('B');expect(x.dwait).toBe(false);
+});
+it('a region closed while the detail chunk loads opens no detail',async()=>{                  // Review Focus 1
+  const {b,$,sub}=await mk(syn),x=b as unknown as In;await ready(()=>sub('Genes'));b.setLoci(['synth1:1-9,000','synth1:20,001-29,000']);await frame();
+  const r=x.showDetail(x.tracks[0],F,false,x.panes[1]);b.setLoci(['synth1:1-9,000']);expect(await r).toBeUndefined();expect($('.ak-detail')).toBeNull();expect(x.dctx).toBeUndefined();
+});
+it('a track removed while the detail chunk loads opens no detail',async()=>{                   // Review Focus 1
+  const {b,$,sub}=await mk(syn),x=b as unknown as In;await ready(()=>sub('Genes'));
+  const r=x.showDetail(x.tracks[0],F,false,x.panes[0]);b.removeTrack(x.tracks[0].id);expect(await r).toBeUndefined();expect($('.ak-detail')).toBeNull();
+});
+it('destroy() while the detail chunk loads opens nothing and emits nothing',async()=>{
+  const {b,sub}=await mk(syn),x=b as unknown as In,errs:unknown[]=[];await ready(()=>sub('Genes'));b.on('error',e=>errs.push(e));
+  const r=x.showDetail(x.tracks[0],F,false,x.panes[0]);b.destroy();expect(await r).toBeUndefined();expect(document.querySelector('.ak-detail')).toBeNull();expect(errs).toEqual([]);
+});
+it('a failed detail load emits one panelLoad error, leaves dwait unset so one Esc closes the Export dialog, and the next open fails the same way',async()=>{   // Review Focus 4
+  const {b,btn,root,$,sub}=await mk(syn),x=b as unknown as In,errs:BrowserTrackError[]=[];await ready(()=>sub('Genes'));b.on('error',e=>errs.push(e));let n=0;
+  mods(b).detail=once(()=>(n++,Promise.reject(new Error('Failed to fetch dynamically imported module'))));
+  expect(await x.showDetail(x.tracks[0],F,false,x.panes[0])).toBeUndefined();expect(errs.map(e=>e.message)).toEqual(['Detail panel could not load: Failed to fetch dynamically imported module']);
+  expect(x.dwait).toBe(false);btn('Export').click();await panelLoaded();key(root,'Escape');expect($('[role=dialog][aria-label="Export figure"]')).toBeNull();
+  expect(await x.showDetail(x.tracks[0],F,false,x.panes[0])).toBeUndefined();expect(errs).toHaveLength(2);expect(n).toBe(1);expect($('.ak-detail')).toBeNull();
+});
+it('a failed detail chunk still fires select once when worker.detail resolves, and opens no panel',async()=>{   // Review Focus 6, R16
+  const {b,track,$,sub}=await mk(syn),sel:unknown[]=[],errs:unknown[]=[];b.on('select',v=>sel.push(v));b.on('error',e=>errs.push(e));await ready(()=>sub('Genes'));
+  mods(b).detail=once(()=>Promise.reject(new Error('Failed to fetch dynamically imported module')));
+  const t=track('Genes');t.focus();key(t,'Enter');await panelLoaded();await until(()=>sel.length===1);await frame();expect(sel).toHaveLength(1);expect($('.ak-detail')).toBeNull();expect(errs).toHaveLength(1);
 });

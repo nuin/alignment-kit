@@ -488,7 +488,7 @@ describe('reads: readout and panels',()=>{
   });
   it('a click on the coverage of a column that is not shared opens the coverage panel without a detail call',async()=>{
     const detail=vi.spyOn(BrowserWorker.prototype,'detail'),m=await mk({tracks:[rdt],locus:'chr1:1,901-2,100'}),n=m.states.length;
-    m.click(437,20);const d=m.$('.ak-detail')!;expect(d).not.toBeNull();expect(d.getAttribute('aria-label')).toBe('Coverage detail');
+    m.click(437,20);await panelLoaded();const d=m.$('.ak-detail')!;expect(d).not.toBeNull();expect(d.getAttribute('aria-label')).toBe('Coverage detail');
     expect(d.querySelector('[role=heading]')!.textContent).toBe('Coverage chr1:2,001');expect([...d.querySelectorAll('dt')].map(x=>x.textContent)).toEqual(['Depth','A','C','G','T','Insertions','Deletions']);
     expect([...d.querySelectorAll('dd')].map(x=>+x.textContent!).slice(1,5).reduce((a,x)=>a+x,0)).toBe(+d.querySelector('dd')!.textContent!);
     expect(detail).not.toHaveBeenCalled();expect('group' in m.st()).toBe(false);expect(m.states.length).toBe(n);

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
 import {mkdtempSync,readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
@@ -35,7 +36,7 @@ const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)))
 const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();if(!await f())throw new Error('not yet');},{timeout:4000,interval:5});
 const settle=()=>new Promise(r=>setTimeout(r,220));
 interface TV{id:string;name:string;cells:Cell[];loading:boolean;options:TrackConfig;el:HTMLElement}
-interface In{panes:Pane[];active:number;tracks:TV[];sel?:unknown;panel():{hk:{zoom():void;jump(c:string,p:number):void;group(p:number):void}};showDetail(tv:TV,f:unknown,focus:boolean,p:Pane):void;groupAt(tv:TV,pos:number,kind:string,toggle:boolean,p:Pane):void}
+interface In{panes:Pane[];active:number;tracks:TV[];sel?:unknown;showDetail(tv:TV,f:unknown,focus:boolean,p:Pane):Promise<[{hk:{zoom():void;jump(c:string,p:number):void;group(p:number):void}},number]|undefined>;groupAt(tv:TV,pos:number,kind:string,toggle:boolean,p:Pane):void}
 const genes={url:H+'genes.gff3.gz',name:'Genes'},rd={url:H+'reads/reads.bam',name:'Reads'},SIZES={assembly:{chromSizes:H+'chrom.sizes'}},SEQ={assembly:{...SIZES.assembly,sequence:H+'ref.fa'}};
 async function mk(config:BrowserConfig={}){
   const el=document.createElement('div');document.body.append(el);
@@ -93,8 +94,8 @@ describe('final review fixes: region state',()=>{
   it('core-2: the detail panel hooks act on the region of the detail',async()=>{
     const m=await mk({...SEQ,tracks:[rd],locus:R1}),{b,x}=m;await m.landed('Reads');b.setLoci([R1,R2]);await m.landed('Reads');
     const tv=m.tv('Reads'),f={name:'v',what:'variant',kind:'snv',contig:'chr1',file:'f',start:3000,end:3001,canonical:(n:string)=>n};
-    x.showDetail(tv,f,false,x.panes[0]);key(m.root,'.');expect(x.active).toBe(1);
-    const hk=x.panel().hk,l1=b.getLoci()[1];hk.group(3001);expect(tv.options.groupContig).toBe('chr1');
+    const [d]=(await x.showDetail(tv,f,false,x.panes[0]))!;key(m.root,'.');expect(x.active).toBe(1);
+    const hk=d.hk,l1=b.getLoci()[1];hk.group(3001);expect(tv.options.groupContig).toBe('chr1');
     hk.zoom();expect(b.getLoci()[1]).toEqual(l1);expect(b.getLoci()[0]).toEqual({contig:'chr1',start:2991,end:3011});
     hk.jump('chr1',500);expect(b.getLoci()[1]).toEqual(l1);expect(b.getLoci()[0].start).toBeLessThan(500);expect(b.getLoci()[0].end).toBeGreaterThan(499);
   });

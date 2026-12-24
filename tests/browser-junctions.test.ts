@@ -284,7 +284,7 @@ describe('junctions: the browser',()=>{
     expect(arr(d.junctions).count).toEqual([41,12,5]);
     // The top of the widest arc: the box of j0 with the smallest y.
     const hs=m.tv().hits.filter(x=>x.key==='j0'),hit=hs.reduce((a,x)=>x.y<a.y?x:a);expect(hs.length).toBeGreaterThan(1);
-    m.click(hit.x+hit.w/2,hit.y+hit.h/2);const p=m.$('.ak-detail')!;expect(p).not.toBeNull();
+    m.click(hit.x+hit.w/2,hit.y+hit.h/2);await panelLoaded();const p=m.$('.ak-detail')!;expect(p).not.toBeNull();
     expect(p.getAttribute('aria-label')).toBe('Junction detail');expect(p.querySelector('[role=heading]')!.textContent).toBe('Junction chr1:15,901-17,400');
     expect([...p.querySelectorAll('dt')].map((x,i)=>`${x.textContent} ${p.querySelectorAll('dd')[i].textContent}`)).toEqual(['Reads 41','Strand +','Intron 1,500 bp']);
     expect([...p.querySelectorAll('button')].some(x=>x.textContent==='Zoom to junction')).toBe(true);
@@ -295,9 +295,9 @@ describe('junctions: the browser',()=>{
   });
   it('the panel of a minus junction and of one with no strand tag',async()=>{
     const m=await mk({tracks:[rdt],locus:SPLICE}),rows=()=>[...m.$('.ak-detail')!.querySelectorAll('dd')].map(x=>x.textContent),head=()=>m.$('.ak-detail [role=heading]')!.textContent;
-    const top=(k:string)=>m.tv().hits.filter(x=>x.key===k).reduce((a,x)=>x.y<a.y?x:a),cl=(k:string)=>{const q=top(k);m.click(q.x+q.w/2,q.y+q.h/2);};
-    cl('j1');expect(head()).toBe('Junction chr1:16,001-16,500');expect(rows()).toEqual(['12','-','500 bp']);
-    cl('j2');expect(head()).toBe('Junction chr1:18,001-18,200');expect(rows()).toEqual(['5','not known: no XS or TS tag, or the tags differ','200 bp']);
+    const top=(k:string)=>m.tv().hits.filter(x=>x.key===k).reduce((a,x)=>x.y<a.y?x:a),cl=async(k:string)=>{const q=top(k);m.click(q.x+q.w/2,q.y+q.h/2);await panelLoaded();};
+    await cl('j1');expect(head()).toBe('Junction chr1:16,001-16,500');expect(rows()).toEqual(['12','-','500 bp']);
+    await cl('j2');expect(head()).toBe('Junction chr1:18,001-18,200');expect(rows()).toEqual(['5','not known: no XS or TS tag, or the tags differ','200 bp']);
   });
   it('the legend lists the 3 keys whenever the band shows, whatever strands the window holds',async()=>{
     // chr1:18,001-18,200 holds only the junction without a strand tag.
