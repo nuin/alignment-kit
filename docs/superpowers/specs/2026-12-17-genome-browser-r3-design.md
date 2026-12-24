@@ -2,7 +2,7 @@
 
 ## Intent
 
-On 2026-12-16 the maintainer asked what `@nuin/genome-browser` lacks against JBrowse 2. The constraint stays: nothing leaves the browser except fetches of URLs the caller passes. From the gap list the maintainer chose 6 features: CRAM, sample genotypes, structural variant arcs with a breakpoint split view, base modifications (MM/ML), multi-signal tracks, and track folders with metadata facets.
+On 2026-12-16 the maintainer asked what `@nuin/genome-browser` lacks against JBrowse 2. The constraint stays: nothing leaves the browser except fetches of URLs the caller passes. From the gap list the maintainer chose 6 features: CRAM, sample genotypes, structural variant arcs with a breakpoint split view, base modifications (MM/ML), multi-signal tracks, and track folders with metadata facets. On 2026-12-24 the maintainer added Hi-C contact maps as release 3h, after 3g.
 
 A read-only recon (workflow `wf_81d7d63f-32a`, 2026-12-17, on `9f33f33`) split the 6 features into 7 releases. This page holds what the 7 share: the order, the owner of each shared piece, the byte ledger and the rules every release follows. Each release has its own spec, written in the order below.
 
@@ -21,6 +21,7 @@ A read-only recon (workflow `wf_81d7d63f-32a`, 2026-12-17, on `9f33f33`) split t
   8. Base modifications: one probability cutoff (default 0.5, 0.1 steps), a 14 px fraction strip between coverage and reads, strands merged per reference base.
 - Accepted by reference: the per-report picks under "Questions from this report" on the recon page (listed in the appendix). They were on the page the maintainer approved but were not discussed one by one, so each release spec repeats the ones it uses and review can reopen them.
 - 2026-12-17, "go": the entry cap gets option B now and option A later. A prep PR turns on esbuild `minifySyntax` for the genome-browser build, and the rest of the cap policy is decided when the 3d spec is written, with the measured 3a to 3c figures. The similarity screen runs on 3b's MM/ML parser, and `../audit-corpora` stays until 3b merges. The overview and the 3a, 3b and 3c specs are approved.
+- 2026-12-24: "add Hi-C to the plan after 3g". Hi-C becomes release 3h. Its spec is written after 3g merges.
 - Standing: zero runtime dependencies, clean-room code, no pathogenicity or pass/fail logic, gates under Node 22.14.0.
 
 Every other choice below is marked "(my call)".
@@ -38,10 +39,14 @@ Every other choice below is marked "(my call)".
 | 3e | Sample genotypes | after 3d merges | 3c (`Painter.pixels`, readout, packed transfer), 3d (variant row model) | none |
 | 3f | Breakpoint split view, read links | after 3e merges | 3d (mate and orientation fields) | none |
 | 3g | CRAM | after a size prototype | none in code; last by priority | can start during 3d to 3f |
+| 3h | Hi-C contact maps (`.hic` v8 and v9) | after 3g merges | 3c (`Painter.pixels`), prep 3d (glob size rows for lazy chunks) | none |
 
 - The prep PR merges first. 3a, 3b and 3c build in 3 worktrees at once (my call) and merge in the order 3a, 3b, 3c. Before merging, each later branch rebases onto master and re-measures its size rows.
 - Specs for 3d to 3g are written once the code they build on exists, so they cite real interfaces (my call).
 - 3g waits on a prototype: a gzipped rANS4x16 decoder plus container parse, built in a scratch worktree, measured, then thrown away. Its size settles the 19,000 to 32,000 byte range before any size row is set.
+- 3h adds the one new track type of release 3, `hic`. A contact map fits none of `alignment`, `signal`, `variant` or `feature`, and pick 3 named genotypes, BEDPE and multi-signal only (my call).
+- The 3h reader goes in a lazy worker chunk with its own size row, as `cram.js` does. The worker forecast after 3g is 40,288 to 41,949 against the 41,984 cap (my call).
+- 3h reads `.hic` only. `.mcool` needs an HDF5 reader and is out (my call).
 - One branch and one PR per release (my call). Branch names: `feat/genome-browser-r3a` and so on.
 - `npm run benchmark:genome-browser` has 22 gates at `9f33f33`. 3a adds 5 (27), 3b adds none (27) and 3c adds `multi50` and `multi12` (29). Each branch head must pass all gates present after its rebase.
 
@@ -98,6 +103,7 @@ Cost per release. The 3a and 3b figures come from scratch prototypes built the w
 | 3e | 2,600 | not written | 900 | 93,019 at the guess |
 | 3f | 2,400 | not written | 500 | 95,419 at the guess, 187 over |
 | 3g | 250 | not written | 300 | 95,669 at the guess, plus `cram.js` 19,000 to 32,000 in its own row |
+| 3h | none (added 2026-12-24) | not written | a lazy chunk, sized by a prototype | not forecast |
 
 - The recon guesses for 3a to 3c ran low by 50%, 161% and 66% (1.77 times overall). At that ratio, 3d to 3g add about 11,700, and `element.js` ends near 100,759, about 5,500 over 95,232.
 - `browser-worker.js` reaches 35,425 after 3c and about 38,425 after 3g, under 41,984.
@@ -146,11 +152,11 @@ The 3d recon measured these on 2026-12-23 under Node 22.14.0, from `docs/perform
 
 - Inputs may be patient data. A release adds no fetch target beyond URLs and `File`s the caller passes: track URLs, `sources`, `trackMeta`, index files beside them. CRAM takes no `@SQ UR` reference and no remote reference service.
 - Colors and thresholds choose colors only. Genotype cells never dim or hide by FILTER, GQ or DP. The base-modification cutoff never labels a call as passed or failed. Variant colors mark class only.
-- Clean room: no igv.js, JBrowse, `@gmod`, htslib, htscodecs, modkit or pysam source is opened. Format behavior comes from the published specs (SAMv1, SAMtags, VCFv4.3, CRAMv3, CRAMcodecs, UCSC bigWig and bedGraph pages, JBrowse 2 public config docs).
+- Clean room: no igv.js, JBrowse, `@gmod`, htslib, htscodecs, modkit, pysam, Juicer, juicebox.js, hic-straw or straw source is opened. Format behavior comes from the published specs (SAMv1, SAMtags, VCFv4.3, CRAMv3, CRAMcodecs, UCSC bigWig and bedGraph pages, the Aiden lab `.hic` format pages for v8 and v9, JBrowse 2 public config docs).
 - Every error and refusal a user sees is a `Msg` in `src/browser/msg.ts`, listed in `msgs.ts`, in the 3-part style. Status counts, notices, legend notes, chips and menu notes may be plain text, as the legend note at `browser.ts:394` is today (my call).
 - Each release records its tokens, menu rows and keys in the UI spec, `docs/superpowers/specs/2026-12-06-genome-browser-ui.md`, because `tests/docs-genome-browser.test.ts:211-214` keeps that spec current.
-- `scripts/similarity-audit.mjs` runs on new format parsers only. 3b's MM/ML parser qualifies; 3a reuses the existing table reader and 3c adds no format reader (my call). The maintainer approved the 3b run on 2026-12-17.
-- No new track type (pick 3). New behavior is an option on `alignment`, `signal`, `variant` or `feature` tracks.
+- `scripts/similarity-audit.mjs` runs on new format parsers only. 3b's MM/ML parser qualifies; 3a reuses the existing table reader and 3c adds no format reader (my call). 3h's `.hic` reader qualifies (my call). The maintainer approved the 3b run on 2026-12-17.
+- No new track type (pick 3), except `hic` in 3h. New behavior is an option on `alignment`, `signal`, `variant` or `feature` tracks.
 - Selector state, metadata TSV rows and per-source file names never go into the `gb` hash or the share link.
 - Changelog: each release adds its lines under `## Unreleased`. No version bump is part of release 3 (my call). The maintainer picks the version, and 0.8.0 is still untagged.
 - Gates for each PR: the acceptance gates of the r2c spec (`2026-12-14-genome-browser-r2c-design.md`), plus the release's own gates.
