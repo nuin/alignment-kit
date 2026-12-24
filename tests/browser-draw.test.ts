@@ -14,6 +14,7 @@ import type {BedRecord} from '../src/formats/bed';
 import type {Feature} from '../src/formats/gff';
 import type {VcfRecord} from '../src/formats/vcf';
 import {variantKey} from '../src/browser/draw/variant';
+import {lastHit} from '../src/browser/painter';
 vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
 type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray}|{k:'curve';x1:number;y1:number;cx:number;cy:number;x2:number;y2:number;stroke:string;width?:number;dash?:number[]};
 class Rec implements Painter{
@@ -583,10 +584,10 @@ describe('arcs',()=>{
     expect(cv(run(pick('alias'),{},70,{...v1(),contig:'1'}).p)).toHaveLength(1);
     expect(cv(run(pick('alias'),{},70,{...v1(),contig:'chr2'}).p)).toHaveLength(0);
   });
-  it('draws no true arc when the far foot lies past 2 column widths',()=>{
-    const v=v1(37000,40000,600),{p,r}=run(pick('far1','far2'),{},70,v);
-    expect(cv(p)).toHaveLength(0);expect(r.arcs).toMatchObject({cls:['bnd'],drawn:1,omitted:0});
-    const w=v1(0,6000,600),a=run(pick('far1'),{},70,w);expect(cv(a.p)).toHaveLength(0);expect(a.r.arcs?.drawn).toBe(1);
+  it('draws a stub, not a true arc, when the far foot lies past 2 column widths',()=>{
+    const v=v1(37000,40000,600),{p,r}=run(pick('far1','far2'),{},70,v),w=(q:Extract<Call,{k:'curve'}>)=>q.x2-q.x1;
+    expect(cv(p).map(w)).toEqual([-14]);expect(r.arcs).toMatchObject({cls:['bnd'],drawn:1,omitted:0});
+    const a=run(pick('far1'),{},70,v1(0,6000,600));expect(cv(a.p).map(w)).toEqual([14]);expect(a.r.arcs?.drawn).toBe(1);
   });
   it('places glyphs at mark 51 with a band and at h/2 without, and draws no arc under 34 px',()=>{
     const s:VcfRecord={...bnd(1,2),cls:'snv',mate:undefined,start:2999,end:3000,pos:3000},mid=(p:Rec)=>p.rects.filter(q=>q.w===3&&q.h===14).map(q=>q.y+q.h/2);
@@ -601,5 +602,52 @@ describe('arcs',()=>{
   it('sets r.arcs with the classes drawn',()=>{
     const {r}=run(pick('del1','dup1','inv1','fA1'),{arcs:'on'});expect(r.arcs).toEqual({cls:['del','dup','inv','bnd'],drawn:4,omitted:0});
     expect(run(pick('del1')).r.arcs).toEqual({cls:[],drawn:0,omitted:0});
+  });
+  const stubs=(p:Rec)=>cv(p).filter(q=>q.cy===q.y1-16&&Math.abs(q.cx-q.x1)===5);
+  const lbl=(p:Rec)=>p.texts.filter(q=>q.o.fill===c.muted);
+  it('draws a stub toward the mate on the same contig and by lead on another contig',()=>{
+    const v=v1(0,3000,600),far=cv(run(pick('far1'),{},70,v).p)[0];
+    expect(far).toMatchObject({x1:200,y1:40,cx:205,cy:24,x2:214,y2:24});
+    const f2=cv(run(pick('far2'),{},70,v1(36000,40000,800)).p)[0];expect(f2.x2-f2.x1).toBe(-14);expect(f2.cx-f2.x1).toBe(-5);
+    const o=(lead:boolean|undefined)=>{const q=mt('o',1000,'chr2',3000,true,true);q.mate!.lead=lead;return cv(run([q]).p)[0];};
+    expect(o(true).x2-o(true).x1).toBe(14);expect(o(false).x2-o(false).x1).toBe(-14);expect(o(undefined).x2-o(undefined).x1).toBe(14);
+  });
+  it('points a single breakend stub to its open side with no label',()=>{
+    const sg=(id:string,side:'left'|'right')=>rec(id,1000,side==='right'?'A[.':'.]A',{sv:{single:side}});
+    const {p}=run([sg('sR1','right')]),l=run([sg('sL1','left')]).p;
+    expect(cv(p)[0].x2-cv(p)[0].x1).toBe(14);expect(cv(l)[0].x2-cv(l)[0].x1).toBe(-14);expect(p.texts.length).toBe(0);expect(l.texts.length).toBe(0);
+  });
+  it('labels a stub with the mate locus in muted text and skips an overlapping label',()=>{
+    const {p}=run([mt('x1',1000,'chr2',3000,true,true)]);expect(lbl(p).map(q=>q.s)).toEqual(['chr2:3,000']);
+    expect(lbl(p)[0]).toMatchObject({x:100+17,y:24,o:{align:'left',fill:c.muted,font:`11px ${c.font}`}});
+    const l=run([mt('x1',1000,'chr2',3000,true,true),mt('x2',1020,'chr2',4000,true,true)]).p;expect(cv(l)).toHaveLength(2);expect(lbl(l)).toHaveLength(1);
+    const m=run([mt('y1',1000,'chr2',3000,false,true)]).p;expect(lbl(m)[0].o.align).toBe('right');
+  });
+  it('labels <ctg1> and chrUn mates as given, and puts a mate at position 0 at the contig edge',()=>{
+    const {p}=run([mt('u1',1000,'<ctg1>',12,true,true),mt('u2',2000,'chrUn',1234567,true,true)]);
+    expect(lbl(p).map(q=>q.s)).toEqual(['<ctg1>:12','chrUn:1,234,567']);
+    const z=run([mt('z1',1000,'chr1',0,false,false)]).p;expect(cv(z)).toHaveLength(1);expect(cv(z)[0].x1).toBe(0);expect(cv(z)[0].x2).toBeCloseTo(99.9,9);expect(lbl(z)).toHaveLength(0);
+  });
+  it('draws CIPOS and CIEND as 2 px bars on the baseline',()=>{
+    const q=sym('del2imp',3000,3500,'DEL');q.sv!.ci=[-50,50];q.sv!.ce=[-20,30];
+    const bars=(p:Rec)=>p.rects.filter(r=>r.h===2&&r.y===39);
+    const b=bars(run([q],{arcs:'on'}).p);expect(b).toHaveLength(2);expect([b[0].x,b[0].w,b[1].x,b[1].w].map(n=>+n.toFixed(6))).toEqual([295.1,10,348,5]);expect(b[0].fill).toBe(c.variant.del);
+    expect(bars(run([q]).p)).toHaveLength(0);
+  });
+  it('gives an arc under 16 px 1 hit box, a wider one 8, and a stub 1 box 14 px wide, each with the record index',()=>{
+    const nq=bnd(100,201),near=run([rec('g',1,'N'),nq]),a=near.r.hits.filter(h=>h.i!==undefined),ah=6+0.35*10.1;
+    expect(a).toHaveLength(1);expect(a[0]).toMatchObject({i:1,key:variantKey(nq)});expect(a[0].x).toBeCloseTo(6,9);expect(a[0].w).toBeCloseTo(18.1,9);expect(a[0].y).toBeCloseTo(40-ah-4,9);expect(a[0].h).toBeCloseTo(ah+6,9);
+    const wq=bnd(1,4001),wh=run([wq]).r.hits.filter(h=>h.i===0);expect(wh).toHaveLength(8);expect(wh[0].key).toBe(variantKey(wq));
+    expect(wh[0].x).toBeCloseTo(-2.9,9);expect(wh[0].w).toBeCloseTo(56,9);expect(wh[0].y).toBeCloseTo(22.125,9);expect(wh[0].h).toBeCloseTo(20.875,9);
+    const st=run([mt('x1',1000,'chr2',3000,true,true)]),sh=st.r.hits.filter(h=>h.i===0);expect(sh).toEqual([{x:100,y:22,w:14,h:20,key:variantKey(mt('x1',1000,'chr2',3000,true,true)),i:0}]);
+    const sl=run([mt('x1',1000,'chr2',3000,false,true)]).r.hits[0];expect(sl.x).toBeCloseTo(85.9,9);
+  });
+  it('lets a glyph win over the arc at its foot',()=>{
+    const q=mt('x1',1000,'chr2',3000,true,true),{r}=run([q]),g=r.hits.find(h=>h.i===undefined)!;
+    expect(g).toBeDefined();const cx=g.x+g.w/2,cy=g.y+g.h/2;expect(lastHit(r.hits,cx,cy)).toBe(g);
+  });
+  it('writes one Q path per drawn arc and stub in SVG',()=>{
+    const d=vd(pick('dl1','far1','impbnd')),sp=new SvgPainter(600,70),r=drawTrack(sp,d,v1(0,6000,600),70,{band:true},c),t=sp.toString();
+    expect((t.match(/ Q /g)??[]).length).toBe(r.arcs!.drawn);expect(r.arcs!.drawn).toBe(3);expect(t).toContain('stroke-dasharray="4 3"');
   });
 });
