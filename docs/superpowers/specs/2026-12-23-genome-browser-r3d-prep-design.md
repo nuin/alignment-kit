@@ -13,6 +13,7 @@ The prep PR moves four panels out of the first load of `@nuin/genome-browser` an
 - 2026-12-23: lazy chunks get one size row each, matched by glob, without a cap.
 - 2026-12-23: the worker cap is decided at the 3e spec.
 - Standing: zero runtime dependencies, no fetch target beyond the caller's URLs, Node 22.14.0 for all gates.
+- 2026-12-23: "yes": this short design is approved, with the small-change size, no builder check, load on first open without a preload, the `panelLoad` error event with a retry on the next click, and glob rows that count the chunk file alone.
 
 Every other choice below is marked "(my call)".
 
@@ -78,7 +79,7 @@ Docs:
 
 ## Constraints
 
-- Branch `feat/genome-browser-r3d-prep` from master `1fe36e2`, one PR (my call).
+- Branch `feat/genome-browser-r3d-prep` from master, one PR (my call). Master `b1363d3` adds only docs to `1fe36e2`, so every byte figure here counts from `1fe36e2`.
 - `src/genome/` is not edited; genome-canvas `genome-worker.js` stays at 11,565.
 - No new parser, so the similarity screen does not run for this PR.
 - `index.js`, `react.js`, `svelte.js`, `vue.js` and `element.js` each at most 95,232; `browser-worker.js` at most 41,984.
