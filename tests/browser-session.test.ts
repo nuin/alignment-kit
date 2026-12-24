@@ -246,10 +246,10 @@ describe('figure',()=>{
     W=700;expect(svgOf(b.exportSvg()).documentElement.getAttribute('width')).toBe('820');W=900;expect(svgOf(b.exportSvg()).documentElement.getAttribute('width')).toBe('1052');
   });
   it('exportSvg of 1 region is byte for byte the 0.7.0 figure of the 5 tracks',async()=>{
-    // The sha1 and length were made by this fixture on the v0.7.0 merge commit (b23c1e4), with no cytobands set.
+    // The sha1 and length were made by this fixture on the v0.7.0 merge commit (b23c1e4), with no cytobands set; 29,274 characters and 2ab996ed... until 3d. The window of the Variants track holds bnd1 of variants.vcf, so the arc band shows and the marks move from 20 to 29 (the same figure with arcs 'off' is the 0.7.0 one).
     W=514;const {b}=await mk({...five}),tv=(b as unknown as {tracks:{name:string;loading:boolean;opening?:boolean;cells:{last?:unknown}[]}[]}).tracks;
     await until(()=>tv.length===5&&tv.every(t=>!t.loading&&!t.opening)&&['Genes','ATAC','Variants'].every(n=>tv.find(t=>t.name===n)!.cells[0].last));await frame();await frame();
-    const s=b.exportSvg();expect(s).toContain('>-2.59 to 2.54</text>');expect(s).toHaveLength(29274);expect(createHash('sha1').update(s).digest('hex')).toBe('2ab996edff873a15ac773b29bbc07a2880168cde');
+    const s=b.exportSvg();expect(s).toContain('>-2.59 to 2.54</text>');expect(s).toHaveLength(29536);expect(createHash('sha1').update(s).digest('hex')).toBe('6abc9066a94cb95a6c67e54dbf14727e9d17b60c');
   });
   it('exportSvg escapes text',async()=>{
     W=514;const {b}=await mk({tracks:[{...genes,name:'A<b>&"x\''}]}),s=b.exportSvg(),d=svgOf(s);
