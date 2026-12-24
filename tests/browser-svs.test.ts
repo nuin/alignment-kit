@@ -6,6 +6,8 @@ import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome
 import {BrowserWorker} from '../src/browser/worker-client';
 import type {TrackView} from '../src/browser/track-view';
 import type {Pane} from '../src/browser/pane';
+import {variantKey as hostKey} from '../src/browser/host-util';
+import type {VcfRecord} from '../src/formats/vcf';
 import {panelLoaded} from './lazy-helpers';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n));
@@ -163,12 +165,16 @@ describe('arc detail',()=>{
     expect(m.textContent).toContain('chrUn');expect(m.querySelector('a')).toBeNull();
   });
   it('names no derived type and no pathogenicity',async()=>{
-    const m=await mk({tracks:[sv],locus:'chr1:1-40000'}),t=m.tv('SV');await until(()=>t.cells[0].last?.type==='variant'&&t.cells[0].arcs);await frame();
-    let n=0;for(const id of ['dl1','fB1','sL2','del1','x1','far2']){
-      const i=recs(t).findIndex(r=>r.id===id);if(!t.cells[0].hits.some(h=>h.i===i))continue;const {x,y}=arcBox(m.b,t,0,i);n++;ptr(t.body,'pointerdown',{x,y});ptr(t.body,'pointerup',{x,y});await panelLoaded();await frame();
-      const d=m.el.querySelector<HTMLElement>('.ak-detail');if(d){await until(()=>d.querySelector('dl'));expect(d.textContent).not.toMatch(/pathogenic|benign|deletion of|inversion of/i);}
+    const detail=vi.spyOn(BrowserWorker.prototype,'detail'),m=await mk({tracks:[sv],locus:'chr1:1-40000'}),t=m.tv('SV');await until(()=>t.cells[0].last?.type==='variant'&&t.cells[0].arcs);await frame();
+    const seen=new Set<string>();for(const id of ['dl1','fB1','sL2','del1','x1','far2']){
+      const rs=recs(t) as unknown as VcfRecord[],i=rs.findIndex(r=>r.id===id);if(!t.cells[0].hits.some(h=>h.i===i))continue;
+      const {x,y}=arcBox(m.b,t,0,i),n=detail.mock.calls.length;ptr(t.body,'pointerdown',{x,y});ptr(t.body,'pointerup',{x,y});await panelLoaded();expect(detail.mock.calls.length).toBe(n+1);
+      // The click opens the record whose hit is on top at that point; the panel before it stays until that record's subtitle and ID row arrive.
+      const r=rs.find(q=>hostKey(q)===(detail.mock.calls[n][1] as {key:string}).key)!,want=`${r.cls}, ${r.ref} to ${r.alt.join(',')||'.'}`;
+      await until(()=>{const d=m.el.querySelector<HTMLElement>('.ak-detail');return d&&d.querySelector('[role=heading] + p')?.textContent===want&&rows(d).ID?.textContent===r.id;});seen.add(r.id);
+      expect(m.el.querySelector<HTMLElement>('.ak-detail')!.textContent).not.toMatch(/pathogenic|benign|deletion of|inversion of/i);
     }
-    expect(n).toBeGreaterThan(2);
+    expect(seen.size).toBeGreaterThan(2);
   });
 });
 
