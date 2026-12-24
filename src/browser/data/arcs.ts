@@ -1,4 +1,4 @@
-import {normContig} from '../../formats/tabix-file';
+import {normContig} from '../../genome/contigs';
 import type {Anchor,Mate,VcfRecord} from '../../formats/vcf';
 /** @public */
 export type ArcClass='del'|'dup'|'inv'|'bnd';

@@ -1,4 +1,4 @@
-import {normContig} from '../formats/tabix-file';
+import {normContig} from '../genome/contigs';
 import {endsOf} from './data/arcs';
 import type {TrackData} from './data/types';
 import {variantKey as drawKey} from './draw/variant';

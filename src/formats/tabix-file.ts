@@ -23,7 +23,6 @@ const COLS:Record<string,Cols>={vcf:{c:0,b:1,e:-1,zero:false,vcf:true},bed:{c:0,
 /** `n` is the file's size in bytes when it is the size that passed the cap; without it the inflated text did. */
 const plain=(data:Input,format?:string,n?:number)=>{const f=fileName(data);return new BrowserTrackError('too-large',`${f} is ${n===undefined?'above 64 MiB inflated':sizeText(n)}. Files without an index load up to 64 MiB.`,FIX.tooLarge(f,format));};
 const WHOLE=/^\d+$/,strand=(s?:string)=>s==='+'||s==='-'?s:'.';
-export {normContig};
 /** `chr1` and `1` name one contig. */
 export const sameContig=(a:string,b:string)=>normContig(a)===normContig(b);
 /** The known anchors of a BEDPE line (chrom other than `.`, start other than -1), sorted by `normContig` then start, or why the line is malformed. */

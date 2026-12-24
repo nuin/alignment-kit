@@ -1,4 +1,4 @@
-import {normContig} from '../../formats/tabix-file';
+import {normContig} from '../../genome/contigs';
 import type {Colors} from '../colors';
 import {ARC_MAX,endsOf,joinText,variantRows,type ArcClass,type End,type Ends} from '../data/arcs';
 import type {VariantData} from '../data/types';
