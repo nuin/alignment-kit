@@ -4,7 +4,22 @@ import {TabixFile,type TabixOptions} from './tabix-file';
 import type {Input,OpenOptions} from './source';
 import type {Contig,QueryOptions} from './types';
 export type VariantClass='snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
-export interface VcfRecord{contig:string;pos:number;id:string;ref:string;alt:string[];qual:number|null;filter:string;info:Record<string,string|true>;start:number;end:number;cls:VariantClass;mate?:{contig:string;pos:number};samples:string}
+/** The other end of a breakend (VCF 4.3 section 5.4) or of a BEDPE row. `pos` is 1-based. */
+export interface Mate{contig:string;pos:number;
+  /** true when this record's bases come first in the join: `t[p[`, `t]p]`, BEDPE strand1 '+'. Unset when not known. */ lead?:boolean;
+  /** true when the mate piece runs right of `pos`: `[`, BEDPE strand2 '-'. Unset when not known. */ right?:boolean}
+/** One BEDPE anchor: 0-based half-open, with its own strand as given. */
+export interface Anchor{contig:string;start:number;end:number;strand:'+'|'-'|'.'}
+/** SV fields as given, read from the first ALT. */
+export interface Sv{
+  /** INFO SVTYPE, else the ALT tag: `<DEL:ME:ALU>` gives DEL. */ type?:string;
+  /** INFO END. */ end?:number;
+  /** |SVLEN| of the first ALT. */ len?:number;
+  /** CIPOS and CIEND: the first 2 values, offsets from POS and from END. */ ci?:[number,number];ce?:[number,number];
+  /** MATEID split on commas, EVENT as given, IMPRECISE present. */ mateId?:string[];event?:string;imprecise?:true;
+  /** A single breakend (VCF 4.3 section 5.4.9): the side its unknown bases join. */ single?:'left'|'right';
+  /** BEDPE rows only: both anchors, sorted by `normContig` then start, so every lookup route gives the same pair. */ anchors?:[Anchor,Anchor]}
+export interface VcfRecord{contig:string;pos:number;id:string;ref:string;alt:string[];qual:number|null;filter:string;info:Record<string,string|true>;start:number;end:number;cls:VariantClass;mate?:Mate;sv?:Sv;samples:string}
 export interface VcfHeader{contigs:{name:string;length?:number}[];info:Map<string,{number:string;type:string;description:string}>;samples:string[]}
 /** `ID=x,Description="a, b"` as a map, split on commas outside quotes (a backslash escapes the next character) in one pass. */
 const kv=(s:string)=>{
@@ -13,6 +28,18 @@ const kv=(s:string)=>{
   put(s.slice(a));return m;
 };
 const BND=/[[\]]/;
+const MATE=/^([^[\]]*)([[\]])([^[\]]+):(\d+)\2([^[\]]*)$/,INT=/^-?\d+$/;
+const int=(v:string|true|undefined)=>typeof v==='string'&&INT.test(v)?+v:undefined;
+const two=(v:string|true|undefined):[number,number]|undefined=>{if(typeof v!=='string')return;const a=v.split(',',2).map(int);return a.length===2&&a[0]!==undefined&&a[1]!==undefined?[a[0],a[1]]:undefined;};
+const svFields=(cls:VariantClass,a0:string,info:Record<string,string|true>):Sv|undefined=>{
+  const t=info.SVTYPE,sym=/^<([^>:]+)/.exec(a0),l=int(typeof info.SVLEN==='string'?info.SVLEN.split(',',1)[0]:undefined),m=info.MATEID,e=info.EVENT,x:Sv={};
+  const type=typeof t==='string'?t:sym?.[1];if(type!==undefined)x.type=type;
+  const end=int(info.END);if(end!==undefined)x.end=end;if(l!==undefined)x.len=Math.abs(l);
+  const ci=two(info.CIPOS),ce=two(info.CIEND);if(ci)x.ci=ci;if(ce)x.ce=ce;
+  if(typeof m==='string')x.mateId=m.split(',');if(typeof e==='string')x.event=e;if(info.IMPRECISE===true)x.imprecise=true;
+  if(cls==='bnd'&&!BND.test(a0))x.single=a0[0]==='.'?'left':'right';
+  return Object.keys(x).length?x:undefined;
+};
 const classOf=(ref:string,a:string):VariantClass=>{
   if(BND.test(a)||(a.length>1&&(a[0]==='.'||a[a.length-1]==='.')))return 'bnd';
   if(a[0]==='<')return 'sv';
@@ -44,7 +71,8 @@ export class VcfReader{
       const alt=f[4]==='.'||f[4]===''?[]:f[4].split(','),a0=alt[0]??'.',info:Record<string,string|true>=Object.create(null);
       for(const x of f[7].split(';')){if(!x||x==='.')continue;const i=x.indexOf('=');if(i<0)info[x]=true;else if(i>0)info[x.slice(0,i)]=x.slice(i+1);}
       const [s,e]=vcfSpan(f),r:VcfRecord={contig:f[0],pos:+f[1],id:f[2],ref:f[3],alt,qual:f[5]==='.'||f[5]===''?null:+f[5],filter:f[6],info,start:s,end:e,cls:classOf(f[3],a0),samples:f.slice(8).join('\t')};
-      if(r.cls==='bnd'){const m=/^[^[\]]*[[\]]([^[\]]+):(\d+)[[\]]/.exec(a0);if(m)r.mate={contig:m[1],pos:+m[2]};}
+      if(r.cls==='bnd'){const m=MATE.exec(a0);if(m)r.mate={contig:m[3],pos:+m[4],lead:m[1]!=='',right:m[2]==='['};}
+      if(r.cls==='bnd'||r.cls==='sv'||info.SVTYPE!==undefined){const v=svFields(r.cls,a0,info);if(v)r.sv=v;}
       out.push(r);
     }
     return out;

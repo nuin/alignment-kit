@@ -14,7 +14,7 @@ export {BigBed,type BedRecord} from './formats/bigbed';
 export {TwoBit} from './formats/twobit';
 export {IndexedFasta} from './formats/fasta';
 export {TabixFile,type TabixOptions} from './formats/tabix-file';
-export {VcfReader,type VcfRecord,type VcfHeader,type VariantClass} from './formats/vcf';
+export {VcfReader,type VcfRecord,type VcfHeader,type VariantClass,type Mate,type Sv,type Anchor} from './formats/vcf';
 export {GffReader,type Feature} from './formats/gff';
 export {BrowserTrackError,type ErrorCode} from './formats/errors';
 export {budget,type Budget} from './formats/limits';
