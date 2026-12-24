@@ -27,10 +27,18 @@ export function staticClosure(entry,read) {
   }
   return [...seen];
 }
-/** One row per budget entry: raw and gzip bytes of the entry and its static chunks, and the gzip limit. */
-export function sizeRows(budget,read) {
+/** One row per budget entry: raw and gzip bytes of the entry and its static chunks, and the gzip limit. A key with one `*` names the one file of `list()` it matches, and counts that file plus the closure files no plain key holds. */
+export function sizeRows(budget,read,list=/** @type {()=>string[]} */(()=>[])) {
+  const held=new Set(Object.keys(budget).filter(k=>!k.includes('*')).flatMap(k=>staticClosure(k,read)));
   return Object.entries(budget).map(([entry,limit])=>{
-    const files=staticClosure(entry,read),bytes=files.map(file=>read(file));
+    let files;
+    if(entry.includes('*')){
+      const parts=entry.split('*');if(parts.length>2)throw new Error(`size-budget key "${entry}" has more than one *`);
+      const re=new RegExp('^'+parts.map(p=>p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('[^/]*')+'$'),m=list().filter(f=>re.test(f));
+      if(m.length!==1)throw new Error(`size-budget key "${entry}" matches ${m.length} files, not 1`);
+      files=staticClosure(m[0],read).filter(f=>f===m[0]||!held.has(f));
+    }else files=staticClosure(entry,read);
+    const bytes=files.map(file=>read(file));
     return {entry,files:files.length,raw:bytes.reduce((sum,b)=>sum+b.length,0),gzip:bytes.reduce((sum,b)=>sum+gzipSync(b,{level:9}).length,0),limit};
   });
 }

@@ -2,7 +2,7 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { mkdir, cp, readFile, writeFile, rm, readdir } from 'node:fs/promises';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { addJsExtensions, sizeRows, sizeTable } from './package-tools.mjs';
 const external=['react','react/jsx-runtime','svelte','svelte/*','vue'],base={bundle:true,platform:'browser',target:'es2022',logOverride:{'empty-import-meta':'silent'},logLevel:'info'};
@@ -92,6 +92,6 @@ export async function buildPackage(name) {
     await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'+tw+'\n');await rm(`${out}/style.tw.css`);
   }else await writeFile(`${out}/style.css`,(await readFile('src/fonts.css','utf8'))+'\n'+viewCss(await readFile('src/style.css','utf8'),p.css)+'\n');
   console.log(`Built ${name}.`);
-  console.log(sizeTable(sizeRows(JSON.parse(await readFile(`${root}/size-budget.json`,'utf8')),path=>readFileSync(`${out}/${path}`))));
+  console.log(sizeTable(sizeRows(JSON.parse(await readFile(`${root}/size-budget.json`,'utf8')),path=>readFileSync(`${out}/${path}`),()=>readdirSync(out))));
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(realpathSync(process.argv[1])).href)for(const name of Object.keys(packages))await buildPackage(name);
