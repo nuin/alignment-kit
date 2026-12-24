@@ -12,6 +12,7 @@ The prep PR moves four panels out of the first load of `@nuin/genome-browser` an
 - 2026-12-23: further levers are decided by the maintainer when a measured release passes 94,208. None is approved in advance, and options C (full minify) and D (cap 102,400) stay open.
 - 2026-12-23: lazy chunks get one size row each, matched by glob, without a cap.
 - 2026-12-23: the worker cap is decided at the 3e spec.
+- 2026-12-24, "Reload to retry": a failed panel load stays failed until the page reloads. The `panelLoad` message says to reload, and each later click emits the same error again, so a click is never silent. Chromium 145 and WebKit 26 keep a failed `import()` of a URL in the module map: a second `import()` of it sends no request and rejects (probe of 2026-12-24), so a retry on the next click cannot work. This replaces "the next click retries" of the approval above.
 - Standing: zero runtime dependencies, no fetch target beyond the caller's URLs, Node 22.14.0 for all gates.
 - 2026-12-23: "yes": this short design is approved, with the small-change size, no builder check, load on first open without a preload, the `panelLoad` error event with a retry on the next click, and glob rows that count the chunk file alone.
 
@@ -43,8 +44,8 @@ Modules and what moves:
 Load rule (my call):
 
 - One helper, `once(f)`, keeps one promise per module. A double click starts one load.
-- A rejected load clears its promise, so the next click tries again.
-- On rejection the browser emits one `error` event, `err('http', panelLoad(name, cause))`, and writes its `what` to the live region. `panelLoad` is a new `Msg` in `msg.ts` and `msgs.ts`: "<Panel> could not load: <cause>. Check the connection to the server that serves the package files, then open it again."
+- A rejected load keeps its promise, so `once` never calls the loader again (user decision 2026-12-24). Each later click emits the same error again; a reload of the page is the retry.
+- On rejection the browser emits one `error` event, `err('http', panelLoad(name, cause))`, and writes its `what` to the live region. `panelLoad` is a new `Msg` in `msg.ts` and `msgs.ts`: "<Panel> could not load: <cause>. Check the connection to the server that serves the package files, then reload the page and open it again."
 - A late load does nothing when the browser is destroyed (`dead`), when the panel is already open, or when the selection moved on (`dseq` changed).
 - The detail panel starts `worker.detail` at the click, in parallel with its chunk. The `select` event fires once both arrive, so the first detail waits for the slower of the two.
 - `showDetail` (private, `browser.ts:740`) returns a Promise. No public method, option or event signature changes.
@@ -70,7 +71,7 @@ Tests (measured on `scratch/r3d-click`, 1fe36e2 plus the 5 prototype commits, 20
 - A shared helper in `tests/` awaits the pending load (my call). `await vi.dynamicImportSettled()` (Vitest 4.1.12) after the click makes the 3 `Copy link` tests of `browser-session` pass, including the one under `vi.useFakeTimers({toFake:['setTimeout']})`. The detail panel also waits for `worker.detail`, so its helper may need one more settle. Each changed test awaits the helper and keeps its assertions.
 - Playwright (`genome-browser.spec.ts`, `genome-browser-mods.spec.ts`, `package.spec.ts`, Chromium and WebKit): 144 of 146 pass. `genome-browser.spec.ts:333` fails in both: line 339 reads `isVisible()` on the menu right after the click, then clicks the label under the menu's scrim. It waits for the menu before that check.
 - `scripts/genome-browser-benchmark.mjs:154` clicks `Tracks` and reads the dialog in the same tick. The benchmark drives the global build, where the selector's `import()` is an already resolved promise with no fetch. The step waits for the dialog and still times from the click to the forced layout; the 100 ms gate stays.
-- New cases: a double click loads once; a rejected load emits `panelLoad` and the next click retries; a stale detail open does nothing; `destroy()` during a load opens nothing.
+- New cases: a double click loads once; a rejected load emits `panelLoad`, and the next click emits it again with no new load; a stale detail open does nothing; `destroy()` during a load opens nothing.
 - `tests/docs-genome-browser.test.ts:421` (3b) and `:453` (3c) compare their recorded rows with the live `size-budget.json`. After this PR they check only that each recorded row is at most its cap.
 - A new test reads `### Prep for 3d size rows`: each recorded row equals the live `size-budget.json` row, and each entry row is at most its cap.
 - `tests/package-tools.test.ts` gains the glob cases: one match counts the file and its closure files that no other row holds; 0 or 2 matches fail. `tests/package-entries.test.ts:74-76` and `:147` pin no key list, so the new keys pass.
