@@ -12,6 +12,9 @@ import {chooseMode,density,layoutFeatures} from '../src/browser/data/features';
 import {summarize} from '../src/browser/data/signal';
 import type {ReadFilter,SequenceData,TrackData} from '../src/browser/data/types';
 import {VARIANT_CLASSES,variantArrays} from '../src/browser/data/variants';
+import {BedpeReader} from '../src/formats/bedpe';
+import {VcfReader} from '../src/formats/vcf';
+import {endsOf,joinText,strands,variantRows,ARC_MAX,BAND_MAX,STRIP,BAND_H_MIN} from '../src/browser/data/arcs';
 const fx='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(fx+n));
 const want=(f:string)=>readFileSync(fx+'expected/'+f,'utf8').trim().split('\n').map(l=>+l.split('\t')[2]);
 const bam=(n:string)=>new BamFile(raw(n+'.bam'),raw(n+'.bam.bai'));
@@ -285,5 +288,76 @@ describe('track data types',()=>{
     expectTypeOf<Extract<TrackData,{type:'sequence'}>>().toEqualTypeOf<SequenceData>();
     expectTypeOf<TrackData['type']>().toEqualTypeOf<'alignment'|'feature'|'variant'|'signal'|'sequence'>();
     expectTypeOf<TrackData['truncated']>().toEqualTypeOf<boolean>();
+  });
+});
+
+const SV='tests/fixtures/browser/svs/',planted=JSON.parse(readFileSync(SV+'planted.json','utf8')),svText=readFileSync(SV+'svs.vcf','utf8'),peText=readFileSync(SV+'svs.bedpe','utf8');
+const enc=(t:string)=>new TextEncoder().encode(t),vall=async()=>{const v=new VcfReader(enc(svText));return [...await v.records('chr1',0,1e6),...await v.records('chr2',0,1e6)];};
+const vrec=async(id:string)=>(await vall()).find(r=>r.id===id)!;
+const brow=async(line:string,contig:string,all=true)=>new BedpeReader(enc(`#h\n${line}\n`)).records(contig,0,1e6,{all});
+const bfeet=(e:ReturnType<typeof endsOf>)=>e&&[e.a.at,...(e.b?[e.b.at]:[])].sort((x,y)=>x-y);
+describe('arc ends',()=>{
+  it('puts the feet of every planted svs.vcf record where planted.json does',async()=>{
+    const all=await vall();expect(all.length).toBe(planted.vcf.length);
+    for(const p of planted.vcf){
+      const r=all.find(x=>x.id===p.id)!,e=endsOf(r);
+      if(p.arc===null){expect(e,p.id).toBeUndefined();continue;}
+      expect(e?.c,p.id).toBe(p.arc);expect(bfeet(e),p.id).toEqual([...p.feet].sort((x:number,y:number)=>x-y));
+      if(p.single)expect(e?.open).toBe(p.single);else expect(e?.open).toBeUndefined();
+      expect(e?.a.contig).toBe(p.contig);
+    }
+  });
+  it('puts BEDPE feet by the strand table, and the midpoint for "."',async()=>{
+    const f=async(s1:string,s2:string)=>{const [r]=await brow(`chr1\t100\t110\tchr1\t500\t520\tn\t.\t${s1}\t${s2}`,'chr1',false);return bfeet(endsOf(r));};
+    expect(await f('+','+')).toEqual([110,520]);expect(await f('+','-')).toEqual([110,500]);
+    expect(await f('-','+')).toEqual([100,520]);expect(await f('-','-')).toEqual([100,500]);
+    expect(await f('.','.')).toEqual([105,510]);expect(await f('.','+')).toEqual([105,520]);
+    const [z]=await brow('chr1\t300\t300\tchr1\t900\t910\tz\t.\t+\t-','chr1',false);expect(bfeet(endsOf(z))).toEqual([301,900]);
+    const [w]=await brow('chr1\t300\t300\tchr1\t900\t910\tz\t.\t-\t-','chr1',false);expect(bfeet(endsOf(w))).toEqual([300,900]);
+    const two=await brow('chr1\t100\t110\tchr2\t500\t520\tn\t.\t+\t-','chr2');expect(two).toHaveLength(1);
+    const e=endsOf(two[0])!;expect(e.a).toEqual({contig:'chr2',at:500});expect(e.b).toEqual({contig:'chr1',at:110});
+  });
+  it('gives both lines of each pair one key, with or without MATEID, and the BEDPE row the key of the VCF pair dl1/dl2',async()=>{
+    for(const [x,y] of [['fA1','fA2'],['fB1','fB2'],['fC1','fC2'],['fD1','fD2'],['far1','far2'],['x1','x2'],['dl1','dl2']])expect(endsOf(await vrec(x))!.key,x).toBe(endsOf(await vrec(y))!.key);
+    const l=(await vall()).filter(r=>r.id==='fA1'||r.id==='fA2').map(r=>({...r,sv:{...r.sv,mateId:undefined}}));expect(endsOf(l[0])!.key).toBe(endsOf(l[1])!.key);
+    const row=peText.split('\n').find(l=>l.startsWith('chr1\t999\t1000'))!,[b1,b2]=await brow(row,'chr1');
+    expect(b1.pos).not.toBe(b2.pos);expect(endsOf(b1)!.key).toBe(endsOf(b2)!.key);expect(endsOf(b1)!.key).toBe(endsOf(await vrec('dl1'))!.key);
+    expect(bfeet(endsOf(b1))).toEqual([1000,5000]);
+  });
+  it('keeps 2 keys for a <DEL> and a breakend pair with equal feet',async()=>{
+    const d=(await vrec('del1')),b={...(await vrec('dl1')),contig:'chr1',pos:3000,mate:{contig:'chr1',pos:3501,lead:true,right:true}};
+    expect(bfeet(endsOf(d))).toEqual(bfeet(endsOf(b)));expect(endsOf(d)!.key).not.toBe(endsOf(b)!.key);
+  });
+  it('matches a mate named 1 to chr1 by normContig',async()=>{
+    const a=endsOf(await vrec('alias'))!,r=await vrec('alias'),same={...r,mate:{...r.mate!,contig:'chr1'}};
+    expect(a.b!.contig).toBe('1');expect(a.key).toBe(endsOf(same)!.key);
+    const [v]=await brow('1\t999\t1000\tchr1\t5000\t5001\tn\t.\t+\t-','chr1',false),[u]=await brow('chr1\t999\t1000\tchr1\t5000\t5001\tn\t.\t+\t-','chr1',false);
+    expect(endsOf(v)!.key).toBe(endsOf(u)!.key);
+  });
+  it('gives no ends for a 1-base symbolic span, CNV, INS, a one-anchor BEDPE row and a bracket that does not parse',async()=>{
+    expect(endsOf(await vrec('delneg'))).toBeUndefined();expect(endsOf(await vrec('ins1'))).toBeUndefined();expect(endsOf(await vrec('ins2'))).toBeUndefined();
+    const t=await vrec('del1');expect(endsOf({...t,end:t.start+2})).toBeUndefined();expect(endsOf({...t,end:t.start+3})).toBeDefined();
+    expect(endsOf({...t,sv:{type:'CNV'}})).toBeUndefined();expect(endsOf({...t,sv:{type:'DEL:ME:ALU'}})!.c).toBe('del');
+    const half=await brow('chr1\t17000\t17100\t.\t-1\t-1\thalf\t5\t+\t.','chr1');expect(half).toHaveLength(1);expect(endsOf(half[0])).toBeUndefined();
+    const plain=(await vrec('nomate')),bad={...plain,mate:undefined};expect(endsOf(bad)).toBeUndefined();
+  });
+  it('reads the strands of the 3 figure 1 pairs alike from both lines',async()=>{
+    const s=async(id:string)=>strands((await vrec(id)).mate!)!;
+    expect([await s('fA1'),await s('fC1'),await s('fB1'),await s('fB2'),await s('fD1'),await s('fD2')]).toEqual(['+ -','- +','+ +','+ +','- -','- -']);
+    for(const [x,y] of [['fA1','fA2'],['fB1','fB2'],['fC1','fC2'],['fD1','fD2']])expect((await s(y)).split(' ').reverse().join(' ')).toBe(await s(x));
+    const m=(lead?:boolean,right?:boolean)=>({contig:'c',pos:1,...(lead===undefined?{}:{lead}),...(right===undefined?{}:{right})});
+    expect(strands(m(true))).toBe('+ .');expect(strands(m(undefined,true))).toBe('. -');expect(strands(m())).toBeUndefined();
+  });
+  it('writes the 4 join texts',()=>{
+    const m=(lead?:boolean,right?:boolean)=>({contig:'2',pos:321682,...(lead===undefined?{}:{lead}),...(right===undefined?{}:{right})});
+    expect(joinText(m(true,true),'2:321,682')).toBe('after this base: 2:321,682 and the bases to its right');
+    expect(joinText(m(true,false),'2:321,682')).toBe('after this base: 2:321,682 and the bases to its left, reverse complemented');
+    expect(joinText(m(false,false),'2:321,682')).toBe('before this base: 2:321,682 and the bases to its left');
+    expect(joinText(m(false,true),'2:321,682')).toBe('before this base: 2:321,682 and the bases to its right, reverse complemented');
+    expect(joinText(m(undefined,true),'x')).toBeUndefined();expect(joinText(m(true),'x')).toBeUndefined();
+  });
+  it('lays out the variant rows at 24, 34, 40, 50, 70 and 88 px',()=>{
+    expect([24,34,40,50,70,88].map(h=>variantRows(h,true))).toEqual([{band:0,mark:12,free:24},{band:12,mark:23,free:34},{band:18,mark:29,free:40},{band:28,mark:39,free:50},{band:40,mark:51,free:62},{band:40,mark:51,free:62}]);
+    expect(variantRows(70,false)).toEqual({band:0,mark:35,free:70});expect([ARC_MAX,BAND_MAX,STRIP,BAND_H_MIN]).toEqual([500,40,22,34]);
   });
 });

@@ -12,6 +12,7 @@ import {budget,MOD_CALLS,type Budget} from '../formats/limits';
 import {indexBytes,magic} from '../formats/hts-index';
 import {BlockCache,open,PageCache,type FetchPolicy,type Input,type OpenOptions} from '../formats/source';
 import {TabixFile,type TabixOptions} from '../formats/tabix-file';
+import {BedpeReader} from '../formats/bedpe';
 import {TwoBit} from '../formats/twobit';
 import type {Progress,QueryOptions} from '../formats/types';
 import {VcfReader,type VcfRecord} from '../formats/vcf';
@@ -50,9 +51,9 @@ function featureData(list:Feature[]|BedRecord[],j:FetchJob,c:Ctx):FeatureData{
   if(f.length>DENSITY_ABOVE)return {type:'feature',...span(j,c),mode,count:f.length,features:[],rows:new Int32Array(0),density:d};
   return {type:'feature',...span(j,c),mode,count:f.length,features:list,rows:layoutFeatures(list,c.rows!,mode==='collapsed'?'collapsed':'expanded'),density:d};
 }
-function variantData(r:VcfRecord[],j:FetchJob,c:Ctx):VariantData{
+function variantData(r:VcfRecord[],j:FetchJob,c:Ctx,bad?:VariantData['bad']):VariantData{
   const at=variantArrays(r);for(const x of r)x.samples='';
-  return {type:'variant',...span(j,c),records:r.length>DENSITY_ABOVE?[]:r,at,...(chooseMode(r.length,0,Infinity,j.options.mode??'expanded')==='density'?{density:density(at.start,at.end,j.start,j.end,px(j))}:{})};
+  return {type:'variant',...span(j,c),records:r.length>DENSITY_ABOVE?[]:r,at,breakends:r.filter(x=>x.mate||x.sv?.single).length,...(bad?{bad}:{}),...(chooseMode(r.length,0,Infinity,j.options.mode??'expanded')==='density'?{density:density(at.start,at.end,j.start,j.end,px(j))}:{})};
 }
 function signalData(s:SignalBins,j:FetchJob,c:Ctx):SignalData{const how=j.options.summary??'mean';return {type:'signal',...span(j,c),how,values:summarize(s,j.start,j.end,px(j),how)};}
 const noReads=():ReadBatch=>{
@@ -148,6 +149,13 @@ async function make(t:ResolvedTrack,o:Omit<TabixOptions,'format'>):Promise<Rd>{
         const h=await f.header(c.signal),info:Record<string,string>={};for(const k of Object.keys(r.info))info[k]=h.info.get(k)?.description??'';
         return {kind:'variant',record:r,info};
       }
+    };
+  }
+  if(fm==='bedpe'){
+    const [f,contigs,ix]=await tabixed(t,ix=>new BedpeReader(t.data,ix,o),o);
+    return {
+      info:{contigs,...ix},get:async(j,c)=>variantData(await f.records(j.contig,j.start,j.end,q(c)),j,c,f.bad()),none:(j,c)=>variantData([],j,c),
+      one:async(contig,it,c)=>{const r=(await f.records(contig,...wide(it),{...q(c),all:true})).find(x=>variantKey(x)===it.key);return r&&{kind:'variant',record:r,info:{}};}
     };
   }
   if(fm==='gff3'||fm==='gtf'){
