@@ -20,7 +20,7 @@ const ONE=new Set<string>([FIX.format,FIX.query]);
 const check=(m:Msg,w:string)=>{
   const all=`${m.what}\n${m.cause}\n${m.fix}`;expect(all).not.toMatch(BAD);
   expect(m.what).toContain(w);expect(['failed','invalid','error']).not.toContain(m.cause.trim().toLowerCase());expect(m.cause.trim().split(/\s+/).length).toBeGreaterThanOrEqual(3);
-  if(ONE.has(m.fix)||m.fix.startsWith('Each row needs chrom1, start1, end1, chrom2, start2, end2, tab-separated, with -1 for an unknown position.'))return;
+  if(ONE.has(m.fix))return;
   const ls=m.fix.split('\n');expect(ls[0]).toMatch(/^[A-Z].*:$/);expect(ls.slice(1).some(l=>CMD.test(l)||CFG.test(l)),m.fix).toBe(true);
 };
 describe('message audit',()=>{
@@ -28,6 +28,13 @@ describe('message audit',()=>{
   for(const [k,[a,w]] of Object.entries(CLI))it(`CLI ${k}`,()=>{check(M[k](...a),w);expect(fmt(M[k](...a))).not.toMatch(BAD);});
   for(const [k,[a,w]] of Object.entries(BRO))it(`browser ${k}`,()=>check(MSG[k](...a),w));
   it('checks variants',()=>{check(M.ckConfig('https://x.example.org/c.json','answers with status 404',true),'c.json');check(M.noRead(F,'EISDIR'),F);check(M.noRead(F,'ENOTDIR'),F);check(M.line(F+'.gz',4,'has 3 columns',true),F);check(M.dropped(F+'.gz','### lines',3,true),F);check(M.badName('a\nb.bed'),'a\\u000ab.bed');check(M.format('xyz','out',F),F);check(M.ckLocal(F,'EISDIR'),F);check(M.ckIndex(U,undefined,true),U);});
+  it('prints the first bad BEDPE row through gzip -dc for a gzip file, and gives no command without a line',()=>{
+    const P='Each row needs chrom1, start1, end1, chrom2, start2, end2, tab-separated, with -1 for an unknown position.';
+    for(const [f,c] of [['svs.bedpe',"sed -n '9p' 'svs.bedpe'"],['svs.bedpe.gz',"gzip -dc 'svs.bedpe.gz' | sed -n '9p'"],['svs.BEDPE.BGZ',"gzip -dc 'svs.BEDPE.BGZ' | sed -n '9p'"]]){
+      const m=MSG.bedpeBad(f,2,'fewer than 6 columns',9);check(m,f);expect(m.fix).toBe(`${P} This prints the first one:\n${c}`);
+    }
+    const m=MSG.bedpeBad('svs.bedpe.gz',2,'fewer than 6 columns');expect(m.fix).toBe(P);expect(`${m.what}\n${m.cause}\n${m.fix}`).not.toMatch(BAD);
+  });
   const ACT=/^(add|check|convert|keep|list|load|name|open|pass|pick|run|set|split|upload|use)\b/;
   for(const [k,r] of Object.entries(SKIP))it(`skip ${k}`,()=>{expect(r).not.toMatch(BAD);if(k!=='columnNames')expect(r.split(/;\s*/).pop()!,r).toMatch(ACT);});
 });
