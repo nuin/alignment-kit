@@ -69,6 +69,8 @@ export class TrackView{
   bad=new Map<number,SourceFail>();said=new Set<number>();
   /** The number of the newest open; a result of an older one is dropped. A fetch counts in its cell. */
   job=0;opening=false;
+  /** The arc band of a variant track on Auto stays on once a breakend was fetched, until `arcs` is set. */
+  band=false;
   /** Bytes read and bytes planned of the running open, or of the fetch that reported last; a total of 0 is unknown. The sub line and the bar show it. */
   progress:[number,number]=[0,0];
   /** True while a fetch runs for any pane. */
@@ -246,8 +248,8 @@ export class TrackView{
     const z=cs[cs.length-1],H=this.height,ser=this.series(c),p=new CanvasPainter(prepareCanvas(this.canvas,z.left+z.v.width,H));let n=0;
     cs.forEach((x,i)=>shift(p,x.left,0,()=>{
       const k=this.cells[i],d=k.last=x.d;
-      if(!d){k.hits=[];k.hidden=0;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
-      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o},r=drawTrack(p,d,x.v,H,q,c);k.drawn=q;k.hits=r.hits;n=Math.max(n,k.hidden=r.hidden);
+      if(!d){k.hits=[];k.hidden=0;k.arcs=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
+      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o},r=drawTrack(p,d,x.v,H,q,c);k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;n=Math.max(n,k.hidden=r.hidden);
     }));
     this.setHidden(n,typeof this.options.readHeight==='number'?this.options.readHeight:1);
   }
