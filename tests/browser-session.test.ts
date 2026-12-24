@@ -341,7 +341,9 @@ describe('dialogs',()=>{
     expect(png).toHaveBeenCalledOnce();expect(go.disabled).toBe(true);done(new Blob(['x'],{type:'image/png'}));await until(()=>dl.names.length===1);expect(dl.names).toHaveLength(1);
   });
   it('the Copy link reset timer is cleared when the share panel closes',async()=>{
-    W=514;const {root,btn}=await mk({...five,hash:true});Object.assign(navigator,{clipboard:{writeText:()=>Promise.resolve()}});
+    W=514;const {b,root,btn}=await mk({...five,hash:true}),tv=(b as unknown as {tracks:{loading:boolean;opening?:boolean}[]}).tracks;Object.assign(navigator,{clipboard:{writeText:()=>Promise.resolve()}});
+    // The 5 tracks load first and their state and hash timers (150 ms) run out, so the count below holds the copy timer alone.
+    await until(()=>tv.length===5&&tv.every(t=>!t.loading&&!t.opening));await new Promise(r=>setTimeout(r,200));
     btn('Share').click();await panelLoaded();const p=dialog(root,'Share this view');vi.useFakeTimers();
     try{const n0=vi.getTimerCount();[...p.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!.click();await vi.advanceTimersByTimeAsync(0);
       expect(vi.getTimerCount()).toBe(n0+1);const clr=vi.spyOn(globalThis,'clearTimeout');key(p,'Escape');expect(dialog(root,'Share this view')).toBeNull();expect(clr).toHaveBeenCalled();clr.mockRestore();}
