@@ -13,7 +13,7 @@ const H='https://h.test/';
 let files:Record<string,string|Uint8Array>={},W=870,made:{b:GenomeBrowser;el:HTMLElement}[]=[];
 const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
 beforeEach(()=>{
-  files={'ref.2bit':'ref.2bit','variants.vcf':'variants.vcf','svs.vcf.gz':'svs/svs.vcf.gz','svs.vcf.gz.tbi':'svs/svs.vcf.gz.tbi','svs.bedpe':'svs/svs.bedpe','svs.mirror.bedpe.gz':'svs/svs.mirror.bedpe.gz','svs.mirror.bedpe.gz.tbi':'svs/svs.mirror.bedpe.gz.tbi'};W=870;
+  files={'ref.2bit':'ref.2bit','variants.vcf':'variants.vcf','svs.vcf.gz':'svs/svs.vcf.gz','svs.vcf.gz.tbi':'svs/svs.vcf.gz.tbi','svs.bedpe':'svs/svs.bedpe','svs.bedpe.gz':'svs/svs.bedpe.gz','svs.bedpe.gz.tbi':'svs/svs.bedpe.gz.tbi','svs.mirror.bedpe.gz':'svs/svs.mirror.bedpe.gz','svs.mirror.bedpe.gz.tbi':'svs/svs.mirror.bedpe.gz.tbi'};W=870;
   vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
     const f=files[String(url).replace(H,'').replace(/\?.*$/,'')];if(f===undefined)return new Response('',{status:404});
     const b=typeof f==='string'?raw(f):f,m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
@@ -203,6 +203,10 @@ describe('arc menu, legend and messages',()=>{
     for(const l of ['chr1:20000-26000','chr1:1-6000','chr2:1-6000'])m0.b.setLocus(l),await frame(),await frame();
     const e=errs.filter(x=>x.code==='format');expect(e).toHaveLength(1);expect(e[0].trackId).toBe(t0.id);expect(e[0].message).toContain('2 rows of svs.bedpe');expect(e[0].message).toContain('cannot be read as BEDPE');
     expect(e[0].fix).toContain('chrom1, start1, end1, chrom2, start2, end2');expect(e[0].fix.endsWith(`sed -n '${bad.line}p' 'svs.bedpe'`)).toBe(true);
+    const errs3:{fix:string;code:string;message:string}[]=[],m2=await mk({tracks:[{url:H+'svs.bedpe.gz',name:'P'}],locus:'chr1:17000-22000'}),t2=m2.tv('P');m2.b.on('error',e=>errs3.push(e as never));
+    await until(()=>t2.cells[0].last?.type==='variant');await frame();
+    for(const l of ['chr1:1-6000','chr1:17000-22000 chr2:1-6000'])m2.b.setLocus(l),await frame(),await frame();
+    const f3=errs3.filter(x=>x.code==='format');expect(f3).toHaveLength(1);expect(f3[0].message).toContain('2 rows of svs.bedpe.gz');expect(f3[0].fix).not.toContain('sed -n');
     const errs2:{fix:string;code:string}[]=[],m1=await mk({tracks:[{url:H+'svs.mirror.bedpe.gz',name:'P'}],locus:'chr1:900-5200 chr2:1-6000'});m1.b.on('error',e=>errs2.push(e as never));
     for(const l of ['chr1:20000-26000 chr2:1-6000','chr1:1-6000 chr1:9001-9400'])m1.b.setLocus(l),await frame(),await frame();
     expect(errs2.filter(x=>x.code==='format').every(x=>!x.fix.includes('sed -n'))).toBe(true);expect(errs2.filter(x=>x.code==='format').length).toBeLessThanOrEqual(1);
