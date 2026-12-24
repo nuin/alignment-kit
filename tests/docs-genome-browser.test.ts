@@ -337,7 +337,7 @@ describe('genome browser release 2b docs',()=>{
     for(const t of ['## Track folders and metadata','| `trackMeta` |','`category`','`metadata`','`trackId` `trackMeta`','at most 1,000 tracks','10,000 rows','give explicit IDs'])expect(ref,t).toContain(t);
   });
   it('names the new browser modules in CLAUDE.md',()=>{
-    const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts','trackmeta.ts','folders.ts','drop.ts','names-index.ts'])expect(md,t).toContain('`'+t+'`');
+    const md=read('CLAUDE.md');for(const t of ['pane.ts','cytobands.ts','locus.ts','trackmeta.ts','folders.ts','drop.ts','names-index.ts','lazy.ts','seg.ts'])expect(md,t).toContain('`'+t+'`');
   });
   it('says which path reads the name index for the locus prop, and names the redirect code',()=>{
     const guide=read('docs/reference/genome-browser-guide.md'),log=read('CHANGELOG.md'),u=log.slice(log.indexOf('## 0.8.0'),log.indexOf('## 0.7.0'));
@@ -412,13 +412,13 @@ describe('genome browser release 3b docs',()=>{
     for(const s of spans){expect(s).toMatch(/^src\/(browser\/data\/mods|browser\/draw\/mods|formats\/tags)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
     expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
   });
-  it('records the release 3b size rows: size after <= row after <= the size-budget.json row <= cap',()=>{
+  it('records the release 3b size rows: size after <= recorded row <= cap',()=>{
     const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3b size rows');expect(i).toBeGreaterThan(perf.indexOf('### Release 3a gates'));
-    const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+    const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),n=(x:string)=>+x.replace(/,/g,'');
     for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js','formats.js']){
       const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
       const c=l.split('|').map(x=>x.trim()),cap=c[6]==='none'?Infinity:n(c[6]);
-      expect(n(c[5]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(budget[e]);expect(budget[e],e).toBeLessThanOrEqual(cap);
+      expect(n(c[5]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);
       if(e!=='formats.js')expect(cap,e).toBe(caps[e]);expect(n(c[2]),e).toBeLessThanOrEqual(n(c[3]));
     }
   });
@@ -446,12 +446,25 @@ describe('genome browser release 3c docs',()=>{
       expect(num(measured),name).toBe(+g.value.toFixed(dec(measured)));
     }
   });
-  it('records the release 3c size rows: size <= the size-budget.json row <= cap',()=>{
-    const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3c gates'),sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+  it('records the release 3c size rows: size <= recorded row <= cap',()=>{
+    const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3c gates'),sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),n=(x:string)=>+x.replace(/,/g,'');
     for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js','formats.js','jbrowse.js','cli.js']){
       const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
-      const c=l.split('|').map(x=>x.trim());expect(n(c[3]),e).toBeLessThanOrEqual(n(c[4]));expect(n(c[4]),e).toBe(budget[e]);if(caps[e])expect(n(c[2]),e).toBe(caps[e]);expect(budget[e],e).toBeLessThanOrEqual(caps[e]??Infinity);
+      const c=l.split('|').map(x=>x.trim());expect(n(c[3]),e).toBeLessThanOrEqual(n(c[4]));if(caps[e]){expect(n(c[2]),e).toBe(caps[e]);expect(n(c[4]),e).toBeLessThanOrEqual(caps[e]);}
     }
+  });
+  it('records the prep for 3d size rows: each row equals size-budget.json and each entry row is at most its cap',()=>{
+    const perf=read('docs/performance.md'),i=perf.indexOf('### Prep for 3d size rows');expect(i).toBeGreaterThan(perf.indexOf('### Release 3c gates'));
+    const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+    for(const e of ['index.js','react.js','svelte.js','vue.js','element.js','browser-worker.js','style.css','genome-browser.global.js','formats.js','jbrowse.js','cli.js','selector-*.js','menu-*.js','dialogs-*.js','detail-*.js','host-*.js']){
+      const l=sec.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
+      const c=l.split('|').map(x=>x.trim());expect(n(c[2]),e).toBe(budget[e]);expect(n(c[3]),e).toBeLessThanOrEqual(n(c[2]));if(caps[e])expect(n(c[2]),e).toBeLessThanOrEqual(caps[e]);
+    }
+  });
+  it('documents the first-open loading of the four panels, the panelLoad error, the asynchronous open and the CSP rule',()=>{
+    const ref=read('docs/reference/genome-browser.md');
+    for(const t of ['load on first open','could not load','Reload the page to try again','for the files of these panels','once its file arrives'])expect(ref,t).toContain(t);
+    const log=read('CHANGELOG.md'),un=log.slice(log.indexOf('## Unreleased'));for(const t of ['load on first open','once its file arrives','reload'])expect(un,t).toContain(t);
   });
   it('lists the 3c lines under Unreleased',()=>{
     const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));

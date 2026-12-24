@@ -275,6 +275,35 @@ Rows raised, each to the next KiB above its size: `index.js` 83,968 to 91,136, `
 
 Release 3c takes `element.js` from 85,232 (master `a3891d4`) to 91,860 gzip bytes (+6,628) against the plan estimate of +3,980. The merged tree stays 3,372 bytes under the 95,232 cap and 928 bytes above the 90,932 line of ruling B17, where the task report says so. `browser-worker.js` goes from 34,779 to 36,281 (+1,502), 5,703 under its cap of 41,984. `jbrowse.js` measures 6,694 (the spec expected near 6,242), 474 bytes under its row.
 
+### Prep for 3d size rows
+
+Gzip bytes under Node 22.14.0 after `npm run build` at the head of the prep for 3d branch (base `b1363d3`, which adds only docs to `1fe36e2`), against the caps in `packages/genome-browser/size-caps.json`. Each row is the value in `packages/genome-browser/size-budget.json`. The 5 entry rows go to the next KiB above the size, the 5 glob rows likewise; the other rows are unchanged. `tests/docs-genome-browser.test.ts` checks that each row here equals `size-budget.json`.
+
+| Entry | Row | Size | Size at 1fe36e2 | Cap | File alone |
+|---|---:|---:|---:|---:|---:|
+| `index.js` | 79,872 | 79,162 | 90,732 | 95,232 | none |
+| `react.js` | 80,896 | 80,232 | 91,806 | 95,232 | none |
+| `svelte.js` | 80,896 | 80,033 | 91,606 | 95,232 | none |
+| `vue.js` | 80,896 | 80,376 | 91,945 | 95,232 | none |
+| `element.js` | 80,896 | 80,548 | 92,117 | 95,232 | none |
+| `browser-worker.js` | 36,864 | 36,501 | 36,517 | 41,984 | none |
+| `style.css` | 14,336 | 6,498 | 6,498 | 14,336 | none |
+| `genome-browser.global.js` | 204,800 | 149,006 | 147,076 | 204,800 | none |
+| `formats.js` | 22,528 | 22,103 | 21,799 | none | none |
+| `jbrowse.js` | 7,168 | 6,694 | 6,694 | none | none |
+| `cli.js` | 29,696 | 28,860 | 28,850 | none | none |
+| `selector-*.js` | 6,144 | 5,303 | none | none | 5,303 |
+| `menu-*.js` | 6,144 | 5,149 | none | none | 4,632 |
+| `dialogs-*.js` | 4,096 | 3,959 | none | none | 3,442 |
+| `detail-*.js` | 4,096 | 3,548 | none | none | 3,548 |
+| `host-*.js` | 15,360 | 14,682 | 12,754 | none | 14,683 |
+
+The 4 panels leave the entry closure: `element.js` goes from 92,117 to 80,548 gzip bytes (-11,569) and `index.js` from 90,732 to 79,162. `formats.js` rises by 304 bytes (21,799 to 22,103) from a moved chunk boundary, with no source change. `browser-worker.js` goes from 36,517 to 36,501. `genome-browser.global.js` goes from 147,076 to 149,006 (+1,930), because it holds the panels inline and fetches none.
+
+The first open of the menu or of a dialog fetches 2 files (the panel and the shared segmented-control chunk). The first open of the selector, of the detail panel or of the host fetches 1.
+
+A glob key in `size-budget.json` holds one `*` and matches exactly one file in `dist/`; the check fails naming the key and the match count otherwise. A glob row counts the matched file plus each file of its static closure that no plain row holds. This differs from the approved rule, which counted the chunk file alone: the 518-byte `seg.ts` chunk that the menu and dialogs share counts in both rows (menu 5,149 against 4,632 alone, dialogs 3,959 against 3,442), and the 16,078-byte chunk that `formats.js` holds does not count in the host row. The maintainer has not confirmed this refinement.
+
 ## Synteny atlas
 
 Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made without `--keep-cigar` by the `prep` command, which was `msa-canvas synteny prep` at the time and is `npx synteny-canvas prep` since 0.8.0). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.
