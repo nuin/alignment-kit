@@ -145,6 +145,19 @@ describe('arc detail',()=>{
       expect(rows(a.d)['Other anchor'].querySelector('a')).not.toBeNull();
     }
   });
+  it('gives 2 BEDPE rows on the same anchors 2 items and 2 panels, when the names or the strands differ',async()=>{
+    const detail=vi.spyOn(BrowserWorker.prototype,'detail'),A='chr1\t1000\t1100\tchr1\t5000\t5100';
+    for(const [two,item,want] of [[[`${A}\ta\t.\t+\t-`,`${A}\tb\t.\t+\t-`],/^b, bnd, chr1:1,001-1,100, mate chr1:5,001, item 2 of 2$/,{ID:'b','This anchor':'chr1:1,001-1,100 (+)'}],[[`${A}\tc\t.\t+\t-`,`${A}\tc\t.\t-\t+`],/^c, bnd, chr1:1,001-1,100, mate chr1:5,001, item 2 of 2$/,{ID:'c','This anchor':'chr1:1,001-1,100 (-)'}]] as [string[],RegExp,Record<string,string>][]){
+      files['twin.bedpe']=new TextEncoder().encode(two.join('\n')+'\n');detail.mockClear();
+      const m=await mk({tracks:[{url:H+'twin.bedpe',name:'T'}],locus:'chr1:900-1200'}),t=m.tv('T');await until(()=>t.cells[0].last?.type==='variant'&&recs(t).length===2);await frame();
+      expect(new Set(t.cells[0].hits.filter(h=>h.i===undefined).map(h=>h.key)).size).toBe(2);
+      const tr=[...m.el.querySelectorAll<HTMLElement>('.ak-track')].find(x=>x.getAttribute('aria-label')!.startsWith('T track'))!,sr=m.el.querySelector('.ak-sr')!;
+      tr.focus();key(tr,']');expect(sr.textContent).toMatch(/item 1 of 2$/);key(tr,']');expect(sr.textContent).toMatch(item);
+      key(tr,'Enter');await panelLoaded();expect(detail).toHaveBeenCalledTimes(1);
+      await until(()=>{const d=m.el.querySelector<HTMLElement>('.ak-detail');return d&&rows(d)['This anchor']?.textContent===want['This anchor'];});
+      const r=text(m.el.querySelector<HTMLElement>('.ak-detail')!);for(const k of Object.keys(want))expect(r[k],k).toBe(want[k]);
+    }
+  });
   it('renders a mate on a contig the assembly lacks as text',async()=>{
     const a=await open({tracks:[sv],locus:'chr1:24300-24700'},'SV',id('unplaced')),m=rows(a.d).Mate;
     expect(m.textContent).toContain('chrUn');expect(m.querySelector('a')).toBeNull();

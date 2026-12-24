@@ -39,7 +39,9 @@ export function transferList(v:unknown):ArrayBuffer[]{
   walk(v,0);return [...s];
 }
 const dec=new TextDecoder();
-export const variantKey=(v:VcfRecord):string=>`${v.pos}:${v.ref}:${v.alt.join(',')}`;
+/** The ends, strands and name of a BEDPE row, which `pos`, `ref` and `alt` leave out, so 2 rows on the same anchors keep 2 keys; empty for a VCF record. */
+export const peKey=(v:VcfRecord):string=>{const a=v.sv?.anchors;return a?`:${a[0].end}${a[0].strand}${a[1].end}${a[1].strand}:${v.id}`:'';};
+export const variantKey=(v:VcfRecord):string=>`${v.pos}:${v.ref}:${v.alt.join(',')}${peKey(v)}`;
 /** The name of read `i`. */
 export const readName=(b:ReadBatch,i:number)=>dec.decode(b.names.subarray(b.nameOff[i],b.nameOff[i+1]));
 export const readKey=(b:ReadBatch,i:number):string=>`${readName(b,i)}:${b.flag[i]}`;
