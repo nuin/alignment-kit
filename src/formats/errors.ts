@@ -13,7 +13,7 @@ export const fileName=(x:unknown):string=>{
   const n=(x as {name?:unknown}|null)?.name;return typeof n==='string'&&n?n:'<file>';
 };
 const curl=(u:string)=>`curl -s -o /dev/null -w '%{http_code}\\n' -r 0-99 ${shq(u)}`;
-const TBX:Record<string,string>={vcf:'vcf',gff3:'gff',gff:'gff',gtf:'gff',bed:'bed',bedgraph:'bed'};
+const TBX:Record<string,string>={vcf:'vcf',gff3:'gff',gff:'gff',gtf:'gff',bed:'bed',bedgraph:'bed',bedpe:'bed'};
 /** Fix texts. One with a command holds the instruction on line 1 and the command on the lines after it; the others are one line. Commands are for a POSIX shell, quote every URL and file name, and prefill no guessed value. */
 export const FIX={
   cors:'Send these headers from the file host:\nAccess-Control-Allow-Origin: *\nAccess-Control-Allow-Headers: Range\nAccess-Control-Expose-Headers: Content-Range, Content-Length',

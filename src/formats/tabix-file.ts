@@ -9,17 +9,34 @@ import {once} from './once';
 import {count,quota,take} from './quota';
 import {BlockCache,open,type Input,type OpenOptions,type Reader} from './source';
 import type {Progress,QueryOptions} from './types';
-export interface TabixOptions extends OpenOptions{format?:'vcf'|'bed'|'gff';
+import type {Anchor} from './vcf';
+export interface TabixOptions extends OpenOptions{format?:'vcf'|'bed'|'gff'|'bedpe';
   /** Gets the file bytes of the whole-file load of a file without an index: the file size as the plan, then the bytes read. */
   progress?:Progress}
-/** Column layout: contig, start and end column (end -1 when absent), 0-based starts, VCF spans. */
-interface Cols{c:number;b:number;e:number;zero:boolean;vcf:boolean}
+/** Column layout: contig, start and end column (end -1 when absent), 0-based starts, VCF spans. `pe` marks BEDPE: these are the columns of anchor 1, and anchor 2 sits at columns 4 to 6. */
+interface Cols{c:number;b:number;e:number;zero:boolean;vcf:boolean;pe?:true}
 interface Mem{size:number;meta:string[];names:string[];by:Map<string,{rows:Row[];mx:number[]}>;norm:Map<string,string>}
-interface Row{s:number;e:number;line:string}
+/** `n` is the data line of a BEDPE row, shared by its 2 anchors. */
+interface Row{s:number;e:number;line:string;n?:number}
 const dec=new TextDecoder();
-const COLS:Record<string,Cols>={vcf:{c:0,b:1,e:-1,zero:false,vcf:true},bed:{c:0,b:1,e:2,zero:true,vcf:false},gff:{c:0,b:3,e:4,zero:false,vcf:false}};
+const COLS:Record<string,Cols>={vcf:{c:0,b:1,e:-1,zero:false,vcf:true},bed:{c:0,b:1,e:2,zero:true,vcf:false},gff:{c:0,b:3,e:4,zero:false,vcf:false},bedpe:{c:0,b:1,e:2,zero:true,vcf:false,pe:true}};
 /** `n` is the file's size in bytes when it is the size that passed the cap; without it the inflated text did. */
 const plain=(data:Input,format?:string,n?:number)=>{const f=fileName(data);return new BrowserTrackError('too-large',`${f} is ${n===undefined?'above 64 MiB inflated':sizeText(n)}. Files without an index load up to 64 MiB.`,FIX.tooLarge(f,format));};
+const WHOLE=/^\d+$/,strand=(s?:string)=>s==='+'||s==='-'?s:'.';
+/** `chr1` and `1` name one contig. */
+export const sameContig=(a:string,b:string)=>normContig(a)===normContig(b);
+/** The known anchors of a BEDPE line (chrom other than `.`, start other than -1), sorted by `normContig` then start, or why the line is malformed. */
+export const peRow=(f:string[]):{k:Anchor[]}|{why:string}=>{
+  if(f.length<6)return {why:'fewer than 6 columns'};
+  const k:Anchor[]=[];
+  for(let i=0;i<2;i++){
+    const [c,s,e]=f.slice(i*3,i*3+3);if(c==='.'||s==='-1')continue;
+    if(!WHOLE.test(s)||!WHOLE.test(e)||+s>+e)return {why:`start${i+1} must be a whole number from 0 to end${i+1}`};
+    k.push({contig:c,start:+s,end:+e,strand:strand(f[8+i])});
+  }
+  if(k.length>1){const x=normContig(k[0].contig),y=normContig(k[1].contig);if(x>y||x===y&&k[0].start>k[1].start)k.reverse();}
+  return {k};
+};
 const isMeta=(l:string)=>l.charCodeAt(0)===35||l.startsWith('track')||l.startsWith('browser');
 const spanOf=(f:string[],k:Cols):[number,number]|undefined=>{
   if(k.vcf){return f[1]!==''&&+f[1]>=1&&f.length>=8?vcfSpan(f):undefined;}
@@ -30,7 +47,7 @@ const spanOf=(f:string[],k:Cols):[number,number]|undefined=>{
 const tooLong=(n:number,rel=false,data?:Input)=>{const f=data===undefined?'':fileName(data);return new BrowserTrackError('format',`Line ${n}${rel?' of the indexed read (counted from the start of the chunk)':''} is longer than ${LINE_MAX} characters.`,f&&f!=='<file>'&&!/\.b?gz$/i.test(f)?FIX.line(f,n):FIX.format);};
 /** Reads tab-separated text with a contig and a range column: bgzip files through a .tbi or .csi, or a whole plain or gzip file held in memory (up to 64 MiB inflated). */
 export class TabixFile{
-  private src:Input;private fmt?:string;private big=(n?:number)=>plain(this.src,this.fmt,n);private r:Reader;private bg:BgzfReader;private ixIn?:Input;private k?:Cols;private pr?:Progress;private idx:(sig?:AbortSignal)=>Promise<TabixIndex>;private load:(sig?:AbortSignal)=>Promise<Mem>;
+  private src:Input;private fmt?:string;private big=(n?:number)=>plain(this.src,this.fmt,n);private r:Reader;private bg:BgzfReader;private ixIn?:Input;private k?:Cols;private pr?:Progress;private dr?:{n:number;line:number;text:string};private idx:(sig?:AbortSignal)=>Promise<TabixIndex>;private load:(sig?:AbortSignal)=>Promise<Mem>;
   constructor(data:Input,index?:Input,o:TabixOptions={}){this.src=data;this.fmt=o.format;this.pr=o.progress;
     this.r=open(data,o);this.bg=new BgzfReader(this.r,o.blocks??new BlockCache());this.ixIn=index;if(o.format)this.k=COLS[o.format];
     this.idx=once(async()=>{
@@ -47,20 +64,30 @@ export class TabixFile{
     this.pr?.plan(n);const gz=await this.r.read(0,n);this.pr?.got(gz.length);let d:Uint8Array;
     try{d=await inflate(gz,PLAIN_CAP);}catch(e){throw e instanceof InflateCapError?this.big():new BrowserTrackError('format',`Not a readable gzip file: ${(e as Error).message}.`,FIX.format);}
     if(d.length>PLAIN_CAP)throw this.big();
-    const ls=dec.decode(d).split('\n'),meta:string[]=[],raw:string[]=[];let lead=true;
+    const ls=dec.decode(d).split('\n'),meta:string[]=[],raw:string[]=[],num:number[]=[];let lead=true;
     for(let i=0;i<ls.length;i++){
       let l=ls[i];if(l.endsWith('\r'))l=l.slice(0,-1);
       if(l.length>LINE_MAX)throw tooLong(i+1,false,this.src);
       if(l==='##FASTA')break;if(!l)continue;
       if(isMeta(l)){if(lead)meta.push(l);continue;}
-      lead=false;raw.push(l);
+      lead=false;raw.push(l);num.push(i+1);
     }
     if(!this.k)this.k=this.sniff(meta,raw);
     const k=this.k,by=new Map<string,{rows:Row[];mx:number[]}>(),norm=new Map<string,string>(),names:string[]=[];
-    for(const line of raw){
-      const f=line.split('\t'),sp=spanOf(f,k);if(!sp)continue;
-      let g=by.get(f[k.c]);if(!g){by.set(f[k.c],g={rows:[],mx:[]});names.push(f[k.c]);const nk=normContig(f[k.c]);if(!norm.has(nk))norm.set(nk,f[k.c]);}
-      g.rows.push({s:sp[0],e:sp[1],line});
+    const put=(c:string,s:number,e:number,line:string,n?:number)=>{
+      let g=by.get(c);if(!g){by.set(c,g={rows:[],mx:[]});names.push(c);const nk=normContig(c);if(!norm.has(nk))norm.set(nk,c);}
+      g.rows.push({s,e,line,n});
+    };
+    this.dr=undefined;
+    for(let j=0;j<raw.length;j++){
+      const line=raw[j],f=line.split('\t');
+      if(k.pe){
+        const p=peRow(f);
+        if('why' in p){if(this.dr)this.dr.n++;else this.dr={n:1,line:num[j],text:line.slice(0,200)};continue;}
+        for(const a of p.k)put(a.contig,a.start,Math.max(a.end,a.start+1),line,j);
+        continue;
+      }
+      const sp=spanOf(f,k);if(sp)put(f[k.c],sp[0],sp[1],line);
     }
     for(const g of by.values()){g.rows.sort((a,b)=>a.s-b.s);let m=-1;for(const r of g.rows)g.mx.push(m=Math.max(m,r.e));}
     return {size:n,meta,names,by,norm};
@@ -75,6 +102,8 @@ export class TabixFile{
   }
   /** Contig names from the index, or in file order from an unindexed file. Neither holds contig lengths, so TabixFile has no `contigs()`. */
   async names(sig?:AbortSignal):Promise<string[]>{return this.ixIn!==undefined?(await this.idx(sig)).contigs:(await this.load(sig)).names;}
+  /** BEDPE in memory only: the data lines skipped as malformed, once the file is loaded. `text` is the first one, cut to 200 characters. */
+  dropped():{n:number;line:number;text:string}|undefined{return this.dr;}
   /** The leading header lines (VCF ## and #CHROM lines, GFF ## directives, BED track lines). */
   async meta(signal?:AbortSignal):Promise<string[]>{
     if(this.ixIn===undefined)return (await this.load(signal)).meta;
@@ -124,9 +153,10 @@ export class TabixFile{
     const g=m.by.get(contig)??m.by.get(m.norm.get(normContig(contig))??'');
     if(!g){if(!m.names.length)return [];throw noContig(contig,this.src,m.names);}
     let lo=0,hi=g.rows.length;while(lo<hi){const mid=(lo+hi)>>1;if(g.mx[mid]>start)hi=mid;else lo=mid+1;}
-    const out:string[]=[],bd=quota(o.budget);
+    const out:string[]=[],bd=quota(o.budget),seen=new Set<number>();
     for(let i=lo;i<g.rows.length&&g.rows[i].s<end;i++){
       const r=g.rows[i];if(r.e<=start)continue;
+      if(r.n!==undefined){if(seen.has(r.n))continue;seen.add(r.n);}
       if(!count(bd))break;
       out.push(r.line);
     }
