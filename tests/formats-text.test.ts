@@ -7,6 +7,7 @@ import {budget} from '../src/formats/limits';
 import {parseBedGraph,bedRecords} from '../src/formats/bedgraph';
 import {GffReader} from '../src/formats/gff';
 import {TabixFile} from '../src/formats/tabix-file';
+import {BedpeReader} from '../src/formats/bedpe';
 import {VcfReader,type VcfRecord} from '../src/formats/vcf';
 const fx='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(fx+n)),exp=(n:string)=>readFileSync(fx+'expected/'+n,'utf8').split('\n').filter(Boolean);
 const te=new TextEncoder(),big=1e9;
@@ -165,9 +166,9 @@ describe('VcfReader',()=>{
     expect(await cls('A','G')).toBe('snv');expect(await cls('AC','GT')).toBe('mnv');expect(await cls('A','AT')).toBe('ins');expect(await cls('AT','A')).toBe('del');
     expect(await cls('A','<DEL>')).toBe('sv');expect(await cls('A','*')).toBe('del');expect(await cls('A','.')).toBe('snv');expect(await cls('AC','.')).toBe('mnv');
     expect(await cls('A','T,AT')).toBe('snv');expect(await cls('A','AT,T')).toBe('ins');expect(await cls('A','G.')).toBe('bnd');expect(await cls('A','.G')).toBe('bnd');
-    const b=await one('c\t10\t.\tN\tN[chr2:3000[\t.\tPASS\t.');expect(b.cls).toBe('bnd');expect(b.mate).toEqual({contig:'chr2',pos:3000});
-    expect((await one('c\t10\t.\tN\t]HLA-A*01:01:5]N\t.\tPASS\t.')).mate).toEqual({contig:'HLA-A*01:01',pos:5});
-    expect((await one('c\t10\t.\tN\tN[<ctg1>:7[\t.\tPASS\t.')).mate).toEqual({contig:'<ctg1>',pos:7});
+    const b=await one('c\t10\t.\tN\tN[chr2:3000[\t.\tPASS\t.');expect(b.cls).toBe('bnd');expect(b.mate).toEqual({contig:'chr2',pos:3000,lead:true,right:true});
+    expect((await one('c\t10\t.\tN\t]HLA-A*01:01:5]N\t.\tPASS\t.')).mate).toEqual({contig:'HLA-A*01:01',pos:5,lead:false,right:false});
+    expect((await one('c\t10\t.\tN\tN[<ctg1>:7[\t.\tPASS\t.')).mate).toEqual({contig:'<ctg1>',pos:7,lead:true,right:true});
     expect((await one('c\t10\t.\tN\tG.\t.\tPASS\t.')).mate).toBeUndefined();
     const m=await one('c\t10\t.\tT\tA,C\t.\tPASS\tAF=0.2,0.1');expect(m.cls).toBe('snv');expect(m.alt).toEqual(['A','C']);
   });
@@ -175,7 +176,7 @@ describe('VcfReader',()=>{
     const v=await all(new VcfReader(raw('variants.vcf'))),by=(id:string)=>v.find(x=>x.id===id)!;
     expect(by('snv1').cls).toBe('snv');expect(by('mnv1').cls).toBe('mnv');expect(by('ins1').cls).toBe('ins');expect(by('del1').cls).toBe('del');expect(by('multi1').cls).toBe('snv');
     expect(by('del2').cls).toBe('sv');expect(by('dup1').cls).toBe('sv');
-    expect(by('bnd1').cls).toBe('bnd');expect(by('bnd1').mate).toEqual({contig:'2',pos:3000});expect(by('bnd2').mate).toEqual({contig:'1',pos:10000});
+    expect(by('bnd1').cls).toBe('bnd');expect(by('bnd1').mate).toEqual({contig:'2',pos:3000,lead:true,right:false});expect(by('bnd2').mate).toEqual({contig:'1',pos:10000,lead:true,right:false});
   });
   it('spans symbolic records by END, then SVLEN',async()=>{
     const v=await all(new VcfReader(raw('variants.vcf'))),by=(id:string)=>v.find(x=>x.id===id)!;
@@ -337,5 +338,138 @@ describe('index loading',()=>{
   });
   it('a BAI given as a tabix index is a format error',async()=>{
     await expect(new TabixFile(raw('variants.vcf.gz'),raw('reads.bam.bai')).names()).rejects.toMatchObject({code:'format'});
+  });
+});
+describe('VCF SV fields',()=>{
+  const H='##fileformat=VCFv4.3\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n',recs=async(lines:string[])=>{const v=new VcfReader(te.encode(H+lines.join('\n')+'\n'));return (await Promise.all([...new Set(lines.map(l=>l.split('\t')[0]))].map(c=>v.records(c,0,big)))).flat().sort((x,y)=>x.id<y.id?-1:1);},one=async(l:string)=>(await recs([l]))[0];
+  const F1=['13\t123456\tbnd_U\tC\tC[2:321682[','2\t321682\tbnd_V\tT\t]13:123456]T','2\t321681\tbnd_W\tG\tG]17:198982]','13\t123457\tbnd_X\tA\t[17:198983[A','17\t198982\tbnd_Y\tA\tA]2:321681]','17\t198983\tbnd_Z\tC\t[13:123457[C'].map(l=>l+'\t.\tPASS\t.');
+  const sd='tests/fixtures/browser/svs/',P=JSON.parse(readFileSync(sd+'planted.json','utf8')),svs=async(r:VcfReader,c='chr1',s=0,e=big)=>r.records(c,s,e),all2=async()=>[...await svs(new VcfReader(raw('svs/svs.vcf'))),...await svs(new VcfReader(raw('svs/svs.vcf')),'chr2')];
+  it('reads lead and right of the 6 lines of VCF 4.3 section 5.4 figure 1',async()=>{
+    const r=await recs(F1);
+    expect(r.map(x=>[x.id,x.mate!.lead,x.mate!.right])).toEqual([['bnd_U',true,true],['bnd_V',false,false],['bnd_W',true,false],['bnd_X',false,true],['bnd_Y',true,false],['bnd_Z',false,true]]);
+    expect(r.map(x=>x.mate!.contig+':'+x.mate!.pos)).toEqual(['2:321682','13:123456','17:198982','17:198983','2:321681','13:123457']);
+  });
+  it('gives each svs.vcf record the mate and sv fields of the bcftools text and planted.json',async()=>{
+    const v=await all2(),by=(id:string)=>v.find(x=>x.id===id)!,q=readFileSync(sd+'svs.query.txt','utf8').trim().split('\n').map(l=>l.split('\t'));
+    expect(v.length).toBe(P.vcf.length);expect(q.length).toBe(P.vcf.length);
+    for(const e of P.vcf){
+      const r=by(e.id);expect(r.contig).toBe(e.contig);expect(r.pos).toBe(e.pos);
+      if(e.mate)expect(r.mate,e.id).toEqual({...e.mate,lead:e.lead,right:e.right});else expect(r.mate,e.id).toBeUndefined();
+    }
+    const n=(s:string)=>s==='.'?undefined:+s,two=(s:string):[number,number]|undefined=>{const a=s.split(',');return s==='.'||a.length<2?undefined:[+a[0],+a[1]];};
+    for(const c of q){
+      const r=by(c[2]),s=r.sv;
+      expect(s?.type,c[2]).toBe(c[5]==='.'?undefined:c[5]);expect(s?.end,c[2]).toBe(n(c[6]));
+      expect(s?.len,c[2]).toBe(c[7]==='.'?undefined:Math.abs(+c[7]));
+      expect(s?.mateId,c[2]).toEqual(c[8]==='.'?undefined:c[8].split(','));
+      expect(s?.ci,c[2]).toEqual(two(c[9]));expect(s?.ce,c[2]).toEqual(two(c[10]));expect(s?.imprecise,c[2]).toBe(c[11]==='1'?true:undefined);
+    }
+  });
+  it('reads the plain and the bgzip svs.vcf alike in every planted window',async()=>{
+    for(const w of P.windows as string[]){
+      const m=/^(.+):(\d+)-(\d+)$/.exec(w)!,a=await new VcfReader(raw('svs/svs.vcf')).records(m[1],+m[2]-1,+m[3]),b=await new VcfReader(raw('svs/svs.vcf.gz'),raw('svs/svs.vcf.gz.tbi')).records(m[1],+m[2]-1,+m[3]);
+      expect(b,w).toEqual(a);
+    }
+  });
+  it('takes the first 2 CIPOS values and gives nothing for 1',async()=>{
+    const v=await all2();expect(v.find(x=>x.id==='twoalt')!.sv!.ci).toEqual([-10,10]);
+    const r=await one('c\t10\t.\tA\t<DEL>\t.\tPASS\tSVTYPE=DEL;CIPOS=-10');expect(r.sv!.ci).toBeUndefined();
+  });
+  it('stores |SVLEN| for both signs',async()=>{
+    const v=await all2();expect(v.find(x=>x.id==='lenpos')!.sv!.len).toBe(500);expect(v.find(x=>x.id==='lenneg')!.sv!.len).toBe(500);
+  });
+  it('keeps colons in a mate contig, a <ctg1> mate and a mate at position 0',async()=>{
+    const v=await all2(),by=(id:string)=>v.find(x=>x.id===id)!;
+    expect((await one('c\t10\t.\tN\tN[HLA-A*01:01:01:01:123[\t.\tPASS\t.')).mate).toEqual({contig:'HLA-A*01:01:01:01',pos:123,lead:true,right:true});
+    expect(by('ctg').mate).toEqual({contig:'<ctg1>',pos:1,lead:true,right:true});expect(by('tel').mate).toEqual({contig:'chr1',pos:0,lead:true,right:true});
+  });
+  it('gives <BND> class sv and no mate, and a multi-ALT breakend the mate of its first ALT',async()=>{
+    const b=await one('c\t10\t.\tA\t<BND>\t.\tPASS\tSVTYPE=BND');expect(b.cls).toBe('sv');expect(b.mate).toBeUndefined();expect(b.sv!.type).toBe('BND');
+    const m=(await all2()).find(x=>x.id==='multi')!;expect(m.mate).toEqual({contig:'chr1',pos:32000,lead:true,right:true});
+    const n=await one('c\t10\t.\tA\t<DEL:ME:ALU>\t.\tPASS\t.');expect(n.sv!.type).toBe('DEL');
+  });
+  it('sets single from a bracketless breakend: right for A. and TCC., left for .A and .TGCA',async()=>{
+    const v=await all2(),by=(id:string)=>v.find(x=>x.id===id)!;
+    expect(by('sR1').sv!.single).toBe('right');expect(by('sR2').sv!.single).toBe('right');expect(by('sL1').sv!.single).toBe('left');expect(by('sL2').sv!.single).toBe('left');
+    expect(by('sR1').mate).toBeUndefined();expect(by('dl1').sv!.single).toBeUndefined();
+  });
+  it('leaves sv and mate unset on a record without SV fields',async()=>{
+    const r=(await new VcfReader(raw('variants.vcf')).records('1',0,big)).find(x=>x.cls==='snv')!;
+    expect('sv' in r).toBe(false);expect('mate' in r).toBe(false);
+  });
+});
+describe('BEDPE',()=>{
+  const sd='tests/fixtures/browser/svs/',P=JSON.parse(readFileSync(sd+'planted.json','utf8')),W=P.windows as string[];
+  const rd=(rows:string[])=>new BedpeReader(te.encode(rows.join('\n')+'\n')),win=(w:string)=>{const m=/^(.+):(\d+)-(\d+)$/.exec(w)!;return [m[1],+m[2]-1,+m[3]] as const;};
+  const pick=(r:VcfRecord)=>({contig:r.contig,pos:r.pos,start:r.start,end:r.end,id:r.id,qual:r.qual,cls:r.cls,alt:r.alt,mate:r.mate,info:{...r.info},anchors:r.sv?.anchors});
+  const one=async(row:string,c='chr1')=>(await rd([row]).records(c,0,big));
+  it('maps a row onto a record seen from each anchor',async()=>{
+    const r=rd(['chr1\t999\t1000\tchr1\t5000\t5001\tdl\t7\t+\t-']),a=(await r.records('chr1',0,2000))[0],b=(await r.records('chr1',4000,6000))[0],an=[{contig:'chr1',start:999,end:1000,strand:'+'},{contig:'chr1',start:5000,end:5001,strand:'-'}];
+    expect([a.pos,a.start,a.end,a.alt,a.cls,a.id,a.qual,a.ref,a.filter,a.samples]).toEqual([1000,999,1000,['chr1:5001'],'bnd','dl',7,'.','.','']);
+    expect(a.mate).toEqual({contig:'chr1',pos:5001,lead:true,right:true});expect(a.sv).toEqual({anchors:an});
+    expect([b.pos,b.start,b.end,b.alt]).toEqual([5001,5000,5001,['chr1:1000']]);expect(b.mate).toEqual({contig:'chr1',pos:1000,lead:false,right:false});expect(b.sv!.anchors).toEqual(an);
+    const w=(await rd(['chr1\t100\t200\tchr2\t300\t450\tw\t.\t+\t+']).records('chr1',0,big))[0];expect(w.alt).toEqual(['chr2:301-450']);
+  });
+  it('maps each strand pair to lead and right as the spec table does',async()=>{
+    const T:[string,string,boolean|undefined,boolean|undefined][]=[['+','-',true,true],['+','+',true,false],['-','+',false,false],['-','-',false,true],['.','-',undefined,true],['+','.',true,undefined],['x','-',undefined,true],['+','y',true,undefined]];
+    for(const [a,b,l,r] of T){
+      const m=(await one(`chr1\t10\t20\tchr1\t300\t310\tn\t.\t${a}\t${b}`))[0].mate!;
+      expect([m.lead,m.right],a+b).toEqual([l,r]);expect('lead' in m,a+b).toBe(l!==undefined);expect('right' in m,a+b).toBe(r!==undefined);
+    }
+  });
+  it('treats chrom "." or start -1 as unknown: one record and no mate, or no record for none',async()=>{
+    const h=await one('chr1\t100\t110\t.\t-1\t-1\thalf\t5\t+\t.');expect(h.length).toBe(1);expect(h[0].mate).toBeUndefined();expect(h[0].sv).toBeUndefined();expect([h[0].pos,h[0].id,h[0].qual]).toEqual([101,'half',5]);
+    const s=await one('chr1\t100\t110\tchr2\t-1\t-1\ts');expect(s.length).toBe(1);expect('mate' in s[0]).toBe(false);
+    const f=rd(['.\t-1\t-1\tchr2\t5\t10\tfirst\t.\t.\t+','chr1\t-1\t-1\tchr2\t50\t60\tfirst2','.\t-1\t-1\t.\t-1\t-1\tnone']),c=await f.records('chr2',0,big);
+    expect(c.map(x=>x.id)).toEqual(['first','first2']);expect(c[0].mate).toBeUndefined();expect(f.bad()).toBeUndefined();
+  });
+  it('draws a zero-length anchor as 1 base at its start and writes its alt as one position',async()=>{
+    const z=(await one('chr1\t500\t500\tchr1\t800\t800\tz\t.\t-\t+'))[0],y=(await rd(['chr1\t500\t500\tchr1\t800\t800\tz\t.\t-\t+']).records('chr1',790,810))[0];
+    expect([z.start,z.end,z.pos,z.alt]).toEqual([500,501,501,['chr1:801']]);expect(z.mate!.pos).toBe(801);
+    expect([y.start,y.end,y.pos,y.alt]).toEqual([800,801,801,['chr1:501']]);expect(z.sv!.anchors![0]).toEqual({contig:'chr1',start:500,end:500,strand:'-'});
+  });
+  it('skips #, track and browser lines, keeps field11 and field13, and leaves "." values, here field12, out of info',async()=>{
+    const r=rd(['#h','track name=x','browser position chr1:1-9','chr1\t10\t20\tchr1\t30\t40\tn1\t.\t+\t-\tx\t.\ty','chr1\t50\t60\tchr1\t70\t80\t.\t2.5']),v=await r.records('chr1',0,big);
+    expect(v.length).toBe(2);expect(v[0].info).toEqual({name:'n1',field11:'x',field13:'y'});expect(v[0].qual).toBeNull();
+    expect(v[1].info).toEqual({score:'2.5'});expect([v[1].id,v[1].qual]).toEqual(['',2.5]);expect(r.bad()).toBeUndefined();
+  });
+  it('counts malformed rows and names the first cause and its line in memory',async()=>{
+    const r=new BedpeReader(raw('svs/svs.bedpe'));expect(r.bad()).toBeUndefined();
+    await r.records('chr1',0,big);expect(r.bad()).toEqual({n:2,why:'fewer than 6 columns',line:9});
+    expect(await r.names()).toEqual(['chr1','chr2']);
+    const t=rd(['chr1\t5\t3\tchr1\t7\t9','chr1\t1\t2\tchr1\tx\t9','chr1\t1\t2\tchr1\t7\t9\tok']);await t.records('chr1',0,big);expect(t.bad()).toEqual({n:2,why:'start1 must be a whole number from 0 to end1',line:1});
+    const u=rd(['chr1\t1\t2\tchr1\tx\t9']);await u.records('chr1',0,big);expect(u.bad()!.why).toBe('start2 must be a whole number from 0 to end2');
+  });
+  it('counts each malformed line once on the indexed route, with no line',async()=>{
+    const r=new BedpeReader(raw('svs/svs.bedpe.gz'),raw('svs/svs.bedpe.gz.tbi'));expect(r.bad()).toBeUndefined();
+    await r.records('chr1',17900,18200);expect(r.bad()!.n).toBe(1);await r.records('chr1',18050,18080);
+    const b=r.bad()!;expect(b.n).toBe(1);expect(b.why).toBe('fewer than 6 columns');expect(b.line).toBeUndefined();expect('line' in b).toBe(false);
+    await r.records('chr1',19000,20000);expect(r.bad()).toEqual({n:2,why:'fewer than 6 columns'});
+  });
+  it('keeps one view per row without all, and both with all',async()=>{
+    const r=rd(['chr1\t100\t110\tchr1\t200\t210\tp1\t.\t+\t-']),a=await r.records('chr1',0,1000),b=await r.records('chr1',0,1000,{all:true});
+    expect(a.length).toBe(1);expect(a[0].pos).toBe(101);expect(b.map(x=>x.pos)).toEqual([101,201]);
+    expect((await r.records('chr1',150,1000)).map(x=>x.pos)).toEqual([201]);
+    const m=rd(['chr1\t100\t110\tchr1\t200\t210\tp1\t.\t+\t-','chr1\t200\t210\tchr1\t100\t110\tp1\t.\t-\t+']);expect((await m.records('chr1',0,1000)).length).toBe(1);expect((await m.records('chr1',0,1000,{all:true})).length).toBe(4);
+  });
+  it('returns equal records from svs.bedpe in memory and the mirrored indexed file for all 6 windows',async()=>{
+    expect(W.length).toBe(6);let n=0;
+    for(const w of W){
+      const [c,s,e]=win(w),a=await new BedpeReader(raw('svs/svs.bedpe')).records(c,s,e),b=await new BedpeReader(raw('svs/svs.mirror.bedpe.gz'),raw('svs/svs.mirror.bedpe.gz.tbi')).records(c,s,e);
+      expect(b.map(pick),w).toEqual(a.map(pick));n+=a.length;
+    }
+    expect(n).toBeGreaterThan(4);
+  });
+  it('returns from the plain indexed file the rows tabix printed, equal to the in-memory records, and none in window (d)',async()=>{
+    const sec=new Map<string,string[]>();let cur='';
+    for(const l of readFileSync(sd+'svs.windows.txt','utf8').split('\n')){if(l.startsWith('## ')){cur=l.slice(3);sec.set(cur,[]);}else if(l)sec.get(cur)!.push(l);}
+    for(const w of W){
+      const [c,s,e]=win(w),want=[...new Set(sec.get('svs.bedpe.gz '+w))],b=await new BedpeReader(raw('svs/svs.bedpe.gz'),raw('svs/svs.bedpe.gz.tbi')).records(c,s,e),a=await new BedpeReader(raw('svs/svs.bedpe')).records(c,s,e);
+      expect(b.length,w).toBe(want.length);for(const r of b)expect(a.map(pick),w).toContainEqual(pick(r));
+    }
+    expect(await new BedpeReader(raw('svs/svs.bedpe.gz'),raw('svs/svs.bedpe.gz.tbi')).records(...win(W[3]))).toEqual([]);
+  });
+  it('matches contig names through normContig',async()=>{
+    const r=rd(['1\t100\t110\tchr1\t200\t210\tn\t.\t+\t-']);expect((await r.records('chr1',0,1000)).map(x=>x.pos)).toEqual([101]);expect((await r.records('chr1',0,1000,{all:true})).length).toBe(2);
   });
 });

@@ -40,7 +40,7 @@ const cases:{name:string;files:string[];data?:()=>Uint8Array[];run:(a:Uint8Array
 const drawn={bands:0,bar:0};
 function ideogram(cy:Cyto|undefined):void{
   const n:number[]=[],w:number[]=[];let bar=false;
-  const p:Painter={rect:(x,y,rw,h,fill)=>{n.push(x,y,rw,h);w.push(rw);if(fill===LIGHT.lineStrong&&h===5)bar=true;},line:(a,b,c,d)=>{n.push(a,b,c,d);},path:pts=>{n.push(...pts);},text:(_s,x,y)=>{n.push(x,y);},clip:(_x,_y,_w,_h,fn)=>fn(),measure:s=>s.length*5,pixels(){}};
+  const p:Painter={rect:(x,y,rw,h,fill)=>{n.push(x,y,rw,h);w.push(rw);if(fill===LIGHT.lineStrong&&h===5)bar=true;},line:(a,b,c,d)=>{n.push(a,b,c,d);},path:pts=>{n.push(...pts);},text:(_s,x,y)=>{n.push(x,y);},clip:(_x,_y,_w,_h,fn)=>fn(),measure:s=>s.length*5,pixels(){},curve:()=>{},curves:()=>{}};
   drawRuler(p,{contig:'c',start:1000,end:5000,width:1000},44,LIGHT,{contigLength:40000,cyto:cy});
   if(!n.length||n.some(x=>!Number.isFinite(x))||w.some(x=>x<0))throw new Error(`ideogram drew ${n.length} numbers, some not finite or a negative width`);
   if(bar===!!cy)throw new Error('the plain bar draws without bands only');

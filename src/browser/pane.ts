@@ -1,7 +1,7 @@
 import type {TrackData} from './data/types';
 import type {Band} from './draw/util';
 import type {View} from './nav';
-import type {DrawOpts,Hit} from './painter';
+import type {Drawn,DrawOpts,Hit} from './painter';
 import type {Held} from './track-view';
 /** The gap between 2 columns and the least width of a column, in px. */
 const GAP=8,COL_MIN=100;
@@ -17,10 +17,12 @@ export interface Cell{data?:TrackData;held?:Held;pending?:Held;
   forced:boolean;
   /** The view an alignment result came back for with `zoom` set. */
   capped?:string;
-  /** The clickable boxes of the last drawing, in track coordinates. */
+  /** The clickable boxes of the last drawing, in column coordinates. */
   hits:Hit[];
   /** The data of the last drawing, for the export figure; absent when the track drew a message or nothing. */
   last?:TrackData;
+  /** The arcs of the last drawing: the classes drawn, the count drawn and the count left out. */
+  arcs?:Drawn['arcs'];
   /** The options of the last drawing of this cell. */
   drawn?:DrawOpts;
   /** The key of the item drawn with the selection outline, and of a read's mate in view. */

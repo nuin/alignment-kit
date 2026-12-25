@@ -1,4 +1,5 @@
 import type {Colors} from './colors';
+import type {ArcClass} from './data/arcs';
 import type {TrackData} from './data/types';
 import type {TrackConfig} from './types';
 import {drawAlignment} from './draw/alignment';
@@ -6,6 +7,7 @@ import {drawFeatures} from './draw/feature';
 import {drawSequence} from './draw/sequence';
 import {drawSignal,readSignal} from './draw/signal';
 import {bands,type Band} from './draw/util';
+import {readArc} from './draw/arcs';
 import {drawVariants,variantGlyph} from './draw/variant';
 /** `alpha` is 1 when absent. `font` is a CSS font shorthand: `600 12px family`. */
 export interface TextOpts{fill:string;font?:string;align?:CanvasTextAlign;alpha?:number}
@@ -13,6 +15,10 @@ export interface TextOpts{fill:string;font?:string;align?:CanvasTextAlign;alpha?
 export interface Painter{
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number):void;
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]):void;
+  /** A quadratic Bézier from x1,y1 to x2,y2 with control cx,cy, stroked, never filled. `dash` as in `line`. */
+  curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]):void;
+  /** Quadratics in one stroke: `q` holds x1,y1,cx,cy,x2,y2 of each, as in `curve`. A canvas strokes them as one path; SVG writes one path each. */
+  curves(q:number[],stroke:string,width?:number,dash?:number[]):void;
   /** `pts` is x,y pairs. The path closes when `fill` is set. */
   path(pts:number[],stroke:string|null,fill:string|null,alpha?:number,width?:number):void;
   text(s:string,x:number,y:number,o:TextOpts):void;
@@ -33,19 +39,21 @@ export type LegendItem=LegendKey|ColorKey;
 /** A window in CSS pixels: `start` and `end` are 0-based half-open positions on `contig`, `width` the pixels they span. `len` is the contig length, which the reverse frames of a translation need. */
 export interface ViewWindow{contig:string;start:number;end:number;width:number;len?:number}
 /** A clickable box in track coordinates. `key` is `featureKey` for features, `variantKey` for variants and the read's batch index for reads. An alignment track also gives `c` for its coverage area and `@<0-based position>:<b|i|d>` for a shared base change, insertion or deletion, and `j<index>` for the arc of entry `index` of its junctions. */
-export interface Hit{x:number;y:number;w:number;h:number;key:string}
+export interface Hit{x:number;y:number;w:number;h:number;key:string;i?:number}
 export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'quiet-fwd'|'quiet-rev'|'pair-short'|'pair-long'|'pair-rl'|'pair-ll'|'pair-rr'|'pair-other'|'mod-m'|'mod-h'|'mod-a'|'mod-other'|'mod-low'|'junction-fwd'|'junction-rev'|'junction-none'|'shared'|'single'|'seq'|'bases'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'start'|'stop'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
 /** The last hit (the one drawn on top) that holds the point, without copying the list. */
 export const lastHit=(l:Hit[],px:number,py:number):Hit|undefined=>{for(let i=l.length-1;i>=0;i--){const b=l[i];if(px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)return b;}return undefined;};
-export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[]}
+export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[];arcs?:{cls:ArcClass[];drawn:number;omitted:number}}
 /** `highlights` are the highlighted regions on the contig of the window, in its 0-based half-open positions. `range`, `depthMax`, `densityMax`, `featureMax` and `arcMax` are the y range shared by the columns of a track; the draw functions read them in place of their own. Of an alignment track: `mate` is the key of the mate of the selected read, and `insert` the expected insert range in bp that `colorBy: 'pairs'` colors sizes by; without it no size is colored. */
 export interface SeriesInfo{name:string;color:string;bad?:boolean}
-export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number};range?:{min:number;max:number};depthMax?:number;densityMax?:number;featureMax?:number;arcMax?:number;series?:SeriesInfo[];ranges?:{min:number;max:number}[]};
+export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number};range?:{min:number;max:number};depthMax?:number;densityMax?:number;featureMax?:number;arcMax?:number;series?:SeriesInfo[];ranges?:{min:number;max:number}[];band?:true};
 export class CanvasPainter implements Painter{
   constructor(readonly ctx:CanvasRenderingContext2D){}
   private a(alpha:number|undefined,fn:()=>void){const c=this.ctx,o=c.globalAlpha;if(alpha!==undefined&&alpha!==1)c.globalAlpha=o*alpha;fn();c.globalAlpha=o;}
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number){this.a(alpha,()=>{this.ctx.fillStyle=fill;this.ctx.fillRect(x,y,w,h);});}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,width=1,dash?:number[]){const c=this.ctx;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.strokeStyle=stroke;c.lineWidth=width;if(dash)c.setLineDash(dash);c.stroke();if(dash)c.setLineDash([]);}
+  curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]){this.curves([x1,y1,cx,cy,x2,y2],stroke,width,dash);}
+  curves(q:number[],stroke:string,width=1,dash?:number[]){const c=this.ctx;c.beginPath();for(let i=0;i<q.length;i+=6){c.moveTo(q[i],q[i+1]);c.quadraticCurveTo(q[i+2],q[i+3],q[i+4],q[i+5]);}c.strokeStyle=stroke;c.lineWidth=width;if(dash)c.setLineDash(dash);c.stroke();if(dash)c.setLineDash([]);}
   path(pts:number[],stroke:string|null,fill:string|null,alpha?:number,width=1){
     const c=this.ctx;c.beginPath();c.moveTo(pts[0],pts[1]);for(let i=2;i<pts.length;i+=2)c.lineTo(pts[i],pts[i+1]);
     this.a(alpha,()=>{if(fill){c.closePath();c.fillStyle=fill;c.fill();}if(stroke){c.strokeStyle=stroke;c.lineWidth=width;c.lineJoin='round';c.stroke();}});
@@ -77,6 +85,8 @@ export class SvgPainter implements Painter{
   group(x:number,y:number,fn:()=>void,tag?:string){this.o.push(`<g transform="translate(${f(x)} ${f(y)})"${tag===undefined?'':` data-part="${esc(tag)}"`}>`);fn();this.o.push('</g>');}
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number){this.o.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" ${this.at(fill,alpha)}/>`);}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,width=1,dash?:number[]){this.o.push(`<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="${esc(stroke)}" stroke-width="${f(width)}"${dash?` stroke-dasharray="${dash.map(f).join(' ')}"`:''}/>`);}
+  curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]){this.curves([x1,y1,cx,cy,x2,y2],stroke,width,dash);}
+  curves(q:number[],stroke:string,width=1,dash?:number[]){const a=` fill="none" stroke="${esc(stroke)}" stroke-width="${f(width)}"${dash?` stroke-dasharray="${dash.map(f).join(' ')}"`:''}/>`;for(let i=0;i<q.length;i+=6)this.o.push(`<path d="M ${f(q[i])} ${f(q[i+1])} Q ${f(q[i+2])} ${f(q[i+3])} ${f(q[i+4])} ${f(q[i+5])}"${a}`);}
   path(pts:number[],stroke:string|null,fill:string|null,alpha?:number,width=1){
     let d='';for(let i=0;i<pts.length;i+=2)d+=`${i?'L':'M'}${f(pts[i])} ${f(pts[i+1])}`;
     this.o.push(`<path d="${d}${fill?'z':''}" ${this.at(fill,alpha)}${stroke?` stroke="${esc(stroke)}" stroke-width="${f(width)}" stroke-linejoin="round"${alpha!==undefined&&alpha!==1?` stroke-opacity="${f(alpha)}"`:''}`:''}/>`);
@@ -123,10 +133,11 @@ export interface ReadLine{text:string;color?:string}
  * - Runs on every pointer move: synchronous, sends no fetch, scans no records (one index per row, or one binary search).
  * - Returns at most `TIP_MAX` (12) lines. A type with many rows returns the line of the row under the pointer.
  * - `color` is a resolved color (`ColorKey` rule). `c` is the same `Colors` that `drawTrack` takes, so a type reads its own tokens there.
+ * - A type with hit boxes passes the hits of the last draw; a box with `i` names the record at that index.
  * - The Enter text of the Keyboard section is 3c's alone. 3e writes its own.
  */
-export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number):ReadLine[]{
-  return d.type==='signal'&&(d.series??1)>1?readSignal(d,v,h,o,x,y):[];
+export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number,hits:Hit[]=[]):ReadLine[]{
+  return d.type==='signal'&&(d.series??1)>1?readSignal(d,v,h,o,x,y):d.type==='variant'?readArc(d,o,c,lastHit(hits,x,y)):[];
 }
 /** Draws one track's data into the box 0,0 to `v.width`,`h`, over the highlights of `o`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. */
 export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors):Drawn{

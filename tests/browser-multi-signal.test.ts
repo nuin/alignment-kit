@@ -242,6 +242,7 @@ describe('draw',()=>{
     rects:{x:number;y:number;w:number;h:number;fill:string;a?:number}[]=[];paths:{pts:number[];stroke:string|null;fill:string|null}[]=[];texts:{s:string;x:number;y:number;o:TextOpts}[]=[];
     rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.rects.push({x,y,w,h,fill,a});}
     line(){}
+    curve(){}curves(){}
     path(pts:number[],stroke:string|null,fill:string|null){this.paths.push({pts,stroke,fill});}
     text(s:string,x:number,y:number,o:TextOpts){this.texts.push({s,x,y,o});}
     clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}

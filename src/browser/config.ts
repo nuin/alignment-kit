@@ -8,8 +8,8 @@ import {STACK_MAX} from './draw/signal';
 import {idxUrl,type NamesConfig} from './names';
 import {okMeta,okPath} from './trackmeta';
 import type {BrowserConfig,Format,Highlight,ResolvedSource,ResolvedTrack,SourceConfig,TrackConfig,TrackInput,TrackType} from './types';
-const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
-const TYPE:Record<Format,TrackType>={bam:'alignment',vcf:'variant',gff3:'feature',gtf:'feature',bed:'feature',bigbed:'feature',bedgraph:'signal',bigwig:'signal',fasta:'sequence',twobit:'sequence'};
+const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedpe(\.b?gz)?$/,'bedpe'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
+const TYPE:Record<Format,TrackType>={bam:'alignment',vcf:'variant',gff3:'feature',gtf:'feature',bed:'feature',bedpe:'variant',bigbed:'feature',bedgraph:'signal',bigwig:'signal',fasta:'sequence',twobit:'sequence'};
 const path=(u:string)=>u.replace(/[?#].*$/,''),query=(u:string)=>{const i=u.search(/[?#]/);return i<0?'':u.slice(i);};
 export const formatOf=(name:string):Format|undefined=>{const p=path(name).toLowerCase();return FMT.find(([r])=>r.test(p))?.[1];};
 /** Index names to try, in order; the query string of a signed URL stays on each. */
@@ -68,7 +68,7 @@ function place(c:TrackConfig,id:string):ResolvedTrack{
   else{data=new TextEncoder().encode(c.text);label=c.name??'text';}
   const format=c.format??formatOf(label);
   if(!format&&NAMEFILE.test(label))throw err('format',namesAlone(label));
-  if(!format)throw new BrowserTrackError('format',`Cannot tell the format of ${label}.`,'Use a known suffix (.bam, .vcf.gz, .gff3, .bed, .bb, .bw, .fa, .2bit) or set format.');
+  if(!format)throw new BrowserTrackError('format',`Cannot tell the format of ${label}.`,'Use a known suffix (.bam, .vcf.gz, .gff3, .bed, .bedpe, .bb, .bw, .fa, .2bit) or set format.');
   const index=ext(c.index),gzi=ext(c.gzi);
   return {id,type:c.type??TYPE[format],format,name:c.name??label,data,index,gzi,indexTried:url&&index===undefined?indexCandidates(url,format):[],options:c};
 }
@@ -118,7 +118,7 @@ export const namesBad=(n:unknown):Bad|undefined=>namesOf(n,u=>new URL(u,'https:/
 export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?:string}=>n===undefined?{}:namesOf(n);
 /** The allowed values of the enumerated track options, one table for the config check, the track view, the saved state and the menu. */
 export const READ_H:readonly number[]=[10,4,1];
-export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag','modifications'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del'],modCode:['m','h','a','other'],layout:['overlay','stacked','heatmap'],scale:['shared','each']} as const satisfies Record<string,readonly string[]>;
+export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag','modifications'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del'],modCode:['m','h','a','other'],layout:['overlay','stacked','heatmap'],scale:['shared','each'],arcs:['on','off']} as const satisfies Record<string,readonly string[]>;
 /** True for the `group` of an alignment track: a whole number of 1 or more. */
 export const okGroup=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>0;
 /** True for the `groupContig` of an alignment track: a contig name of 1 to 200 characters. */
@@ -183,7 +183,7 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
     }
     if(t.group!==undefined&&!okGroup(t.group))no(p+'group',t.group,'a whole number of 1 or more',B+'group: 3001 }]');
     if(t.groupContig!==undefined&&!okContig(t.groupContig))no(p+'groupContig',t.groupContig,'a contig name of 1 to 200 characters',B+"group: 3001, groupContig: 'chr17' }]");
-    en(t.groupKind,p+'groupKind',ALLOWED.groupKind,"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',ALLOWED.colorBy,"colorBy: 'strand'");if(t.readHeight!==undefined&&t.readHeight!=='auto'&&!READ_H.includes(t.readHeight as number))no(p+'readHeight',t.readHeight,"'auto', 10, 4 or 1",B+"readHeight: 4 }]");en(t.junctions,p+'junctions',ALLOWED.junctions,"junctions: 'on'");if(t.modThreshold!==undefined&&!okCut(t.modThreshold))no(p+'modThreshold',t.modThreshold,'0.1 to 0.9 in steps of 0.1',B+"colorBy: 'modifications', modThreshold: 0.7 }]");en(t.modCode,p+'modCode',ALLOWED.modCode,"colorBy: 'modifications', modCode: 'm'");en(t.groupBy,p+'groupBy',ALLOWED.groupBy,"groupBy: 'tag', groupTag: 'HP'");
+    en(t.groupKind,p+'groupKind',ALLOWED.groupKind,"group: 3001, groupKind: 'ins'");en(t.colorBy,p+'colorBy',ALLOWED.colorBy,"colorBy: 'strand'");if(t.readHeight!==undefined&&t.readHeight!=='auto'&&!READ_H.includes(t.readHeight as number))no(p+'readHeight',t.readHeight,"'auto', 10, 4 or 1",B+"readHeight: 4 }]");en(t.junctions,p+'junctions',ALLOWED.junctions,"junctions: 'on'");en(t.arcs,p+'arcs',ALLOWED.arcs,"arcs: 'off'");if(t.modThreshold!==undefined&&!okCut(t.modThreshold))no(p+'modThreshold',t.modThreshold,'0.1 to 0.9 in steps of 0.1',B+"colorBy: 'modifications', modThreshold: 0.7 }]");en(t.modCode,p+'modCode',ALLOWED.modCode,"colorBy: 'modifications', modCode: 'm'");en(t.groupBy,p+'groupBy',ALLOWED.groupBy,"groupBy: 'tag', groupTag: 'HP'");
     // A grouping takes the place of the one after it: tag grouping, then allele grouping, then Sort at center.
     const tg=t.groupBy==='tag',GT=" which takes the place of ";
     if(t.groupKind!==undefined&&t.group===undefined&&ALLOWED.groupKind.includes(t.groupKind))no(p+'groupKind',t.groupKind,'used without a group position',B+"group: 3001, groupKind: 'ins' }]");

@@ -246,10 +246,10 @@ describe('figure',()=>{
     W=700;expect(svgOf(b.exportSvg()).documentElement.getAttribute('width')).toBe('820');W=900;expect(svgOf(b.exportSvg()).documentElement.getAttribute('width')).toBe('1052');
   });
   it('exportSvg of 1 region is byte for byte the 0.7.0 figure of the 5 tracks',async()=>{
-    // The sha1 and length were made by this fixture on the v0.7.0 merge commit (b23c1e4), with no cytobands set.
+    // The sha1 and length were made by this fixture on the v0.7.0 merge commit (b23c1e4), with no cytobands set; 29,274 characters and 2ab996ed... until 3d. The window of the Variants track holds bnd1 of variants.vcf, so the arc band shows and the marks move from 20 to 29 (the same figure with arcs 'off' is the 0.7.0 one).
     W=514;const {b}=await mk({...five}),tv=(b as unknown as {tracks:{name:string;loading:boolean;opening?:boolean;cells:{last?:unknown}[]}[]}).tracks;
     await until(()=>tv.length===5&&tv.every(t=>!t.loading&&!t.opening)&&['Genes','ATAC','Variants'].every(n=>tv.find(t=>t.name===n)!.cells[0].last));await frame();await frame();
-    const s=b.exportSvg();expect(s).toContain('>-2.59 to 2.54</text>');expect(s).toHaveLength(29274);expect(createHash('sha1').update(s).digest('hex')).toBe('2ab996edff873a15ac773b29bbc07a2880168cde');
+    const s=b.exportSvg();expect(s).toContain('>-2.59 to 2.54</text>');expect(s).toHaveLength(29536);expect(createHash('sha1').update(s).digest('hex')).toBe('6abc9066a94cb95a6c67e54dbf14727e9d17b60c');
   });
   it('exportSvg escapes text',async()=>{
     W=514;const {b}=await mk({tracks:[{...genes,name:'A<b>&"x\''}]}),s=b.exportSvg(),d=svgOf(s);
@@ -341,7 +341,9 @@ describe('dialogs',()=>{
     expect(png).toHaveBeenCalledOnce();expect(go.disabled).toBe(true);done(new Blob(['x'],{type:'image/png'}));await until(()=>dl.names.length===1);expect(dl.names).toHaveLength(1);
   });
   it('the Copy link reset timer is cleared when the share panel closes',async()=>{
-    W=514;const {root,btn}=await mk({...five,hash:true});Object.assign(navigator,{clipboard:{writeText:()=>Promise.resolve()}});
+    W=514;const {b,root,btn}=await mk({...five,hash:true}),tv=(b as unknown as {tracks:{loading:boolean;opening?:boolean}[]}).tracks;Object.assign(navigator,{clipboard:{writeText:()=>Promise.resolve()}});
+    // The 5 tracks load first and their state and hash timers (150 ms) run out, so the count below holds the copy timer alone.
+    await until(()=>tv.length===5&&tv.every(t=>!t.loading&&!t.opening));await new Promise(r=>setTimeout(r,200));
     btn('Share').click();await panelLoaded();const p=dialog(root,'Share this view');vi.useFakeTimers();
     try{const n0=vi.getTimerCount();[...p.querySelectorAll('button')].find(x=>x.textContent==='Copy link')!.click();await vi.advanceTimersByTimeAsync(0);
       expect(vi.getTimerCount()).toBe(n0+1);const clr=vi.spyOn(globalThis,'clearTimeout');key(p,'Escape');expect(dialog(root,'Share this view')).toBeNull();expect(clr).toHaveBeenCalled();clr.mockRestore();}
@@ -496,13 +498,15 @@ describe('2b state: locus cap and groupContig',()=>{
     // The 2b build keeps the key of the same link.
     expect(cleanState(link)!.tracks[0]).toEqual(tracks[0]);
     // Every value the 2b build accepts is one the pinned 0.7.0 reads the same way, so a later widening of a list or bound shows here.
-    const live=[...Object.entries(ALLOWED).filter(([k])=>k!=='layout'&&k!=='scale').flatMap(([k,vs])=>vs.filter(v=>k!=='modCode'&&v!=='modifications').map(v=>tr({id:`${k}-${v}`,[k]:v,...k==='groupKind'?{group:5}:{}}))),...READ_H.map(n=>tr({id:`rh${n}`,readHeight:n})),...[HEIGHT_MIN-1,HEIGHT_MAX+1].map(h=>tr({id:`h${h}`,height:h}))];
+    const live=[...Object.entries(ALLOWED).filter(([k])=>k!=='layout'&&k!=='scale'&&k!=='arcs').flatMap(([k,vs])=>vs.filter(v=>k!=='modCode'&&v!=='modifications').map(v=>tr({id:`${k}-${v}`,[k]:v,...k==='groupKind'?{group:5}:{}}))),...READ_H.map(n=>tr({id:`rh${n}`,readHeight:n})),...[HEIGHT_MIN-1,HEIGHT_MAX+1].map(h=>tr({id:`h${h}`,height:h}))];
     // 0.7.0 knows neither 'modifications' nor modCode, so it drops all 3 keys of a 3b link (P22).
     expect(clean070(JSON.parse(JSON.stringify({v:1,locus:'chr1:1-5',tracks:[tr({colorBy:'modifications',modThreshold:0.7,modCode:'m'})]})))!.tracks[0]).toEqual(tr({}));
     const wide={v:1,locus:'chr1:1-5',tracks:live,highlights:Array.from({length:HL_MAX+1},(_,i)=>({locus:`chr1:${i+1}-${i+2}`}))};
     expect(cleanState(JSON.parse(JSON.stringify(wide)))).toEqual(clean070(JSON.parse(JSON.stringify(wide))));
     // 0.7.0 opens a 3c link with the default layout and scale.
     expect(clean070({v:1,locus:'chr1:1-5',tracks:[tr({id:'ms',layout:'heatmap',scale:'each'})]})!.tracks[0]).toEqual({id:'ms',visible:true,height:tr({id:'ms'}).height});expect(clean070(wide)!.highlights).toHaveLength(100);
+    // 0.7.0 opens a 3d link with the default arcs.
+    expect(clean070({v:1,locus:'chr1:1-5',tracks:[tr({id:'av',arcs:'on'})]})!.tracks[0]).toEqual({id:'av',visible:true,height:tr({id:'av'}).height});
     // A link of 8 regions is past the 500 characters 0.7.0 reads, so that build opens with its own config.
     const long={...link,locus:Array.from({length:8},(_,i)=>`chr1:${i+1},000,001-${i+1},100,000`.padEnd(70,' ')).join(' ').trim()};
     expect(long.locus.length).toBeGreaterThan(500);expect(clean070(long)).toBeUndefined();expect(cleanState(long)!.tracks).toHaveLength(2);
@@ -530,5 +534,9 @@ describe('2b state: locus cap and groupContig',()=>{
     expect(e.fix).toBe("Set tracks like this:\ntracks: [{ url: 'https://data.example.org/reads.bam', group: 3001, groupContig: 'chr17' }]");
     for(const g of ['','c'.repeat(201)])expect(checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:g}]})).toHaveLength(1);
     expect(checkConfig({tracks:[{url:H+'reads.bam',group:5,groupContig:'chr17'},{url:H+'reads.bam',group:5}]})).toEqual([]);
+  });
+  it('arcs on and off round trip through the hash, and the key is written only when set',()=>{
+    for(const a of ['on','off'] as const){const s:BrowserState={v:1,locus:'chr1:1-5',tracks:[tr({arcs:a})]};expect(readHash(writeHash(s,''))).toEqual(s);expect(JSON.parse(stateText(s))).toEqual(s);expect(one({arcs:a})).toEqual(tr({arcs:a}));}
+    expect(one({arcs:'auto'})).toEqual(tr({}));expect(JSON.stringify(readHash(writeHash({v:1,locus:'chr1:1-5',tracks:[tr({})]},'')))).not.toContain('arcs');expect(STATE_KEYS.at(-1)).toBe('arcs');
   });
 });

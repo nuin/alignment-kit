@@ -39,7 +39,8 @@ export interface AlignmentData extends Span{type:'alignment';tid:number;cov:Cove
 /** `rows` has one row per feature; `density` is always set. Above 5,000 features `features` and `rows` are empty and only `density` is sent. `count` is the number of features the query returned, which `features` no longer tells then. */
 export interface FeatureData extends Span{type:'feature';mode:'expanded'|'collapsed'|'density';count?:number;features:Feature[]|BedRecord[];rows:Int32Array;density?:Float32Array}
 /** `at` holds `variantArrays` of the window's records; `density` is set in density mode (above 5,000 records, or when the track asks for it). Above 5,000 records `records` is empty and only `at` and `density` are sent. */
-export interface VariantData extends Span{type:'variant';records:VcfRecord[];at:{start:Int32Array;end:Int32Array;cls:Uint8Array};density?:Float32Array}
+/** `breakends` counts the records with a mate or a single breakend, before the density cut. `bad` is the BEDPE rows the reader could not read: the count, the first cause and, for a file in memory, its 1-based line. */
+export interface VariantData extends Span{type:'variant';records:VcfRecord[];at:{start:Int32Array;end:Int32Array;cls:Uint8Array};density?:Float32Array;breakends?:number;bad?:{n:number;why:string;line?:number}}
 /** A source of a multi-signal track whose query failed. `i` is the 0-based source index. */
 export interface SourceFail{i:number;code:ErrorCode;message:string;fix:string}
 /** One value per pixel from `summarize`, NaN where the file has no data. */

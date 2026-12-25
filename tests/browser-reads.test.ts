@@ -158,6 +158,7 @@ class Rec implements Painter{
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
   measure(s:string){return s.length*5;}
   pixels(){}
+  curve(){}curves(){}
   get rects(){return this.calls.filter((q):q is Extract<Call,{k:'rect'}>=>q.k==='rect');}
   get paths(){return this.calls.filter((q):q is Extract<Call,{k:'path'}>=>q.k==='path');}
   get texts(){return this.calls.filter((q):q is Extract<Call,{k:'text'}>=>q.k==='text');}
@@ -762,7 +763,7 @@ describe('reads: config checks of the groupings',()=>{
     expect(chk({...t,group:3001,sortBy:'base'})).toHaveLength(2);expect(chk({...t})).toEqual([]);expect(chk({sortBy:'base'})).toEqual([]);
   });
   it('the allowed values come from one table that the track view, the state and the menu share',()=>{
-    expect(ALLOWED).toEqual({colorBy:['strand','firstOfPair','mapq','pairs','tag','modifications'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del'],modCode:['m','h','a','other'],layout:['overlay','stacked','heatmap'],scale:['shared','each']});
+    expect(ALLOWED).toEqual({colorBy:['strand','firstOfPair','mapq','pairs','tag','modifications'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del'],modCode:['m','h','a','other'],layout:['overlay','stacked','heatmap'],scale:['shared','each'],arcs:['on','off']});
     expect(chk({colorBy:'x'})[0][0]).toBe('tracks[0].colorBy: "x" is not \'strand\' or \'firstOfPair\' or \'mapq\' or \'pairs\' or \'tag\' or \'modifications\'');
   });
 });

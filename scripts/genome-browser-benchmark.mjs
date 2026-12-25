@@ -30,6 +30,8 @@ async function quiet(label) {
 
 // Fixtures: the generator's bench mode (100x paired reads over 30 kb, 10,000x over 2 kb) and a 250 Mb contig BigWig.
 if (!existsSync(join(data, 'reads.bam'))) sh('bash', ['scripts/browser-fixtures.sh', 'bench', '.bench/browser'], { stdio: 'inherit' });
+// The arcs files of the 3d gates: the generator's arcs mode writes 8 windows of 650 keys, the mirrored BEDPE and a dense contig. Its own guard, since reads.bam says nothing about them.
+if (!existsSync(join(data, 'arcs.vcf.gz'))) sh('bash', ['scripts/browser-fixtures.sh', 'arcs', '.bench/browser'], { stdio: 'inherit' });
 // A 30x copy of the 100x bench BAM: samtools keeps a seeded 30 percent of the read names, so pairs stay whole.
 if (!existsSync(join(data, 'reads30.bam'))) { sh('samtools', ['view', '--no-PG', '-b', '-s', '7.3', '-o', join(data, 'reads30.unsorted.bam'), join(data, 'reads.bam')]); sh('samtools', ['sort', '--no-PG', '-o', join(data, 'reads30.bam'), join(data, 'reads30.unsorted.bam')]); rmSync(join(data, 'reads30.unsorted.bam')); sh('samtools', ['index', join(data, 'reads30.bam')]); }
 if (!existsSync(join(data, 'big.bw'))) {
@@ -130,6 +132,8 @@ function lib() {
       }
       return settle(t0);
     },
+    // quadraticCurveTo calls of one settled redraw: setSize repaints every track from the data in hand
+    async curves() { const P = CanvasRenderingContext2D.prototype; if (!P.__q) { const q = P.quadraticCurveTo; window.__qc = 0; P.quadraticCurveTo = function (...a) { window.__qc++; return q.apply(this, a); }; P.__q = true; } await frame(); await frame(); window.__qc = 0; window.b.setSize(document.querySelector('.ak-browser').dataset.size === 'large' ? 'large' : 'compact'); await frame(); await frame(); await frame(); return window.__qc; },
     async go(locus) { const t0 = performance.now(); window.b.setLocus(locus); await frame(); return settle(t0); },
     async rest() { const d = []; let l = await frame(); for (let i = 0; i < 120; i++) { const n = await frame(); d.push(n - l); l = n; } d.sort((x, y) => x - y); return d[d.length >> 1]; },
     async pan(ms, step, lo, hi) {
@@ -261,6 +265,17 @@ async function scenarios(page) {
   cold = await page.evaluate(c => window.B.open(c), { ...multi(12), locus: 'chr1:5001-15000' });
   out.multi12 = { cold: { loadMs: cold }, layout: await layoutOf(), pan: await pan(0, 30000) };
   await page.evaluate(() => window.B.destroy());
+  // arcs: 8 regions of 3 kb on the VCF and on the mirrored BEDPE, 1 region of 30 kb on the dense VCF
+  const ak = JSON.parse(readFileSync(join(data, 'arcs.json'), 'utf8')), want = ak.windows.slice(0, 8).reduce((n, x) => n + Math.min(500, x.keys), 0);
+  for (const [k, f] of [['arcs8', 'arcs.vcf.gz'], ['bedpe8', 'arcs.bedpe.gz']]) {
+    cold = await page.evaluate(([c, n]) => window.B.open(c, n), [{ assembly: asm, tracks: [{ url: D + f, name: f, arcs: 'on' }], locus: win(8, 3000) }, 8]);
+    const curves = await page.evaluate(() => window.B.curves());
+    out[k] = { file: f, cold: { loadMs: cold }, curves, expectedCurves: want, keysPerWindow: ak.windows.map(x => x.keys), pan: await pan(0, 30000) };
+    await page.evaluate(() => window.B.destroy());
+  }
+  cold = await page.evaluate(c => window.B.open(c), { assembly: asm, tracks: [{ url: D + 'arcs-dense.vcf.gz', name: 'Dense arcs', arcs: 'on' }], locus: 'chr1:1-30000' });
+  out.arcsDense = { cold: { firstDrawMs: cold }, curves: await page.evaluate(() => window.B.curves()), keys: ak.denseKeys, pan: await pan(0, 30000) };
+  await page.evaluate(() => window.B.destroy());
   if (errors.length) throw new Error(errors.join('\n'));
   return out;
 }
@@ -349,6 +364,7 @@ gate(`ideogram draw ms per frame (mean of ${H.ideogram.withBands.n}, ${H.ideogra
 const rows = [], row = (name, value, note) => { rows.push({ name, value, note }); console.log(`ROW  ${name}: ${value} (${note})`); };
 row('ideogram 20,000 bands', H.ideogram20k.paint.meanMs.toFixed(3) + ' ms per head paint', `1 region ${H.ideogram20k.widthPx.toFixed(0)} px wide, band width ${H.ideogram20k.bandWidthPx.toFixed(4)} px`);
 row('ideogram 1,000,000 bands at 8 regions', H.ideogram1m8.pan.p95FrameMs.toFixed(1) + ' ms pan p95', `${H.ideogram1m8.regions} regions ${H.ideogram1m8.widthPx.toFixed(0)} px wide, band width ${H.ideogram1m8.bandWidthPx.toFixed(5)} px`);
+row('arcs dense, 1 region of 30 kb', `${H.arcsDense.cold.firstDrawMs.toFixed(0)} ms first draw, ${H.arcsDense.pan.p95FrameMs.toFixed(1)} ms pan p95`, `${H.arcsDense.curves} of about ${H.arcsDense.keys} arcs drawn`);
 report.rows = rows;
 gate('5,000 hidden tracks: createBrowser ms', H.many.bootMs, GATES.manyMs);
 gate('5,000 hidden tracks: selector open ms', H.many.selMs, GATES.selMs);
@@ -357,6 +373,8 @@ gate('5,000 hidden tracks: toggle in a folder of 200 rows ms', H.many.toggleMs, 
 gate('5,000 hidden tracks: requests to hidden track URLs', H.many.hiddenReq, GATES.hiddenReq);
 gate('multi-signal 50 sources heatmap 8 regions pan p95 ms', H.multi50.pan.p95FrameMs, lim, H.multi50.layout === 'heatmap' && H.multi50.pan.p95FrameMs <= lim);
 gate('multi-signal 12 sources stacked pan p95 ms', H.multi12.pan.p95FrameMs, lim, H.multi12.layout === 'stacked' && H.multi12.pan.p95FrameMs <= lim);
+gate('arcs 8 regions of 3 kb, VCF, 500 arcs each, pan p95 ms', H.arcs8.pan.p95FrameMs, lim, H.arcs8.curves === H.arcs8.expectedCurves && H.arcs8.pan.p95FrameMs <= lim);
+gate('arcs 8 regions of 3 kb, BEDPE, 500 arcs each, pan p95 ms', H.bedpe8.pan.p95FrameMs, lim, H.bedpe8.curves === H.bedpe8.expectedCurves && H.bedpe8.pan.p95FrameMs <= lim);
 gate('genome-browser.global.js gzip KB', gz / 1024, GATES.globalGzipKB);
 report.panLimitMs = lim;
 writeFileSync(output, JSON.stringify(report, null, 2) + '\n'); console.log(`Report: ${output}`);

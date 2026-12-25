@@ -124,7 +124,7 @@ describe('track menu',()=>{
     const sig=()=>b.getState().tracks.find(t=>t.min===0&&t.max===1.25);expect(sig()).toBeDefined();
     pick('Max').click();pick('Line').click();expect(b.getState().tracks.find(t=>t.summary==='max'&&t.style==='line')).toBeDefined();
     pick('Auto').click();expect(field('Scale minimum')).toBeNull();expect(b.getState().tracks.find(t=>'min' in t||'max' in t)).toBeUndefined();
-    m=await open('Variants');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(0);expect([...m.querySelectorAll('button')].map(x=>x.getAttribute('aria-label')??txt(x))).toEqual(['Lower','Taller','Move up','Move down','Remove track']);
+    m=await open('Variants');expect(radios(m,'Arcs')).toEqual(['Auto','On','Off']);expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(1);expect(m.textContent).toContain('Auto joins breakend pairs and BEDPE rows.');expect([...m.querySelectorAll('button')].map(x=>x.getAttribute('aria-label')??txt(x))).toEqual(['Lower','Taller','Auto','On','Off','Move up','Move down','Remove track']);
     // axe label-content-name-mismatch: a button with a visible key hint has no aria-label that leaves the hint out; the hint is hidden from the name
     for(const x of m.querySelectorAll<HTMLElement>('button[aria-keyshortcuts]')){expect(x.hasAttribute('aria-label')).toBe(false);expect([...x.querySelectorAll('kbd')].every(k=>k.getAttribute('aria-hidden')==='true')).toBe(true);};
     m=await open('Sequence');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(1);expect(m.textContent).toContain('ref.2bit');

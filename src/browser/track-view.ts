@@ -10,6 +10,7 @@ import {cell,type Cell} from './pane';
 import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendItem,type LegendKey,type SeriesInfo,type ViewWindow} from './painter';
 import {layoutOf,styleOf} from './draw/signal';
 import {bandOn,JKEYS} from './draw/alignment';
+import type {ArcClass} from './data/arcs';
 import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
 import {line,type Msg} from './msg';
 import type {Format,ResolvedTrack,SignalLayout,TrackConfig,TrackType} from './types';
@@ -19,13 +20,15 @@ export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
 const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40},HEIGHT_LG:Record<TrackType,number>={sequence:30,feature:88,alignment:245,signal:72,variant:50};
 /** The default data height of a multi-signal track of `n` sources: 36 px a band stacked, 6 px a row of a heatmap (58 px at least), else the signal height; 1.25 times large. */
 export const sigHeight=(n:number,l:SignalLayout,large:boolean):number=>l==='overlay'?(large?HEIGHT_LG:HEIGHT).signal:Math.min(1000,Math.round((l==='stacked'?n*36:Math.max(58,Math.min(1000,n*6)))*(large?1.25:1)));
+/** The default height of a variant track: 70, or 88 large, when `arcs` is 'on' or the format is bedpe; else 40 or 50. */
+export const varHeight=(arcs:TrackConfig['arcs'],f:Format|undefined,large:boolean):number=>arcs==='on'||f==='bedpe'?large?88:70:large?50:40;
 /** The default height of a sequence track: 24 px, or 30 px large; with `frames` 3 or 6 the rows of the frames, the forward and the reverse strand at 16 px each, or 18 px large. */
 export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
 /** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its read bodies in front, by `colorBy`, and the 3 junction keys at the end while its junction band shows; under Auto that follows the data in hand. */
 const PAIR:LegendKey[]=['pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other'];
 const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['shared','single','insertion','deletion','softclip'],['shared']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
 const SWATCH:Record<TrackType,string>={sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
-const FORMAT:Record<Format,string>={bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
+const FORMAT:Record<Format,string>={bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedpe:'BEDPE',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
 /** What a track holds, for its messages: `Loading reads`, `No features in <locus>`. */
 export const ITEMS:Record<TrackType,string>={sequence:'bases',feature:'features',alignment:'reads',signal:'signal',variant:'variants'};
 const TITLE:Record<ErrorCode,string>={cors:'Request blocked','no-range':'Byte ranges are off',redirect:'Redirect not followed','no-index':'No index found','too-large':'File too large to load whole',contig:'No contig named ',format:'Cannot read ',http:'Request failed'};
@@ -67,6 +70,8 @@ export class TrackView{
   bad=new Map<number,SourceFail>();said=new Set<number>();
   /** The number of the newest open; a result of an older one is dropped. A fetch counts in its cell. */
   job=0;opening=false;
+  /** The arc band of a variant track on Auto stays on once a breakend was fetched, until `arcs` is set. */
+  band=false;
   /** Bytes read and bytes planned of the running open, or of the fetch that reported last; a total of 0 is unknown. The sub line and the bar show it. */
   progress:[number,number]=[0,0];
   /** True while a fetch runs for any pane. */
@@ -90,7 +95,9 @@ export class TrackView{
   legend(c:Colors):LegendItem[]{
     const o=this.options,n=this.t?.sources?.length;
     if(n){const l=layoutOf(n,o.layout);return l==='heatmap'?[{label:'above zero',color:c.signal.pos,mark:'ramp'},{label:'below zero',color:c.signal.neg,mark:'ramp'}]:this.series(c)!.map(s=>({label:s.name+(s.bad?', not loaded':''),color:s.color,mark:styleOf(l,o.style)==='line'?'line':'box'}));}
-    return this.keys_();
+    const k=this.keys_();if(this.type!=='variant')return k;
+    const cs=new Set(this.cells.flatMap(x=>x.arcs?.cls??[])),V=c.variant,A:[ArcClass,string,string][]=[['del','DEL arc',V.del],['dup','DUP arc',V.ins],['inv','INV arc',V.sv],['bnd',this.t?.format==='bedpe'?'BEDPE pair':'BND arc',V.bnd]];
+    return [...k,...A.filter(a=>cs.has(a[0])).map(([,label,color])=>({label,color,mark:'line' as const}))];
   }
   private keys_():LegendKey[]{
     const o=this.options,md=this.type==='alignment'&&o.colorBy==='modifications',mk:LegendKey[]=md?o.modCode?['mod-'+o.modCode as LegendKey,'mod-low']:['mod-m','mod-h','mod-a','mod-other','mod-low']:[],k=this.type?md?[...mk,...KEYS.alignment[o.mode==='density'?1:0].filter(x=>x!=='single')]:KEYS[this.type][o.mode==='density'?1:0]:[],j=!this.err&&this.cells.some(x=>{const d=x.last;return d?.type==='alignment'&&!d.zoom&&bandOn(o,d);})?JKEYS:[];
@@ -104,12 +111,12 @@ export class TrackView{
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
     // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort, and a tag grouping of an allele grouping.
-    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(!okCut(o.modThreshold))delete o.modThreshold;if(!ALLOWED.modCode.includes(o.modCode!))delete o.modCode;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(!ALLOWED.arcs.includes(o.arcs!))delete o.arcs;if(!okCut(o.modThreshold))delete o.modThreshold;if(!ALLOWED.modCode.includes(o.modCode!))delete o.modCode;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
     if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
     if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
     if(o.group===undefined||!okContig(o.groupContig))delete o.groupContig;
     if(!t?.sources||!ALLOWED.layout.includes(o.layout!))delete o.layout;if(!t?.sources||!ALLOWED.scale.includes(o.scale!))delete o.scale;
-    this.type=t?.type;const n=t?.sources?.length;this.height=Math.max(this.min,clamp(options.height??(n?sigHeight(n,layoutOf(n,o.layout),large):t?t.type==='sequence'?seqHeight(this.options.frames,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80)));
+    this.type=t?.type;const n=t?.sources?.length;this.height=Math.max(this.min,clamp(options.height??(n?sigHeight(n,layoutOf(n,o.layout),large):t?t.type==='sequence'?seqHeight(this.options.frames,large):t.type==='variant'?varHeight(o.arcs,t.format,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80)));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
     // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.
@@ -244,8 +251,8 @@ export class TrackView{
     const z=cs[cs.length-1],H=this.height,ser=this.series(c),p=new CanvasPainter(prepareCanvas(this.canvas,z.left+z.v.width,H));let n=0;
     cs.forEach((x,i)=>shift(p,x.left,0,()=>{
       const k=this.cells[i],d=k.last=x.d;
-      if(!d){k.hits=[];k.hidden=0;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
-      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o},r=drawTrack(p,d,x.v,H,q,c);k.drawn=q;k.hits=r.hits;n=Math.max(n,k.hidden=r.hidden);
+      if(!d){k.hits=[];k.hidden=0;k.arcs=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
+      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o},r=drawTrack(p,d,x.v,H,q,c);k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;n=Math.max(n,k.hidden=r.hidden);
     }));
     this.setHidden(n,typeof this.options.readHeight==='number'?this.options.readHeight:1);
   }

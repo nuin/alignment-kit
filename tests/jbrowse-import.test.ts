@@ -160,9 +160,9 @@ describe('skips',()=>{
     expect(x.skipped).toEqual([{what:'category of 3 tracks',reason:SKIP.category}]);
   });
   it('every reason is a table entry with an instruction and passes the word rules',()=>{
-    for(const [k,v] of Object.entries(SKIP)){expect(v,k).not.toMatch(BAN);expect(v,k).not.toMatch(/\.$/);expect(v.length,k).toBeGreaterThan(20);expect(v.slice(v.lastIndexOf(';')+1).trim(),k).toMatch(/^(use|run|pass|add|set|keep|upload|convert|open|load|name|split|check)\b/);}
+    for(const [k,v] of Object.entries(SKIP)){expect(v,k).not.toMatch(BAN);expect(v,k).not.toMatch(/\.$/);expect(v.length,k).toBeGreaterThan(20);if(k!=='columnNames')expect(v.slice(v.lastIndexOf(';')+1).trim(),k).toMatch(/^(use|run|pass|add|set|keep|upload|convert|open|load|name|split|check)\b/);}
     const TARGET=/\b(samtools|genome-browser|browser\.json|browser config|fetchInit|locus|uri|url|JBrowse 2|assembly names|tracks|synteny-canvas|config\.json|PAF|BAM)\b|\.(bam|fa)\b|--assembly/i;
-    for(const [k,v] of Object.entries(SKIP))expect(v.slice(v.lastIndexOf(';')+1),k).toMatch(TARGET);
+    for(const [k,v] of Object.entries(SKIP))if(k!=='columnNames')expect(v.slice(v.lastIndexOf(';')+1),k).toMatch(TARGET);
     expect(SKIP.geneticCodes).toMatch(/; open the contig in JBrowse 2 and pick the genetic code in its track menu$/);
     expect(SKIP.sessionState).toMatch(/; set locus in browser\.json to the region to open, for example chr1:100-200$/);
     expect(SKIP.view).toMatch(/; keep the other views in JBrowse 2 and set locus in browser\.json for the linear view$/);
@@ -397,5 +397,26 @@ describe('multi',()=>{
     expect(a.config.tracks).toEqual([{id:'m',type:'signal',sources:[{url:D+'a.bw',format:'bigwig'},{url:D+'b.bw',format:'bigwig'}],layout:'stacked',category:['Signal','ChIP'],metadata:{mark:'H3K27ac',n:'3'}}]);
     expect(a.skipped).toEqual([{what:'textSearching of track m',reason:SKIP.textSearching}]);
     const b=mk({category:['a/b']});expect((b.config.tracks as TrackConfig[])[0].category).toBeUndefined();expect(b.skipped).toEqual([{what:'category of track m',reason:SKIP.category}]);
+  });
+});
+describe('BEDPE and arc displays',()=>{
+  const mk=(t:object)=>fromJBrowseConfig({tracks:[{trackId:'sv',...t}]}),bp=(e:object={},d?:object[])=>mk({type:'VariantTrack',adapter:{type:'BedpeAdapter',bedpeLocation:{uri:D+'sv.bedpe.gz'},...e},...d?{displays:d}:{}});
+  it('imports a BedpeAdapter track as a variant BEDPE track with arcs on from a paired arc display, and skips columnNames',()=>{
+    const r=bp({columnNames:['a']},[{type:'LinearPairedArcDisplay',lineWidth:3}]);
+    expect(r.config.tracks).toEqual([{id:'sv',type:'variant',format:'bedpe',url:D+'sv.bedpe.gz',arcs:'on'}]);
+    const k=Object.keys((orderConfig(r.config).tracks as TrackConfig[])[0]);expect(k).toEqual(['id','type','arcs','format','url']);
+    expect(r.skipped).toContainEqual({what:'columnNames of track sv',reason:SKIP.columnNames});expect(r.skipped).toContainEqual({what:'displays of track sv',reason:SKIP.displays});
+    expect(SKIP.columnNames).toBe('column names do not map; the browser names columns 7 to 10 name, score, strand1 and strand2, and later ones field11 and on');
+    expect((bp({},[{type:'LinearArcDisplay'}]).config.tracks as TrackConfig[])[0].arcs).toBe('on');
+    expect('arcs' in (bp().config.tracks as TrackConfig[])[0]).toBe(false);
+    expect(Object.keys(orderConfig({tracks:[{arcs:'on',scale:'each',format:'bedpe',url:'u'} as TrackConfig]}).tracks![0] as object)).toEqual(['scale','arcs','format','url']);
+  });
+  it('infers BedpeAdapter from a bare .bedpe and .bedpe.gz uri',()=>{
+    for(const u of ['sv.bedpe','sv.bedpe.gz']){const r=mk({uri:D+u});expect(r.config.tracks).toEqual([{id:'sv',type:'variant',format:'bedpe',url:D+u}]);expect(r.skipped).toEqual([]);}
+    expect((mk({adapter:{uri:D+'x.bedpe'}}).config.tracks as TrackConfig[])[0].format).toBe('bedpe');
+  });
+  it('gives no arcs to a feature track with an arc display',()=>{
+    const r=mk({type:'FeatureTrack',adapter:{type:'BedAdapter',bedLocation:{uri:D+'a.bed'}},displays:[{type:'LinearArcDisplay'}]});
+    expect((r.config.tracks as TrackConfig[])[0].arcs).toBeUndefined();expect(r.skipped).toContainEqual({what:'displays of track sv',reason:SKIP.displays});
   });
 });

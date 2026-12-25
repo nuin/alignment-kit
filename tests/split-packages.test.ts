@@ -95,4 +95,10 @@ describe('genome-browser lazy panels',()=>{
     }
     expect(rd(readdirSync(d).find(x=>/^selector-/.test(x))!).toString()).toContain('listView');   // folders.ts stays in the selector chunk (R6)
   },180000);
+  it('keeps the tabix reader out of the static closure of the 5 entries and in the closure of the host chunk and the worker',()=>{
+    built();const T='The index carries';
+    for(const e of ENTRIES5)for(const f of staticClosure(e,rd))expect(rd(f).toString().includes(T),f).toBe(false);
+    const host=readdirSync(d).filter(f=>/^host-.*\.js$/.test(f));expect(host).toHaveLength(1);
+    expect(staticClosure(host[0],rd).some(f=>rd(f).toString().includes(T))).toBe(true);expect(rd('browser-worker.js').toString()).toContain(T);
+  },180000);
 });

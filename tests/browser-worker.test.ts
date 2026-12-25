@@ -1,4 +1,4 @@
-import {it,expect,vi,afterEach} from 'vitest';
+import {describe,it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {deflateRawSync,gzipSync} from 'node:zlib';
 import {budget,PLAIN_CAP,REFS} from '../src/formats/limits';
@@ -747,4 +747,40 @@ it('lays out the reads of a contig the same after fetches of another contig',asy
   const h=new TrackHost(),t=local('reads.bam','reads.bam.bai');await h.open(t,{});
   const rows=async()=>{const d=await h.fetch(job(t.id,'chr1',5000,6000),sig()) as AlignmentData;return Array.from(d.layout.idx,(i,k)=>readKey(d.batch,i)+'@'+d.layout.row[k]);};
   const a=await rows();expect(a.length).toBeGreaterThan(3);await h.fetch(job(t.id,'chr2',0,6000),sig());expect(await rows()).toEqual(a);
+});
+const SVD='tests/fixtures/browser/svs/',planted=JSON.parse(readFileSync(SVD+'planted.json','utf8')),svf=(n:string)=>new File([new Uint8Array(readFileSync(SVD+n))],n);
+const svt=(n:string,ix?:string,more:TrackConfig={})=>tr({file:svf(n),...(ix?{index:svf(ix)}:{}),...more});
+const win=(w:string):[string,number,number]=>{const m=/^(\w+):(\d+)-(\d+)$/.exec(w)!;return [m[1],+m[2]-1,+m[3]];};
+describe('SV and BEDPE tracks',()=>{
+  it('opens svs.vcf.gz and the 3 BEDPE files through TrackHost and counts breakends before the density cut',async()=>{
+    const h=new TrackHost(),v=svt('svs.vcf.gz','svs.vcf.gz.tbi'),b=svt('svs.bedpe.gz','svs.bedpe.gz.tbi'),m=svt('svs.mirror.bedpe.gz','svs.mirror.bedpe.gz.tbi'),p=svt('svs.bedpe');
+    expect(v.format).toBe('vcf');for(const t of [b,m,p])expect(t.format).toBe('bedpe');
+    for(const t of [v,b,m,p])expect((await h.open(t,{})).contigs).toEqual(['chr1','chr2']);
+    const vd=await h.fetch(job(v.id,...win(planted.windows[0])),sig()) as VariantData;
+    expect(vd.records.map(r=>r.id)).toEqual(['dl1','far1','del1','dl2']);expect(vd.breakends).toBe(vd.records.filter(r=>r.mate||r.sv?.single).length);expect(vd.breakends).toBe(3);expect(vd.bad).toBeUndefined();
+    const all=await h.fetch(job(v.id,'chr1',0,40000),sig()) as VariantData;expect(all.breakends).toBe(all.records.filter(r=>r.mate||r.sv?.single).length);expect(all.breakends).toBeGreaterThan(20);
+    for(const t of [b,m]){const d=await h.fetch(job(t.id,...win(planted.windows[0])),sig()) as VariantData;expect(d.type).toBe('variant');expect(d.breakends).toBe(d.records.length);expect(d.records.length).toBeGreaterThan(0);}
+    const big=tr({text:'##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n'+Array.from({length:6000},(_,i)=>`1\t${i+1}\t.\tA\tA[1:${i+9000}[\t.\t.\t.`).join('\n')+'\n',format:'vcf'});
+    await h.open(big,{});const d=await h.fetch(job(big.id,'1',0,7000,{},100),sig()) as VariantData;expect(d.records).toEqual([]);expect(d.breakends).toBe(6000);expect(d.at.start).toHaveLength(6000);
+  });
+  it('finds both views of a BEDPE row with detail',async()=>{
+    const h=new TrackHost(),p=svt('svs.bedpe');await h.open(p,{});
+    for(const [contig,w] of [['chr1',[9000,9200]],['chr2',[3000,3200]]] as const){
+      const d=await h.fetch(job(p.id,contig,w[0],w[1]),sig()) as VariantData,r=d.records.find(x=>x.id==='p2')!;expect(r).toBeDefined();
+      const det=await h.detail(p.id,{start:r.start,end:r.end,key:variantKey(r),contig},sig());
+      expect(det).toMatchObject({kind:'variant',record:{id:'p2',contig,pos:r.pos},info:{}});
+    }
+    expect(await h.detail(p.id,{start:9000,end:9100,key:'x',contig:'chr1'},sig())).toEqual({});
+  });
+  it('returns empty data in window (d) from the plain index and the row from the mirror',async()=>{
+    const h=new TrackHost(),b=svt('svs.bedpe.gz','svs.bedpe.gz.tbi'),m=svt('svs.mirror.bedpe.gz','svs.mirror.bedpe.gz.tbi');await h.open(b,{});await h.open(m,{});
+    const d=planted.windows[3],pl=await h.fetch(job(b.id,...win(d)),sig()) as VariantData,mi=await h.fetch(job(m.id,...win(d)),sig()) as VariantData;
+    expect(pl.records).toEqual([]);expect(pl.breakends).toBe(0);expect(mi.records.map(r=>r.id)).toEqual(['p2']);expect(mi.breakends).toBe(1);
+    const none=await h.fetch(job(b.id,'chrZ',0,100),sig()) as VariantData;expect(none.records).toEqual([]);expect(none.breakends).toBe(0);
+  });
+  it('passes bad from the reader on every fetch of an in-memory BEDPE',async()=>{
+    const h=new TrackHost(),p=svt('svs.bedpe');await h.open(p,{});const line=planted.bedpe.find((x:{name:string})=>x.name==='bad5').line;
+    for(const w of [[0,3000],[8000,9000]]){const d=await h.fetch(job(p.id,'chr1',w[0],w[1]),sig()) as VariantData;expect(d.bad).toEqual({n:2,why:'fewer than 6 columns',line});}
+    const ok=svt('svs.vcf');await h.open(ok,{});expect((await h.fetch(job(ok.id,'chr1',0,3000),sig()) as VariantData).bad).toBeUndefined();
+  });
 });

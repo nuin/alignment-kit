@@ -1,0 +1,883 @@
+{
+  "date": "2026-12-24T20:49:04.571Z",
+  "environment": {
+    "model": "Mac15,9",
+    "cpu": "Apple M3 Max",
+    "logicalCpus": 16,
+    "ramGiB": 64,
+    "os": "darwin 27.0.0 arm64",
+    "node": "v22.14.0",
+    "samtools": "samtools 1.25",
+    "browser": "145.0.7632.6"
+  },
+  "method": {
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "panMs": 5000,
+    "gates": {
+      "decodeMs": 1000,
+      "panMs": 16,
+      "bigwigMs": 200,
+      "globalGzipKB": 200,
+      "prepS": 20,
+      "exactReq": 2,
+      "exactKB": 200,
+      "prefixReq": 2,
+      "prefixKB": 256,
+      "againReq": 1,
+      "typeMs": 300,
+      "framesMs": 16,
+      "regionsReads": 3,
+      "ideogramMs": 1,
+      "manyMs": 3000,
+      "selMs": 100,
+      "filterMs": 50,
+      "toggleMs": 16,
+      "hiddenReq": 0
+    },
+    "pan": "wheel events (deltaX) on the track lane, one per animation frame, view bounces inside the contig; p95 of requestAnimationFrame intervals",
+    "decode": "time from setLocus to the track holding and having drawn its data, with the bytes already in the worker page cache (a visit to another contig and back); cold load beside it includes the network",
+    "flags": "headed and headless Chromium with background throttling off"
+  },
+  "size": {
+    "globalBytes": 407427,
+    "globalGzipBytes": 155803
+  },
+  "headed": {
+    "refreshMs": 8.300000000000011,
+    "reads100x": {
+      "cold": {
+        "loadMs": 160.09999990463257
+      },
+      "decodeLayoutMs": 75,
+      "reads": 20389,
+      "coverage": {
+        "positions": 30000,
+        "mismatches": 0
+      },
+      "pan": {
+        "frames": 599,
+        "travelBp": 27994,
+        "p95FrameMs": 9.400000000000546,
+        "medianFrameMs": 8.300000000000182,
+        "maxFrameMs": 10.400000000000546,
+        "p95InputMs": 0.20000004768371582
+      }
+    },
+    "amplicon10000x": {
+      "cold": {
+        "loadMs": 529.5
+      },
+      "decodeLayoutMs": 433.2999999523163,
+      "reads": 133333,
+      "coverage": {
+        "positions": 2000,
+        "mismatches": 0
+      },
+      "pan": {
+        "frames": 599,
+        "travelBp": 1400,
+        "p95FrameMs": 9.799999999999272,
+        "medianFrameMs": 8.300000000000182,
+        "maxFrameMs": 10.300000000001091,
+        "p95InputMs": 0.5
+      }
+    },
+    "tracks20": {
+      "cold": {
+        "loadMs": 170.89999985694885
+      },
+      "tracks": 20,
+      "pan": {
+        "frames": 598,
+        "travelBp": 27947,
+        "p95FrameMs": 9.5,
+        "medianFrameMs": 8.299999999999272,
+        "maxFrameMs": 16.799999999999272,
+        "p95InputMs": 0.2999999523162842
+      }
+    },
+    "bigwig250Mb": {
+      "cold": {
+        "firstDrawMs": 26.700000047683716
+      },
+      "firstDrawAfterZoomFetchMs": 26.600000143051147,
+      "values": 1286
+    },
+    "frames6": {
+      "20pxPerBase": {
+        "cold": {
+          "loadMs": 31.299999952316284
+        },
+        "pan": {
+          "frames": 599,
+          "travelBp": 1200,
+          "p95FrameMs": 9.900000000001455,
+          "medianFrameMs": 8.299999999999272,
+          "maxFrameMs": 10.399999999997817,
+          "p95InputMs": 0.40000009536743164
+        }
+      },
+      "0.5pxPerBase": {
+        "cold": {
+          "loadMs": 30.09999990463257
+        },
+        "pan": {
+          "frames": 600,
+          "travelBp": 7212,
+          "p95FrameMs": 9.30000000000291,
+          "medianFrameMs": 8.299999999999272,
+          "maxFrameMs": 10.30000000000291,
+          "p95InputMs": 0.20000004768371582
+        }
+      }
+    },
+    "regions8": {
+      "cold": {
+        "loadMs": 45.5
+      },
+      "regions": 8,
+      "tracks": 3,
+      "pan": {
+        "frames": 600,
+        "travelBp": 70706,
+        "p95FrameMs": 9.30000000000291,
+        "medianFrameMs": 8.299999999999272,
+        "maxFrameMs": 10.30000000000291,
+        "p95InputMs": 0.5999999046325684
+      }
+    },
+    "regions4Reads": {
+      "oneMs": [
+        62.60000014305115,
+        40.299999952316284,
+        48.90000009536743
+      ],
+      "fourMs": [
+        115.30000019073486,
+        123.59999990463257,
+        123.79999995231628
+      ],
+      "oneMedianMs": 48.90000009536743,
+      "fourMedianMs": 123.59999990463257,
+      "ratio": 2.5276073550834592
+    },
+    "ideogram": {
+      "contig": "chr1",
+      "rows": 70,
+      "withBands": {
+        "n": 300,
+        "meanMs": 0.03166666666666667
+      },
+      "withoutBands": {
+        "n": 300,
+        "meanMs": 0.01900000015894572
+      },
+      "addedMeanMs": 0.012666666507720949
+    },
+    "ideogram20k": {
+      "contig": "chr1",
+      "rows": 20000,
+      "regions": 1,
+      "widthPx": 1286,
+      "bandWidthPx": 0.0635,
+      "paint": {
+        "n": 300,
+        "meanMs": 0.12099999984105428
+      }
+    },
+    "ideogram1m8": {
+      "contig": "chr1",
+      "rows": 1000000,
+      "regions": 8,
+      "widthPx": 153,
+      "bandWidthPx": 0.000137,
+      "pan": {
+        "frames": 599,
+        "travelBp": 70588,
+        "p95FrameMs": 9.599999999998545,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 10.400000000001455,
+        "p95InputMs": 1.9000000953674316
+      }
+    },
+    "many": {
+      "bootMs": 140.29999995231628,
+      "selMs": 23.399999856948853,
+      "filterMs": 21.40000009536743,
+      "keys": [
+        21.40000009536743,
+        18.09999990463257,
+        16.59999990463257,
+        20.200000047683716,
+        16.90000009536743,
+        15.700000047683716
+      ],
+      "toggleMs": 9.5,
+      "sameLi": true,
+      "rows": 200,
+      "hiddenReq": 0
+    },
+    "multi50": {
+      "cold": {
+        "loadMs": 107
+      },
+      "layout": "heatmap",
+      "pan": {
+        "frames": 597,
+        "travelBp": 70353,
+        "p95FrameMs": 9.400000000001455,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 16.900000000001455,
+        "p95InputMs": 0.6000001430511475
+      }
+    },
+    "multi12": {
+      "cold": {
+        "loadMs": 45.200000047683716
+      },
+      "layout": "stacked",
+      "pan": {
+        "frames": 599,
+        "travelBp": 27994,
+        "p95FrameMs": 8.69999999999709,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 10.299999999995634,
+        "p95InputMs": 0.20000004768371582
+      }
+    },
+    "arcs8": {
+      "file": "arcs.vcf.gz",
+      "cold": {
+        "loadMs": 134.29999995231628
+      },
+      "curves": 4000,
+      "expectedCurves": 4000,
+      "keysPerWindow": [
+        650,
+        650,
+        650,
+        650,
+        650,
+        650,
+        650,
+        650
+      ],
+      "pan": {
+        "frames": 596,
+        "travelBp": 70235,
+        "p95FrameMs": 9.599999999998545,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 16.80000000000291,
+        "p95InputMs": 0.6000001430511475
+      }
+    },
+    "bedpe8": {
+      "file": "arcs.bedpe.gz",
+      "cold": {
+        "loadMs": 101.19999980926514
+      },
+      "curves": 4000,
+      "expectedCurves": 4000,
+      "keysPerWindow": [
+        650,
+        650,
+        650,
+        650,
+        650,
+        650,
+        650,
+        650
+      ],
+      "pan": {
+        "frames": 584,
+        "travelBp": 68824,
+        "p95FrameMs": 9.700000000004366,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 75,
+        "p95InputMs": 0.6000001430511475
+      }
+    },
+    "arcsDense": {
+      "cold": {
+        "firstDrawMs": 44.89999985694885
+      },
+      "curves": 500,
+      "keys": 2400,
+      "pan": {
+        "frames": 600,
+        "travelBp": 0,
+        "p95FrameMs": 9.80000000000291,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 10.200000000004366,
+        "p95InputMs": 0.10000014305114746
+      }
+    }
+  },
+  "headless": {
+    "refreshMs": 8.300000000000011,
+    "reads100x": {
+      "cold": {
+        "loadMs": 194.59999990463257
+      },
+      "decodeLayoutMs": 68.20000004768372,
+      "reads": 20389,
+      "coverage": {
+        "positions": 30000,
+        "mismatches": 0
+      },
+      "pan": {
+        "frames": 600,
+        "travelBp": 28040,
+        "p95FrameMs": 8.600000000000364,
+        "medianFrameMs": 8.300000000000182,
+        "maxFrameMs": 10.300000000000182,
+        "p95InputMs": 0.20000004768371582
+      }
+    },
+    "amplicon10000x": {
+      "cold": {
+        "loadMs": 520.2999999523163
+      },
+      "decodeLayoutMs": 433.30000019073486,
+      "reads": 133333,
+      "coverage": {
+        "positions": 2000,
+        "mismatches": 0
+      },
+      "pan": {
+        "frames": 600,
+        "travelBp": 1402,
+        "p95FrameMs": 8.700000000000728,
+        "medianFrameMs": 8.300000000001091,
+        "maxFrameMs": 10.300000000001091,
+        "p95InputMs": 0.20000004768371582
+      }
+    },
+    "tracks20": {
+      "cold": {
+        "loadMs": 192.30000019073486
+      },
+      "tracks": 20,
+      "pan": {
+        "frames": 539,
+        "travelBp": 25194,
+        "p95FrameMs": 16.69999999999891,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 18.30000000000109,
+        "p95InputMs": 0.20000004768371582
+      }
+    },
+    "bigwig250Mb": {
+      "cold": {
+        "firstDrawMs": 25.600000143051147
+      },
+      "firstDrawAfterZoomFetchMs": 24.899999856948853,
+      "values": 1286
+    },
+    "frames6": {
+      "20pxPerBase": {
+        "cold": {
+          "loadMs": 22.299999952316284
+        },
+        "pan": {
+          "frames": 599,
+          "travelBp": 1200,
+          "p95FrameMs": 9.899999999997817,
+          "medianFrameMs": 8.30000000000291,
+          "maxFrameMs": 10.399999999997817,
+          "p95InputMs": 0.8000001907348633
+        }
+      },
+      "0.5pxPerBase": {
+        "cold": {
+          "loadMs": 29.40000009536743
+        },
+        "pan": {
+          "frames": 600,
+          "travelBp": 7212,
+          "p95FrameMs": 9.299999999999272,
+          "medianFrameMs": 8.30000000000291,
+          "maxFrameMs": 10.30000000000291,
+          "p95InputMs": 0.20000004768371582
+        }
+      }
+    },
+    "regions8": {
+      "cold": {
+        "loadMs": 53.30000019073486
+      },
+      "regions": 8,
+      "tracks": 3,
+      "pan": {
+        "frames": 599,
+        "travelBp": 70588,
+        "p95FrameMs": 8.5,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 10.299999999999272,
+        "p95InputMs": 0.5999999046325684
+      }
+    },
+    "regions4Reads": {
+      "oneMs": [
+        62.799999952316284,
+        48.80000019073486,
+        48.299999952316284
+      ],
+      "fourMs": [
+        123.80000019073486,
+        124.19999980926514,
+        115.59999990463257
+      ],
+      "oneMedianMs": 48.80000019073486,
+      "fourMedianMs": 123.80000019073486,
+      "ratio": 2.5368852398947213
+    },
+    "ideogram": {
+      "contig": "chr1",
+      "rows": 70,
+      "withBands": {
+        "n": 300,
+        "meanMs": 0.03333333333333333
+      },
+      "withoutBands": {
+        "n": 300,
+        "meanMs": 0.02
+      },
+      "addedMeanMs": 0.013333333333333332
+    },
+    "ideogram20k": {
+      "contig": "chr1",
+      "rows": 20000,
+      "regions": 1,
+      "widthPx": 1286,
+      "bandWidthPx": 0.0635,
+      "paint": {
+        "n": 300,
+        "meanMs": 0.12599999984105428
+      }
+    },
+    "ideogram1m8": {
+      "contig": "chr1",
+      "rows": 1000000,
+      "regions": 8,
+      "widthPx": 153,
+      "bandWidthPx": 0.000137,
+      "pan": {
+        "frames": 600,
+        "travelBp": 70706,
+        "p95FrameMs": 9.60000000000582,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 10.400000000001455,
+        "p95InputMs": 1.7000000476837158
+      }
+    },
+    "many": {
+      "bootMs": 145.70000004768372,
+      "selMs": 27.40000009536743,
+      "filterMs": 20.799999952316284,
+      "keys": [
+        17,
+        20.799999952316284,
+        16.799999952316284,
+        18.700000047683716,
+        20.200000047683716,
+        15.299999952316284
+      ],
+      "toggleMs": 9.099999904632568,
+      "sameLi": true,
+      "rows": 200,
+      "hiddenReq": 0
+    },
+    "multi50": {
+      "cold": {
+        "loadMs": 105.70000004768372
+      },
+      "layout": "heatmap",
+      "pan": {
+        "frames": 598,
+        "travelBp": 70471,
+        "p95FrameMs": 8.5,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 16.80000000000291,
+        "p95InputMs": 0.5999999046325684
+      }
+    },
+    "multi12": {
+      "cold": {
+        "loadMs": 36.299999952316284
+      },
+      "layout": "stacked",
+      "pan": {
+        "frames": 599,
+        "travelBp": 27994,
+        "p95FrameMs": 9.19999999999709,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 10.30000000000291,
+        "p95InputMs": 0.20000004768371582
+      }
+    },
+    "arcs8": {
+      "file": "arcs.vcf.gz",
+      "cold": {
+        "loadMs": 168.69999980926514
+      },
+      "curves": 4000,
+      "expectedCurves": 4000,
+      "keysPerWindow": [
+        650,
+        650,
+        650,
+        650,
+        650,
+        650,
+        650,
+        650
+      ],
+      "pan": {
+        "frames": 129,
+        "travelBp": 15294,
+        "p95FrameMs": 41.900000000001455,
+        "medianFrameMs": 41.599999999998545,
+        "maxFrameMs": 50.099999999998545,
+        "p95InputMs": 0.5999999046325684
+      }
+    },
+    "bedpe8": {
+      "file": "arcs.bedpe.gz",
+      "cold": {
+        "loadMs": 157.70000004768372
+      },
+      "curves": 4000,
+      "expectedCurves": 4000,
+      "keysPerWindow": [
+        650,
+        650,
+        650,
+        650,
+        650,
+        650,
+        650,
+        650
+      ],
+      "pan": {
+        "frames": 152,
+        "travelBp": 18000,
+        "p95FrameMs": 34.200000000004366,
+        "medianFrameMs": 33.30000000000291,
+        "maxFrameMs": 50,
+        "p95InputMs": 0.6000001430511475
+      }
+    },
+    "arcsDense": {
+      "cold": {
+        "firstDrawMs": 53
+      },
+      "curves": 500,
+      "keys": 2400,
+      "pan": {
+        "frames": 600,
+        "travelBp": 0,
+        "p95FrameMs": 9.900000000001455,
+        "medianFrameMs": 8.30000000000291,
+        "maxFrameMs": 10.400000000001455,
+        "p95InputMs": 0.10000014305114746
+      }
+    }
+  },
+  "gates": [
+    {
+      "name": "BAM 100x decode and layout ms",
+      "value": 75,
+      "limit": 1000,
+      "pass": true
+    },
+    {
+      "name": "BAM 100x pan p95 ms",
+      "value": 9.400000000000546,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "BAM 100x coverage mismatches vs samtools depth",
+      "value": 0,
+      "limit": 0,
+      "pass": true
+    },
+    {
+      "name": "Amplicon 10,000x coverage mismatches vs samtools depth",
+      "value": 0,
+      "limit": 0,
+      "pass": true
+    },
+    {
+      "name": "Amplicon 10,000x pan p95 ms",
+      "value": 9.799999999999272,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "20 tracks pan p95 ms",
+      "value": 9.5,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "BigWig 250 Mb first draw ms",
+      "value": 26.600000143051147,
+      "limit": 200,
+      "pass": true
+    },
+    {
+      "name": "prep 1,000,000-line GFF3 s",
+      "value": 7.181203707999999,
+      "limit": 20,
+      "pass": true
+    },
+    {
+      "name": "names: first exact search requests",
+      "value": 2,
+      "limit": 2,
+      "pass": true
+    },
+    {
+      "name": "names: first exact search KB",
+      "value": 152.6748046875,
+      "limit": 200,
+      "pass": true
+    },
+    {
+      "name": "names: first exact search hits",
+      "value": 1,
+      "limit": 1,
+      "pass": true
+    },
+    {
+      "name": "names: first prefix search requests",
+      "value": 2,
+      "limit": 2,
+      "pass": true
+    },
+    {
+      "name": "names: first prefix search KB",
+      "value": 88.6748046875,
+      "limit": 256,
+      "pass": true
+    },
+    {
+      "name": "names: first prefix search blocks read",
+      "value": 4,
+      "limit": 4,
+      "pass": true
+    },
+    {
+      "name": "names: second exact search requests",
+      "value": 1,
+      "limit": 1,
+      "pass": true
+    },
+    {
+      "name": "names: last keystroke to rows ms",
+      "value": 183.59999990463257,
+      "limit": 300,
+      "pass": true
+    },
+    {
+      "name": "6 frames at 20 px/base pan p95 ms",
+      "value": 9.900000000001455,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "6 frames at 0.5 px/base pan p95 ms",
+      "value": 9.30000000000291,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "8 regions pan p95 ms",
+      "value": 9.30000000000291,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "4 regions, 30x reads, first draw over 1 region",
+      "value": 2.5276073550834592,
+      "limit": 3,
+      "pass": true
+    },
+    {
+      "name": "ideogram draw ms per frame (mean of 300, chr1, 70 rows)",
+      "value": 0.03166666666666667,
+      "limit": 1,
+      "pass": true
+    },
+    {
+      "name": "5,000 hidden tracks: createBrowser ms",
+      "value": 140.29999995231628,
+      "limit": 3000,
+      "pass": true
+    },
+    {
+      "name": "5,000 hidden tracks: selector open ms",
+      "value": 23.399999856948853,
+      "limit": 100,
+      "pass": true
+    },
+    {
+      "name": "5,000 hidden tracks: filter keystroke ms",
+      "value": 21.40000009536743,
+      "limit": 50,
+      "pass": true
+    },
+    {
+      "name": "5,000 hidden tracks: toggle in a folder of 200 rows ms",
+      "value": 9.5,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "5,000 hidden tracks: requests to hidden track URLs",
+      "value": 0,
+      "limit": 0,
+      "pass": true
+    },
+    {
+      "name": "multi-signal 50 sources heatmap 8 regions pan p95 ms",
+      "value": 9.400000000001455,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "multi-signal 12 sources stacked pan p95 ms",
+      "value": 8.69999999999709,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "arcs 8 regions of 3 kb, VCF, 500 arcs each, pan p95 ms",
+      "value": 9.599999999998545,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "arcs 8 regions of 3 kb, BEDPE, 500 arcs each, pan p95 ms",
+      "value": 9.700000000004366,
+      "limit": 16,
+      "pass": true
+    },
+    {
+      "name": "genome-browser.global.js gzip KB",
+      "value": 152.1513671875,
+      "limit": 200,
+      "pass": true
+    }
+  ],
+  "loadAverages": [
+    {
+      "before": "prep",
+      "load1": 7.28,
+      "waitedS": 0,
+      "over": false
+    },
+    {
+      "before": "headed",
+      "load1": 7.29,
+      "waitedS": 0,
+      "over": false
+    },
+    {
+      "before": "names",
+      "load1": 7.93,
+      "waitedS": 0,
+      "over": false
+    },
+    {
+      "before": "headless",
+      "load1": 7.78,
+      "waitedS": 0,
+      "over": false
+    }
+  ],
+  "names": {
+    "generator": "seeded, 1,000,000 gene lines on 20 contigs",
+    "prep": {
+      "lines": 1000001,
+      "seconds": 7.181203707999999,
+      "node": "v22.14.0",
+      "gzBytes": 13241466,
+      "namesBytes": 15797253,
+      "idxBytes": 25267,
+      "idxLines": 1004
+    },
+    "afterOpen": {
+      "requests": 0,
+      "bytes": 0,
+      "files": []
+    },
+    "exactFirst": {
+      "requests": 2,
+      "bytes": 156339,
+      "files": [
+        "names.tsv.bgz.idx bytes=0-16842751 25267",
+        "names.tsv.bgz bytes=6946816-7077887 131072"
+      ],
+      "hits": 1,
+      "first": "GENE500000 chr19:188535852-188537595"
+    },
+    "exactAgain": {
+      "requests": 1,
+      "bytes": 65536,
+      "files": [
+        "names.tsv.bgz bytes=393216-458751 65536"
+      ],
+      "hits": 1
+    },
+    "prefixFirst": {
+      "requests": 2,
+      "bytes": 90803,
+      "files": [
+        "names.tsv.bgz.idx bytes=0-16842751 25267",
+        "names.tsv.bgz bytes=0-65535 65536"
+      ],
+      "hits": 100,
+      "blocks": 4,
+      "blocksEnd": 62858,
+      "rangeEnd": 65536,
+      "covered": true,
+      "header": "#gb-names\t1\t1003\t1000000"
+    },
+    "typeahead": {
+      "ms": 183.59999990463257,
+      "rows": 10,
+      "requests": {
+        "requests": 2,
+        "bytes": 90803,
+        "files": [
+          "names.tsv.bgz.idx bytes=0-16842751 25267",
+          "names.tsv.bgz bytes=11862016-11927551 65536"
+        ]
+      }
+    }
+  },
+  "rows": [
+    {
+      "name": "ideogram 20,000 bands",
+      "value": "0.121 ms per head paint",
+      "note": "1 region 1286 px wide, band width 0.0635 px"
+    },
+    {
+      "name": "ideogram 1,000,000 bands at 8 regions",
+      "value": "9.6 ms pan p95",
+      "note": "8 regions 153 px wide, band width 0.00014 px"
+    },
+    {
+      "name": "arcs dense, 1 region of 30 kb",
+      "value": "45 ms first draw, 9.8 ms pan p95",
+      "note": "500 of about 2400 arcs drawn"
+    }
+  ],
+  "panLimitMs": 16
+}

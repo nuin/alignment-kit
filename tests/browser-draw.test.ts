@@ -13,12 +13,18 @@ import type {AlignmentData,FeatureData,SequenceData,SignalData,TrackData,Variant
 import type {BedRecord} from '../src/formats/bed';
 import type {Feature} from '../src/formats/gff';
 import type {VcfRecord} from '../src/formats/vcf';
+import {variantKey} from '../src/browser/draw/variant';
+import {lastHit,readout} from '../src/browser/painter';
+import {readArc} from '../src/browser/draw/arcs';
 vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue(null);
-type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray};
+type Call={k:'rect';x:number;y:number;w:number;h:number;fill:string;a?:number}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string;w?:number;dash?:number[]}|{k:'path';pts:number[];stroke:string|null;fill:string|null;a?:number;w?:number}|{k:'text';s:string;x:number;y:number;o:TextOpts}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray}|{k:'curve';x1:number;y1:number;cx:number;cy:number;x2:number;y2:number;stroke:string;width?:number;dash?:number[]}|{k:'curves';n:number;stroke:string;width?:number;dash?:number[]};
 class Rec implements Painter{
   calls:Call[]=[];
   rect(x:number,y:number,w:number,h:number,fill:string,a?:number){this.calls.push({k:'rect',x,y,w,h,fill,a});}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string,w?:number,dash?:number[]){this.calls.push({k:'line',x1,y1,x2,y2,stroke,w,dash});}
+  curve(x1:number,y1:number,cx:number,cy:number,x2:number,y2:number,stroke:string,width?:number,dash?:number[]){this.calls.push({k:'curve',x1,y1,cx,cy,x2,y2,stroke,width,dash});}
+  /** Records the batch, then each of its curves as a `curve` call. */
+  curves(q:number[],stroke:string,width?:number,dash?:number[]){this.calls.push({k:'curves',n:q.length/6,stroke,width,dash});for(let i=0;i<q.length;i+=6)this.curve(q[i],q[i+1],q[i+2],q[i+3],q[i+4],q[i+5],stroke,width,dash);}
   path(pts:number[],stroke:string|null,fill:string|null,a?:number,w?:number){this.calls.push({k:'path',pts,stroke,fill,a,w});}
   text(s:string,x:number,y:number,o:TextOpts){this.calls.push({k:'text',s,x,y,o});}
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
@@ -514,5 +520,191 @@ describe('one y range across columns',()=>{
   it('draws the 40 px junction band in a column with no junctions when the options say on, and pitches follow each column',()=>{
     const reads=(n:number)=>aln(Array.from({length:n},(_,i)=>({s:0,e:100,row:i}))),y0=(n:number,o:any)=>body(draw(reads(n),v7,196,o).p)[0].y,pitch=(n:number)=>{const b=body(draw(reads(n),v7,196,{junctions:'on'}).p);return b[1].y-b[0].y;};
     expect(y0(3,{junctions:'on'})-y0(3,{})).toBe(40);expect(pitch(3)).toBe(12);expect(pitch(40)).toBe(2);
+  });
+});
+describe('curve',()=>{
+  it('strokes a quadratic on the canvas and restores the dash',()=>{
+    const log:string[]=[],ctx=new Proxy({lineWidth:0,strokeStyle:''} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:(...a:unknown[])=>{log.push(`${k}(${a.map(x=>JSON.stringify(x)).join(',')})`);},set:(t,k:string,v)=>{t[k]=v;if(k==='lineWidth')log.push(`lineWidth=${v}`);return true;}});
+    new CanvasPainter(ctx as any).curve(1,2,3,4,5,6,'#123456',1.5,[4,3]);
+    expect(log).toContain('moveTo(1,2)');expect(log).toContain('quadraticCurveTo(3,4,5,6)');expect(log).toContain('lineWidth=1.5');
+    expect(log.filter(l=>l.startsWith('stroke(')).length).toBe(1);expect(log.some(l=>l.startsWith('fill'))).toBe(false);
+    const a=log.indexOf('setLineDash([4,3])'),s=log.indexOf('stroke()'),b=log.indexOf('setLineDash([])');expect(a).toBeGreaterThan(-1);expect(a).toBeLessThan(s);expect(b).toBeGreaterThan(s);
+  });
+  it('writes one M Q path in SVG with fill none and the dash',()=>{
+    const s=new SvgPainter(10,10);s.curve(1,2,3,4,5,6,'#123456',1.5,[4,3]);const t=s.toString();
+    expect(t).toContain('d="M 1 2 Q 3 4 5 6"');expect(t).toContain('fill="none"');expect(t).toContain('stroke="#123456"');expect(t).toContain('stroke-width="1.5"');expect(t).toContain('stroke-dasharray="4 3"');expect((t.match(/<path/g)??[]).length).toBe(1);
+  });
+  it('writes no dasharray without a dash',()=>{
+    const s=new SvgPainter(10,10);s.curve(1,2,3,4,5,6,'#123456');expect(s.toString()).not.toContain('stroke-dasharray');expect(s.toString()).toContain('stroke-width="1"');
+  });
+  it('strokes a batch of quadratics as one path on the canvas and restores the dash',()=>{
+    const log:string[]=[],ctx=new Proxy({lineWidth:0,strokeStyle:''} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:(...a:unknown[])=>{log.push(`${k}(${a.map(x=>JSON.stringify(x)).join(',')})`);},set:(t,k:string,v)=>{t[k]=v;log.push(`${k}=${v}`);return true;}});
+    new CanvasPainter(ctx as any).curves([1,2,3,4,5,6,7,8,9,10,11,12],'#123456',1.5,[4,3]);
+    const n=(p:string)=>log.filter(l=>l.startsWith(p)).length;
+    expect(n('beginPath(')).toBe(1);expect(n('stroke(')).toBe(1);expect(n('strokeStyle=')).toBe(1);expect(n('fill')).toBe(0);
+    expect(log.filter(l=>/^(moveTo|quadraticCurveTo)\(/.test(l))).toEqual(['moveTo(1,2)','quadraticCurveTo(3,4,5,6)','moveTo(7,8)','quadraticCurveTo(9,10,11,12)']);
+    expect(log).toContain('lineWidth=1.5');expect(log).toContain('strokeStyle=#123456');
+    const a=log.indexOf('setLineDash([4,3])'),s=log.indexOf('stroke()'),b=log.indexOf('setLineDash([])');expect(a).toBeGreaterThan(-1);expect(a).toBeLessThan(s);expect(b).toBeGreaterThan(s);
+  });
+  it('writes one M Q path per curve of a batch in SVG',()=>{
+    const s=new SvgPainter(10,10);s.curves([1,2,3,4,5,6,7,8,9,10,11,12],'#123456',1.5,[4,3]);const t=s.toString();
+    expect(t.match(/d="[^"]*"/g)).toEqual(['d="M 1 2 Q 3 4 5 6"','d="M 7 8 Q 9 10 11 12"']);expect((t.match(/stroke-dasharray="4 3"/g)??[]).length).toBe(2);expect((t.match(/fill="none"/g)??[]).length).toBe(2);
+  });
+});
+describe('arcs',()=>{
+  const rec=(id:string,pos:number,alt:string,x:Partial<VcfRecord>={}):VcfRecord=>({contig:'chr1',pos,id,ref:'A',alt:[alt],qual:60,filter:'PASS',info:{},start:pos-1,end:pos,cls:'bnd',samples:'',...x});
+  const mt=(id:string,pos:number,contig:string,mp:number,lead:boolean,right:boolean,x:Partial<VcfRecord>={}):VcfRecord=>rec(id,pos,'N',{mate:{contig,pos:mp,lead,right},...x});
+  const sym=(id:string,pos:number,end:number,type:string):VcfRecord=>rec(id,pos,`<${type}>`,{cls:'sv',start:pos,end,sv:{type,end}});
+  const all:VcfRecord[]=[mt('dl1',1000,'chr1',5001,true,true,{sv:{mateId:['dl2']}}),mt('dl2',5001,'chr1',1000,false,false,{sv:{mateId:['dl1']}}),
+    mt('far1',1000,'chr1',38000,true,true),mt('far2',38000,'chr1',1000,false,false),sym('del1',3000,3500,'DEL'),sym('dup1',4000,4400,'DUP'),sym('inv1',4500,4900,'INV'),
+    mt('fA1',2000,'chr1',2600,true,true),mt('impbnd',1900,'chr1',2700,true,false,{sv:{imprecise:true}}),mt('alias',1000,'1',5001,true,true)];
+  const pick=(...ids:string[])=>ids.map(i=>all.find(x=>x.id===i)!);
+  const vd=(records:VcfRecord[]):VariantData=>({type:'variant',start:0,end:6000,truncated:false,records,at:{start:Int32Array.from(records,x=>x.start),end:Int32Array.from(records,x=>x.end),cls:new Uint8Array(records.length)}});
+  const v1=(a=0,b=6000,w=600):ViewWindow=>({contig:'chr1',start:a,end:b,width:w});
+  const run=(recs:VcfRecord[],o:any={},h=70,v=v1())=>draw(vd(recs),v,h,{band:true,...o});
+  const cv=(p:Rec)=>p.calls.filter((q):q is Extract<Call,{k:'curve'}>=>q.k==='curve');
+  const bnd=(a:number,b:number):VcfRecord=>mt(`s${a}-${b}`,a,'chr1',b+1,true,true);
+  it('draws one bnd arc for the 2 lines of a pair and one when only 1 line is in hand',()=>{
+    const both=cv(run(pick('dl1','dl2')).p),one=cv(run(pick('dl1')).p);
+    expect(both).toHaveLength(1);expect(one).toHaveLength(1);
+    expect([both[0].x1,both[0].x2]).toEqual([100,500]);expect([one[0].x1,one[0].x2]).toEqual([100,500]);
+    expect(run(pick('dl2')).p.calls.filter(q=>q.k==='curve').map((q:any)=>[q.x1,q.x2])).toEqual([[100,500]]);
+  });
+  it('draws all 4 classes under arcs on, each in its token, and bnd only without it',()=>{
+    const rs=pick('del1','dup1','inv1','fA1');
+    expect(cv(run(rs,{arcs:'on'}).p).map(q=>q.stroke).sort()).toEqual([c.variant.del,c.variant.ins,c.variant.sv,c.variant.bnd].sort());
+    const u=cv(run(rs).p);expect(u).toHaveLength(1);expect(u[0].stroke).toBe(c.variant.bnd);
+  });
+  it('puts the apex 6 px under the top at most',()=>{
+    const far=cv(run([bnd(1,4001)]).p)[0],near=cv(run([bnd(1,201)]).p)[0];
+    expect(far.x2-far.x1).toBeCloseTo(400,9);expect(far).toMatchObject({y1:40,y2:40,cy:40-2*34});expect(far.cx).toBeCloseTo((far.x1+far.x2)/2,9);
+    expect(near.x2-near.x1).toBeCloseTo(20,9);expect(near.cy).toBeCloseTo(14,9);
+  });
+  it('caps at 500, longest first, counts the rest, and draws widest first',()=>{
+    const recs=Array.from({length:600},(_,i)=>bnd(1,10*(i+1)+1));
+    const {p,r}=run(recs),cs=cv(p),w=cs.map(q=>Math.abs(q.x2-q.x1));
+    expect(cs).toHaveLength(500);expect(r.arcs).toMatchObject({drawn:500,omitted:100});
+    expect(Math.min(...w)).toBeCloseTo(101,9);for(let i=1;i<w.length;i++)expect(w[i]).toBeLessThanOrEqual(w[i-1]);
+    expect(w[0]).toBeCloseTo(600,9);
+  });
+  it('strokes one batch per color, width and dash, widest first, the selected arc last, and keeps the hits widest first',()=>{
+    const rs=[bnd(1,4001),bnd(2,2002),bnd(3,1003),pick('impbnd')[0],pick('del1')[0],mt('x1',1000,'chr2',3000,true,true)];
+    const {p,r}=run(rs,{arcs:'on',selected:variantKey(rs[2])}),cg=p.calls.filter((q):q is Extract<Call,{k:'curves'}>=>q.k==='curves');
+    expect(cg.map(({stroke,width,dash,n})=>({stroke,width,dash,n}))).toEqual([{stroke:c.variant.bnd,width:1.5,dash:undefined,n:3},{stroke:c.variant.bnd,width:1.5,dash:[4,3],n:1},{stroke:c.variant.del,width:1.5,dash:undefined,n:1},{stroke:c.variant.bnd,width:3,dash:undefined,n:1}]);
+    expect(cv(p).slice(0,3).map(q=>Math.round(Math.abs(q.x2-q.x1)))).toEqual([14,400,200]);
+    const order=r.hits.filter(h=>h.i!==undefined).map(h=>h.i).filter((i,k,a)=>i!==a[k-1]);expect(order).toEqual([5,0,1,2,3,4]);
+    const last=p.calls.lastIndexOf(cg[cg.length-1]),txt=p.calls.findIndex(q=>q.k==='text'&&q.o.fill===c.muted);expect(txt).toBeGreaterThan(last);
+  });
+  it('draws arcs of equal width in record order, and the same records array drawn at a second view as a fresh one',()=>{
+    expect(cv(run([bnd(1001,2001),bnd(1,1001),bnd(3001,4001)]).p).map(q=>Math.round(q.x1))).toEqual([100,0,300]);
+    const rs=[...pick('dl1','dl2','far1','far2','del1','dup1','fA1','impbnd'),mt('x1',1000,'chr2',3000,true,true)],d=vd(rs),o={band:true,arcs:'on'},a=v1(0,6000,600),b=v1(2000,8000,600);
+    draw(d,a,70,o);const again=draw(d,b,70,o),fresh=draw(vd([...rs]),b,70,o);
+    expect(again.p.calls).toEqual(fresh.p.calls);expect(again.r).toEqual(fresh.r);expect(cv(again.p).length).toBeGreaterThan(3);
+  });
+  it('dashes an IMPRECISE arc 4 3',()=>{
+    expect(cv(run(pick('impbnd')).p)[0].dash).toEqual([4,3]);expect(cv(run(pick('dl1')).p)[0].dash).toBeUndefined();
+  });
+  it('strokes 3 px when either line of the pair is selected',()=>{
+    const [d1,d2]=pick('dl1','dl2');
+    expect(cv(run([d1,d2],{selected:variantKey(d2)}).p)[0].width).toBe(3);expect(cv(run([d1,d2],{selected:variantKey(d1)}).p)[0].width).toBe(3);
+    expect(cv(run([d1,d2]).p)[0].width).toBe(1.5);expect(cv(run([d1],{selected:variantKey(d2)}).p)[0].width).toBe(1.5);
+  });
+  it('matches a mate named 1 on a chr1 view',()=>{
+    expect(cv(run(pick('alias')).p).map(q=>[q.x1,q.x2])).toEqual([[100,500]]);
+    expect(cv(run(pick('alias'),{},70,{...v1(),contig:'1'}).p)).toHaveLength(1);
+    expect(cv(run(pick('alias'),{},70,{...v1(),contig:'chr2'}).p)).toHaveLength(0);
+  });
+  it('draws a stub, not a true arc, when the far foot lies past 2 column widths',()=>{
+    const v=v1(37000,40000,600),{p,r}=run(pick('far1','far2'),{},70,v),w=(q:Extract<Call,{k:'curve'}>)=>q.x2-q.x1;
+    expect(cv(p).map(w)).toEqual([-14]);expect(r.arcs).toMatchObject({cls:['bnd'],drawn:1,omitted:0});
+    const a=run(pick('far1'),{},70,v1(0,6000,600));expect(cv(a.p).map(w)).toEqual([14]);expect(a.r.arcs?.drawn).toBe(1);
+  });
+  it('places glyphs at mark 51 with a band and at h/2 without, and draws no arc under 34 px',()=>{
+    const s:VcfRecord={...bnd(1,2),cls:'snv',mate:undefined,start:2999,end:3000,pos:3000},mid=(p:Rec)=>p.rects.filter(q=>q.w===3&&q.h===14).map(q=>q.y+q.h/2);
+    expect(mid(run([s]).p)).toEqual([51]);expect(mid(draw(vd([s]),v1(),70,{}).p)).toEqual([35]);
+    const t=run([bnd(1,2001),s],{},30);expect(cv(t.p)).toHaveLength(0);expect(mid(t.p)).toEqual([15]);expect(t.r.arcs).toBeUndefined();
+  });
+  it('keeps the glyph calls of the base without o.band',()=>{
+    const rs=pick('del1','dup1','fA1'),a=draw(vd(rs),v1(),70,{}),b=draw(vd(rs),v1(),70,{band:undefined});
+    expect(a.p.calls).toEqual(b.p.calls);expect(cv(a.p)).toHaveLength(0);expect(a.r.arcs).toBeUndefined();
+    expect(a.p.calls.some(q=>q.k==='rect'&&Math.abs(q.y+7-35)<20)).toBe(true);
+  });
+  it('sets r.arcs with the classes drawn',()=>{
+    const {r}=run(pick('del1','dup1','inv1','fA1'),{arcs:'on'});expect(r.arcs).toEqual({cls:['del','dup','inv','bnd'],drawn:4,omitted:0});
+    expect(run(pick('del1')).r.arcs).toEqual({cls:[],drawn:0,omitted:0});
+  });
+  const stubs=(p:Rec)=>cv(p).filter(q=>q.cy===q.y1-16&&Math.abs(q.cx-q.x1)===5);
+  const lbl=(p:Rec)=>p.texts.filter(q=>q.o.fill===c.muted);
+  it('draws a stub toward the mate on the same contig and by lead on another contig',()=>{
+    const v=v1(0,3000,600),far=cv(run(pick('far1'),{},70,v).p)[0];
+    expect(far).toMatchObject({x1:200,y1:40,cx:205,cy:24,x2:214,y2:24});
+    const f2=cv(run(pick('far2'),{},70,v1(36000,40000,800)).p)[0];expect(f2.x2-f2.x1).toBe(-14);expect(f2.cx-f2.x1).toBe(-5);
+    const o=(lead:boolean|undefined)=>{const q=mt('o',1000,'chr2',3000,true,true);q.mate!.lead=lead;return cv(run([q]).p)[0];};
+    expect(o(true).x2-o(true).x1).toBe(14);expect(o(false).x2-o(false).x1).toBe(-14);expect(o(undefined).x2-o(undefined).x1).toBe(14);
+  });
+  it('points a single breakend stub to its open side with no label',()=>{
+    const sg=(id:string,side:'left'|'right')=>rec(id,1000,side==='right'?'A[.':'.]A',{sv:{single:side}});
+    const {p}=run([sg('sR1','right')]),l=run([sg('sL1','left')]).p;
+    expect(cv(p)[0].x2-cv(p)[0].x1).toBe(14);expect(cv(l)[0].x2-cv(l)[0].x1).toBe(-14);expect(p.texts.length).toBe(0);expect(l.texts.length).toBe(0);
+  });
+  it('labels a stub with the mate locus in muted text and skips an overlapping label',()=>{
+    const {p}=run([mt('x1',1000,'chr2',3000,true,true)]);expect(lbl(p).map(q=>q.s)).toEqual(['chr2:3,000']);
+    expect(lbl(p)[0]).toMatchObject({x:100+17,y:24,o:{align:'left',fill:c.muted,font:`11px ${c.font}`}});
+    const l=run([mt('x1',1000,'chr2',3000,true,true),mt('x2',1020,'chr2',4000,true,true)]).p;expect(cv(l)).toHaveLength(2);expect(lbl(l)).toHaveLength(1);
+    const m=run([mt('y1',1000,'chr2',3000,false,true)]).p;expect(lbl(m)[0].o.align).toBe('right');
+  });
+  it('labels <ctg1> and chrUn mates as given, and puts a mate at position 0 at the contig edge',()=>{
+    const {p}=run([mt('u1',1000,'<ctg1>',12,true,true),mt('u2',2000,'chrUn',1234567,true,true)]);
+    expect(lbl(p).map(q=>q.s)).toEqual(['<ctg1>:12','chrUn:1,234,567']);
+    const z=run([mt('z1',1000,'chr1',0,false,false)]).p;expect(cv(z)).toHaveLength(1);expect(cv(z)[0].x1).toBe(0);expect(cv(z)[0].x2).toBeCloseTo(99.9,9);expect(lbl(z)).toHaveLength(0);
+  });
+  it('draws CIPOS and CIEND as 2 px bars on the baseline',()=>{
+    const q=sym('del2imp',3000,3500,'DEL');q.sv!.ci=[-50,50];q.sv!.ce=[-20,30];
+    const bars=(p:Rec)=>p.rects.filter(r=>r.h===2&&r.y===39);
+    const b=bars(run([q],{arcs:'on'}).p);expect(b).toHaveLength(2);expect([b[0].x,b[0].w,b[1].x,b[1].w].map(n=>+n.toFixed(6))).toEqual([295.1,10,348,5]);expect(b[0].fill).toBe(c.variant.del);
+    expect(bars(run([q]).p)).toHaveLength(0);
+  });
+  it('gives an arc under 16 px 1 hit box, a wider one 8, and a stub 1 box 14 px wide, each with the record index',()=>{
+    const nq=bnd(100,201),near=run([rec('g',1,'N'),nq]),a=near.r.hits.filter(h=>h.i!==undefined),ah=6+0.35*10.1;
+    expect(a).toHaveLength(1);expect(a[0]).toMatchObject({i:1,key:variantKey(nq)});expect(a[0].x).toBeCloseTo(6,9);expect(a[0].w).toBeCloseTo(18.1,9);expect(a[0].y).toBeCloseTo(40-ah-4,9);expect(a[0].h).toBeCloseTo(ah+6,9);
+    const wq=bnd(1,4001),wh=run([wq]).r.hits.filter(h=>h.i===0);expect(wh).toHaveLength(8);expect(wh[0].key).toBe(variantKey(wq));
+    expect(wh[0].x).toBeCloseTo(-2.9,9);expect(wh[0].w).toBeCloseTo(56,9);expect(wh[0].y).toBeCloseTo(22.125,9);expect(wh[0].h).toBeCloseTo(20.875,9);
+    const st=run([mt('x1',1000,'chr2',3000,true,true)]),sh=st.r.hits.filter(h=>h.i===0);expect(sh).toEqual([{x:100,y:22,w:14,h:20,key:variantKey(mt('x1',1000,'chr2',3000,true,true)),i:0}]);
+    const sl=run([mt('x1',1000,'chr2',3000,false,true)]).r.hits[0];expect(sl.x).toBeCloseTo(85.9,9);
+  });
+  it('lets a glyph win over the arc at its foot',()=>{
+    const q=mt('x1',1000,'chr2',3000,true,true),{r}=run([q]),g=r.hits.find(h=>h.i===undefined)!;
+    expect(g).toBeDefined();const cx=g.x+g.w/2,cy=g.y+g.h/2;expect(lastHit(r.hits,cx,cy)).toBe(g);
+  });
+  it('writes one Q path per drawn arc and stub in SVG',()=>{
+    const d=vd(pick('dl1','far1','impbnd')),sp=new SvgPainter(600,70),r=drawTrack(sp,d,v1(0,6000,600),70,{band:true},c),t=sp.toString();
+    expect((t.match(/ Q /g)??[]).length).toBe(r.arcs!.drawn);expect(r.arcs!.drawn).toBe(3);expect(t).toContain('stroke-dasharray="4 3"');
+  });
+  const hitAt=(i:number)=>({x:0,y:0,w:1,h:1,key:'k',i});
+  const rd=(rs:VcfRecord[],o:any={arcs:'on'})=>readArc(vd(rs),o,c,hitAt(0)).map(l=>l.text);
+  it('reads the 4 lines of an arc box in the arc color',()=>{
+    const q=pick('dl1'),{r}=run(q),a=r.hits.find(h=>h.i!==undefined)!,ls=readout(vd(q),v1(),70,{band:true},c,a.x+a.w/2,a.y+a.h/2,r.hits);
+    expect(ls.map(l=>l.text)).toEqual(['dl1: chr1:1,000 to chr1:5,001','4,000 bp apart','Join: after this base: chr1:5,001 and the bases to its right']);
+    expect(ls.every(l=>l.color===c.variant.bnd)).toBe(true);expect(readArc(vd(q),{},c,{...a,i:0})).toEqual(ls);
+  });
+  it('reads a symbolic DEL, an imprecise breakend, a single breakend and a mate on another contig',()=>{
+    const del=rec('delboth',20000,'<DEL>',{cls:'sv',start:19999,end:21000,sv:{type:'DEL',end:21000}});
+    expect(rd([del])).toEqual(['delboth: chr1:20,001 to chr1:21,000','1,000 bp']);expect(readArc(vd([del]),{},c,hitAt(0))[0].color).toBe(c.variant.del);
+    const ib=mt('impbnd',19000,'chr1',27000,true,false,{sv:{imprecise:true,ci:[-20,20]}});
+    expect(rd([ib])).toEqual(['impbnd: chr1:19,000 to chr1:27,000','8,000 bp apart','IMPRECISE, CIPOS -20,20','Join: after this base: chr1:27,000 and the bases to its left, reverse complemented']);
+    const ce=rec('d2',100,'<DEL>',{cls:'sv',start:99,end:600,sv:{type:'DEL',end:600,imprecise:true,ci:[-5,5],ce:[-3,4]}});expect(rd([ce])[2]).toBe('IMPRECISE, CIPOS -5,5, CIEND -3,4');
+    const sr=rec('sR1',21000,'A.',{sv:{single:'right'}});expect(rd([sr])).toEqual(['sR1: chr1:21,000, single breakend, open to the right']);
+    expect(rd([rec('.',21000,'.A',{sv:{single:'left'}})])).toEqual(['BND: chr1:21,000, single breakend, open to the left']);
+    expect(rd([mt('x1',15000,'chr2',3000,true,true)])).toEqual(['x1: chr1:15,000 to chr2:3,000','other contig','Join: after this base: chr2:3,000 and the bases to its right']);
+    const al=rec('b',1000,'N',{mate:{contig:'1',pos:5001,lead:true}});expect(rd([al])).toEqual(['b: chr1:1,000 to 1:5,001','4,000 bp apart']);
+  });
+  it('gives no lines over a glyph without an arc box, as on the base',()=>{
+    const q=pick('dl1'),{r}=run(q),g=r.hits.find(h=>h.i===undefined)!;
+    expect(readout(vd(q),v1(),70,{band:true},c,g.x+g.w/2,g.y+g.h/2,r.hits)).toEqual([]);expect(readout(vd(q),v1(),70,{band:true},c,5,5)).toEqual([]);
+    expect(readArc(vd(q),{},c,undefined)).toEqual([]);expect(readArc(vd(q),{},c,hitAt(7))).toEqual([]);expect(readArc(vd([rec('p',5,'C')]),{},c,hitAt(0))).toEqual([]);
+  });
+  it('keeps the signal readout with hits',()=>{
+    const s:SignalData={type:'signal',start:0,end:2,truncated:false,how:'mean',values:new Float32Array([1,2,3,4]),series:2};
+    expect(readout(s,v1(0,2,100),60,{} as any,c,10,30)).toEqual(readout(s,v1(0,2,100),60,{} as any,c,10,30,[]));
   });
 });

@@ -1,0 +1,605 @@
+{
+ "sha256": {
+  "svs.vcf": "67db401324d558dad440827a78f1d1fce89e7cf80372165b32b2a416bb5bb1b7",
+  "svs.bedpe": "71048ad15786dc2ab9bbb12acd39fb391649b46aa3b11c5d07c487e3c2a76b9c"
+ },
+ "contigs": {
+  "chr1": 40000,
+  "chr2": 12000
+ },
+ "windows": [
+  "chr1:900-5200",
+  "chr1:37500-38500",
+  "chr2:2500-3500",
+  "chr2:3001-3100",
+  "chr1:34001-35000",
+  "chr1:9001-9400"
+ ],
+ "vcf": [
+  {
+   "id": "dl1",
+   "contig": "chr1",
+   "pos": 1000,
+   "arc": "bnd",
+   "feet": [
+    1000,
+    5000
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "chr1",
+    "pos": 5001
+   }
+  },
+  {
+   "id": "far1",
+   "contig": "chr1",
+   "pos": 1000,
+   "arc": "bnd",
+   "feet": [
+    1000,
+    37999
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "chr1",
+    "pos": 38000
+   }
+  },
+  {
+   "id": "del1",
+   "contig": "chr1",
+   "pos": 3000,
+   "arc": "del",
+   "feet": [
+    3000,
+    3500
+   ]
+  },
+  {
+   "id": "dl2",
+   "contig": "chr1",
+   "pos": 5001,
+   "arc": "bnd",
+   "feet": [
+    5000,
+    1000
+   ],
+   "lead": false,
+   "right": false,
+   "mate": {
+    "contig": "chr1",
+    "pos": 1000
+   }
+  },
+  {
+   "id": "del2imp",
+   "contig": "chr1",
+   "pos": 6000,
+   "arc": "del",
+   "feet": [
+    6000,
+    6500
+   ]
+  },
+  {
+   "id": "dup1",
+   "contig": "chr1",
+   "pos": 7000,
+   "arc": "dup",
+   "feet": [
+    7000,
+    7400
+   ]
+  },
+  {
+   "id": "inv1",
+   "contig": "chr1",
+   "pos": 8000,
+   "arc": "inv",
+   "feet": [
+    8000,
+    8400
+   ]
+  },
+  {
+   "id": "ins1",
+   "contig": "chr1",
+   "pos": 9000,
+   "arc": null,
+   "feet": null
+  },
+  {
+   "id": "ins2",
+   "contig": "chr1",
+   "pos": 9100,
+   "arc": null,
+   "feet": null
+  },
+  {
+   "id": "fA1",
+   "contig": "chr1",
+   "pos": 10000,
+   "arc": "bnd",
+   "feet": [
+    10000,
+    10599
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "chr1",
+    "pos": 10600
+   }
+  },
+  {
+   "id": "fA2",
+   "contig": "chr1",
+   "pos": 10600,
+   "arc": "bnd",
+   "feet": [
+    10599,
+    10000
+   ],
+   "lead": false,
+   "right": false,
+   "mate": {
+    "contig": "chr1",
+    "pos": 10000
+   }
+  },
+  {
+   "id": "fB1",
+   "contig": "chr1",
+   "pos": 11000,
+   "arc": "bnd",
+   "feet": [
+    11000,
+    11700
+   ],
+   "lead": true,
+   "right": false,
+   "mate": {
+    "contig": "chr1",
+    "pos": 11700
+   }
+  },
+  {
+   "id": "fB2",
+   "contig": "chr1",
+   "pos": 11700,
+   "arc": "bnd",
+   "feet": [
+    11700,
+    11000
+   ],
+   "lead": true,
+   "right": false,
+   "mate": {
+    "contig": "chr1",
+    "pos": 11000
+   }
+  },
+  {
+   "id": "fC1",
+   "contig": "chr1",
+   "pos": 12000,
+   "arc": "bnd",
+   "feet": [
+    11999,
+    12800
+   ],
+   "lead": false,
+   "right": false,
+   "mate": {
+    "contig": "chr1",
+    "pos": 12800
+   }
+  },
+  {
+   "id": "fC2",
+   "contig": "chr1",
+   "pos": 12800,
+   "arc": "bnd",
+   "feet": [
+    12800,
+    11999
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "chr1",
+    "pos": 12000
+   }
+  },
+  {
+   "id": "fD1",
+   "contig": "chr1",
+   "pos": 13000,
+   "arc": "bnd",
+   "feet": [
+    12999,
+    13899
+   ],
+   "lead": false,
+   "right": true,
+   "mate": {
+    "contig": "chr1",
+    "pos": 13900
+   }
+  },
+  {
+   "id": "fD2",
+   "contig": "chr1",
+   "pos": 13900,
+   "arc": "bnd",
+   "feet": [
+    13899,
+    12999
+   ],
+   "lead": false,
+   "right": true,
+   "mate": {
+    "contig": "chr1",
+    "pos": 13000
+   }
+  },
+  {
+   "id": "x1",
+   "contig": "chr1",
+   "pos": 15000,
+   "arc": "bnd",
+   "feet": [
+    15000,
+    2999
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "chr2",
+    "pos": 3000
+   }
+  },
+  {
+   "id": "nomate",
+   "contig": "chr1",
+   "pos": 16000,
+   "arc": "bnd",
+   "feet": [
+    16000,
+    30500
+   ],
+   "lead": true,
+   "right": false,
+   "mate": {
+    "contig": "chr1",
+    "pos": 30500
+   }
+  },
+  {
+   "id": "orphan",
+   "contig": "chr1",
+   "pos": 17000,
+   "arc": "bnd",
+   "feet": [
+    17000,
+    19499
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "chr1",
+    "pos": 19500
+   }
+  },
+  {
+   "id": "two",
+   "contig": "chr1",
+   "pos": 18000,
+   "arc": "bnd",
+   "feet": [
+    18000,
+    25999
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "chr1",
+    "pos": 26000
+   }
+  },
+  {
+   "id": "impbnd",
+   "contig": "chr1",
+   "pos": 19000,
+   "arc": "bnd",
+   "feet": [
+    19000,
+    27000
+   ],
+   "lead": true,
+   "right": false,
+   "mate": {
+    "contig": "chr1",
+    "pos": 27000
+   }
+  },
+  {
+   "id": "delboth",
+   "contig": "chr1",
+   "pos": 20000,
+   "arc": "del",
+   "feet": [
+    20000,
+    21000
+   ]
+  },
+  {
+   "id": "sR1",
+   "contig": "chr1",
+   "pos": 21000,
+   "arc": "bnd",
+   "feet": [
+    21000
+   ],
+   "single": "right"
+  },
+  {
+   "id": "sL1",
+   "contig": "chr1",
+   "pos": 21500,
+   "arc": "bnd",
+   "feet": [
+    21499
+   ],
+   "single": "left"
+  },
+  {
+   "id": "sL2",
+   "contig": "chr1",
+   "pos": 22000,
+   "arc": "bnd",
+   "feet": [
+    21999
+   ],
+   "single": "left"
+  },
+  {
+   "id": "sR2",
+   "contig": "chr1",
+   "pos": 22500,
+   "arc": "bnd",
+   "feet": [
+    22500
+   ],
+   "single": "right"
+  },
+  {
+   "id": "delneg",
+   "contig": "chr1",
+   "pos": 23000,
+   "arc": null,
+   "feet": null
+  },
+  {
+   "id": "alias",
+   "contig": "chr1",
+   "pos": 24000,
+   "arc": "bnd",
+   "feet": [
+    24000,
+    4999
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "1",
+    "pos": 5000
+   }
+  },
+  {
+   "id": "unplaced",
+   "contig": "chr1",
+   "pos": 24500,
+   "arc": "bnd",
+   "feet": [
+    24500,
+    99
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "chrUn",
+    "pos": 100
+   }
+  },
+  {
+   "id": "tel",
+   "contig": "chr1",
+   "pos": 25000,
+   "arc": "bnd",
+   "feet": [
+    25000,
+    0
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "chr1",
+    "pos": 0
+   }
+  },
+  {
+   "id": "ctg",
+   "contig": "chr1",
+   "pos": 26500,
+   "arc": "bnd",
+   "feet": [
+    26500,
+    0
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "<ctg1>",
+    "pos": 1
+   }
+  },
+  {
+   "id": "twoalt",
+   "contig": "chr1",
+   "pos": 27500,
+   "arc": "del",
+   "feet": [
+    27500,
+    28000
+   ]
+  },
+  {
+   "id": "lenpos",
+   "contig": "chr1",
+   "pos": 29000,
+   "arc": "del",
+   "feet": [
+    29000,
+    29500
+   ]
+  },
+  {
+   "id": "lenneg",
+   "contig": "chr1",
+   "pos": 29500,
+   "arc": "del",
+   "feet": [
+    29500,
+    30000
+   ]
+  },
+  {
+   "id": "multi",
+   "contig": "chr1",
+   "pos": 31000,
+   "arc": "bnd",
+   "feet": [
+    31000,
+    31999
+   ],
+   "lead": true,
+   "right": true,
+   "mate": {
+    "contig": "chr1",
+    "pos": 32000
+   }
+  },
+  {
+   "id": "far2",
+   "contig": "chr1",
+   "pos": 38000,
+   "arc": "bnd",
+   "feet": [
+    37999,
+    1000
+   ],
+   "lead": false,
+   "right": false,
+   "mate": {
+    "contig": "chr1",
+    "pos": 1000
+   }
+  },
+  {
+   "id": "x2",
+   "contig": "chr2",
+   "pos": 3000,
+   "arc": "bnd",
+   "feet": [
+    2999,
+    15000
+   ],
+   "lead": false,
+   "right": false,
+   "mate": {
+    "contig": "chr1",
+    "pos": 15000
+   }
+  }
+ ],
+ "bedpe": [
+  {
+   "name": "dl",
+   "line": 3,
+   "known": 2,
+   "feet": [
+    1000,
+    5000
+   ]
+  },
+  {
+   "name": "p1",
+   "line": 4,
+   "known": 2,
+   "feet": [
+    2100,
+    30000
+   ]
+  },
+  {
+   "name": "p2",
+   "line": 5,
+   "known": 2,
+   "feet": [
+    9100,
+    3000
+   ]
+  },
+  {
+   "name": "zero",
+   "line": 6,
+   "known": 2,
+   "feet": [
+    9300,
+    25100
+   ]
+  },
+  {
+   "name": "dots",
+   "line": 7,
+   "known": 2,
+   "feet": [
+    14050,
+    16050
+   ]
+  },
+  {
+   "name": "half",
+   "line": 8,
+   "known": 1,
+   "feet": null
+  },
+  {
+   "name": "bad5",
+   "line": 9,
+   "known": 0,
+   "feet": null,
+   "bad": "fewer than 6 columns"
+  },
+  {
+   "name": "badrev",
+   "line": 10,
+   "known": 0,
+   "feet": null,
+   "bad": "start2 must be a whole number from 0 to end2"
+  },
+  {
+   "name": "p3",
+   "line": 11,
+   "known": 2,
+   "feet": [
+    8000,
+    12100
+   ]
+  }
+ ]
+}

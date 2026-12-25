@@ -304,6 +304,40 @@ The first open of the menu or of a dialog fetches 2 files (the panel and the sha
 
 A glob key in `size-budget.json` holds one `*` and matches exactly one file in `dist/`; the check fails naming the key and the match count otherwise. A glob row counts the matched file plus each file of its static closure that no plain row holds. This differs from the approved rule, which counted the chunk file alone: the 518-byte `seg.ts` chunk that the menu and dialogs share counts in both rows (menu 5,149 against 4,631 alone, dialogs 3,959 against 3,441), and the 16,078-byte chunk that `formats.js` holds does not count in the host row. The maintainer has not confirmed this refinement.
 
+### Release 3d gates
+
+Recorded 2026-12-24 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0, Chromium 145.0.7632.6, viewport 1440 x 900, display refresh 8.3 ms, at the head of the release 3d branch (the results file is dated 2026-12-24 20:49 UTC, a rerun at the head of the final fix wave). Run `npm run benchmark:genome-browser`: 31 of 31 gates passed. No stage waited for the load. The 1-minute load before each stage was 7.28 (prep), 7.29 (headed), 7.93 (names) and 7.78 (headless). Each cell of the table is the value of `docs/genome-browser-benchmark-results-3d.json` (the frozen 3d run) at the precision shown, and `tests/docs-genome-browser.test.ts` checks it. The 31 gates include the 29 of the 3c run. The file `docs/genome-browser-benchmark-results.json` holds the 3c run until a later release overwrites it.
+
+| Gate (headed Chromium) | Limit | Measured | Result |
+|---|---:|---:|---|
+| 8 regions of 3 kb, VCF, 500 arcs each (4,000 curves): pan p95 | 16 ms | 9.6 ms | met |
+| 8 regions of 3 kb, BEDPE, 500 arcs each (4,000 curves): pan p95 | 16 ms | 9.7 ms | met |
+
+Both runs draw 4,000 of 4,000 expected curves, with 650 arc keys in each 3 kb window. The first build of the draw measured a p95 of 25.9 ms (VCF) and 17.5 ms (BEDPE). Two changes brought it under the limit: the canvas strokes the arcs of one color, width and dash in one path, and the draw keeps the ends of each `records` array between pan frames, so a frame reads each `endsOf` key once. The glyph strip of about 1,050 in-view marks per region takes 3.9 ms of the 5.5 ms the draw of one VCF frame takes. The same 8 regions in headless Chromium pan at a p95 of 43.0 ms (VCF) and 41.6 ms (BEDPE); that mode has no gate. A window with about 2,400 arcs draws its first 500 in 44 ms and pans at a p95 of 9.9 ms.
+
+Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3d, against the caps in `packages/genome-browser/size-caps.json`. The Row column is the value in `packages/genome-browser/size-budget.json`, and `tests/docs-genome-browser.test.ts` checks that it equals that file and is at least the size. A row is the next KiB above its size, and a size above 94,208 takes 95,232, the cap. The `style.css` and `genome-browser.global.js` rows stay at their caps, as in the earlier releases. The last column is the size at the head of the prep for 3d branch.
+
+| Entry | Cap | Row | Size | Size at prep head |
+|---|---:|---:|---:|---:|
+| `index.js` | 95,232 | 82,944 | 82,918 | 79,162 |
+| `react.js` | 95,232 | 84,992 | 83,989 | 80,232 |
+| `svelte.js` | 95,232 | 83,968 | 83,789 | 80,033 |
+| `vue.js` | 95,232 | 84,992 | 84,133 | 80,376 |
+| `element.js` | 95,232 | 84,992 | 84,304 | 80,548 |
+| `formats.js` | none | 24,576 | 23,608 | 22,103 |
+| `jbrowse.js` | none | 7,168 | 6,854 | 6,694 |
+| `cli.js` | none | 29,696 | 29,038 | 28,860 |
+| `browser-worker.js` | 41,984 | 38,912 | 38,068 | 36,501 |
+| `genome-browser.global.js` | 204,800 | 204,800 | 155,803 | 149,006 |
+| `style.css` | 14,336 | 14,336 | 6,498 | 6,498 |
+| `selector-*.js` | none | 6,144 | 5,302 | 5,303 |
+| `menu-*.js` | none | 6,144 | 5,283 | 5,149 |
+| `dialogs-*.js` | none | 4,096 | 3,969 | 3,959 |
+| `detail-*.js` | none | 4,096 | 3,821 | 3,548 |
+| `host-*.js` | none | 15,360 | 14,768 | 14,682 |
+
+Release 3d takes `element.js` from 80,548 to 84,304 gzip bytes (+3,756) against the spec estimate of +2,372 (high end +3,132, 83,678 in all), 626 above the high end. Until the final fix wave, `items.ts`, `data/arcs.ts` and `draw/arcs.ts` imported `normContig` through `src/formats/tabix-file.ts`, which put the tabix reader into the static closure of the 5 entries, and `element.js` measured 89,645. They import it from `src/genome/contigs.ts` now, and the tabix reader stays in the host chunk. The 5 entries stay under 94,208, so no entry reached the line that goes to the maintainer, and `element.js` is 10,928 bytes under its cap of 95,232. `browser-worker.js` goes from 36,501 to 38,068 (+1,567), 243 above the spec's high end of 37,825 and 3,916 under its cap of 41,984. `formats.js` goes from 22,103 to 23,608 and `jbrowse.js` from 6,694 to 6,854. `cli.js` goes from 28,860 to 29,038, and its row of 29,696 stays. The genome-canvas `genome-worker.js` stays at 11,565 bytes, and `git diff` of `src/genome` against the base is empty.
+
 ## Synteny atlas
 
 Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made without `--keep-cigar` by the `prep` command, which was `msa-canvas synteny prep` at the time and is `npx synteny-canvas prep` since 0.8.0). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.

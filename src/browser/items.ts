@@ -1,8 +1,11 @@
+import {normContig} from '../genome/contigs';
+import {endsOf} from './data/arcs';
 import type {TrackData} from './data/types';
 import {variantKey as drawKey} from './draw/variant';
+import {num} from './dom';
 import {featureKey,readKey,readName,variantKey,type DetailItem} from './host-util';
 /** One feature, variant or read of a track as the keyboard and the detail panel see it. `key` is the key the painter draws the selection outline for; `di` is what the worker needs to read the item again. `start` and `end` are 0-based half-open. */
-export interface Item{key:string;name:string;kind:string;start:number;end:number;row:number;di:DetailItem}
+export interface Item{key:string;name:string;kind:string;start:number;end:number;row:number;di:DetailItem;mate?:string;single?:true}
 /** The items of `d` that overlap [`from`,`to`), ordered by start, then row. `file` is the contig name the track's file uses. Density data and sequences have none. */
 export function itemsOf(d:TrackData|undefined,from:number,to:number,file?:string):Item[]{
   const out:Item[]=[],inn=(s:number,e:number)=>e>from&&s<to;
@@ -13,8 +16,8 @@ export function itemsOf(d:TrackData|undefined,from:number,to:number,file?:string
     });
   }else if(d?.type==='variant'){
     for(const r of d.records){
-      if(!inn(r.start,Math.max(r.end,r.start+1)))continue;
-      out.push({key:drawKey(r),name:r.id&&r.id!=='.'?r.id:`${r.ref} to ${r.alt.join(',')||'.'}`,kind:r.cls,start:r.start,end:r.end,row:0,di:{start:r.start,end:r.end,key:variantKey(r),contig:file}});
+      if(!inn(r.start,Math.max(r.end,r.start+1))){const e=endsOf(r),n=normContig(r.contig);if(![e?.a,e?.b].some(x=>x&&normContig(x.contig)===n&&x.at>=from&&x.at<=to))continue;}
+      out.push({key:drawKey(r),...r.mate&&{mate:`${r.mate.contig}:${num(r.mate.pos)}`},...r.sv?.single&&{single:true as const},name:r.id&&r.id!=='.'?r.id:`${r.ref} to ${r.alt.join(',')||'.'}`,kind:r.cls,start:r.start,end:r.end,row:0,di:{start:r.start,end:r.end,key:variantKey(r),contig:file}});
     }
   }else if(d?.type==='alignment'){
     const b=d.batch,L=d.layout;

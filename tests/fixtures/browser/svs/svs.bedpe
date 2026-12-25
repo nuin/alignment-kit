@@ -1,0 +1,11 @@
+track name=svs
+# svs fixture: structural variant pairs
+chr1	999	1000	chr1	5000	5001	.	.	+	-
+chr1	2000	2100	chr1	30000	30100	p1	50	+	-
+chr1	9000	9100	chr2	3000	3100	p2	80	+	-	ex1	12
+chr1	9300	9300	chr1	25000	25100	zero	10	-	+
+chr1	14000	14100	chr1	16000	16100	.	.	.	.
+chr1	17000	17100	.	-1	-1	half	5	+	.
+chr1	18000	18100	chr1	19000
+chr1	19500	19600	chr1	21500	21400	badrev	.	+	-
+chr2	8000	8100	chr1	12000	12100	p3	30	-	+

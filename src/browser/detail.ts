@@ -6,6 +6,8 @@ import type {ReadMods} from './data/mods';
 import {MOD_NAME,modCount,modsText,type ModView} from './draw/mods';
 import {copier,h,icon,num} from './dom';
 import {sm} from './track-view';
+import {joinText,strands} from './data/arcs';
+import type {Anchor} from '../formats/vcf';
 type Res=Record<string,unknown>;
 type Fe=Feature|BedRecord;
 /** What the panel needs of the item and the page around it. `contig` is the assembly's name for the item's contig; `file` the name of the track's file. */
@@ -31,6 +33,7 @@ const mono=(t:string)=>h('code','',undefined,t);
 const dl=(rows:[string|Node,string|Node][])=>h('dl','ak-dl',undefined,...rows.flatMap(([k,v])=>[h('dt','',undefined,k),h('dd','',undefined,v)]));
 const section=(title:string,...kids:Node[])=>h('div','',undefined,h('p','gb:text-muted gb:pb-1',undefined,title),...kids);
 const table=(head:string[],rows:(string|Node)[][])=>h('table','ak-table',undefined,h('thead','',undefined,h('tr','',undefined,...head.map(x=>h('th','',undefined,x)))),h('tbody','',undefined,...rows.map(r=>h('tr','',undefined,...r.map(c=>h('td','',undefined,c))))));
+const anchorText=(a:Anchor)=>`${a.contig}:${num(a.start+1)}${a.end-a.start>1?'-'+num(a.end):''} (${a.strand})`;
 const where=(c:string,s:number,e:number)=>`${c}:${num(s)}${e>s?'-'+num(e):''}`;
 const strandText=(s:number)=>s>0?'plus strand':s<0?'minus strand':'';
 // SAMv1 1.4, the FLAG bits from 0x1 up, as the host names them.
@@ -92,9 +95,9 @@ export class DetailPanel{
     if(k==='feature')this.feature(f,r.feature as Fe);else if(k==='variant')this.variant(f,r.record as VcfRecord,r.info as Record<string,string>);else if(k==='alignment')this.read(f,r);
     else this.message('No details found for this item.');
   }
-  private link(f:DetailFor,contig:string,pos:number):Node{
-    const c=f.canonical(contig);if(c===undefined)return document.createTextNode(`${contig}:${num(pos)}`);
-    const a=h('a','',{href:'#'},`${c}:${num(pos)}`);a.addEventListener('click',e=>{e.preventDefault();this.hk.jump(c,pos);});return a;
+  private link(f:DetailFor,contig:string,pos:number,text?:string):Node{
+    const c=f.canonical(contig);if(c===undefined)return document.createTextNode(text??`${contig}:${num(pos)}`);
+    const a=h('a','',{href:'#'},text??`${c}:${num(pos)}`);a.addEventListener('click',e=>{e.preventDefault();this.hk.jump(c,pos);});return a;
   }
   private feature(f:DetailFor,x:Fe):void{
     const gff='id' in x,strand=strandText(x.strand),parent=gff?(x.attrs.Parent??'').split(',')[0]:'';
@@ -110,9 +113,15 @@ export class DetailPanel{
     const d=h('canvas','gb:absolute gb:left-0 gb:top-0',{'aria-hidden':'true'}) as HTMLCanvasElement;this.glyph.append(d);this.hk.glyph(d,x);
   }
   private variant(f:DetailFor,r:VcfRecord,info:Record<string,string>):void{
-    this.subtitle.textContent=`${r.cls}, ${r.ref} to ${r.alt.join(',')||'.'}`;
+    const an=r.sv?.anchors,i=an&&(an[0].contig===r.contig&&an[0].start===r.start?0:1),ends=an&&i!==undefined?[an[i],an[1-i]].map(anchorText):[];
+    this.subtitle.textContent=an?`pair, ${ends[0]} to ${ends[1]}`:`${r.cls}, ${r.ref} to ${r.alt.join(',')||'.'}`;
     const rows:[string,string|Node][]=[['Location',where(f.contig,r.start+1,r.end)],['ID',r.id||'.'],['QUAL',r.qual===null?'.':String(r.qual)],['FILTER',r.filter||'.']];
-    if(r.mate)rows.push(['Mate',this.link(f,r.mate.contig,r.mate.pos)]);
+    if(r.mate){
+      rows.push(['Mate',this.link(f,r.mate.contig,r.mate.pos)]);
+      const j=joinText(r.mate,`${r.mate.contig}:${num(r.mate.pos)}`),st=strands(r.mate);if(j)rows.push(['Join',j]);if(st)rows.push(['Strands',st]);
+    }
+    if(r.sv?.single)rows.push(['Breakend',`single, open to the ${r.sv.single}`]);
+    if(an&&i!==undefined){const o=an[1-i];rows.push(['This anchor',ends[0]],['Other anchor',this.link(f,o.contig,o.start+1,ends[1])]);}
     const out:Node[]=[dl(rows)],keys=Object.keys(r.info);
     // POS is the changed base of an SNV and the base before an insertion or a deletion.
     const at=r.cls==='snv'?r.pos:r.pos+1,kind=r.cls==='ins'||r.cls==='del'?r.cls:undefined;

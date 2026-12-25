@@ -166,3 +166,21 @@ No file is byte-identical to an upstream file. The exact matches moved from 19 a
 - `src/formats/tags.ts:2`, 42 tokens, normalized, against jbrowse-components: the table of byte widths by BAM tag type letter. The widths come from SAMv1 (A, c, C 1 byte; s, S 2; i, I, f 4), keyed by the character codes of the letters. Normalization turns the numbers into one token, so any table of 8 entries in that shape matches. It stays.
 
 A compact result file is in [source-similarity-results-browser-3b.json](source-similarity-results-browser-3b.json). The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only. The clones are deleted after the final review.
+
+### Release 3d files (2026-12-24)
+
+The screening ran on 2026-12-24 on the tree of commit `68061ed` of `feat/genome-browser-r3d`, after the maintainer approved the run on the kept clones on 2026-12-24. The ten shallow clones still sat at the pinned commits of the tables above (pileup.js at `88290d0c74e62e5d3849d03a0b211153e2fd33d2`) in `../audit-corpora`: the script wrote each revision and all ten equal those of the release 3b run. Only `scripts/similarity-audit.mjs` read them, with `scripts/similarity-corpora-browser.json`. The review read the local side of each match, and nobody opened the upstream files.
+
+The local side was all of `src/` (249 files, 207,376 tokens). The release 3d files are `src/browser/data/arcs.ts`, `src/browser/draw/arcs.ts`, `src/formats/bedpe.ts` and the `svFields` hunk of `src/formats/vcf.ts` (the screen compares all of `vcf.ts`).
+
+| Source | Exact matches (distinct local spans) | Normalized matches (distinct local spans) |
+|---|---|---|
+| igv.js | 0 | 6,067 (47) |
+| jbrowse-components | 21 (14) | 14,679 (84) |
+| cram-js | 0 | 331 (36) |
+| pileup.js | 0 | 217 (39) |
+| bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle | 0 | 0 |
+
+No file is byte-identical to an upstream file. No span of the four release 3d files matches at either threshold, so no bullet is owed: `src/browser/data/arcs.ts`, `src/browser/draw/arcs.ts`, `src/formats/bedpe.ts` and `src/formats/vcf.ts` hold no exact run of 20 tokens and no normalized run of 40 tokens against any of the ten corpora. Against the release 3b run (238 files, 196,464 tokens), the exact matches moved from 20 at 13 spans to 21 at 14 and the normalized spans from 44, 80, 34 and 39 to 47, 84, 36 and 39 (igv.js, jbrowse-components, cram-js, pileup.js) for 10,912 new tokens. The added spans sit in files of other releases, such as `src/browser/folders.ts:24` (exact, 20 tokens, release 3c), and none sits in a 3d file.
+
+A compact result file is in [source-similarity-results-browser-3d.json](source-similarity-results-browser-3d.json). The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only. The clones are deleted after the final review.

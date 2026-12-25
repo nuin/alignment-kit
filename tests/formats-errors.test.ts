@@ -57,3 +57,8 @@ describe('fix texts',()=>{
     expect((await mk('long.bed.gz')).fix).toBe(FIX.format);
   });
 });
+it('gives a BEDPE file tabix -p bed and the BED command when too large',()=>{
+  expect(cmd(FIX.noIndex('a.bedpe.gz','bedpe'))).toBe("tabix -p bed 'a.bedpe.gz'");
+  expect(FIX.tooLarge('a.bedpe','bedpe')).toBe("Compress and index it:\nLC_ALL=C sort -k1,1 -k2,2n 'a.bedpe' | bgzip > 'a.bedpe.gz' && tabix -p bed 'a.bedpe.gz'");
+  expect(FIX.tooLarge('a.bedpe','bedpe')).toBe(FIX.tooLarge('a.bedpe','bed'));
+});
