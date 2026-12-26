@@ -11,7 +11,7 @@ import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendItem,typ
 import {layoutOf,styleOf} from './draw/signal';
 import {bandOn,JKEYS} from './draw/alignment';
 import type {ArcClass} from './data/arcs';
-import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
+import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H,SAMPLE_H} from './config';
 import {line,type Msg} from './msg';
 import type {Format,ResolvedTrack,SignalLayout,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
@@ -21,7 +21,9 @@ const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,sign
 /** The default data height of a multi-signal track of `n` sources: 36 px a band stacked, 6 px a row of a heatmap (58 px at least), else the signal height; 1.25 times large. */
 export const sigHeight=(n:number,l:SignalLayout,large:boolean):number=>l==='overlay'?(large?HEIGHT_LG:HEIGHT).signal:Math.min(1000,Math.round((l==='stacked'?n*36:Math.max(58,Math.min(1000,n*6)))*(large?1.25:1)));
 /** The default height of a variant track: 70, or 88 large, when `arcs` is 'on' or the format is bedpe; else 40 or 50. */
-export const varHeight=(arcs:TrackConfig['arcs'],f:Format|undefined,large:boolean):number=>arcs==='on'||f==='bedpe'?large?88:70:large?50:40;
+export const varHeight=(arcs:TrackConfig['arcs'],f:Format|undefined,large:boolean,gt?:boolean):number=>(arcs==='on'||f==='bedpe'?large?88:70:large?50:40)+(gt?GT_H:0);
+/** The px a genotype matrix adds to the default height of a variant track. */
+export const GT_H=160;
 /** The default height of a sequence track: 24 px, or 30 px large; with `frames` 3 or 6 the rows of the frames, the forward and the reverse strand at 16 px each, or 18 px large. */
 export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
 /** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its read bodies in front, by `colorBy`, and the 3 junction keys at the end while its junction band shows; under Auto that follows the data in hand. */
@@ -111,12 +113,12 @@ export class TrackView{
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
     // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort, and a tag grouping of an allele grouping.
-    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(!ALLOWED.arcs.includes(o.arcs!))delete o.arcs;if(!okCut(o.modThreshold))delete o.modThreshold;if(!ALLOWED.modCode.includes(o.modCode!))delete o.modCode;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(!ALLOWED.arcs.includes(o.arcs!))delete o.arcs;if(!okCut(o.modThreshold))delete o.modThreshold;if(!ALLOWED.modCode.includes(o.modCode!))delete o.modCode;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;if(typeof o.genotypes!=='boolean')delete o.genotypes;if(o.sampleHeight!=='auto'&&!SAMPLE_H.includes(o.sampleHeight as number))delete o.sampleHeight;
     if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
     if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
     if(o.group===undefined||!okContig(o.groupContig))delete o.groupContig;
     if(!t?.sources||!ALLOWED.layout.includes(o.layout!))delete o.layout;if(!t?.sources||!ALLOWED.scale.includes(o.scale!))delete o.scale;
-    this.type=t?.type;const n=t?.sources?.length;this.height=Math.max(this.min,clamp(options.height??(n?sigHeight(n,layoutOf(n,o.layout),large):t?t.type==='sequence'?seqHeight(this.options.frames,large):t.type==='variant'?varHeight(o.arcs,t.format,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80)));
+    this.type=t?.type;const n=t?.sources?.length;this.height=Math.max(this.min,clamp(options.height??(n?sigHeight(n,layoutOf(n,o.layout),large):t?t.type==='sequence'?seqHeight(this.options.frames,large):t.type==='variant'?varHeight(o.arcs,t.format,large,o.genotypes):(large?HEIGHT_LG:HEIGHT)[t.type]:80)));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
     // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.

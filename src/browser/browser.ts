@@ -46,7 +46,7 @@ const COL_PX=7;
 /** The single keys of UI spec section 7 that this module handles. They act while focus is inside the root, outside a text field, with no panel open. Left and Right stay with a command box, which they scroll. */
 const KEYS:Record<string,'left'|'right'|'in'|'out'|'locus'|'keys'|'mark'>={ArrowLeft:'left',ArrowRight:'right','+':'in','-':'out','/':'locus','?':'keys',h:'mark'};
 /** The options that only change how the data in hand is drawn; any other change loads the window again. */
-const DRAWN=new Set<string>(['colorBy','colorTag','style','min','max','color','softClips','quality','junctions','readHeight','insertMin','insertMax','height','frames','groupContig','modThreshold','modCode','layout','scale','arcs']);
+const DRAWN=new Set<string>(['colorBy','colorTag','style','min','max','color','softClips','quality','junctions','readHeight','insertMin','insertMax','height','frames','groupContig','modThreshold','modCode','layout','scale','arcs','sampleHeight']);
 const media=(q:string):MediaQueryList|undefined=>typeof matchMedia==='function'?matchMedia(q):undefined;
 type OnProgress=(read:number,total:number)=>void;
 /** An open that started before its track had a view: the promise, the last progress it reported and where to send the next. */
@@ -600,7 +600,7 @@ export class GenomeBrowser{
     const same=this.menuFor===tv&&this.panels.has('menu');this.panels.close('menu');if(same)return;
     this.openPanel('menu','Track menu','menu',({trackMenu})=>{
       if(!this.tracks.includes(tv))return;
-      const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if('arcs' in p&&tv.type==='variant'&&tv.options.height===undefined&&tv.height===varHeight(tv.options.arcs,tv.t?.format,this.large))tv.setHeight(varHeight(p.arcs,tv.t?.format,this.large));if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if('layout' in p&&tv.t?.sources){const n=tv.t.sources.length;tv.setHeight(sigHeight(n,layoutOf(n,p.layout),this.large));}if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv),retry:()=>{void this.open(tv);}},this.cur.view.contig,this.colors);
+      const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if(('arcs' in p||'genotypes' in p)&&tv.type==='variant'&&tv.options.height===undefined&&tv.height===varHeight(tv.options.arcs,tv.t?.format,this.large,tv.options.genotypes))tv.setHeight(varHeight('arcs' in p?p.arcs:tv.options.arcs,tv.t?.format,this.large,'genotypes' in p?p.genotypes:tv.options.genotypes));if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if('layout' in p&&tv.t?.sources){const n=tv.t.sources.length;tv.setHeight(sigHeight(n,layoutOf(n,p.layout),this.large));}if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv),retry:()=>{void this.open(tv);}},this.cur.view.contig,this.colors);
       this.menuFor=tv;this.mnote=el.renote;this.mref=el.refresh;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=this.mref=undefined;}});
     });
   }

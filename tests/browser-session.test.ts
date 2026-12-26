@@ -458,6 +458,16 @@ function clean070(x:any):BrowserState|undefined{
   }
   return {v:1,locus:x.locus,tracks,...(Array.isArray(x.highlights)?{highlights:hl}:{})};
 }
+describe('3e state: genotypes and sampleHeight',()=>{
+  it('cleans genotypes and sampleHeight, and nothing of the rows',()=>{
+    expect(STATE_KEYS).toContain('genotypes');expect(STATE_KEYS).toContain('sampleHeight');
+    for(const k of ['gtFilter','gtSort','gtRow','gtCursor','gtOrder','samples'])expect(STATE_KEYS).not.toContain(k);
+    const one=(o:object)=>cleanState({v:1,locus:'chr1:1-5',tracks:[{id:'v',visible:true,height:150,...o}]})!.tracks[0];
+    expect(one({genotypes:true,sampleHeight:4,gtFilter:'ZZ_FILTER'})).toEqual({id:'v',visible:true,height:150,genotypes:true,sampleHeight:4});
+    expect(one({genotypes:'x',sampleHeight:3})).toEqual({id:'v',visible:true,height:150});
+    expect(one({sampleHeight:'auto'}).sampleHeight).toBe('auto');
+  });
+});
 describe('2b state: locus cap and groupContig',()=>{
   const tr=(o:object)=>({id:'a',visible:true,height:150,...o}),one=(o:object)=>cleanState({v:1,locus:'chr1:1-5',tracks:[tr(o)]})!.tracks[0];
   it('cleanState accepts a locus of 2,400 characters and rejects 2,401',()=>{
@@ -537,6 +547,6 @@ describe('2b state: locus cap and groupContig',()=>{
   });
   it('arcs on and off round trip through the hash, and the key is written only when set',()=>{
     for(const a of ['on','off'] as const){const s:BrowserState={v:1,locus:'chr1:1-5',tracks:[tr({arcs:a})]};expect(readHash(writeHash(s,''))).toEqual(s);expect(JSON.parse(stateText(s))).toEqual(s);expect(one({arcs:a})).toEqual(tr({arcs:a}));}
-    expect(one({arcs:'auto'})).toEqual(tr({}));expect(JSON.stringify(readHash(writeHash({v:1,locus:'chr1:1-5',tracks:[tr({})]},'')))).not.toContain('arcs');expect(STATE_KEYS.at(-1)).toBe('arcs');
+    expect(one({arcs:'auto'})).toEqual(tr({}));expect(JSON.stringify(readHash(writeHash({v:1,locus:'chr1:1-5',tracks:[tr({})]},'')))).not.toContain('arcs');expect(STATE_KEYS.slice(-3)).toEqual(['arcs','genotypes','sampleHeight']);
   });
 });
