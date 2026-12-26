@@ -23,9 +23,10 @@ import {needsFetch,padWindow,READS_MAX,readKey,readName,type TrackInfo} from './
 import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
-import {bedpeBad,cytobandRead,err,gtNone,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,type Msg} from './msg';
+import {bedpeBad,cytobandRead,err,gtCap,gtNone,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,type Msg} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,readout,type DrawOpts,type ViewWindow} from './painter';
+import {GT_CELLS} from '../formats/limits';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
 import {filesOf,isFiles} from './drop';
 import type {SelRow,SelView} from './folders';
@@ -345,7 +346,7 @@ export class GenomeBrowser{
     // An allele grouping is a position on one contig, which a move to another pins first (a grouping with none reads the contig of region 1).
     if(n.contig!==o.contig&&!this.hold)for(const t of this.tracks)if(t.options.group!==undefined)t.options.groupContig??=this.panes[0].view.contig;
     if(n.contig!==o.contig)p.name=undefined;
-    p.view=n;
+    p.view=n;this.gtMoved(p);
     return true;
   }
   /** Ends the allele grouping of a track when no region shows its contig; the `state` event of the move tells. A state being applied carries its own. */
@@ -378,7 +379,7 @@ export class GenomeBrowser{
     for(const p of ps)if(!old.includes(p)){this.lane.append(p.center);this.ruler.append(p.tag);}
     this.regs.replaceChildren(...ps.map(p=>p.head!));if(ps.length>1)this.ov.before(this.regs);else this.regs.remove();
     // An alignment job stops at its share of the budget, so the reads in hand load again under the new share.
-    this.stale();
+    this.stale();for(const tv of this.tracks)this.gtFit(tv);
   }
   /** Leaves `ps` of the panes open, each refitted to its wider column, and puts the focus a removed button held on the root. */
   private keep(ps:Pane[]):void{
@@ -495,7 +496,7 @@ export class GenomeBrowser{
     const grouped=this.grouped(tv,p),options={...tv.options};delete options.groupContig;if(!grouped){delete options.group;delete options.groupKind;}
     c.loading=true;tv.progress=c.progress=[0,0];c.pending={contig:v.contig,start,end,bpPerPx,grouped};tv.setLoading(true);
     this.worker.fetch({track:tv.id,contig,start,end,bpPerPx,options,center:(v.start+v.end)/2,...(tv.type==='alignment'&&ps>1?{share:ps}:{})},(r,t)=>{if(!gone()){tv.progress=c.progress=[r,t];tv.setLoading(true);}},p).then(d=>{
-      if(gone())return;c.loading=false;c.pending=undefined;if(d.type==='signal'&&d.bad)this.srcFail(tv,d.bad);
+      if(gone())return;c.loading=false;c.pending=undefined;c.cut=undefined;if(d.type==='signal'&&d.bad)this.srcFail(tv,d.bad);
       // A result that came back as a zoom request spans the whole job, so it is not held: a zoom-in inside it must fetch.
       if(d.type==='alignment'&&d.zoom){c.capped=key;c.data=c.held=undefined;}
       // The insert range of the library comes from the first fetch with 1,000 proper pairs.
@@ -506,7 +507,7 @@ export class GenomeBrowser{
         if(G&&L!.groupAt!==undefined){const at=`${v.contig}:${num(L!.groupAt+1)}`;this.sr.textContent=G.length?`Grouped at ${at}: ${G.map(g=>groupLabel(g,L!.groupKind!).replace(': ',' ')).join(', ')}; ${countsText(a!.cov,L!.groupAt-a!.cov.start)}${a!.mods&&tv.options.colorBy==='modifications'?'; '+modsText(a!,L!.groupAt-a!.cov.start,modView(options)):''}`:`No reads at ${at}`;}
         else if(G&&tag)this.sr.textContent=`Grouped by ${tag}: ${G.length} group${G.length===1?'':'s'}`;
       }
-      this.refresh();
+      this.gtFit(tv);this.refresh();
     },e=>{if(gone()||isAbort(e))return;c.loading=false;c.pending=undefined;this.fail(tv,e);});
   }
   /** Keeps the failed sources of a multi-signal track and fires one `error` event for each source not yet reported since the track opened. */
@@ -601,7 +602,7 @@ export class GenomeBrowser{
     if(o.group===undefined){delete o.groupKind;delete o.groupContig;}
     // The data in hand stays on screen until the new window arrives.
     if(load)tv.resetCells(c=>{if(c.held)c.held={...c.held,start:Infinity,end:-Infinity};if(c.pending)c.job++;c.pending=undefined;});
-    if('genotypes' in p){tv.setLabel();this.gtNoted(tv);}
+    if('genotypes' in p){tv.setLabel();this.gtNoted(tv);this.gtFit(tv);}
     this.chrome();this.refresh();this.state();
   }
   private menu(tv:TrackView,opener:HTMLElement):void{
@@ -793,10 +794,34 @@ export class GenomeBrowser{
     return [om>0?`${num(om)} ${om===1?'arc':'arcs'} not drawn: 500 draw per region, longest first`:'',ds.some(d=>d.density&&((d.breakends??0)>0||a==='on'))?'Arcs show at 5,000 records or fewer in the window':'',a!=='off'&&t.height<BAND_H_MIN&&(a==='on'||t.band||be)?'Arcs need a track 34 px or taller':''];
   }
   /** The notes of the sample rows of a variant track: a window in density, a window with no GT field, a filter that lists no sample, and sort by call without a selected variant in the active region. The filter text stays in the DOM. */
+  /** Decides which panes of a genotype track keep their cells: the active pane first, then left to right, while the running sum stays within `GT_CELLS`. A pane that does not fit drops its bytes and keeps `rows` and `n`; a pane that fits again is taken in and fetches again. A pane counts its held cells, 0 while reset, and the cells it would need while its bytes are dropped. Runs on an arrival and on a layout change, not on a change of the active pane. */
+  private gtFit(tv:TrackView):void{
+    if(tv.type!=='variant'||!tv.options.genotypes){tv.gtOver=false;tv.resetCells(c=>{c.cut=undefined;});return;}
+    const cs=tv.cells;let s=0,j=0,k=0,n=0;
+    for(const i of [this.active,...cs.keys()].filter((i,x,a)=>cs[i]&&a.indexOf(i)===x)){
+      const c=cs[i],d=c.data,g=d?.type==='variant'?d.gt:undefined,need=g?g.rows*g.n:0,reset=!c.held||c.held.start===Infinity;
+      const m=c.cut?need:reset||!g?0:g.cells.length||(need>GT_CELLS?need:0);
+      if(m)k++,n+=m;
+      if(s+m<=GT_CELLS){s+=m;if(m)j++;if(c.cut&&!reset)c.held={...c.held!,start:Infinity,end:-Infinity};}
+      else if(g?.cells.length){(d as VariantData).gt={...g,cells:new Uint8Array(0)};c.cut=true;}
+    }
+    const over=j<k;tv.gtJK=[j,k];
+    if(over&&!tv.gtOver)this.emit('error',err('format',gtCap(tv.t?fileOf(tv.t):tv.file??tv.name,n,k,j),tv.id));
+    tv.gtOver=over;
+  }
+  /** A view change of a pane whose bytes were dropped fetches it again, since a view inside the held window would not; every genotype track then decides its set again. */
+  private gtMoved(p:Pane):void{
+    const i=this.panes.indexOf(p);
+    for(const tv of this.tracks){
+      if(tv.type!=='variant'||!tv.options.genotypes)continue;
+      const c=tv.cells[i];if(c?.cut&&c.held){c.held={...c.held,start:Infinity,end:-Infinity};c.cut=undefined;}
+      this.gtFit(tv);
+    }
+  }
   private gtNotes(t:TrackView):string[]{
     if(t.type!=='variant'||!t.options.genotypes||!t.info?.samples?.length)return [];
     const ds=t.cells.flatMap(c=>c.data?.type==='variant'?[c.data]:[]);
-    return [ds.some(d=>d.density&&(t.options.mode==='density'||!d.records.length))?'Genotypes show at 5,000 records or fewer in the window':'',ds.some(d=>d.gt?.none)?'No GT field in view':'',t.gtOrder&&!t.gtOrder.length&&t.gtFilter?`No sample name holds "${t.gtFilter}"`:'',t.gtSort==='call'&&!this.gtSrc(t)?'Select a variant to sort by its calls':''];
+    return [ds.some(d=>d.density&&(t.options.mode==='density'||!d.records.length))?'Genotypes show at 5,000 records or fewer in the window':'',ds.some(d=>d.gt?.none)?'No GT field in view':'',t.gtOver?`Genotypes drawn in ${t.gtJK[0]} of ${t.gtJK[1]} regions`:'',t.gtOrder&&!t.gtOrder.length&&t.gtFilter?`No sample name holds "${t.gtFilter}"`:'',t.gtSort==='call'&&!this.gtSrc(t)?'Select a variant to sort by its calls':''];
   }
   /** The alignment data a track holds for the contig in view. */
   private reads(tv:TrackView,p=this.panes[0]):AlignmentData|undefined{const c=tv.cells[this.panes.indexOf(p)],d=c.data;return c.held?.contig===p.view.contig&&d?.type==='alignment'&&!d.zoom?d:undefined;}

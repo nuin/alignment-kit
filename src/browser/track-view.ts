@@ -79,6 +79,8 @@ export class TrackView{
   progress:[number,number]=[0,0];
   /** The sample rows, in memory only: the first row shown, the row cursor (a listed row, -1 for none), the listed sample indexes in row order, the sort and the name filter. They never reach `options`, the state or an event. */
   gtRow=0;gtCursor=-1;gtOrder?:Int32Array;gtSort:'file'|'name'|'call'='file';gtFilter='';
+  /** True while the cells of the regions pass `GT_CELLS`; the regions drawn and the regions with cells, for the note. */
+  gtOver=false;gtJK:[number,number]=[0,0];
   /** True while a fetch runs for any pane. */
   get loading():boolean{return this.cells.some(c=>c.loading);}
   /** Pane 0 of the cells, for the tests alone; `last` for the benchmark. No production path reads these. */
