@@ -90,9 +90,9 @@ export class DetailPanel{
     this.body.replaceChildren(dl([['Reads',num(reads)],['Strand',strand===1?'+':strand===2?'-':'not known: no XS or TS tag, or the tags differ'],['Intron',`${num(f.end-f.start)} bp`]]));
   }
   /** Shows what the worker read back: `{kind:'feature'|'variant'|'alignment',...}`. */
-  fill(f:DetailFor,r:Res):void{
+  fill(f:DetailFor,r:Res,gt?:{name:string;index:number}|null):void{
     this.begin(f);const k=r.kind;
-    if(k==='feature')this.feature(f,r.feature as Fe);else if(k==='variant')this.variant(f,r.record as VcfRecord,r.info as Record<string,string>);else if(k==='alignment')this.read(f,r);
+    if(k==='feature')this.feature(f,r.feature as Fe);else if(k==='variant')this.variant(f,r.record as VcfRecord,r.info as Record<string,string>,r.format as Record<string,string>|undefined,gt);else if(k==='alignment')this.read(f,r);
     else this.message('No details found for this item.');
   }
   private link(f:DetailFor,contig:string,pos:number,text?:string):Node{
@@ -112,7 +112,7 @@ export class DetailPanel{
     this.body.replaceChildren(...out);
     const d=h('canvas','gb:absolute gb:left-0 gb:top-0',{'aria-hidden':'true'}) as HTMLCanvasElement;this.glyph.append(d);this.hk.glyph(d,x);
   }
-  private variant(f:DetailFor,r:VcfRecord,info:Record<string,string>):void{
+  private variant(f:DetailFor,r:VcfRecord,info:Record<string,string>,format?:Record<string,string>,gt?:{name:string;index:number}|null):void{
     const an=r.sv?.anchors,i=an&&(an[0].contig===r.contig&&an[0].start===r.start?0:1),ends=an&&i!==undefined?[an[i],an[1-i]].map(anchorText):[];
     this.subtitle.textContent=an?`pair, ${ends[0]} to ${ends[1]}`:`${r.cls}, ${r.ref} to ${r.alt.join(',')||'.'}`;
     const rows:[string,string|Node][]=[['Location',where(f.contig,r.start+1,r.end)],['ID',r.id||'.'],['QUAL',r.qual===null?'.':String(r.qual)],['FILTER',r.filter||'.']];
@@ -127,7 +127,11 @@ export class DetailPanel{
     const at=r.cls==='snv'?r.pos:r.pos+1,kind=r.cls==='ins'||r.cls==='del'?r.cls:undefined;
     if((kind||r.cls==='snv')&&this.hk.holds(at))out.push(h('div','',undefined,sm('Group reads here',()=>this.hk.group(at,kind))));
     if(keys.length)out.push(section(`INFO, as given in ${f.file}`,table(['Key','Value','Description'],keys.map(k=>[mono(k),r.info[k]===true?'true':String(r.info[k]),info?.[k]??'']))));
-    if(r.samples)out.push(section('Samples, as given',h('p','gb:font-mono gb:text-xs gb:whitespace-pre gb:overflow-x-auto',{tabindex:0,role:'group','aria-label':'Samples'},r.samples.replace(/\t/g,'  '))));
+    if(gt===null)out.push(section('Sample',h('p','gb:text-muted',undefined,'Click a sample row to show its fields')));
+    else if(gt){
+      const c=r.samples.split('\t'),vs=(c[gt.index+1]??'').split(':');
+      if(r.samples)out.push(section(`Sample ${gt.name}`,table(['Key','Value','Description'],c[0].split(':').map((k,i)=>[mono(k),mono(vs[i]??''),format?.[k]??'']))));
+    }else if(r.samples)out.push(section('Samples, as given',h('p','gb:font-mono gb:text-xs gb:whitespace-pre gb:overflow-x-auto',{tabindex:0,role:'group','aria-label':'Samples'},r.samples.replace(/\t/g,'  '))));
     this.body.replaceChildren(...out);
   }
   private modRead(m:ReadMods):Node{

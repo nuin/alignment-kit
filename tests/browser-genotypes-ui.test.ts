@@ -218,3 +218,65 @@ describe('genotype rows input',()=>{
     expect(t.el.hasAttribute('aria-keyshortcuts')).toBe(false);expect(t.body.querySelector('.ak-gtbar')).toBeNull();
   });
 });
+
+describe('genotype menu and detail',()=>{
+  const off={...gt,genotypes:undefined},L2='chr1:30001-32000';
+  const openMenu=async(t:TrackView)=>{t.el.querySelector<HTMLElement>('.ak-more')!.click();await panelLoaded();await frame();return t.el.ownerDocument.querySelector<HTMLElement>(`[role=dialog][aria-label="${t.name} track menu"]`)!;};
+  const boxes=(m:HTMLElement)=>[...m.querySelectorAll<HTMLElement>('[role=checkbox]')],groups=(m:HTMLElement)=>[...m.querySelectorAll('[role=radiogroup]')].map(g=>g.getAttribute('aria-label'));
+  const radio=(m:HTMLElement,g:string,v:string)=>m.querySelector<HTMLElement>(`[role=radiogroup][aria-label="${g}"] [data-value="${v}"]`)!;
+  const detailText=(root:HTMLElement)=>root.querySelector('.ak-detail')?.textContent??'';
+  it('shows the genotype rows of the variant menu',async()=>{
+    const {b,tv}=await mk({tracks:[off],locus:L1}),t=tv('Cohort');await until(()=>data(t)&&t.info?.samples?.length);
+    const m=await openMenu(t);expect(boxes(m).map(x=>x.textContent)).toEqual(['Genotypes']);expect(groups(m)).toEqual(['Arcs']);
+    boxes(m)[0].click();await until(()=>t.options.genotypes);expect(groups(m)).toEqual(['Arcs','Sample height','Sort samples']);
+    expect(m.querySelector<HTMLInputElement>('input[aria-label="Filter samples"]')!.getAttribute('maxlength')).toBe('100');
+    expect([...m.querySelectorAll('[role=radiogroup][aria-label="Sample height"] [role=radio]')].map(x=>x.textContent)).toEqual(['Auto','8 px','4 px','1 px']);
+    expect([...m.querySelectorAll('[role=radiogroup][aria-label="Sort samples"] [role=radio]')].map(x=>x.textContent)).toEqual(['File order','Name','Call at the selected variant']);
+    await loaded(t);const keys=Object.keys(t.options).sort(),spy=vi.spyOn(b,'genotypeView');
+    radio(m,'Sort samples','name').click();expect(spy).toHaveBeenCalledWith(t.id,{sort:'name'});expect(t.gtSort).toBe('name');expect(radio(m,'Sort samples','name').getAttribute('aria-checked')).toBe('true');
+    const f=m.querySelector<HTMLInputElement>('input[aria-label="Filter samples"]')!;f.value='S03';f.dispatchEvent(new Event('change'));
+    expect(t.gtFilter).toBe('S03');expect(Array.from(t.gtOrder!)).toEqual([2]);expect(Object.keys(t.options).sort()).toEqual(keys);expect(JSON.stringify(b.getState())).not.toMatch(/S03/);
+    radio(m,'Sample height','4').click();expect(t.options.sampleHeight).toBe(4);radio(m,'Sample height','auto').click();expect('sampleHeight' in t.options).toBe(false);
+    boxes(m)[0].click();await until(()=>!t.options.genotypes);expect(groups(m)).toEqual(['Arcs']);
+  });
+  it('sets the default height with the Genotypes check and keeps a dragged one',async()=>{
+    const {tv}=await mk({tracks:[off],locus:L1}),t=tv('Cohort');await until(()=>data(t)&&t.info?.samples?.length);const h0=t.height,m=await openMenu(t),c=boxes(m)[0];
+    c.click();expect(t.height).toBe(h0+160);c.click();expect(t.height).toBe(h0);c.click();t.setHeight(120);c.click();expect(t.height).toBe(120);
+  });
+  it('offers no Genotypes check on a VCF without sample columns',async()=>{
+    const {tv}=await mk({tracks:[{url:H+'gt/none.vcf',name:'None'}],locus:L1}),t=tv('None');await until(()=>data(t)&&t.info);expect(boxes(await openMenu(t))).toHaveLength(0);
+  });
+  it('opens the Sample section of the clicked sample',async()=>{
+    const {root,tv}=await mk({tracks:[gt],locus:L2}),t=tv('Cohort'),sel:{item:object}[]=[];await loaded(t);
+    (root as unknown as {__:1}).__=1;click(t,'gtnot1st',3);await panelLoaded();await until(()=>/Sample S04/.test(detailText(root)));
+    const txt=detailText(root);expect(txt).not.toContain('Samples, as given');expect(txt).not.toContain('Click a sample row');
+    const sec=[...root.querySelectorAll('.ak-detail tr')].map(r=>[...r.children].map(c=>c.textContent));
+    expect(sec).toContainEqual(['AD','8,1,0','Allele depth']);expect(sec).toContainEqual(['GT','1|0','Genotype']);expect(sec.map(r=>r[0]).filter(k=>k==='AD'||k==='GT')).toEqual(['AD','GT']);
+    expect(root.querySelector('.ak-detail code')).not.toBeNull();void sel;
+  });
+  it('keeps the select item as it was',async()=>{
+    const {b,tv}=await mk({tracks:[gt],locus:L2}),t=tv('Cohort'),sel:{item:Record<string,unknown>}[]=[];b.on('select',v=>sel.push(v as never));await loaded(t);
+    click(t,'gtnot1st',3);await panelLoaded();await until(()=>sel.length);expect(Object.keys(sel[0].item).sort()).toEqual(['info','kind','record']);
+  });
+  it('reads the prompt without a clicked sample',async()=>{
+    const {root,tv}=await mk({tracks:[gt],locus:L2}),t=tv('Cohort');await loaded(t);expect(t.gtCursor).toBe(-1);
+    key(t.el,'Enter');await panelLoaded();await until(()=>/Click a sample row to show its fields/.test(detailText(root)));expect(detailText(root)).not.toContain('Samples, as given');
+  });
+  it('keeps Samples, as given with genotypes off',async()=>{
+    const {root,tv}=await mk({tracks:[off],locus:L2}),t=tv('Cohort');await until(()=>data(t)?.records.length);
+    key(t.el,'Enter');await panelLoaded();await until(()=>/Samples, as given/.test(detailText(root)));expect(detailText(root)).not.toContain('Click a sample row');
+  });
+  it('lists the new keys and the Never line',async()=>{
+    const {root}=await mk({tracks:[gt],locus:L1,hash:true});
+    key(root,'?');await panelLoaded();const ks=root.querySelector('[role=dialog][aria-label="Keyboard shortcuts"]')!;
+    const row=(t:string)=>[...ks.querySelectorAll('li')].find(l=>l.firstElementChild!.textContent===t)!;
+    expect([...row('Move the sample cursor').querySelectorAll('kbd')].map(k=>k.textContent)).toEqual(['↑','↓']);
+    expect([...row('Move one page of samples').querySelectorAll('kbd')].map(k=>k.textContent)).toEqual(['PageUp','PageDown']);
+    expect([...row('First or last sample').querySelectorAll('kbd')].map(k=>k.textContent)).toEqual(['Home','End']);
+    expect([...row('Sort the samples').querySelectorAll('kbd')].map(k=>k.textContent)).toEqual(['s']);key(root,'Escape');
+    [...root.querySelectorAll('button')].find(x=>x.getAttribute('aria-label')==='Share'||x.textContent==='Share')!.click();await panelLoaded();
+    const sp=root.querySelector('[role=dialog][aria-label="Share this view"]')!,never=[...sp.querySelectorAll('ul')][1],items=[...never.querySelectorAll('li')].map(l=>l.textContent);
+    expect(items).toEqual(['Track URLs','File names','Sample columns of VCF files','Sample names, the sample filter, the sort and the row position']);
+    expect(sp.textContent).toContain('They are never in the link.');
+  });
+});

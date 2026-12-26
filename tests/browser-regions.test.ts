@@ -364,9 +364,9 @@ describe('active region and routing',()=>{
     // In the 8 px gap: no line.
     ptr(body,'pointermove',{x:435,y:5});expect($$('.ak-cursor')).toHaveLength(0);
   });
-  it('the shortcuts sheet lists 15 rows in 3 groups with the comma and period in Move',async()=>{
+  it('the shortcuts sheet lists 19 rows in 3 groups with the comma and period in Move',async()=>{
     const {root,$$}=await mk({tracks:[genes]});$$('button').find(x=>x.getAttribute('aria-label')==='Keyboard shortcuts')!.click();await panelLoaded();
-    const d=root.querySelector('[role=dialog]')!;expect(d.querySelectorAll('li')).toHaveLength(15);
+    const d=root.querySelector('[role=dialog]')!;expect(d.querySelectorAll('li')).toHaveLength(19);
     const move=[...d.querySelectorAll('[role=heading][aria-level="3"]')][0].parentElement!;expect(move.textContent).toContain('Previous or next region');expect([...move.querySelectorAll('kbd')].map(k=>k.textContent)).toEqual(expect.arrayContaining([',','.']));
   });
 });

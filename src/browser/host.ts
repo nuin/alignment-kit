@@ -149,7 +149,8 @@ async function make(t:ResolvedTrack,o:Omit<TabixOptions,'format'>):Promise<Rd>{
       one:async(contig,it,c)=>{
         const r=(await f.records(contig,...wide(it),q(c))).find(x=>variantKey(x)===it.key);if(!r)return undefined;
         const h=await f.header(c.signal),info:Record<string,string>={};for(const k of Object.keys(r.info))info[k]=h.info.get(k)?.description??'';
-        return {kind:'variant',record:r,info};
+        const format:Record<string,string>={};if(r.samples)for(const k of r.samples.split('\t',1)[0].split(':'))format[k]=h.format.get(k)?.description??'';
+        return {kind:'variant',record:r,info,format};
       }
     };
   }

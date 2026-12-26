@@ -625,7 +625,7 @@ export class GenomeBrowser{
     const same=this.menuFor===tv&&this.panels.has('menu');this.panels.close('menu');if(same)return;
     this.openPanel('menu','Track menu','menu',({trackMenu})=>{
       if(!this.tracks.includes(tv))return;
-      const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if(('arcs' in p||'genotypes' in p)&&tv.type==='variant'&&tv.options.height===undefined&&tv.height===varHeight(tv.options.arcs,tv.t?.format,this.large,tv.options.genotypes))tv.setHeight(varHeight('arcs' in p?p.arcs:tv.options.arcs,tv.t?.format,this.large,'genotypes' in p?p.genotypes:tv.options.genotypes));if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if('layout' in p&&tv.t?.sources){const n=tv.t.sources.length;tv.setHeight(sigHeight(n,layoutOf(n,p.layout),this.large));}if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv),retry:()=>{void this.open(tv);}},this.cur.view.contig,this.colors);
+      const file=tv.t?fileOf(tv.t):tv.file??tv.name,el=trackMenu(tv,file,{set:p=>{if(('arcs' in p||'genotypes' in p)&&tv.type==='variant'&&tv.options.height===undefined&&tv.height===varHeight(tv.options.arcs,tv.t?.format,this.large,tv.options.genotypes))tv.setHeight(varHeight('arcs' in p?p.arcs:tv.options.arcs,tv.t?.format,this.large,'genotypes' in p?p.genotypes:tv.options.genotypes));if('frames' in p&&tv.type==='sequence')tv.setHeight(seqHeight(p.frames,this.large));if('layout' in p&&tv.t?.sources){const n=tv.t.sources.length;tv.setHeight(sigHeight(n,layoutOf(n,p.layout),this.large));}if(p.groupBy==='tag'||p.groupTag)this.gsay={tv};this.setOptions(tv,p);},height:n=>{tv.setHeight(n);this.state();},move:d=>this.move(tv,d),remove:()=>this.removeTrack(tv.id),group:()=>this.groupKey(tv),ungroup:()=>this.ungroup(tv),genotypeView:g=>this.genotypeView(tv.id,g),retry:()=>{void this.open(tv);}},this.cur.view.contig,this.colors);
       this.menuFor=tv;this.mnote=el.renote;this.mref=el.refresh;this.panels.show('menu',el,opener,false,{anchor:true,scrim:true,focus:'opener',onClose:()=>{if(this.menuFor===tv)this.menuFor=this.mnote=this.mref=undefined;}});
     });
   }
@@ -778,6 +778,11 @@ export class GenomeBrowser{
     this.gtBuild(tv,false);tv.gtCursor=0;const m=Math.min(this.gtGeom(tv).rows,tv.gtOrder!.length);
     this.sr.textContent=tv.gtOrder!.length?`Genotypes of ${tv.name}: rows 1 to ${m} of ${tv.gtOrder!.length} samples${`, sorted by ${tv.gtSort==='file'?'file order':tv.gtSort}`}`:`Genotypes of ${tv.name}: no samples listed`;
     this.refresh();
+  }
+  /** What the detail panel shows of the samples of `tv`: undefined with genotypes off, null with no row cursor, else the name and column of the cursor sample. */
+  private gtSample(tv:TrackView):{name:string;index:number}|null|undefined{
+    if(!this.gtOn(tv))return undefined;const c=tv.gtCursor,i=c>=0?tv.gtOrder![c]:undefined;
+    return i===undefined?null:{name:gtName(tv.info!.samples!,i),index:i};
   }
   /** True for a track that shows sample rows with at least one listed. */
   private gtOn(tv:TrackView):boolean{return tv.type==='variant'&&!!tv.options.genotypes&&!!tv.info?.samples?.length&&!!tv.gtOrder;}
@@ -937,12 +942,12 @@ export class GenomeBrowser{
   }
   private openDetail(tv:TrackView,it:Item,focus:boolean,p:Pane):void{
     const v=p.view,f:DetailFor={name:it.name,what:tv.type==='feature'?'feature':tv.type==='variant'?'variant':'read',kind:it.kind,contig:v.contig,file:tv.t?fileOf(tv.t):tv.name,start:it.start,end:it.end,canonical:n=>this.asm.canonical(n)};
-    const w=this.worker.detail(tv.id,it.di);w.catch(()=>{});
+    const w=this.worker.detail(tv.id,it.di);w.catch(()=>{});const gs=this.gtSample(tv);
     const sd=this.showDetail(tv,f,focus,p),n=this.dseq;
     void sd.then(r=>{if(r&&n===this.dseq)r[0].loading(f);});
     void Promise.all([sd,w.then(res=>({res}),e=>({e}))]).then(([r,o])=>{
       if(this.dead||n!==this.dseq)return;
-      if('res' in o){r?.[0].fill(f,o.res);if(this.tracks.includes(tv))this.emit('select',{trackId:tv.id,item:o.res});}
+      if('res' in o){r?.[0].fill(f,o.res,gs);if(this.tracks.includes(tv)){let item=o.res;if('format' in item){item={...item};delete item.format;}this.emit('select',{trackId:tv.id,item});}}
       else if(r&&!isAbort(o.e))r[0].message((o.e as Error)?.message||String(o.e));
     });
   }
