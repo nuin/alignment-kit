@@ -4,11 +4,11 @@ import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {gzipSync} from 'node:zlib';
+import {deflateRawSync,gzipSync} from 'node:zlib';
 import https from 'node:https';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {bgzf} from '../src/browser-cli/bgzf-write';
-import {OPTS,check,checkUrl,type CheckResult} from '../src/browser-cli/check';
+import {OPTS,check,checkUrl,headText,type CheckResult} from '../src/browser-cli/check';
 import {run} from '../src/browser-cli/main';
 const BG=bgzf(new TextEncoder().encode('hello\n'.repeat(100))),TXT=new TextEncoder().encode('chr1\t1\t2\n'),GZ=gzipSync(TXT),MB70=70e6;
 const IDX=new TextEncoder().encode('#gb-names\t1\t1\t3\nchr\n'),FAI=new TextEncoder().encode('chr1\t10\t6\t60\t61\n'),BAI=Uint8Array.of(66,65,73,1,0,0,0,0),HTML=new TextEncoder().encode('<!doctype html><html><body>app</body></html>');
@@ -390,6 +390,35 @@ describe('genotype samples',()=>{
     expect(row(r,'format').status).toBe('warn');expect(row(r,'format').fix).toBeTruthy();
     add('/nogt.vcf',new TextEncoder().encode('##fileformat=VCFv4.3\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n'));
     const g=await checkUrl(U('/nogt.vcf'),{origin:'https://example.com',headers:{},format:'vcf',genotypes:true} as never);expect(row(g,'format').status).toBe('warn');
+  });
+  const HD='##fileformat=VCFv4.3\n##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n',CH='#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT',enc=(t:string)=>new TextEncoder().encode(t);
+  const det=async(p:string,b:Uint8Array)=>{add(p,b,{},['.tbi']);return row(await checkUrl(U(p),{origin:'https://example.com',headers:{},format:'vcf',genotypes:true} as never),'format').detail;};
+  it('says 1 sample and counts a #CHROM line that ends the file',async()=>{
+    expect(await det('/one.vcf',enc(HD+CH+'\tS1\nchr1\t5\t.\tA\tC\t.\t.\t.\tGT\t0/1\n'))).toBe('plain text, 1 sample, GT');
+    expect(await det('/end.vcf',enc(HD+CH+'\tS1\tS2\r'))).toBe('plain text, 2 samples, GT');
+    expect(await det('/end.vcf.gz',bgzf(enc(HD+CH+'\tS1\tS2\tS3')))).toBe('BGZF, 3 samples, GT');
+  });
+  it('does not count a #CHROM line cut at 64 KiB',async()=>{
+    const pad='##x='+'a'.repeat(65536-HD.length-60)+'\n',names=Array.from({length:4000},(_,i)=>'\tS'+i).join('');
+    expect(await det('/cut.vcf',enc(HD+pad+CH+names+'\n'))).toContain('samples not counted');
+    let x=7;const rnd=Array.from({length:40000},()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return '\t'+x.toString(16);}).join('');
+    const gz=bgzf(enc(HD+CH+rnd+'\n'));expect(gz.length).toBeGreaterThan(65536);
+    expect(await det('/cut.vcf.gz',gz)).toContain('samples not counted');
+  });
+  it('stops inflating after the #CHROM line, past 64 KiB of one block and at about 1 MiB',()=>{
+    const recs='chr1\t5\t.\tA\tC\t.\t.\t.\tGT\t0/1\t0/1\t0/1\n'.repeat(8000);
+    for(const d of [0,1,3,7,8]){
+      const pre=HD+'##x='+'a'.repeat(65280-d-HD.length-5)+'\n';expect(pre.length).toBe(65280-d);
+      const {t}=headText(bgzf(enc(pre+CH+'\tS1\tS2\tS3\n'+recs)));
+      expect(t.length,`#CHROM at ${65280-d}`).toBe(2*65280);expect(t).toContain(CH+'\tS1\tS2\tS3\n');
+    }
+    // about 650 blocks of 64 KiB of zeros fit in the 64 KiB head and would inflate 42 MB
+    const z=bgzf(new Uint8Array(65280)),blk=z.subarray(0,z.length-28),many=new Uint8Array(blk.length*650);for(let i=0;i<650;i++)many.set(blk,i*blk.length);
+    const h=headText(many.subarray(0,65536));expect(h.t.length).toBeGreaterThanOrEqual(1048576);expect(h.t.length).toBeLessThanOrEqual(1048576+65536);expect(h.all).toBe(false);
+    // one block that inflates to 1 MiB stops at 64 KiB
+    const c=deflateRawSync(new Uint8Array(1<<20)),one=new Uint8Array(c.length+26),v=new DataView(one.buffer);one.set([31,139,8,4,0,0,0,0,0,255,6,0,66,67,2,0]);v.setUint16(16,one.length-1,true);one.set(c,18);
+    expect(headText(one)).toEqual({t:'',all:false});
+    expect(headText(enc('#CHROM\tx'))).toEqual({t:'#CHROM\tx',all:true});
   });
   it('says the samples were not counted when the header passes 64 KiB',async()=>{
     add('/big.vcf',new TextEncoder().encode('##fileformat=VCFv4.3\n'+'##x=1\n'.repeat(12000)+'#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n'));

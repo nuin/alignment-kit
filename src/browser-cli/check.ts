@@ -21,7 +21,7 @@ export const OPTS={origin:{type:'string'},header:{type:'string',short:'H',multip
 const DESC:Record<string,[string,string]>={origin:['url','origin of the page that loads the files (default https://example.com)'],header:['header','request header "name: value" for hosts that need auth, sent only to the hosts of the URLs, --base and --config named here; values are never printed'],config:['file|url','check every URL of a browser config'],base:['url','folder URL that relative URLs of --config resolve against'],json:['','print the results as JSON']};
 const HELP=()=>helpText('check','Test that a URL serves byte ranges, CORS headers, no transfer encoding, the right format and its index files. A local path gets the format and index checks.',OPTS,DESC,['genome-browser check https://data.example.org/genes.gff3.gz','genome-browser check --config out/browser.json --base https://data.example.org/hg38/']).replace('[options]','[options] [<url|path>...]');
 interface O{origin:string;headers:Record<string,string>;connect?:Io['connect'];format?:Format;index?:string;kind?:'plain'|'names';genotypes?:boolean;allow?:Set<string>;ms?:number}
-const DL=30000,SCHEME=/^(?:[a-z][a-z0-9+.-]*:\/\/|file:|[a-z]:[\\/])/i,CAP=65536,MIB64=67108864,CONF=16777216,SUF=/\.(b?gz|bam)$/i,NAMESF=/\.tsv\.b?gz$/i,TXT=new Set<Format>(['bed','bedgraph','bedpe','gff3','gtf','vcf']);
+const DL=30000,SCHEME=/^(?:[a-z][a-z0-9+.-]*:\/\/|file:|[a-z]:[\\/])/i,CAP=65536,MIB=1048576,MIB64=67108864,CONF=16777216,SUF=/\.(b?gz|bam)$/i,NAMESF=/\.tsv\.b?gz$/i,TXT=new Set<Format>(['bed','bedgraph','bedpe','gff3','gtf','vcf']);
 interface Res{status:number;headers:http.IncomingHttpHeaders;body:Uint8Array;more:boolean}
 const req=(u:URL,method:string,headers:Record<string,string>,cap:number,cn?:Io['connect'],ms=DL):Promise<Res>=>new Promise((ok,no)=>{
   const c=cn?.(u),tls=c?c.tls:u.protocol==='https:',h=(c?.host??u.hostname).replace(/^\[|\]$/g,''),done=(f:()=>void)=>{if(!fin){fin=true;clearTimeout(t);f();}};let fin=false,t:NodeJS.Timeout|undefined;
@@ -57,27 +57,29 @@ function formatRow(url:string,p:string,fm:Format|undefined,kind:O['kind'],head:U
   }
   return mk('format','ok','plain text');
 }
-/** The text of the first BGZF blocks in `b`, or of `b` itself when it is plain text. */
-function headText(b:Uint8Array):string{
-  if(b[0]!==31||b[1]!==139)return new TextDecoder('latin1').decode(b);
-  const out:Buffer[]=[];
-  for(let i=0;i+18<=b.length&&b[i]===31&&b[i+1]===139&&b[i+3]&4;){
+/** The text of `b` when it is plain text, else of its first BGZF blocks up to the end of the `#CHROM` line, a block that inflates past 64 KiB or about 1 MiB of text. `all` is true when that is all the text of `b`. */
+export function headText(b:Uint8Array):{t:string;all:boolean}{
+  if(b[0]!==31||b[1]!==139)return {t:new TextDecoder('latin1').decode(b),all:true};
+  let t='',i=0,c=-1;
+  while(i+18<=b.length&&b[i]===31&&b[i+1]===139&&b[i+3]&4&&t.length<MIB){
     const x=b[i+10]|b[i+11]<<8;let bs=-1;for(let j=i+12;j+4<=i+12+x;){const l=b[j+2]|b[j+3]<<8;if(b[j]===66&&b[j+1]===67&&l===2)bs=(b[j+4]|b[j+5]<<8)+1;j+=4+l;}
     if(bs<0||i+bs>b.length)break;
-    try{out.push(inflateRawSync(b.subarray(i+12+x,i+bs-8)));}catch{break;}
-    i+=bs;if(Buffer.concat(out).includes(10,0)&&/\n#CHROM[^\n]*\n|^#CHROM[^\n]*\n/.test(Buffer.concat(out).toString('latin1')))break;
+    let s:string;try{s=inflateRawSync(b.subarray(i+12+x,i+bs-8),{maxOutputLength:CAP}).toString('latin1');}catch{break;}
+    const k=t.length;t+=s;i+=bs;
+    if(c<0){const j=t.indexOf('\n#CHROM',Math.max(0,k-7));c=j>=0?j+1:t.startsWith('#CHROM')?0:-1;}
+    if(c>=0&&t.indexOf('\n',Math.max(c,k))>=0)break;
   }
-  return Buffer.concat(out).toString('latin1');
+  return {t,all:i>=b.length};
 }
-/** The format row of a VCF track with genotypes: the container, the sample count and whether a GT line exists. Sample IDs never reach the row. */
-function gtRow(url:string,head:Uint8Array,r:CheckRow):CheckRow{
-  const t=headText(head),m=/(?:^|\n)(#CHROM[^\n]*)\n/.exec(t),pre=head[0]===31&&head[1]===139?'BGZF':'plain text';
+/** The format row of a VCF track with genotypes: the container, the sample count and whether a GT line exists. `whole` says `head` is the whole file, so a `#CHROM` line may end it without a newline. Sample IDs never reach the row. */
+function gtRow(url:string,head:Uint8Array,r:CheckRow,whole:boolean):CheckRow{
+  const {t,all}=headText(head),m=(whole&&all?/(?:^|\n)(#CHROM[^\n]*)(?:\n|$)/:/(?:^|\n)(#CHROM[^\n]*)\n/).exec(t),pre=head[0]===31&&head[1]===139?'BGZF':'plain text';
   if(!m)return mk('format','ok',`${pre}, samples not counted (the header is past 64 KiB)`);
   const c=m[1].replace(/\r$/,'').split('\t'),n=Math.max(0,c.length-9),gt=/(?:^|\n)##FORMAT=<ID=GT[,>]/.test(t);
   if(!n)return warn('format',M.ckNoSamples(url));
   if(!gt)return warn('format',M.ckNoGT(url));
   const seen=new Set<string>();let d=0,f=0;c.slice(9).forEach((s,k)=>{if(seen.has(s)){d++;if(!f)f=k+1;}else seen.add(s);});
-  return mk('format',r.status,`${pre}, ${n} samples, GT${d?`, ${d} duplicate sample name${d>1?'s':''}, first repeat at sample column ${f}`:''}`);
+  return mk('format',r.status,`${pre}, ${n} sample${n===1?'':'s'}, GT${d?`, ${d} duplicate sample name${d>1?'s':''}, first repeat at sample column ${f}`:''}`);
 }
 const ixt=(b:Uint8Array)=>new TextDecoder('latin1').decode(b.subarray(0,4096));
 /** Why the first bytes of an index file cannot be what its name says, or undefined. */
@@ -146,7 +148,7 @@ export async function checkUrl(url:string,o:O):Promise<CheckResult>{
     try{const h=await open(url,'r');try{head=new Uint8Array(CAP);const{bytesRead}=await h.read(head,0,CAP,0);head=head.subarray(0,bytesRead);size=(await h.stat()).size;}finally{await h.close();}}
     catch(e){checks.push(fail('format',M.ckLocal(url,code(e))));return {url,checks};}
   }
-  let f=formatRow(url,p,fm,kind,head,size);if(o.genotypes&&fm==='vcf'&&f.status==='ok')f=gtRow(url,head,f);checks.push(f);
+  let f=formatRow(url,p,fm,kind,head,size);if(o.genotypes&&fm==='vcf'&&f.status==='ok')f=gtRow(url,head,f,size!==undefined&&head.length>=size);checks.push(f);
   if(net)checks.push(await preflight(url,o));
   if(f.status==='warn'&&!fm&&!names)return {url,checks};
   const cands=o.index?[o.index]:names?[net?idxUrl(url):url+'.idx']:kind==='plain'||!fm?[]:indexCandidates(E(url),fm).map(D),req2=!!o.index||names||fm==='fasta',big=size!==undefined&&size>MIB64;
