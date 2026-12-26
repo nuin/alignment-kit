@@ -467,6 +467,15 @@ describe('3e state: genotypes and sampleHeight',()=>{
     expect(one({genotypes:'x',sampleHeight:3})).toEqual({id:'v',visible:true,height:150});
     expect(one({sampleHeight:'auto'}).sampleHeight).toBe('auto');
   });
+  it('saves and links a genotype track without its sample names, filter or sort',async()=>{
+    files={...files,'gt/gt.vcf.gz':'gt/gt.vcf.gz','gt/gt.vcf.gz.tbi':'gt/gt.vcf.gz.tbi'};
+    const {b}=await mk({assembly:undefined,tracks:[{url:H+'gt/gt.vcf.gz',name:'Cohort',genotypes:true,sampleHeight:4}],locus:'chr1:1-12000',hash:true}),t=(b as unknown as {tracks:{id:string;cells:{drawn?:{gtv?:object}}[]}[]}).tracks[0];
+    await until(()=>t.cells[0].drawn?.gtv);b.genotypeView(t.id,{sort:'name',filter:'ZZ_FILTER'});b.genotypeView(t.id,{sort:'call',filter:'ZZ_SENTINEL'});await new Promise(r=>setTimeout(r,250));
+    const st=b.getState(),ses=b.exportSession();
+    expect(st.tracks[0]).toMatchObject({genotypes:true,sampleHeight:4});expect(Object.keys(st.tracks[0]).sort()).toEqual(['genotypes','height','id','sampleHeight','visible']);
+    for(const txt of [JSON.stringify(st),JSON.stringify(ses),stateText(st),decodeURIComponent(location.hash),writeHash(st,'')])expect(txt).not.toMatch(/ZZ_|SENTINEL|gtFilter|gtSort|gtRow|gtCursor/);
+    expect(ses.tracks![0]).toMatchObject({genotypes:true,sampleHeight:4});
+  });
 });
 describe('2b state: locus cap and groupContig',()=>{
   const tr=(o:object)=>({id:'a',visible:true,height:150,...o}),one=(o:object)=>cleanState({v:1,locus:'chr1:1-5',tracks:[tr(o)]})!.tracks[0];
