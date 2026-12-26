@@ -3,7 +3,7 @@
 import { chromium } from '@playwright/test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join, extname, normalize } from 'node:path';
 import os from 'node:os';
@@ -41,6 +41,21 @@ if (!existsSync(join(data, 'big.bw'))) {
   for (let p = 0, i = 0; p < L; p += bin, i++) lines.push(`big\t${p}\t${Math.min(p + bin, L)}\t${(Math.sin(i / 400) * 3 + 5 + rnd()).toFixed(3)}`);
   writeFileSync(join(data, 'big.bedgraph'), lines.join('\n') + '\n'); writeFileSync(join(data, 'big.chrom.sizes'), `big\t${L}\n`);
   sh('bedGraphToBigWig', [join(data, 'big.bedgraph'), join(data, 'big.chrom.sizes'), join(data, 'big.bw')]);
+}
+
+// Cohort fixture of the 3e gates: 16,000 variants on chr1 (length 2,000,000) at 1000 + 100 v, REF A, ALT G, FORMAT GT, 2,504 samples. Each call is one of 13 strings (0|0 x7, 0|1 x2, 1|0, 1|1, ./., 0/1) picked by x = (1664525 x + 1013904223) mod 2^32 from seed 12345, as floor(x / 2^32 * 13), variant by variant and sample by sample.
+const COHORT_N = 2504, COHORT_V = 16000, COHORT_LEN = 2_000_000;
+if (!existsSync(join(data, 'cohort.vcf.gz.tbi')) || !existsSync(join(data, 'cohort.chrom.sizes'))) {
+  const calls = [...Array(7).fill('0|0'), '0|1', '0|1', '1|0', '1|1', './.', '0/1'], plain = join(data, 'cohort.vcf'), fd = openSync(plain, 'w');
+  let x = 12345;
+  writeSync(fd, `##fileformat=VCFv4.2\n##contig=<ID=chr1,length=${COHORT_LEN}>\n##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t${Array.from({ length: COHORT_N }, (_, i) => 'NA' + String(i).padStart(5, '0')).join('\t')}\n`);
+  for (let v = 0; v < COHORT_V; v++) {
+    const f = new Array(COHORT_N);
+    for (let i = 0; i < COHORT_N; i++) { x = (Math.imul(1664525, x) + 1013904223) >>> 0; f[i] = calls[Math.floor(x / 4294967296 * 13)]; }
+    writeSync(fd, `chr1\t${1000 + 100 * v}\t.\tA\tG\t.\t.\t.\tGT\t${f.join('\t')}\n`);
+  }
+  closeSync(fd);
+  sh('bgzip', ['-f', plain]); sh('tabix', ['-f', '-p', 'vcf', plain + '.gz']); writeFileSync(join(data, 'cohort.chrom.sizes'), `chr1\t${COHORT_LEN}\n`);
 }
 
 // Ideogram fixture: a seeded synthetic cytoBand file of 862 rows (the row count of UCSC hg38 cytoBand.txt) over the 24 hg38 contigs at their hg38 lengths. The UCSC file itself is not in the repo.
@@ -122,10 +137,11 @@ function lib() {
       await frame();
     }
   }
+  for (const C of [window.CanvasRenderingContext2D, window.OffscreenCanvasRenderingContext2D]) if (C && !C.prototype.__p) { const q = C.prototype.putImageData; C.prototype.putImageData = function (...a) { window.__pc = (window.__pc ?? 0) + 1; return q.apply(this, a); }; C.prototype.__p = true; }
   window.B = {
     async open(cfg, n) {
       const el = document.getElementById('host'); el.textContent = '';
-      const t0 = performance.now(); window.b = await window.MsaBrowser.createBrowser(el, cfg); await frame();
+      window.__pc = 0; const t0 = performance.now(); window.b = await window.MsaBrowser.createBrowser(el, cfg); window.__gterr = []; window.b.on('error', e => { if (String(e.message).startsWith('Genotypes of')) window.__gterr.push(e.message); }); await frame();
       if (n !== undefined) {
         const got = window.b.getLoci().map(l => `${l.contig}:${l.start}-${l.end}`), want = cfg.locus.split(' ');
         if (got.length !== n || got.some((g, i) => g !== want[i])) throw new Error(`opened ${got.join(' ')}, expected ${want.join(' ')}`);
@@ -146,6 +162,29 @@ function lib() {
       dts.shift(); const med = [...dts].sort((x, y) => x - y)[dts.length >> 1];
       return { frames: dts.length, travelBp: Math.round(travel), p95FrameMs: p95(dts), medianFrameMs: med, maxFrameMs: Math.max(...dts), p95InputMs: p95(work) };
     },
+    // putImageData calls since the last reset: the matrix uploads through the 2D context of an OffscreenCanvas in Chromium, so both context classes are counted; a redraw from the data in hand reuses the kept upload
+    async puts(redraw) { await frame(); await frame(); if (redraw) { window.__pc = 0; window.b.setSize(document.querySelector('.ak-browser').dataset.size === 'large' ? 'large' : 'compact'); await frame(); await frame(); await frame(); } return window.__pc; },
+    gterr() { return [...(window.__gterr ?? [])]; },
+    gtInfo() { const t = window.b.tracks[0]; return { samples: t.info?.samples?.length ?? 0, records: t.cells.map(c => c.data?.records?.length ?? null), matrix: t.cells.map(c => c.data?.gt ? c.data.gt.rows * c.data.gt.n : 0), listed: t.gtOrder?.length ?? 0, row: t.gtRow }; },
+    // one wheel event of deltaX per frame on the lane; the view bounces inside the window of one view width on each side of the opening view, which is what the fetch holds
+    async panN(frames, step) {
+      const lane = window.b.lane, dts = [], v0 = window.b.view, w = v0.end - v0.start, lo = Math.max(0, v0.start - w), hi = v0.end + w; let dir = 1, per = 0, last = await frame();
+      for (let i = 0; i < frames; i++) {
+        const v = window.b.view; if (v.end + 2 * per >= hi) dir = -1; if (v.start - 2 * per <= lo) dir = 1;
+        const s0 = v.start; lane.dispatchEvent(new WheelEvent('wheel', { deltaX: dir * step, deltaY: 0, bubbles: true, cancelable: true }));
+        const n = await frame(); dts.push(n - last); last = n; per = Math.max(per, Math.abs(window.b.view.start - s0));
+      }
+      dts.shift(); const med = [...dts].sort((x, y) => x - y)[dts.length >> 1];
+      return { frames: dts.length, p95FrameMs: p95(dts), medianFrameMs: med, maxFrameMs: Math.max(...dts), bounds: [lo, hi], viewAfter: [window.b.view.start, window.b.view.end] };
+    },
+    // n wheel events of one row each (deltaY of the row height), one per frame, over the last row of the matrix
+    async scrollN(n) {
+      const t = window.b.tracks[0], r = t.body.getBoundingClientRect(), row0 = t.gtRow, dts = []; let last = await frame();
+      for (let i = 0; i < n; i++) { t.body.dispatchEvent(new WheelEvent('wheel', { deltaY: 1, clientX: r.left + 1, clientY: r.top + t.height - 2, bubbles: true, cancelable: true })); const f = await frame(); dts.push(f - last); last = f; }
+      dts.shift(); const med = [...dts].sort((x, y) => x - y)[dts.length >> 1];
+      return { frames: dts.length, p95FrameMs: p95(dts), medianFrameMs: med, maxFrameMs: Math.max(...dts), rowsMoved: t.gtRow - row0 };
+    },
+    svg() { const t0 = performance.now(), s = window.b.exportSvg(); return { ms: performance.now() - t0, bytes: s.length }; },
     cov(i) { const d = window.b.tracks[i].data.cov; return { start: d.start, n: d.depth.length, depth: Array.from(d.depth) }; },
     info() { return window.b.tracks.map(t => ({ id: t.id, type: t.type, n: t.data?.batch?.n ?? t.data?.features?.length ?? t.data?.at?.start.length ?? t.data?.values?.length ?? null })); },
     // mean wall time of n head canvas paints (rulers, and the ideogram when cytobands are set); performance.now has 0.1 ms steps, so the batch is timed as one
@@ -276,6 +315,20 @@ async function scenarios(page) {
   cold = await page.evaluate(c => window.B.open(c), { assembly: asm, tracks: [{ url: D + 'arcs-dense.vcf.gz', name: 'Dense arcs', arcs: 'on' }], locus: 'chr1:1-30000' });
   out.arcsDense = { cold: { firstDrawMs: cold }, curves: await page.evaluate(() => window.B.curves()), keys: ak.denseKeys, pan: await pan(0, 30000) };
   await page.evaluate(() => window.B.destroy());
+  // genotypes: 2,504 samples at 1 px rows in a track of 1,000 px; each gate pans or scrolls the matrix, 1 pane or 8
+  const GT = locus => ({ assembly: { name: 'cohort', chromSizes: D + 'cohort.chrom.sizes' }, tracks: [{ url: D + 'cohort.vcf.gz', name: 'Cohort', genotypes: true, height: 1000, sampleHeight: 1 }], locus });
+  const gtWin = k => `chr1:${200001 + k * 150000}-${225000 + k * 150000}`, gt8 = Array.from({ length: 8 }, (_, k) => gtWin(k)).join(' '), gtRun = async (cfg, n) => ({ cold: { firstDrawMs: await page.evaluate(([c, k]) => window.B.open(c, k), [cfg, n]) }, panes: n, puts: await page.evaluate(() => window.B.puts()), redrawPuts: await page.evaluate(() => window.B.puts(true)), info: await page.evaluate(() => window.B.gtInfo()) });
+  out.gt1 = await gtRun({ ...GT('chr1:920001-1080000') }, 1); out.gt1.pan = await page.evaluate(() => window.B.panN(600, 6)); out.gt1.errors = await page.evaluate(() => window.B.gterr());
+  await page.evaluate(() => window.B.destroy());
+  await page.evaluate(c => window.B.open(c), GT('chr1:920001-1080000')); out.gtSvg = { ...(await page.evaluate(() => window.B.svg())), errors: await page.evaluate(() => window.B.gterr()) };
+  await page.evaluate(() => window.B.destroy());
+  out.gt8 = await gtRun(GT(gt8), 8); out.gt8.pan = await page.evaluate(() => window.B.panN(600, 6));
+  out.gtScroll = { panes: 8, scroll: await page.evaluate(() => window.B.scrollN(240)) }; out.gtScroll.scrollPuts = await page.evaluate(() => window.B.puts()); out.gtScroll.puts = await page.evaluate(() => window.B.puts(true)); out.gt8.errors = out.gtScroll.errors = await page.evaluate(() => window.B.gterr());
+  await page.evaluate(() => window.B.destroy());
+  // cold read of 8 regions of 2,000 variants (200 kb each): the fetch holds more than 5,000 records in some panes, so those draw no matrix
+  const gtWide = Array.from({ length: 8 }, (_, k) => `chr1:${k * 200000 + 1}-${(k + 1) * 200000}`).join(' ');
+  out.gtWide = await gtRun(GT(gtWide), 8); out.gtWide.errors = await page.evaluate(() => window.B.gterr());
+  await page.evaluate(() => window.B.destroy());
   if (errors.length) throw new Error(errors.join('\n'));
   return out;
 }
@@ -365,6 +418,9 @@ const rows = [], row = (name, value, note) => { rows.push({ name, value, note })
 row('ideogram 20,000 bands', H.ideogram20k.paint.meanMs.toFixed(3) + ' ms per head paint', `1 region ${H.ideogram20k.widthPx.toFixed(0)} px wide, band width ${H.ideogram20k.bandWidthPx.toFixed(4)} px`);
 row('ideogram 1,000,000 bands at 8 regions', H.ideogram1m8.pan.p95FrameMs.toFixed(1) + ' ms pan p95', `${H.ideogram1m8.regions} regions ${H.ideogram1m8.widthPx.toFixed(0)} px wide, band width ${H.ideogram1m8.bandWidthPx.toFixed(5)} px`);
 row('arcs dense, 1 region of 30 kb', `${H.arcsDense.cold.firstDrawMs.toFixed(0)} ms first draw, ${H.arcsDense.pan.p95FrameMs.toFixed(1)} ms pan p95`, `${H.arcsDense.curves} of about ${H.arcsDense.keys} arcs drawn`);
+row('genotypes cold first draw, 1 region of 160 kb', `${H.gt1.cold.firstDrawMs.toFixed(0)} ms`, `${H.gt1.info.records[0]} records fetched, ${H.gt1.info.samples} samples`);
+row('genotypes SVG export, 1 region', `${H.gtSvg.ms.toFixed(0)} ms`, `${H.gtSvg.bytes} bytes, ${H.gtSvg.errors.length} Genotypes errors`);
+row('genotypes cold read, 8 regions of 2,000 variants', `${H.gtWide.cold.firstDrawMs.toFixed(0)} ms first draw, ${H.gtWide.redrawPuts} matrices drawn in a settled redraw`, `records per pane ${H.gtWide.info.records.join(' ')}, ${H.gtWide.errors.length} Genotypes errors`);
 report.rows = rows;
 gate('5,000 hidden tracks: createBrowser ms', H.many.bootMs, GATES.manyMs);
 gate('5,000 hidden tracks: selector open ms', H.many.selMs, GATES.selMs);
@@ -375,6 +431,10 @@ gate('multi-signal 50 sources heatmap 8 regions pan p95 ms', H.multi50.pan.p95Fr
 gate('multi-signal 12 sources stacked pan p95 ms', H.multi12.pan.p95FrameMs, lim, H.multi12.layout === 'stacked' && H.multi12.pan.p95FrameMs <= lim);
 gate('arcs 8 regions of 3 kb, VCF, 500 arcs each, pan p95 ms', H.arcs8.pan.p95FrameMs, lim, H.arcs8.curves === H.arcs8.expectedCurves && H.arcs8.pan.p95FrameMs <= lim);
 gate('arcs 8 regions of 3 kb, BEDPE, 500 arcs each, pan p95 ms', H.bedpe8.pan.p95FrameMs, lim, H.bedpe8.curves === H.bedpe8.expectedCurves && H.bedpe8.pan.p95FrameMs <= lim);
+const gtOk = (g, run) => run.p95FrameMs <= lim && g.redrawPuts === g.panes && g.errors.length === 0 && g.info.matrix.filter(m => m > 0).length === g.panes;
+gate('genotypes 1 region, 1,600 variants, 2,504 samples at 1 px, pan p95 ms', H.gt1.pan.p95FrameMs, lim, gtOk(H.gt1, H.gt1.pan));
+gate('genotypes 8 regions, 6,000 records, 15,024,000 cells, pan p95 ms', H.gt8.pan.p95FrameMs, lim, gtOk(H.gt8, H.gt8.pan));
+gate('genotypes 8 regions, 240 one-row wheel events, scroll p95 ms', H.gtScroll.scroll.p95FrameMs, lim, H.gtScroll.puts === 8 && H.gt8.errors.length === 0 && H.gtScroll.scroll.rowsMoved === 240 && H.gtScroll.scroll.p95FrameMs <= lim);
 gate('genome-browser.global.js gzip KB', gz / 1024, GATES.globalGzipKB);
 report.panLimitMs = lim;
 writeFileSync(output, JSON.stringify(report, null, 2) + '\n'); console.log(`Report: ${output}`);
