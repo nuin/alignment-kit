@@ -111,6 +111,15 @@ describe('genotype rows in the view',()=>{
     expect(Array.from(t.gtOrder!)).toEqual(ranked(classes('g07')));expect(root.textContent).not.toContain(note);
     key(track('Cohort'),',');await until(()=>Array.from(t.gtOrder!).join()===[...Array(12).keys()].join());expect(root.textContent).toContain(note);
   });
+  it('keeps file order when . leaves the selection in an inactive region (Review Focus 4)',async()=>{
+    const {b,x,tv,track,root}=await mk({tracks:[gt],locus:'chr1:1-6000 chr1:6001-12000'}),t=tv('Cohort'),act=()=>(x as unknown as {active:number}).active;await loaded(t,0);await loaded(t,1);
+    const note='Select a variant to sort by its calls',file=[...Array(12).keys()].join();
+    click(t,'g00',2);await panelLoaded();await until(()=>t.gtCursor===2);expect(act()).toBe(0);
+    key(track('Cohort'),'.');await until(()=>act()===1);
+    b.genotypeView(t.id,{sort:'call'});await until(()=>root.textContent!.includes(note));expect(Array.from(t.gtOrder!).join()).toBe(file);
+    key(track('Cohort'),',');await until(()=>act()===0&&t.gtOrder!.join()===ranked(classes('g00')).join());await until(()=>!root.textContent!.includes(note));
+    key(track('Cohort'),'.');await until(()=>Array.from(t.gtOrder!).join()===file);await until(()=>root.textContent!.includes(note));
+  });
   it('clamps the rows when the height changes (Review Focus 3)',async()=>{
     const px=vi.spyOn(CanvasPainter.prototype,'pixels'),{tv}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort');await loaded(t);
     t.gtRow=10;t.setHeight(1000);await until(()=>t.gtRow===0);expect(t.gtRow).toBe(0);
@@ -211,6 +220,21 @@ describe('genotype rows input',()=>{
     const {b,t}=await small();b.genotypeView(t.id,{filter:'nobody'});expect(t.gtOrder!.length).toBe(0);
     for(const k of ['ArrowDown','ArrowUp','PageDown','PageUp','Home','End'])expect(key(t.el,k).defaultPrevented).toBe(false);
     expect(wheel(t.body,3).defaultPrevented).toBe(false);expect(t.gtRow).toBe(0);expect(t.gtCursor).toBe(0);
+  });
+  it('gives density no scrollbar, wheel or keys',async()=>{
+    const {t,x,root}=await small({tracks:[{...gt,mode:'density'}],locus:L1}),names=t.info!.samples!;
+    await until(()=>data(t)?.density);expect(t.cells[0].gt).toBeUndefined();
+    const off=()=>{
+      expect(t.body.querySelector<HTMLElement>('.ak-gtbar')?.hidden??true).toBe(true);expect(t.el.hasAttribute('aria-keyshortcuts')).toBe(false);
+      expect(wheel(t.body,3).defaultPrevented).toBe(false);expect(t.gtRow).toBe(0);
+      for(const k of ['ArrowDown','ArrowUp','PageDown','PageUp','Home','End','s'])expect(key(t.el,k).defaultPrevented,k).toBe(false);
+      expect(t.gtCursor).toBe(-1);expect(t.gtSort).toBe('file');for(const nm of names)expect(sr(root)).not.toContain(nm);
+    };
+    off();
+    x.setOptions(t,{mode:'expanded'});await until(()=>t.cells[0].gt);
+    expect(t.body.querySelector<HTMLElement>('.ak-gtbar')!.hidden).toBe(false);expect(t.el.getAttribute('aria-keyshortcuts')).toBe('ArrowUp ArrowDown PageUp PageDown Home End s');
+    expect(wheel(t.body,3).defaultPrevented).toBe(true);expect(t.gtRow).toBe(3);
+    x.setOptions(t,{mode:'density'});await until(()=>data(t)?.density&&!t.cells[0].gt);t.gtRow=0;off();
   });
   it('leaves a track without genotypes alone',async()=>{
     const {t}=await mk({tracks:[{...gt,genotypes:undefined}],locus:L1}).then(m=>({t:m.tv('Cohort')}));await until(()=>data(t));

@@ -6,6 +6,7 @@ import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome
 import type {TrackView} from '../src/browser/track-view';
 import type {VariantData} from '../src/browser/data/types';
 import type {FetchJob} from '../src/browser/host-util';
+import {GT_CELLS} from '../src/formats/limits';
 
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n));
@@ -97,6 +98,22 @@ describe('genotype cells across regions',()=>{
     await until(()=>m.calls.filter(c=>!c.done).length>=8);
     for(let i=0;i<8;i++)await m.give(i,M3);
     expect(m.tv.gtOver).toBe(true);expect(m.cap()).toHaveLength(2);
+  });
+  it('gives a region without drawn rows no scrollbar, wheel or keys',async()=>{
+    const m=await mk(1),t=m.tv;m.x.setOptions(t,{sampleHeight:1});t.setHeight(30);
+    const wheel=()=>{const e=new WheelEvent('wheel',{deltaY:3,clientX:5,clientY:24,bubbles:true,cancelable:true});t.body.dispatchEvent(e);return e.defaultPrevented;};
+    const down=()=>{const e=new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true});t.el.dispatchEvent(e);return e.defaultPrevented;};
+    const bar=()=>!(t.body.querySelector<HTMLElement>('.ak-gtbar')?.hidden??true);
+    const off=()=>{expect(t.cells[0].gt).toBeUndefined();expect(bar()).toBe(false);expect(t.el.hasAttribute('aria-keyshortcuts')).toBe(false);expect(wheel()).toBe(false);expect(down()).toBe(false);expect(t.gtRow).toBe(0);expect(t.gtCursor).toBe(-1);};
+    // one region past the cap: its bytes are dropped and it draws no rows
+    await m.give(0,GT_CELLS+12);expect(m.held()).toEqual([0]);expect(t.gtOver).toBe(true);off();
+    // above 5,000 records the window comes as density, without cells
+    m.away(0,9001);await until(()=>m.calls.some(c=>!c.done));
+    const c=m.calls.find(q=>!q.done)!;c.done=true;c.res({type:'variant',contig:'chr1',start:c.j.start,end:c.j.end,records:[],at:{start:new Int32Array(0),end:new Int32Array(0),cls:new Uint8Array(0)},density:Float32Array.of(1,2,3)} as unknown as VariantData);await frame();await frame();
+    expect((t.cells[0].data as VariantData).density).toBeTruthy();off();
+    // a window that fits draws its rows, and the bar, the wheel and the keys come back
+    m.away(0,10001);await until(()=>m.calls.some(c=>!c.done));await m.give(0,120);
+    expect(t.cells[0].gt).toBeDefined();expect(bar()).toBe(true);expect(t.el.getAttribute('aria-keyshortcuts')).toContain('ArrowDown');expect(wheel()).toBe(true);expect(t.gtRow).toBe(3);expect(down()).toBe(true);expect(t.gtCursor).toBe(0);
   });
   it('shows the note of the drawn regions',async()=>{
     const m=await mk();
