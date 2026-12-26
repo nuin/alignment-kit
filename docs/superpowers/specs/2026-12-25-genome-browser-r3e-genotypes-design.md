@@ -426,3 +426,152 @@ Genotype tracks fetch as VCF tracks do today, with no per-origin gate (my call; 
 - `VariantData.gt` and `TrackInfo.samples`. A later release that draws per-sample data reads them.
 - `variantRows(h, on, gt)`. 3f's links and split view keep the strip at `mark`.
 - The pane-cap rule: a later per-track byte cap across panes follows the same order, reset and report rule (my call).
+
+### Files and hunks
+
+- Formats: `src/formats/gt.ts` (new: `gtIndex`, `decodeGT`, `gtWindow`), `vcf.ts` (8-field split, `parseVcfLine`, the `WeakMap`, `VcfHeader.format`), `limits.ts` (`GT_CELLS`).
+- Worker side: `src/browser/host.ts` (`gtWindow` on the window fetch, the `open` copy at :243, `variantData` at :54-56), `host-util.ts` (`TrackInfo.samples`).
+- Data and draw: `data/types.ts` (`VariantData.gt`), `data/gtorder.ts` (new: sort and filter), `draw/genotypes.ts` (new: `fillCells`, `drawMatrix`, the readout branch, `GT_DEPTH`), `draw/variant.ts`, `data/arcs.ts` (`variantRows` with `gt`), `painter.ts` (readout branch at :139-140, `DrawOpts` row fields, the SVG run check).
+- View: `track-view.ts` (height, legend, memory fields, scrollbar), `browser.ts` (keys, wheel, the pane-cap rule, `genotypeView`, live text, the flag reset), `colors.ts` (`Colors.gt`, `LIGHT`, `readColors`), `src/browser/style.css` (10 values in 3 blocks, the scrollbar), `session.ts`, `config.ts`, `types.ts`, `msg.ts`, `msgs.ts`, `export.ts`.
+- Lazy chunks: `menu.ts` (4 rows), `detail.ts` (the Sample section), `dialogs.ts` (keys sheet, share lists).
+- Wrappers: `genome-browser-element.ts` and the React, Svelte and Vue entries expose `genotypeView` as they expose the other methods.
+- Import and CLI: `src/browser/jbrowse.ts`, `src/browser-cli/check.ts`.
+- Scripts: `scripts/browser-fixtures.sh` and `.mjs` (mode `gt`), `scripts/genome-browser-benchmark.mjs` (3 gates, 3 ungated rows), `packages/genome-browser/size-budget.json`.
+- Demo: `demo/public/browser/cohort.vcf.bgz` with its `.tbi` and generator, and `examples/browser/main.ts`.
+- Not edited: `src/tokens.json`, `src/style.css`, `src/genome/`, `tests/tokens.test.ts`.
+- The prototype's `scripts/genotype-fill-gate.mjs`, `scripts/genotype-perf-gate.mjs`, `scripts/genotype-gt1-gate.mjs`, `tests/gt-proto.test.ts` and its timing hooks (`__GT_OLD`, `gtRh`, `tm`, `__GT_T`) reach no real branch. The plan may read `822a552` for reference; the build writes its own code and tests.
+
+### Docs to update
+
+- `docs/reference/genome-browser.md`: replace "Sample columns are not drawn" (:109) with a Genotypes section: the option, the classes, row height, scrolling, sort and filter, the caps, the density cut, what never leaves memory.
+- `docs/reference/genome-browser-guide.md`: a genotype track example.
+- `docs/reference/genome-browser-cli.md`: the `format` row's sample count, and the skip list (:193) with `genotypeSettings`.
+- UI spec: tokens in section 1 near the variant rows (:70-75); the color-vision table (:165) with `Call classes` rows and a tritanopia note; Pointer (:575); Footer (:581); Track menus, Variant row (:599, pinned from `tests/docs-genome-browser.test.ts:524`); Detail panel (:606); Share rules (:617); `interface Colors` (:673); the sentence "tracks never scroll inside" (:729), which 3e makes false; Touch (:745); section 7 rows (:762-763) and bullets (:776-777); section 9 (:791, :794).
+- `docs/performance.md`: the 3e size rows, the fill figures, the `gt1` result at 4x throttle, and the kept raster as the open route for slow machines.
+- `docs/source-similarity-audit.md`: under question 5 a, a `### Release 3e files` section with the run; under 5 b, the same section with the maintainer's ruling and why no run.
+- `CHANGELOG.md`, under `## Unreleased`.
+- `CLAUDE.md`, the genome browser paragraph: `gt.ts`, the `genotypes` option and the rule that sample names stay in memory.
+
+### Fixtures
+
+- `tests/fixtures/browser/variants.vcf`, `crlf` and `svs` have 8 columns and no `##FORMAT` line. They stay: 3d pinned the 49 records of `variants.vcf` in 6 test files, and `browser-fixtures.test.ts` byte-compares it.
+- New mode `gt` in `scripts/browser-fixtures.sh` (modes at :2), with `need="node bgzip tabix bcftools"` and a `--gt` flag in `scripts/browser-fixtures.mjs`, seed 20261225, files in `tests/fixtures/browser/gt/` (my call). `browser-fixtures.test.ts` compares the default-mode files, so the `gt` files come from the flag only.
+- `gt/gt.vcf`, and `gt/gt.vcf.gz` with `.tbi`: about 12 samples and 40 records. One row per line of the decode table, a multi-allelic record with `*`, a symbolic `<DEL>` with END, a BND pair (band and matrix), CRLF lines, GT not first, FORMAT without GT, a short row, a VCF 4.4 leading `|`, and `0/1|2`.
+- `gt/none.vcf` (no sample columns) and `gt/dup.vcf` (2 equal sample IDs).
+- `gt/cohort.vcf.gz`: 1,000 samples by 200 records for the Playwright spec, with `GT:AD:DP:GQ:PL` on some records so that one record spans 2 BGZF blocks. No test covers a spanning record today (my call).
+- The fixture set has 788,139 bytes left under its 3 MiB test (`tests/browser-fixtures.test.ts:146-149`).
+- Expected values come by an independent route: `bcftools query -f '[%SAMPLE\t%GT\n]'` text per file, and per-class sample lists from `bcftools query -i` with GT keywords. The builder checks the keyword set against the installed bcftools first.
+- Privacy fixture: sample IDs `ZZ_SENTINEL_A` and `ZZ_SENTINEL_B`, filter string `ZZ_FILTER`.
+- Demo: `demo/public/genome/synthetic.vcf.bgz` does not fit the browser demo; 4 of its 80 records fall inside the demo contigs (chr1 200,000 and chr2 60,000 in `demo/public/browser/ref.2bit`). A new synthetic `demo/public/browser/cohort.vcf.bgz` holds about 120 records over both contigs and 300 samples, labeled synthetic, and backs a genotype track in `/examples/browser/` (my call). `check:datasets` does not hash it, since `demo/public/alignments.json` lists no browser file. The demo file list in `tests/genome-browser.spec.ts:58` changes.
+
+### Tests
+
+| File | Asserts |
+|---|---|
+| `tests/browser-genotypes.test.ts` (new) | Every decode table line, the phased and haploid bits, `gtWindow` against the `bcftools query` text, `fillCells` against a reference loop on 3 random sets with overlapping spans and no-call bytes (identical pixels), the readout naming the drawn variant, the layout rows of Drawing, sort and filter order |
+| `tests/browser-genotypes-privacy.test.ts` (new) | `exportSession()` JSON, every `state` payload, every `error` event (message and fix, the duplicate-ID and cap cases included), the `select` item and console spies hold no sentinel. The `tv.options` key test |
+| `tests/browser-genotype-cap.test.ts` (new) | 8 panes with data in shuffled arrival orders keep the same pane set; the active pane keeps its matrix; after a zoom that fits, a second overflow emits a second error |
+| `tests/browser-session.test.ts` | `STATE_KEYS` holds `genotypes` and `sampleHeight` and no name, filter, sort or offset key. After `genotypeView` and a scroll, `getState()`, `stateText` and the decoded hash hold no sentinel. `cleanState` drops a hostile `gtFilter` key |
+| `tests/figure-export.test.ts` | 200 variants by 200 samples at 1 px: no throw, at most 200,000 rects, no sample name. 2,000 variants by 2,504 samples: no throw, the omission line, the strip, no matrix rects. A recording painter on the PNG path: `pixels` called once, `cols * rows * 4` equal to the `rgba` length. Filter and sort set: the SVG text holds neither the filter string nor a sample name |
+| `tests/cli-check.test.ts` | `genome-browser check` on the fixtures, text and `--json`: stdout and stderr hold no sentinel; duplicate IDs print count and position only; 7 check names |
+| `tests/mask-exports-links.test.ts` | The share link and the session file after genotype use hold no sentinel |
+| `tests/docs-genome-browser.test.ts` | `Sample columns of VCF files` stays among the 37 pinned strings (:242-244); the new Never line matches `dialogs.ts:82`; the call-class token rows; the live size rows and gate count |
+| `tests/jbrowse-import.test.ts` | The mapping table of JBrowse import |
+| `tests/messages.test.ts` | `gtCap`, `gtNone`, `gtSvg` in the 3-part style |
+| `tests/genome-browser-genotypes.spec.ts` (new) | Chromium and WebKit: the demo genotype track draws, wheel and keys scroll the rows, sort and filter reorder them, the readout names the sample, axe in light and dark at 1280 and 400 px, screenshots in both themes |
+
+With the option off, these stay unchanged: `tests/browser-one-region.test.ts` (calls, 5 job fields and `getState` on `variants.vcf`), `browser-draw.test.ts:139-167` and :556-630, `browser-data.test.ts:360-361` (`variantRows`), `browser-config.test.ts:220-221` (`varHeight`), `browser-size.test.ts:77-89`, `browser-session.test.ts:249-251` (a 29,274-character state), `browser-ui.test.ts:127` (menu radiogroups), and `genome-browser.spec.ts:58`, :108-111 and :140. `tests/browser-session.test.ts` and `tests/messages.test.ts` take one line each for the new key and Msg, as in the prototype.
+
+## Acceptance gates
+
+At the branch head, under Node 22.14.0:
+
+- `npm test`, `npm run check`, `npm run check:quality`. Knip lists no unused `GT_*` constant; the prototype left 8.
+- `npm run test:coverage` at or above 90 / 85 / 90 / 95.
+- `npm run test:browser`: Chromium all pass; WebKit all pass or the RR-8 timeout only; CI passes.
+- `npm run benchmark:genome-browser`: 34 of 34 gates, the 31 of today, `gt1`, `gt8` and `gtScroll`, frozen in `docs/genome-browser-benchmark-results-3e.json` on a quiet machine (1-minute load at most 16).
+- `npm run check:size` and the cap test: each entry at most 95,232 and `browser-worker.js` at most 41,984.
+- `npm run check:package`, `npm run check:datasets`, `npm run sync:tokens -- --check`, `npm run build:demo`.
+- A VCF track without `genotypes: true`: `one-region.json` unchanged, and the 1-region tests above pass unchanged.
+- The decode of every `gt` fixture equals the `bcftools query` text.
+- Every call-class token stands at 3:1 or more on `--ak-bg` and `--ak-panel` in both themes, with least distance 11 or more under the 3 spec visions.
+- `git diff master -- src/genome src/tokens.json src/style.css` is empty, and genome-canvas `genome-worker.js` keeps its `1355a65` size.
+- The `formats.js`, `jbrowse.js`, `cli.js`, `host-*.js` and glob rows are re-measured and written in `size-budget.json`.
+- Under question 5 a, the similarity record and its results file exist and the clones are gone by the set date.
+
+Benchmark gates (my call). Each runs on `.bench/browser/cohort.vcf.gz`, at track height 1,000, DPR 1, the floor of question 1, with `genotypes: true`:
+
+- The file comes from a seeded generator: 16,000 variants on `chr1` (length 2,000,000) at positions `1000 + 100 v`, REF `A`, ALT `G`, FORMAT `GT`, 2,504 samples named `NA00000` to `NA02503`. Each call is drawn uniformly from the 13 strings `0|0` (7 times), `0|1` (2 times), `1|0`, `1|1`, `./.` and `0/1`, with the LCG `x = (1664525 x + 1013904223) mod 2^32` from seed 12345. Then bgzip and tabix. About 19 MB.
+- `gt1`: 1 region `chr1:920001-1080000`, 1,600 variants in view, 4,800 records fetched. 600 animation frames of one wheel event with `deltaX` 6, bounded to the fetched window. Gate: the p95 `requestAnimationFrame` interval at most `max(16, 1.1 x refresh)`, the existing limit (`scripts/genome-browser-benchmark.mjs:341`).
+- `gt8`: 8 regions of 250 variants each, away from the contig start, the same pan and gate. 6,000 records and 15,024,000 cells, under `GT_CELLS`.
+- `gtScroll`: the `gt8` layout, 240 wheel events of one row each, one per frame, the same gate.
+- `ok` also needs the in-page matrix count to equal the planted pane count and no `gtCap` emit.
+- Ungated rows: the cold first draw of the `gt1` window (740 ms at 4,000 records in the prototype), SVG export of 1 region, and the cold read of 8 regions of 2,000 variants (4.4 s in the prototype) with its matrix count (question 6).
+- Under question 1 a, if a frozen gate fails at 1 px, the floor becomes 2 px, the option set changes as in Config and API shapes, and the gates freeze again at 2 px.
+
+## Left to the builder
+
+- The exact `Msg`, note, menu, live-region and readout texts, in the 3-part style.
+- The loci of `gt8`, away from the contig start and its pads.
+- How `gtWindow` sizes `cells` before the record count is known, and where the candidate lists of the last draw live.
+- The bcftools GT keyword set, checked against the installed version.
+- The JBrowse slot names, after re-reading the 4 pages listed under JBrowse import.
+- The section numbers of VCF 4.4 and 4.5 for the leading phase mark, after re-reading both PDFs.
+- The scrollbar's look, within the existing `--ak-*` tokens.
+- The size of `gt/cohort.vcf.gz`, within the 788,139 bytes the fixture test leaves.
+- The task split inside each lane.
+
+## Estimates
+
+Bytes start from the clean prototype `822a552`, measured: `element.js` +2,713, `browser-worker.js` +642, `formats.js` +66, `host-*.js` +580, `genome-browser.global.js` +3,554, `style.css` +89. The prototype lacks the scrollbar, the keys of Keyboard beyond PageUp and PageDown, the row cursor, the readout from the candidate list, the pane-cap rule, the menu rows, the detail section, `gtNone` and `gtSvg`, the SVG run check, the live text, the JBrowse rows and the CLI count. So the release figure comes from the measured prototype-to-actual ratios of 3a, 3b and 3d:
+
+| Path | Entry ratio | Worker ratio | `element.js` after 3e | Worker after 3e |
+|---|---:|---:|---:|---:|
+| L: mean of 3a and 3b | 1.19 | 1.48 | 87,537 | 39,018 |
+| M: mean of 3a, 3b and 3d | 1.50 | 1.62 | 88,383 | 39,108 |
+| H: 3d | 2.13 | 1.76 | 90,077 | 39,199 |
+
+- No path reaches 94,208 in 3e. With 2.36 in place of 2.13 (3d with its lazy chunks counted), H gives 90,707.
+- The other entries after 3e, L to H: `index.js` 86,152 to 88,693, `react.js` 87,220 to 89,760, `svelte.js` 87,022 to 89,562, `vue.js` 87,364 to 89,904.
+- Each row rises to the next KiB above its measured size. The worker row passes 38,912 on every path and rises to 39,936.
+- `host-*.js` sits 12 bytes under its 15,360 row at `822a552`, so its row rises (no cap).
+- `formats.js`: 23,674 measured under question 4 b; the refactor's figure is a guess near that. Under 4 a, about 24,200 to 24,300 (guess) against its 24,576 row.
+- `genome-browser.global.js`: 160,038 (L) to 163,366 (H), under 204,800. `style.css` stays near 6,587.
+- Glob rows with little room at `822a552`: `dialogs-*.js` 126 bytes, `detail-*.js` 273, `menu-*.js` 859. The menu rows (guess +450 to 700) and the keys-sheet lines (guess 60 to 90 bytes a row) land there. Glob rows have no cap.
+
+Forward, for question 3. The 3f and 3g steps are the overview guesses (2,400 and 250 entry, 500 and 300 worker) times each path's guess ratio (L 2.41, M 2.48, H 2.78 entry; L 1.21, M 1.46, H 1.61 worker). 3h is this page's guess: 2,600 entry and 300 worker.
+
+| After | `element.js` L | M | H | Worker L | M | H |
+|---|---:|---:|---:|---:|---:|---:|
+| 3e | 87,537 | 88,383 | 90,077 | 39,018 | 39,108 | 39,199 |
+| 3f | 93,322 | 94,327 | 96,754 | 39,621 | 39,838 | 40,004 |
+| 3g | 93,925 | 94,946 | 97,450 | 39,983 | 40,276 | 40,487 |
+| 3h, guess | 100,192 | 101,385 | 104,684 | 40,345 | 40,714 | 40,970 |
+
+- 3f passes 94,208 on M (by 119) and H. H also passes the 95,232 cap at 3f. L first passes 94,208 at 3h.
+- M's 119 bytes rest on a guessed 3f step, so its error is likely larger than 119 bytes (guess).
+- The worker stays under 41,984 on every path through a guessed 3h; the least room is 1,014 (H). H at a guessed 3h passes the 40,960 report line by 10.
+
+Tasks: about 17 (opinion), in 3 lanes and a closing step:
+
+- Lane F, formats and worker, 4 tasks: the decode and `gt.ts`; the `vcf.ts` split, `parseVcfLine` and `VcfHeader.format`; `gtWindow`, `TrackInfo.samples` and `VariantData.gt` in the host; the CLI check.
+- Lane D, draw, 4 tasks: `variantRows` with `gt` and the layout; `fillCells` and `drawMatrix` with the marks; the readout and hits from the candidate list; tokens, `Colors.gt` and export.
+- Lane U, UI, 5 tasks: config, session and options; the pane-cap rule and Msgs; wheel, keys, scrollbar and live text; menu, legend and detail; the JBrowse import.
+- Closing, 4 tasks: fixtures, demo and the Playwright spec; the benchmark gates; docs, UI spec, the similarity record and size rows; the privacy tests and re-pinned tests.
+
+## Calls to read before approving
+
+6 calls change what a user sees or does after the upgrade:
+
+1. Genotypes stay off until `genotypes: true`. JBrowse draws genotype rows when `genotypes.show` is unset on a VCF with 2 or more samples, so a JBrowse user sees no matrix here by default.
+2. A vertical wheel over the rows scrolls the samples and reaches the page only at an end. Today a vertical wheel always scrolls the page (`browser.ts:244-248`).
+3. Row heights are `'auto' | 8 | 4 | 1`. A recon report proposed `Auto, 12, 4, 1 px` like Read height; the UI spec holds no sample row height. 8 px fits 122 rows at 1,000 px, and 12 px fits 81.
+4. Touch gets a new scrollbar at the right of the rows. Its bytes are a guess (400 to 650 with the wheel code).
+5. At JBrowse import, `genotypes.show: true` and the older multi-sample display names turn genotypes on. The 3d import drew marks only.
+6. The share panel shows every user a new Never-list item and one new line after the upgrade, genotypes on or off.
+
+3 calls depart from text approved earlier:
+
+7. `GT_CELLS` is 16,777,216. The accepted pick says "16 M", and 2 recon reports read it as 16,000,000.
+8. Genotype tracks take no per-origin fetch gate, against 2 of 3 recon reports (Fetch gate).
+9. The matrix fills per draw and passes no `keep`, against the kept raster that r3c spec:387 plans for 3e (The kept raster of r3c spec:387).
