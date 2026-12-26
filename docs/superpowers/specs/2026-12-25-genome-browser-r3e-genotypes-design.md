@@ -240,3 +240,189 @@ Marks (my call):
 - Phased and haploid marks are not drawn. They show in the readout and the detail panel; rows under 8 px hold no glyph.
 - Sample names never draw on the canvas.
 - Density: the fetch is padded by one view on each side (`padWindow`, `host-util.ts:22`), so a centered view of about 1,667 variants fetches past 5,000 records. The track then turns to density, marks and matrix both, and a legend note says `Genotypes show at 5,000 records or fewer in the window`.
+
+### Pointer readout and hits
+
+- The readout reads the candidate list of the pixel column under the pointer with the pixel's rule, the first candidate with a call. So it names the drawn variant and scans no records, as the painter contract asks (`painter.ts:127-138`) (my call). The candidate lists of the last draw stay on the cell for this. The prototype's `readCell` scans every variant of the window; it gives way.
+- 3 lines, under the 12-line cap: the sample name; the class in words with `, phased` and `, haploid`, colored by its token; `contig:pos REF>ALT`.
+- No GT text: a cell is 1 byte. The raw GT shows in the detail panel.
+- The strip keeps `readArc` and the 3d hits. The matrix answers only below `free`.
+- Sample names reach the readout from the `TrackView`, never through `DrawOpts` (my call). `DrawOpts` is kept as `k.drawn`, and figures build from the track options, so names stay out of every figure path. The prototype passed `gtNames` in `DrawOpts`; that goes.
+- Hits: one hit over the rows area, kind `g`, and a `click()` branch beside `c` and `m` (`browser.ts:703-708`) (my call). `Hit.i` indexes records, which are empty above 5,000, so the matrix hit resolves its variant from the candidate list.
+- A click on a cell selects that variant, sets the row cursor to that sample and opens the detail panel.
+
+### Legend
+
+- One key per class seen in the window, from the `seen` masks of every pane, as 3c's color keys draw. A seen no call shows as a `bg` swatch, which `footer.ts:40` draws with a dashed outline.
+- Plain legend notes (overview:156): `Genotypes show at 5,000 records or fewer in the window`; `No GT field in view`; `No sample name holds "<text>"`; `Select a variant to sort by its calls`; `Genotypes drawn in <j> of <k> regions`.
+- The note that echoes the filter text lives in the DOM only. A figure draws no legend (`export.ts:29`), and no event carries a note.
+
+### Detail panel
+
+- A click on a cell opens the variant panel with a section `Sample <name>`: every FORMAT key of that sample as given, in monospace, with its `##FORMAT` description (my call).
+- With genotypes on, the raw "Samples, as given" block (`detail.ts:130`) gives way to that section, since one record holds 40 KB to 248 KB of sample text at 10,000 samples. Opened without a clicked sample, the section reads `Click a sample row to show its fields` (my call).
+- The detail module cuts the clicked sample's column out of the record's `samples` text, which `one()` returns as today.
+- The `select` event (`browser.ts:812`) item gains no sample field. The clicked sample lives in the panel DOM only (my call).
+- The `detail-*.js` row has 273 bytes left at `822a552`; it rises with the code (no cap).
+
+### Track menu
+
+Variant row of the track menu (UI spec:599), in the lazy `menu-*.js` chunk (my call):
+
+- `Genotypes` check: sets `genotypes: true` or deletes the key.
+- `Sample height` radio: Auto, 8 px, 4 px, 1 px (question 1). Shown with genotypes on.
+- `Sort samples` radio: File order, Name, Call at the selected variant. Shown with genotypes on.
+- `Filter samples` text field, the control of the read filter (`menu.ts:39`), `maxlength` 100. Shown with genotypes on.
+- Sort and filter call `genotypeView`. They never write `tv.options`.
+
+### Keyboard, wheel, touch and screen reader
+
+| Input | Action |
+|---|---|
+| Vertical wheel over the rows | Scrolls by `deltaY / rowHeight` rows, at least 1. At an end the event passes to the page (my call; read before approving) |
+| Ctrl or Meta wheel | Zooms, as today (`browser.ts:244-248`) |
+| Horizontal wheel, Shift+wheel | Pans, as today |
+| Up, Down on a focused genotype track | Moves the row cursor 1 row and scrolls it into view. At an end the key passes to the page (my call) |
+| PageUp, PageDown | Moves one page less 1 row |
+| Home, End | First row, last row (my call) |
+| `s` | Cycles the sort: file order, name, call at the selected variant |
+| `[`, `]`, Enter | As today: step variants, open the detail (`browser.ts:211-212`) |
+| Touch | A thin scrollbar at the right of the rows: `aria-hidden`, `touch-action: none`, a 24 px hit area. It also shows the position. A horizontal drag pans as today (my call; read before approving) |
+
+- Plain Up, Down, PageUp, PageDown, Home and End are free on a focused track today (`browser.ts:204-215`). Alt+Up and Alt+Down keep moving tracks.
+- `.ak-body` has `touch-action: pan-y` (`src/browser/style.css:254`), so a vertical touch drag scrolls the page. The scrollbar is the touch route to the rows, and the lane `pointerdown` exclusion list (`browser.ts:224`) gains it.
+- Live region on a cursor move: `<sample>, <class in words>, <contig>:<pos>, sample <r> of <n>`. After a sort or filter: `Genotypes of <track>: rows 1 to <m> of <n> samples, sorted by name`.
+- Enter on a focused genotype track with the row cursor set reads `<sample>, <class>, <locus> <REF>><ALT>`. The Enter text of the Keyboard section is 3c's alone (`painter.ts:127-138`), so 3e writes its own (my call).
+- `aria-keyshortcuts` and the keys sheet (`dialogs-*.js`) list the new keys. The track keeps `role=group`, with `aria-label` `<name> track, <n> samples` (my call).
+- Each sort or filter change sets the row offset and the cursor to row 0 (my call). Under sort by call, a new selection on the track sorts again (my call).
+- Sort by name: one `Intl.Collator` with `numeric: true`, ties in file order, built once per sort change. It takes 3.5 ms at 2,504 names and 16.9 ms at 10,000 in Node; the prototype's `localeCompare` per pair took 55.3 and 269.5 ms.
+- Sort by call ranks hom alt, het alt/alt, het ref/alt, partial, hom ref, no call; ties keep file order. With no selected variant on the track, rows keep file order and the legend note asks for a selection.
+- Filter: a name substring, case ignored, at most 100 characters, memory only.
+
+### Tokens and contrast (question 7)
+
+5 tokens, hand-written in the 3 browser blocks of `src/browser/style.css` (light, with `--ak-var-*` near :71; dark near :98; auto-dark near :120) and in `src/browser/colors.ts` (`Colors.gt`, `LIGHT`, `readColors`). `src/tokens.json` and `src/style.css` stay as they are (overview:74). Names hold no digits, because `tests/tokens.test.ts` reads names with `[a-z-]+`.
+
+Palette A (my call, question 7 a). Light bg `#ffffff`, panel `#f6f8fb`; dark bg `#172333`, panel `#1d2b3c`:
+
+| Token | Class | Light | On bg | On panel | Dark | On bg | On panel |
+|---|---|---|---:|---:|---|---:|---:|
+| `--ak-gt-ref` | hom ref | `#818174` | 3.94 | 3.71 | `#7d7268` | 3.38 | 3.06 |
+| `--ak-gt-het` | het ref/alt | `#803009` | 8.96 | 8.42 | `#efc37e` | 9.65 | 8.73 |
+| `--ak-gt-alt` | hom alt | `#534ef5` | 5.56 | 5.23 | `#a098c1` | 5.86 | 5.30 |
+| `--ak-gt-mixed` | het alt/alt | `#1d565f` | 8.24 | 7.74 | `#26dafe` | 9.47 | 8.57 |
+| `--ak-gt-part` | partial | `#9f40a8` | 5.57 | 5.23 | `#bc41c8` | 3.57 | 3.23 |
+
+| Measure | Light | Dark |
+|---|---|---|
+| Least distance among the 5: normal / deut / prot / trit | 17.9 / 12.1 / 12.2 / 12.2 | 16.0 / 12.0 / 16.4 / 12.7 |
+| Least distance to the 6 `--ak-var-*`: normal / deut / prot / trit | 9.7 / 5.7 / 5.9 / 7.3 | 8.7 / 7.7 / 7.9 / 7.6 |
+| Hom ref to no call (the background) | 40.1 | 31.1 |
+| No-call outline `--ak-muted` on bg / panel | 5.48 / 5.15 | 7.71 / 6.98 |
+
+- Distance is the least pairwise OKLab x 100 after Machado 2009 at severity 1, as in UI spec:165-183.
+- Rules (my call): every class stands at 3:1 or more on `--ak-bg` and `--ak-panel` in both themes (UI spec:108). The least distance among the 5 under normal, deuteranopia and protanopia is at least 11, as for bases and variant classes. A tritanopia figure is recorded beside it; the UI spec has no tritanopia model today.
+- No cross rule against `--ak-var-*` (question 7 a). The UI spec's one cross-set rule, Mismatch against bases, takes 11 (UI spec:175, :181), and reads no longer draw `--ak-mismatch` (UI spec:56). The UI spec records 5.7 light and 7.7 dark for call classes as measured figures. The matrix and the marks strip never share a pixel row, and the legend names both.
+- Dark hom ref on `--ak-hover` is 2.34:1. Hover is a state of the row list, and tracks have none.
+- The UI spec gets 5 token rows in section 1, one `Call classes` row per theme in the color-vision table, and a tritanopia note.
+- A token test follows `tests/browser-mods.test.ts:80-91`. A docs test follows the 3b mod-token test at `tests/docs-genome-browser.test.ts:361-374`.
+- The palette came from a heuristic search, and its hue families are a guess about meaning. The Playwright spec saves a screenshot of the matrix in both themes for a visual check at review (my call).
+- Question 7 b instead: hom ref `#c5e3f5` light at 1.34:1 and `#3c2f32` dark at 1.24:1, with the read-body exception (UI spec:106-110) extended to it. Question 7 c: a cross rule of 11, which needs a recolor of the 6 `--ak-var-*` tokens.
+
+### Messages
+
+Each is a 3-part `Msg` in `src/browser/msg.ts`, listed in `msgs.ts` and sampled in `tests/messages.test.ts`:
+
+- `gtCap`: what `Genotypes of <file>`; cause `<n> calls in <k> regions pass the limit of 16,777,216 per track, so <j> of <k> regions draw no rows`; fix: zoom in, close a region, or set `genotypes: false`.
+- `gtNone`: `genotypes: true` on a file with no sample columns; the track draws its marks only.
+- `gtSvg`: what the track file; cause the merged run count against 200,000; fix: export PNG, zoom in or raise the sample height.
+- Reused as they are: the `too-large` plain-file message (`tabix-file.ts:24`), the truncation note (`track-view.ts:193`, which names both query caps) and the SVG cap text.
+- No Msg, note or event text holds a sample name or the filter text.
+
+### Limits
+
+| Limit | Value | Where | For genotypes |
+|---|---|---|---|
+| `GT_CELLS` | 16,777,216 cells per track across panes | new, `src/formats/limits.ts` | 16 MiB held on the main thread: 1,677 records at 10,000 samples, 6,700 at 2,504 |
+| `DENSITY_ABOVE` | 5,000 records per pane | `features.ts:4` | Binds before the cell cap below 3,355 samples per pane; the padded fetch counts |
+| `QUERY_BYTES` | 256 MiB per query | `limits.ts:2` | About 1,080 records of 248 KB lines (10,000 samples, rich FORMAT); past it the window truncates with today's note |
+| `PLAIN_CAP` | 64 MiB | `limits.ts:2` | An unindexed cohort above it fails with `too-large` |
+| `SVG_CELLS` | 200,000 rects | `painter.ts:31` | See Export |
+| `HEIGHT_MAX` | 1,000 px | `track-view.ts:18` | 978 rows at 1 px |
+| `GT_DEPTH` | 8 candidates per pixel column | new, `draw/genotypes.ts` | See Fill |
+| Filter | 100 characters | new | Memory only |
+
+- Question 6 a (my call): the 5,000-record cut stays after the read. 8 regions of 2,000 variants read about 40 MB of text each and draw 1 matrix in 4.4 s cold (prototype). An ungated benchmark row records it. Worker RSS in a browser was not measured; in Node it grew 2 to 4 times the window text (38.2 MiB of text, 161 MiB growth).
+- A marks-only track on the same file pays the same read today, since density mode needs every record's position.
+
+### Session and leak channels
+
+- `STATE_KEYS` (`session.ts:9`, 32 keys ending with `arcs`) gains `genotypes` and `sampleHeight` only. `cleanState` keeps only `STATE_KEYS`, so the `gb` version stays 1 (my call).
+- Never in any channel: sample names, the filter text, the sort, the row offset, the row cursor and the selected sample. They live in memory fields of `TrackView` (`gtRow`, `gtCursor`, `gtOrder`, `gtSort`, `gtFilter`) and die with the page.
+- They also stay off `tv.options`. `exportSession` spreads `portable(tv.options)` into the session file (`browser.ts:976`), so any option key reaches the file even outside `STATE_KEYS`.
+
+| Channel | Where | Rule | Test |
+|---|---|---|---|
+| `gb` hash | `writeHash` `browser.ts:821`; `getState` :947-952 copies `STATE_KEYS` | `genotypes` and `sampleHeight` only | `browser-session.test.ts` |
+| Share link and panel | `browser.ts:1001-1002`; list `dialogs.ts:82` | Same state | `mask-exports-links.test.ts` |
+| `stateText` | `session.ts:52`, shown `dialogs.ts:84` | Same state | `browser-session.test.ts` |
+| Session file | `exportSession` `browser.ts:973-979` | The memory fields stay off `tv.options` | new privacy test |
+| `state` event | `browser.ts:352`, :817 | Same payload as the hash | new privacy test |
+| `error` events | `browser.ts:140-159`, 472-473, 509, 514, 610, 912 | A Msg names the track file and counts, never a sample | new privacy test |
+| `select` event | `browser.ts:812` | No sample field in the item | new privacy test |
+| Console | no `console.*` in `src/browser`, `src/formats`, `src/browser-cli` | No debug line; no timing hook ships | new privacy test (spies, zero calls) |
+| Legend notes | `footer.ts:6-36` | DOM only; figures draw no legend | none |
+| Detail panel | `detail.ts:130` | DOM only | none |
+| CLI `genome-browser check` | `src/browser-cli/check.ts` | Prints the sample count and the first duplicate's column position, never an ID | `cli-check.test.ts` |
+| PNG and SVG | `figure()` in `browser.ts` near :985; `export.ts:56-60` | No row labels; names never enter the figure options | `figure-export.test.ts` |
+
+- Share panel: the Never list (`dialogs.ts:82`, UI spec:617) gains `Sample names, the sample filter, the sort and the row position`, and one line says they are never in the link (my call; read before approving). `Sample columns of VCF files` stays in the list.
+- Why the read filter differs: a read filter such as `RG:NA12878` is one value the user typed, and it sits in `STATE_KEYS` (UI spec:617). A sample filter, sort or order draws on the whole roster of a VCF header, and a sort by call shows which samples carry a call at a variant. A typed filter cannot be told apart from a prefix of many names, so the whole class stays out.
+- A structural test: after every genotype call, every key of `tv.options` is a `TrackConfig` key that `checkConfig` accepts. A name field added later as an option then fails the test.
+
+### Export
+
+- `figure()` draws the visible rows only, at the current size.
+- PNG draws the matrix through the canvas `Painter.pixels` (`painter.ts:64-75`; no cell cap, 16,384 px per side). A figure without the matrix would misstate the view.
+- SVG: before the matrix, the SVG painter checks the merged run count against the `SVG_CELLS` left. Over it, the cells are skipped, the marks strip stays, and one text line reads `Genotype rows are not in this SVG; export PNG`. The browser emits one `error` event with `gtSvg`. Today `figureSvg` (`export.ts:71`) and `exportSvg` (`browser.ts:988`) do not catch the `RangeError` that `SvgPainter.pixels` throws (`painter.ts:112`).
+- Sizes: at 1 px rows, 200 variants by 978 rows export 180,836 rects in 75 to 110 ms; 2,000 variants need 656,581. At 4 px rows, 2,000 variants export 165,370.
+- No row labels, and names never enter the figure options.
+- Rejected: an embedded image, which needs a PNG encoder in the Node and jsdom path; refusing the whole SVG, which drops every other track of the figure.
+
+### JBrowse import
+
+Pages read on 2026-12-25: `jbrowse.org/jb2/docs/config/linearvariantdisplay/`, `/config/varianttrack/`, `/config_guides/variant_track/` and `/config/vcftabixadapter/`. `/config/linearmultisamplevariantdisplay/` and `/config/linearmultisamplevariantmatrixdisplay/` return 404. The fetch tool paraphrases, so the builder re-reads the slot names.
+
+| JBrowse input | This browser |
+|---|---|
+| `genotypes.show: true` on a `LinearVariantDisplay` of a `VariantTrack` on `VcfTabixAdapter` or `VcfAdapter` | `genotypes: true` (read before approving) |
+| `genotypes.show: false` or absent | Nothing: off is the default. `LinearVariantDisplay` is the display of every `VariantTrack`, sites-only files included, and the import reads no file to count samples (my call) |
+| `LinearMultiSampleVariantDisplay`, `LinearMultiSampleVariantMatrixDisplay`, older names on no page that resolves | `genotypes: true`, flagged unverified in the reference (my call) |
+| `ChordVariantDisplay`, `LinearMarkDisplay` | Dropped; the `displays` skip stays |
+| `genotypes.reference.show`, `rows.field`, `rows.color`, `rows.axis.*`, `rows.step`, `facet`, `filter`, `encoding.color`, `legend`, `records`, `variantLayout`, `connectors`, `runClustering`, `clusterRegion`, `height`, `heightMode`, `growMaxHeight`, `samplesTsvLocation` and `pedigreeLocation` on a variant adapter, and the older slots `renderingMode`, `showReferenceAlleles`, `referenceDrawingMode`, `rowHeight`, `colorBy`, `groupBy`, `showTree`, `featureColor` | Skipped under one new `SKIP` key, `genotypeSettings`, once per track as `many()` does (`jbrowse.ts:173`). The text ends with what to do: set `genotypes` on the track in `browser.json` (my call) |
+| `tooltip.show`, `fetchSizeLimit`, `forceLoad` | Dropped silently: the browser has its own readout and byte caps |
+
+- `rows.step` maps to nothing: its unit and default are on no page read.
+- JBrowse `height` stays unmapped, since `variantRows` splits the track height (my call).
+- `SKIP.samplesTsvLocation` (`jbrowse.ts:30`) names `MultiWiggleAdapter` only (:103). Its text widens to both adapters (my call).
+- `VcfTabixAdapter` and `VcfAdapter` map already (`jbrowse.ts:76`). `ORD.trk` gains `genotypes` after `arcs` (`jbrowse.ts:222`).
+- The 3d test that expects `displays of track sv` skipped beside a mapped arc display stays (`tests/jbrowse-import.test.ts`, near line 408).
+- The `jbrowse.js` row has 314 bytes left. The recon guessed 250 to 400 bytes; the row rises by up to 512 if the measure passes it (my call).
+
+### CLI check
+
+- No new check name. `CheckName` has 7 (`src/browser-cli/check.ts:14`), and `tests/cli-check.test.ts:73` pins 7 ok rows (my call).
+- For a `--config` VCF track with `genotypes: true`, the `format` row reads the header from the first 65,536 body bytes, inflating BGZF block 1 with `node:zlib`; today the check never inflates (my call). The row adds the sample count and whether a `##FORMAT=<ID=GT` line exists, as `BGZF, 2,504 samples`.
+- It warns when the file has no sample columns or no GT line. When the header passes 64 KiB, it says the samples were not counted. 10,000 IDs make an 80 to 100 KB `#CHROM` line (guess).
+- Duplicate sample IDs: the row prints the count and the first duplicate's column position, never the ID.
+- The `cli.js` row has 656 bytes left; the recon guessed 300 to 500 bytes for the count line.
+
+### Fetch gate
+
+Genotype tracks fetch as VCF tracks do today, with no per-origin gate (my call; read before approving). The overview leaves this choice to the 3e spec (overview:62). 2 of 3 recon reports chose the gate (`FETCH_MAX` 6, `limits.ts:6`), because 8 panes send 8 parallel Range requests per track and a genotype read is the largest per request. The third chose no change, because the cost is the bytes read, which the request count does not change. Measured: the fetch alone replays in 8 to 158 ms against worker reads of 54 to 4,401 ms, and panes read in turn in the worker. So the gate would reorder requests with no visible change in load time (guess).
+
+### Interfaces for 3f to 3h
+
+- `VariantData.gt` and `TrackInfo.samples`. A later release that draws per-sample data reads them.
+- `variantRows(h, on, gt)`. 3f's links and split view keep the strip at `mark`.
+- The pane-cap rule: a later per-track byte cap across panes follows the same order, reset and report rule (my call).
