@@ -7,6 +7,8 @@ import {resolveTrack} from '../src/browser/config';
 import {transferList} from '../src/browser/host-util';
 import type {VariantData} from '../src/browser/data/types';
 import {GT_CELLS} from '../src/formats/limits';
+import {variantRows} from '../src/browser/data/arcs';
+import {gtOrder,gtRows} from '../src/browser/data/gtorder';
 
 const T:[string,number][]=[['0/0',1],['0|0',9],['0',17],['0/0/0',1],['0/1',2],['1|0',10],['0/2',2],['0/0/1',2],['0/1/2',2],['1/1',3],['2|2',11],['1',19],['1/1/1',3],['1/2',4],['1|2',12],['1/2/2',4],['./1',5],['0/.',5],['.|1',13],['0/*',5],['./.',0],['.',16],['.|.',8],['',0],['A/B',0],['0/1|2',2],['|0|1',10],['/0|1',2],['0/7',2]];
 
@@ -111,5 +113,40 @@ describe('host genotypes',()=>{
   });
   it('gives names of a VCF without samples as an empty list',async()=>{
     const h=new TrackHost(),t=resolveTrack({file:new File([raw('gt/none.vcf')],'none.vcf')});expect((await h.open(t,{})).samples).toEqual([]);
+  });
+});
+
+describe('genotype rows',()=>{
+  it('lays out the strip of a genotype track',()=>{
+    expect(variantRows(200,false,true)).toEqual({band:0,mark:11,free:22});
+    expect(variantRows(230,true,true)).toEqual({band:40,mark:51,free:62});
+    expect(variantRows(200,false)).toEqual({band:0,mark:100,free:200});
+  });
+  it('fits the rows of the spec table',()=>{
+    const n=2504,f=(h:number,fr:number,s:8|4|1)=>gtRows(h,fr,n,s,0).rows;
+    expect([f(200,22,8),f(230,62,8),f(1000,22,8),f(1000,62,8)]).toEqual([22,21,122,117]);
+    expect([f(200,22,4),f(230,62,4),f(1000,22,4),f(1000,62,4)]).toEqual([44,42,244,234]);
+    expect([f(200,22,1),f(230,62,1),f(1000,22,1),f(1000,62,1)]).toEqual([178,168,978,938]);
+  });
+  it('picks auto heights',()=>{expect([gtRows(200,22,20,'auto',0).rh,gtRows(200,22,40,'auto',0).rh,gtRows(200,22,100,'auto',0).rh]).toEqual([8,4,1]);});
+  it('clamps the first row (Review Focus 3)',()=>{
+    expect(gtRows(1000,22,200,1,150).first).toBe(0);
+    expect(gtRows(60,22,200,1,190).first).toBe(162);
+    expect(gtRows(22,22,200,1,50)).toEqual({rh:1,rows:0,first:0});
+    expect(gtRows(10,22,200,1,50).rows).toBe(0);
+  });
+  it('sorts by name with numbers, ties in file order',()=>{
+    expect([...gtOrder(['NA10','NA2','na3','NA1'],'name')]).toEqual([3,1,2,0]);
+    expect([...gtOrder(['B','A','B'],'name')]).toEqual([1,0,2]);
+  });
+  it('filters by a name substring of at most 100 characters (Review Focus 2)',()=>{
+    expect([...gtOrder(['NA10','NA2','na3','NA1'],'file','na1')]).toEqual([0,3]);
+    expect(gtOrder(['NA1'],'file','zz')).toHaveLength(0);
+    expect(gtOrder(['x'.repeat(100)+'y'],'file','x'.repeat(100)+'q')).toHaveLength(1);
+  });
+  it('sorts by call, phase bits ignored',()=>{
+    expect([...gtOrder(['a','b','c','d','e','f'],'call',undefined,Uint8Array.from([1,3,0,2,4,5]))]).toEqual([1,4,3,5,0,2]);
+    expect([...gtOrder(['a','b'],'call',undefined,Uint8Array.from([9,11]))]).toEqual([1,0]);
+    expect([...gtOrder(['a','b'],'call')]).toEqual([0,1]);
   });
 });
