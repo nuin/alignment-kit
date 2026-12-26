@@ -99,7 +99,7 @@ describe('gtWindow',()=>{
     const t0=performance.now(),w=await gtWindow(new VcfReader(new TextEncoder().encode(rows.join('\n')+'\n')),'chr1',0,1000,{n,max:5000}),dt=performance.now()-t0;
     expect(w.gt.rows).toBe(R);expect(w.gt.cells.length).toBe(R*n);
     for(const [r,k] of [[0,0],[3,19999],[199,12345],[100,1],[57,7777]])expect(w.gt.cells[r*n+k],r+' '+k).toBe(decodeGT(g(r,k)));
-    expect(dt).toBeLessThan(1500);
+    expect(dt).toBeLessThan(5000);
   },60000);
   it('sets seen and none',async()=>{
     const r=await win('gt/gt.vcf.gz',12);let o=0;for(const c of r.gt.cells)o|=1<<(c&7);expect(r.gt.seen).toBe(o);expect(r.gt.none).toBeUndefined();

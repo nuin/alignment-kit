@@ -338,6 +338,53 @@ Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3d, a
 
 Release 3d takes `element.js` from 80,548 to 84,304 gzip bytes (+3,756) against the spec estimate of +2,372 (high end +3,132, 83,678 in all), 626 above the high end. Until the final fix wave, `items.ts`, `data/arcs.ts` and `draw/arcs.ts` imported `normContig` through `src/formats/tabix-file.ts`, which put the tabix reader into the static closure of the 5 entries, and `element.js` measured 89,645. They import it from `src/genome/contigs.ts` now, and the tabix reader stays in the host chunk. The 5 entries stay under 94,208, so no entry reached the line that goes to the maintainer, and `element.js` is 10,928 bytes under its cap of 95,232. `browser-worker.js` goes from 36,501 to 38,068 (+1,567), 243 above the spec's high end of 37,825 and 3,916 under its cap of 41,984. `formats.js` goes from 22,103 to 23,608 and `jbrowse.js` from 6,694 to 6,854. `cli.js` goes from 28,860 to 29,038, and its row of 29,696 stays. The genome-canvas `genome-worker.js` stays at 11,565 bytes, and `git diff` of `src/genome` against the base is empty.
 
+### Release 3e gates
+
+Recorded 2026-12-26 on an Apple M3 Max (Mac15,9), 16 logical CPUs, 64 GiB RAM, Node 22.14.0, Chromium 145.0.7632.6, viewport 1440 x 900, at the head of the release 3e branch (the results file is dated 2026-12-26 06:37 UTC). Run `npm run benchmark:genome-browser`: 34 of 34 gates passed. No stage waited for the load. The 1-minute load before each stage was 7.52 (prep), 7.69 (headed), 6.25 (names) and 6.25 (headless). Each cell of the table is the value of `docs/genome-browser-benchmark-results-3e.json` (the frozen 3e run) at the precision shown, and `tests/docs-genome-browser.test.ts` checks it. The 34 gates are the 31 of the 3d run and 3 new ones. The cohort is a seeded synthetic VCF of 16,000 variants and 2,504 samples (LCG seed 12345, 13 `GT` texts), made by the benchmark script itself.
+
+| Gate (headed Chromium) | Limit | Measured | Result |
+|---|---:|---:|---|
+| 1 region, 1,600 variants, 2,504 samples at 1 px: pan p95 | 16 ms | 15.3 ms | met |
+| 8 regions, 6,000 records, 15,024,000 cells: pan p95 | 16 ms | 9.1 ms | met |
+| 8 regions, 240 one-row wheel events: scroll p95 | 16 ms | 8.8 ms | met |
+
+All three gates use a 1,000 px track at `sampleHeight: 1`, a device pixel ratio of 1 and 600 pan frames of one wheel event of `deltaX` 6 (the scroll gate: 240 one-row events of `deltaY` 1, one per frame, with 240 rows moved). A gate passes only when a settled redraw makes one matrix upload per pane (`putImageData` of the 1 or 8 panes) and no `Genotypes of` error fires. The `gt1` gate passes with 0.7 ms to spare, and its other runs measured 10.0 ms. A loaded machine can fail it. The floor of `sampleHeight` stays at 1 px because the frozen run passed (the maintainer's ruling of 2026-12-25: a frozen gate that fails at 1 px moves the floor to 2 px).
+
+Rows with no gate, from the same run:
+
+| Measurement | Result |
+|---|---|
+| `gt1` cold first draw, 1 region of 160 kb | 954 ms (4,800 records fetched, 2,504 samples) |
+| SVG export of 1 region | 22 ms, 106,266 bytes, 1 `gtSvg` error (636,351 cells pass 200,000, so the rows are left out) |
+| 8 regions of 2,000 variants, cold read | 4,582 ms to the first draw, 1 matrix in a settled redraw, records per pane 3991 0 0 0 0 0 0 4009, 1 `gtCap` error (20,032,000 calls in 2 regions pass 16,777,216) |
+
+Fill cost, measured on the recon prototype (commit `822a552`, headed Chromium 145, the same machine, a 120 Hz display): the write-once fill takes about 5.5 ns per pixel, 6.6 ms at 978 rows and 3.4 ms at 489 rows (`gt1`, 1 px and 2 px rows). The blit takes 0.0 to 0.2 ms, and a device pixel ratio of 2 stays within 0.3 ms of 1, since the buffer is in CSS pixels. A default 200 px track draws 178 rows at 1 px, about 1.2 ms by scaling (not measured).
+
+`gt1` at 4x CPU throttle (the same prototype run): 8 of 8 runs fail the 16 ms limit. At 1 px the median interval is 33.3 ms (30 Hz) and the fill takes 27 ms. At 2 px the median is 16.7 ms and the p95 is 23.3 to 25.1 ms, so a 2 px floor would hold 60 Hz at the median and still fail the gate. The browser draws the matrix again in each pan frame and keeps no raster. The kept raster of the release 3c plan (r3c spec:387) would take the fill out of pan frames. It is not built. It stays the open route for slow machines, with an entry cost that is not measured. The throttle scales JavaScript time and leaves GPU raster out, and the 60 Hz verdict is inferred from a 120 Hz display.
+
+Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3e, against the caps in `packages/genome-browser/size-caps.json`. The Row column is the value in `packages/genome-browser/size-budget.json`, and `tests/docs-genome-browser.test.ts` checks that it equals that file and is at least the size. A row is the next KiB above its size, and the `style.css` and `genome-browser.global.js` rows stay at their caps, as in the earlier releases. The last column is the size at the branch base (`1355a65`).
+
+| Entry | Cap | Row | Size | Size at base |
+|---|---:|---:|---:|---:|
+| `index.js` | 95,232 | 89,088 | 88,836 | 82,918 |
+| `react.js` | 95,232 | 90,112 | 89,902 | 83,989 |
+| `svelte.js` | 95,232 | 90,112 | 89,705 | 83,789 |
+| `vue.js` | 95,232 | 90,112 | 90,048 | 84,133 |
+| `element.js` | 95,232 | 91,136 | 90,220 | 84,304 |
+| `formats.js` | none | 24,576 | 23,741 | 23,608 |
+| `jbrowse.js` | none | 8,192 | 7,253 | 6,854 |
+| `cli.js` | none | 30,720 | 30,112 | 29,038 |
+| `browser-worker.js` | 41,984 | 39,936 | 39,032 | 38,068 |
+| `genome-browser.global.js` | 204,800 | 204,800 | 163,609 | 155,803 |
+| `style.css` | 14,336 | 14,336 | 6,639 | 6,498 |
+| `selector-*.js` | none | 6,144 | 5,303 | 5,302 |
+| `menu-*.js` | none | 6,144 | 5,506 | 5,283 |
+| `dialogs-*.js` | none | 4,096 | 4,065 | 3,969 |
+| `detail-*.js` | none | 4,096 | 3,951 | 3,821 |
+| `host-*.js` | none | 16,384 | 15,634 | 14,768 |
+
+Release 3e takes `element.js` from 84,304 to 90,220 gzip bytes (+5,916) against the spec estimate of 87,537 (low) to 90,077 (high): 143 above the high end and 3,988 under the 94,208 report line. The worker goes from 38,068 to 39,032 (+964), inside the estimate of 39,018 to 39,199 and 1,928 under the 40,960 report line. `host-*.js` takes the decoder (+866) and `cli.js` the header read (+1,074). The decoder `gt.ts` sits in the worker and the host chunk only: `grep -l decodeGT packages/genome-browser/dist/*.js` lists `browser-worker.js` and one `host-*.js`. `genome-canvas` `genome-worker.js` keeps its base size, since nothing under `src/genome/` changed.
+
 ## Synteny atlas
 
 Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made without `--keep-cigar` by the `prep` command, which was `msa-canvas synteny prep` at the time and is `npx synteny-canvas prep` since 0.8.0). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.
