@@ -575,3 +575,76 @@ Tasks: about 17 (opinion), in 3 lanes and a closing step:
 7. `GT_CELLS` is 16,777,216. The accepted pick says "16 M", and 2 recon reports read it as 16,000,000.
 8. Genotype tracks take no per-origin fetch gate, against 2 of 3 recon reports (Fetch gate).
 9. The matrix fills per draw and passes no `keep`, against the kept raster that r3c spec:387 plans for 3e (The kept raster of r3c spec:387).
+
+## Maintainer questions
+
+None is answered yet. Each item gives the figures, the options and the recommendation that this page writes into the design. Figures come from one Apple M3 Max with a 120 Hz display, in headed Chromium 145, unless marked otherwise.
+
+### 1. The smallest sample row
+
+- `gt1` (1,600 centered variants, a view reachable at any locus, 978 rows at 1 px): 8 of 8 runs pass at normal speed, worst p95 interval 9.4 ms. Draw p95 is 7.8 ms at 1 px, 0.5 ms under one 8.3 ms vsync, and 4.2 ms at 2 px.
+- `gt1` at 4x CPU throttle: 8 of 8 fail. At 1 px the median interval is 33.3 ms (30 Hz) and the fill 27 ms. At 2 px the median is 16.7 ms and the p95 23.3 to 25.1 ms. 4 px was not run at 4x (guess: about 10 ms draw).
+- The fill gate's 54 runs that drew a matrix pass at 1, 2 and 4 px, worst p95 interval 10.1 ms.
+- The fill cost follows the rows drawn. A default 200 px track draws 178 rows at 1 px, about 1.2 ms (guess, scaled from `gt1`).
+- The 60 Hz verdict is inferred on a 120 Hz display. The throttle scales JS time and leaves GPU raster out.
+- Options:
+  - a. 1 px floor: 978 rows at 1,000 px, so a 2,504-sample cohort fills 2.6 pages. On a 4x slower CPU a 1,000 px track runs at 30 Hz.
+  - b. 2 px floor: 489 rows, 5.1 pages. It holds a 60 Hz median at 4x and still fails the gate there.
+  - c. 4 px floor: 244 rows, 10.3 pages. It passes even with the old loop. Not run at 4x.
+- No tested floor passes on a 4x slower CPU. The floor sets how far a slow machine falls. The kept raster of r3c spec:387 is the unmeasured route by which a slow machine could pass at 1 px.
+- The benchmark runs on this same machine, so the fallback of option a will probably not fire.
+- Recommendation (my call): a. The plan freezes `gt1`, `gt8` and `gtScroll` at 1 px, and their result decides: if one fails, the floor becomes 2 px.
+
+### 2. The worker cap from 3e on
+
+Overview:177 makes this the maintainer's call at this spec. Forecast on `822a552` (+642), L to H: 39,018 to 39,199 after 3e, 39,983 to 40,487 after 3g, 40,345 to 40,970 after a guessed 3h, against 41,984.
+
+- a. Keep 41,984, with the entry rule: a measured release past 40,960 goes to the maintainer for a lever, and past 41,984 it stops. H at a guessed 3h (40,970) passes 40,960 by 10. Precondition: the 3g build change keeps `cram.js` (19,000 to 32,000, overview:105) out of the worker row.
+- b. Raise the cap to 43,008 now.
+- c. Full minify of the worker build only: -1,720 measured on `1fe36e2`, not since. Local names in the worker become short.
+- A lazy decoder chunk saves nothing without the 3g build change. The prior report's threshold for building one in 3e (a prototype worker figure above 1,424) is not met: 642.
+- Recommendation (my call): a. The least room through a guessed 3h is 1,014 (H).
+
+### 3. When the next entry lever is chosen
+
+No 3e path passes 94,208 (90,077 at most, H). At 3f, `element.js` is 93,322 on L (886 under), 94,327 on M (119 over) and 96,754 on H (1,522 over the 95,232 cap). The 2026-12-23 rule picks a lever when a measured release passes 94,208.
+
+- a. No lever in 3e; decide at the measured 3f head.
+- b. Decide at the measured 3e head, before 3f starts, so the 3f spec plans with it.
+- c. Genotype draw, sort and readout behind `import()` in 3e. Not measured; 3d's lazy arcs grew `element.js` by 247.
+- Levers measured on `1fe36e2`: alignment draw 2,688, modification draw 1,146, multi-signal 622, full minify 5,210, or a 102,400 cap.
+- Recommendation (my call): b. 2 of the 3 paths pass 94,208 at 3f, and L leaves 886 bytes for every error in the 3f guess.
+
+### 4. Where the genotype decode lives
+
+`formats.js` is a published entry: `src/formats.ts:17` exports `VcfReader` and `VcfRecord`, and :23 exports `QueryOptions`, so a host-only query option is public by type. The prototype decodes in `host.ts` after `records` and then blanks `samples`. Measured at `822a552`: `formats.js` 23,674, +66 on master; `gt.ts` sits only in the worker and `host-*.js`.
+
+- a. Public: a `genotypes` option on `VcfReader.records` returns cells on each `VcfRecord` and leaves `samples` out, so `samples` turns optional. A TypeScript caller that reads `r.samples` as a string then gets `string | undefined`. `gt.ts` enters `formats.js`: guess +500 to 650, about 24,200 to 24,300 against the 24,576 row. Not built. The option becomes documented API.
+- b. Internal: the record parse becomes a per-line function in `vcf.ts`, and a module-level function that only `host.ts` imports runs it, decodes GT and drops the sample text. `VcfReader` and `VcfRecord` keep their public shape. A method on the exported class would not work, since esbuild keeps every method of a bundled class. The toy build ran one entry without `--splitting`; the package build splits chunks, which moved hundreds of bytes in the prototype. `formats.js` stays near the measured +66 (guess for the refactor).
+- Recommendation (my call): b. The published types stay as they are, and a public decode can follow a request.
+
+### 5. The similarity screen
+
+Overview:158 runs `scripts/similarity-audit.mjs` on new format parsers only. `src/formats/gt.ts` and the `vcf.ts` record hunks are new parser code inside an existing reader, as 3d's `svFields` hunk was; 3d screened that hunk (my call there, `docs/source-similarity-audit.md:174`). 2 of the 10 corpora, igv.js and jbrowse-components, hold genotype decoders. `../audit-corpora` was deleted after 3d merged.
+
+- a. Re-clone the 10 corpora of `scripts/similarity-corpora-browser.json` at their pinned commits (10 shallow clones), run the script on the 3e files, and delete the clones on a set date. This needs an explicit go and a deletion date; nothing is downloaded without both. Only the script reads the folder; no agent opens, lists or searches it.
+- b. Rule the 27-line GT decoder outside overview:158, as a sub-field decoder inside a screened reader, and record the ruling and why in `docs/source-similarity-audit.md`. Only the maintainer can give that ruling.
+- Recommendation (my call): a, with the clones deleted the day 3e's final review closes.
+
+### 6. Reads of wide windows above the 5,000-record cut
+
+Asked, not measured: no run measured worker RSS in a browser, and no run tried an early stop. 8 regions of 2,000 variants read 8 windows of about 40 MB of text and draw 1 matrix in 4.4 s cold. Worker RSS grows 2 to 4 times the window text in Node; a 237 MiB rich window could need 0.5 to 1 GB (guess). A marks-only track on the same file pays the same read today.
+
+- a. Accept. 3e adds the 8-field split, which halves the read at 10,000 samples in Node, and the per-line decode that drops the second text copy (guess: half the growth). An ungated benchmark row records the 8-region read.
+- b. A lower byte budget for queries of genotype tracks, for example 64 MiB, so a wide window truncates with today's note. Marks truncate with it.
+- c. Stop the read once a pane passes 5,000 records. The track then loses its density view, and `fromIndex` decodes a chunk into one string (`tabix-file.ts:136-137`), so the stop needs a block-by-block reader.
+- Recommendation (my call): a. Options b and c change what a user sees on a file that works as marks only today.
+
+### 7. The call-class palette
+
+The UI spec's one cross-set rule, Mismatch against bases, takes 11 (UI spec:175, :181), and reads no longer draw `--ak-mismatch` (UI spec:56). Palette A measures 5.7 light and 7.7 dark against `--ak-var-*` (deuteranopia, the least of the 3 spec visions; 7.6 dark under tritanopia). No set in about 80 search runs passed 9.3.
+
+- a. Palette A, no cross rule: the UI spec records 5.7 and 7.7 as measured figures. Hom ref is a gray at 3.94:1 light and 3.38:1 dark, with no exception, and hom ref to no call stands at 40.1 and 31.1.
+- b. Palette C: a pale hom ref at 1.34:1 and 1.24:1, with the read-body exception (UI spec:106-110) extended to it. Cross distance rises to 7.4 and 8.0. Hom ref to no call falls to 10.8 and 8.1, under 11, so at rows under 8 px hom ref and no call differ by color alone.
+- c. A cross rule of 11, as for mismatch against bases. No palette found meets it beside today's variant colors, so it needs a recolor of the 6 `--ak-var-*` tokens, a 3d token change that every variant track shows on upgrade.
+- Recommendation (my call): a. The matrix and the marks strip never share a pixel row, and the legend names both. 97% of real calls are hom ref (a 1000 Genomes chr22 slice), and a 3.9:1 gray field reads as background while no call stays 31 or more apart at any row height.
