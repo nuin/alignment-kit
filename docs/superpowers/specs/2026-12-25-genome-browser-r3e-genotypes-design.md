@@ -24,6 +24,7 @@ The overview spec `docs/superpowers/specs/2026-12-17-genome-browser-r3-design.md
 - 2026-12-23, the 3d answers: the worker cap is decided at this spec, with its prototype (overview:177). Further entry levers are decided by the maintainer when a measured release passes 94,208, and none is approved in advance. Lazy chunks get one size row each, matched by glob, without a cap.
 - 2026-12-25: "next phase ultracode" started the 3e recon. After the recon page, "next phase" is the go to write this spec. It answered none of the 7 recon questions.
 - 2026-12-25: "picks are fine, Q5 yes, delete clones after final review" answers all 7 questions with the recommended option of each. Answered by the maintainer lists them.
+- 2026-12-25, "y": this spec is approved, with its 10 calls to read before approving as written. The plan is written next.
 - Standing: zero runtime dependencies, clean-room code, no pathogenicity or pass/fail logic, sizes and gates under Node 22.14.0.
 
 Every other choice below is marked "(my call)" and is open to correction at review. A choice that rests on a maintainer answer is marked "(question N)". Maintainer questions, at the end, keeps the figures and options as the record.
