@@ -47,7 +47,7 @@ export interface Hit{x:number;y:number;w:number;h:number;key:string;i?:number}
 export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'quiet-fwd'|'quiet-rev'|'pair-short'|'pair-long'|'pair-rl'|'pair-ll'|'pair-rr'|'pair-other'|'mod-m'|'mod-h'|'mod-a'|'mod-other'|'mod-low'|'junction-fwd'|'junction-rev'|'junction-none'|'shared'|'single'|'seq'|'bases'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'start'|'stop'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
 /** The last hit (the one drawn on top) that holds the point, without copying the list. */
 export const lastHit=(l:Hit[],px:number,py:number):Hit|undefined=>{for(let i=l.length-1;i>=0;i--){const b=l[i];if(px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)return b;}return undefined;};
-export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[];arcs?:{cls:ArcClass[];drawn:number;omitted:number};gt?:GtCols}
+export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[];arcs?:{cls:ArcClass[];drawn:number;omitted:number};gt?:GtCols;gtSkip?:true;gtRuns?:number}
 /** `highlights` are the highlighted regions on the contig of the window, in its 0-based half-open positions. `range`, `depthMax`, `densityMax`, `featureMax` and `arcMax` are the y range shared by the columns of a track; the draw functions read them in place of their own. Of an alignment track: `mate` is the key of the mate of the selected read, and `insert` the expected insert range in bp that `colorBy: 'pairs'` colors sizes by; without it no size is colored. */
 export interface SeriesInfo{name:string;color:string;bad?:boolean}
 export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number};range?:{min:number;max:number};depthMax?:number;densityMax?:number;featureMax?:number;arcMax?:number;series?:SeriesInfo[];ranges?:{min:number;max:number}[];band?:true;gtv?:GtView};
@@ -84,6 +84,8 @@ let mctx:CanvasRenderingContext2D|null|undefined;
 /** SVG document back end. Colors and the font family are written as given: pass resolved values, never `var()`. */
 export class SvgPainter implements Painter{
   private o:string[]=[];private n=0;private cells=0;
+  /** The rect cells this document can still take. */
+  get cellsLeft(){return SVG_CELLS-this.cells;}
   constructor(readonly w:number,readonly h:number){}
   private at(fill:string|null,alpha?:number,a='fill'){return `${a}="${fill?esc(fill):'none'}"${alpha!==undefined&&alpha!==1?` ${a}-opacity="${f(alpha)}"`:''}`;}
   group(x:number,y:number,fn:()=>void,tag?:string){this.o.push(`<g transform="translate(${f(x)} ${f(y)})"${tag===undefined?'':` data-part="${esc(tag)}"`}>`);fn();this.o.push('</g>');}

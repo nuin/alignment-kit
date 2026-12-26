@@ -280,3 +280,22 @@ describe('genotype menu and detail',()=>{
     expect(sp.textContent).toContain('They are never in the link.');
   });
 });
+
+describe('genotype rows in an export',()=>{
+  it('follows the shown order without names or filter',async()=>{
+    const {b,tv}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort');await loaded(t);
+    b.genotypeView(t.id,{sort:'name',filter:'ZZ_FILTER'});b.genotypeView(t.id,{sort:'name',filter:'ZZ'});await until(()=>Array.from(t.cells[0].drawn?.gtv?.order??[]).join()==='0,1');
+    const f=(b as unknown as {figure():{tracks:{name:string;gt?:{order:Int32Array;first:number;rh:number}}[]}}).figure(),g=f.tracks.find(q=>q.name==='Cohort')!.gt!;
+    expect(Array.from(g.order)).toEqual(Array.from(t.gtOrder!));expect(g.first).toBe(t.gtRow);expect(g.rh).toBe(t.cells[0].drawn!.gtv!.rh);expect(Object.keys(g).sort()).toEqual(['first','order','rh']);
+    b.genotypeView(t.id,{sort:'name',filter:'ZZ_FILTER'});await frame();const svg=b.exportSvg();
+    expect(svg).not.toContain('ZZ_FILTER');for(const nm of t.info!.samples!)expect(svg).not.toContain(nm);
+  });
+  it('emits gtSvg once per export',async()=>{
+    const {b,tv}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort');await loaded(t);const errs:string[]=[];b.on('error',e=>errs.push(e.message));
+    const free=22,n=2504,v=2000,start=Int32Array.from({length:v},(_,i)=>i*50),d={type:'variant',start:0,end:100000,truncated:false,records:[],at:{start,end:start.map(x=>x+30),cls:new Uint8Array(v)},gt:{n,rows:v,cells:Uint8Array.from({length:v*n},(_,i)=>1+i%5),seen:0}};
+    const fig=(b as unknown as {figure():{tracks:Record<string,unknown>[]}}).figure(),f0=fig.tracks[0];
+    vi.spyOn(b as unknown as {figure():unknown},'figure').mockReturnValue({...fig,tracks:[{...f0,name:'Cohort',h:free+n,data:d,gt:{order:Int32Array.from({length:n},(_,i)=>i),first:0,rh:1}}]} as never);
+    const svg=b.exportSvg();expect(svg).toContain('Genotype rows are not in this SVG; export PNG');
+    const m=errs.filter(x=>x.startsWith('Genotypes of'));expect(m).toHaveLength(1);expect(m[0]).toContain('gt.vcf.gz');b.exportSvg();expect(errs.filter(x=>x.startsWith('Genotypes of'))).toHaveLength(2);
+  });
+});

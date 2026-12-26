@@ -26,6 +26,19 @@ export function gtCols(d:VariantData,v:ViewWindow):GtCols{
   }
   return {cols,list,len};
 }
+/** The rects `SvgPainter.pixels` writes for `rgba`: per row, each run of equal pixels with alpha above 0. */
+export function gtRuns(rgba:Uint8ClampedArray,cols:number,rows:number):number{
+  let n=0;
+  for(let j=0;j<rows;j++){
+    const b=j*cols*4;let i=0;
+    while(i<cols){
+      const q=b+i*4,a=rgba[q+3];let e=i+1;
+      if(a){while(e<cols){const r=b+e*4;if(rgba[r]!==rgba[q]||rgba[r+1]!==rgba[q+1]||rgba[r+2]!==rgba[q+2]||rgba[r+3]!==a)break;e++;}n++;}else while(e<cols&&!rgba[b+e*4+3])e++;
+      i=e;
+    }
+  }
+  return n;
+}
 /** The rgba bytes of the matrix, `g.cols x rows` cells with row j showing sample `w.order[w.first+j]`. A pixel takes the first candidate whose cell class is not 0 in one `Uint32` store of `pal[class]`; `pal[0]` is 0, so a no call leaves the pixel clear. */
 export function fillCells(g:GtCols,gt:GtCells,w:GtView,rows:number,pal:Uint32Array):Uint8ClampedArray{
   const {cols,list,len}=g,n=gt.n,cells=gt.cells,out=new Uint8ClampedArray(cols*rows*4),u=new Uint32Array(out.buffer);
@@ -54,7 +67,10 @@ export function drawMatrix(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawO
   if(!(rows>0))return;
   const g=gtCols(d,v),s=v.width/(v.end-v.start),{start,end}=d.at;r.gt=g;
   p.line(0,free-0.5,v.width,free-0.5,c.line,1);
-  p.pixels(0,free,g.cols,rows*rh,g.cols,rows,fillCells(g,gt,w,rows,palette(c)));r.hits.push({x:0,y:free,w:v.width,h:rows*rh,key:'g'});
+  const px=fillCells(g,gt,w,rows,palette(c)),left=(p as {cellsLeft?:number}).cellsLeft;
+  const runs=left===undefined?0:gtRuns(px,g.cols,rows);
+  if(left!==undefined&&runs>left){p.text('Genotype rows are not in this SVG; export PNG',8,free+14,{fill:c.muted,font:`11px ${c.font}`});r.gtSkip=true;r.gtRuns=runs;return;}
+  p.pixels(0,free,g.cols,rows*rh,g.cols,rows,px);r.hits.push({x:0,y:free,w:v.width,h:rows*rh,key:'g'});
   const x0=(i:number)=>(start[i]-v.start)*s,x1=(i:number)=>Math.max((end[i]-v.start)*s,x0(i)+2);
   if(rh>=8)for(let i=0;i<start.length;i++){
     const xs=x0(i),xe=x1(i);if(xe<=0||xs>=v.width)continue;

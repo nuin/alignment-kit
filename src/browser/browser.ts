@@ -24,7 +24,7 @@ import {needsFetch,padWindow,READS_MAX,readKey,readName,type TrackInfo} from './
 import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
-import {bedpeBad,cytobandRead,err,gtCap,gtNone,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,type Msg} from './msg';
+import {bedpeBad,cytobandRead,err,gtCap,gtNone,gtSvg,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,type Msg} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,readout,type DrawOpts,type ViewWindow} from './painter';
 import {GT_CELLS} from '../formats/limits';
@@ -785,6 +785,8 @@ export class GenomeBrowser{
     return i===undefined?null:{name:gtName(tv.info!.samples!,i),index:i};
   }
   /** True for a track that shows sample rows with at least one listed. */
+  /** The `Figure` entry of the sample rows as drawn: the shown order, the first row and the row height. No names, no filter text. */
+  private gtFig(tv:TrackView):{gt?:{order:Int32Array;first:number;rh:number}}{const w=this.gtOn(tv)&&!tv.err?tv.cells[0].drawn?.gtv:undefined;return w?{gt:{order:w.order,first:w.first,rh:w.rh}}:{};}
   private gtOn(tv:TrackView):boolean{return tv.type==='variant'&&!!tv.options.genotypes&&!!tv.info?.samples?.length&&!!tv.gtOrder;}
   /** The live text of the row cursor: the sample, its call class at the selected variant when that sits in the active region, its locus (with the alleles on `enter`) and the row. */
   private gtSay(tv:TrackView,enter=false):void{
@@ -1120,10 +1122,14 @@ export class GenomeBrowser{
     const p=this.panes[0],v=p.view,c=this.colors,danger=getComputedStyle(this.root).getPropertyValue('--ak-danger').trim()||'#9b2843',ts=this.tracks.filter(t=>t.shown),many=this.panes.length>1;
     const cols=many?this.panes.map((q,i)=>{const w=q.view,b=this.box(q);return {contig:w.contig,length:this.length(q),start:w.start,end:w.end,left:b.left,width:b.width,title:(q.name?q.name+' ':'')+formatLocus(toLocus(w)),highlights:this.bands(q),cyto:this.asm.cyto.get(w.contig),data:ts.map(t=>t.err?undefined:t.cells[i].last),notes:ts.map(t=>t.title(i))};}):undefined;
     return {contig:v.contig,length:this.length(p),start:v.start,end:v.end,label:labelWidth(this.root.clientWidth),width:many?this.ruler.clientWidth:this.width(p),colors:c,danger,highlights:this.bands(p),cyto:this.asm.cyto.get(v.contig),...(cols&&{cols}),
-      tracks:ts.map((tv,k)=>({name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.cells[0].last,opts:{...tv.options,insert:tv.range,...cols?trackScale(tv,cols.map(x=>({d:x.data[k],v:{...x,len:x.length}}))):tv.t?.sources?trackScale(tv,[{d:tv.cells[0].last,v:{...v,width:this.box(p).width,len:this.length(p)}}]):tv.type==='variant'&&arcBand(tv,[{d:tv.cells[0].last}])?{band:true as const}:undefined,...(tv.t?.sources?{series:tv.series(c)}:{})},note:tv.title(),err:!!tv.err}))};
+      tracks:ts.map((tv,k)=>({...this.gtFig(tv),name:tv.name,sub:tv.subText,type:tv.type,h:tv.err?80:tv.height,data:tv.err?undefined:tv.cells[0].last,opts:{...tv.options,insert:tv.range,...cols?trackScale(tv,cols.map(x=>({d:x.data[k],v:{...x,len:x.length}}))):tv.t?.sources?trackScale(tv,[{d:tv.cells[0].last,v:{...v,width:this.box(p).width,len:this.length(p)}}]):tv.type==='variant'&&arcBand(tv,[{d:tv.cells[0].last}])?{band:true as const}:undefined,...(tv.t?.sources?{series:tv.series(c)}:{})},note:tv.title(),err:!!tv.err}))};
   }
   /** The ruler and the tracks that show, with the track names at the left, as an SVG document. Text stays text. */
-  exportSvg():string{return figureSvg(this.figure());}
+  exportSvg():string{
+    const sk:string[]=[],rn:number[]=[],s=figureSvg(this.figure(),sk,rn);
+    sk.forEach((n,i)=>{const tv=this.tracks.find(t=>t.shown&&t.name===n);if(tv)this.emit('error',err('format',gtSvg(tv.t?fileOf(tv.t):tv.file??tv.name,rn[i]),tv.id));});
+    return s;
+  }
   /** The same figure as a PNG at `ratio` times its size (default 2). Rejects for a ratio that is not positive and for a canvas the browser refuses. */
   async exportPng(o?:{ratio?:number}):Promise<Blob>{return figurePng(this.figure(),o?.ratio??2);}
   private exportPanel(opener:HTMLElement):void{
