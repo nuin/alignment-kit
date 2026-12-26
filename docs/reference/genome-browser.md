@@ -106,11 +106,57 @@ A `.gz` or `.bgz` file without a tabix or CSI index loads whole if it is under t
 |---|---|---|
 | Sequence | FASTA with `.fai` (and `.gzi`), 2bit | Letters at 7 px per base or more, colored blocks down to 0.5 px per base, forward and reverse complement rows. 2bit soft-mask shows as lowercase |
 | Feature | GFF3, GTF, BED3 to BED12, BigBed | Genes, transcripts, exons and CDS. GFF3 joins features by `ID` and `Parent`; GTF groups by `transcript_id`, then `gene_id`. BED12 blocks and thick ranges draw exons and CDS. BigBed extra fields show in the detail panel |
-| Variant | VCF, BEDPE | One mark per record, colored by class: SNV, MNV, insertion, deletion, symbolic SV, BND. Breakend pairs and BEDPE rows also draw as arcs in a band on top of the track (see Structural variants). The detail panel lists every INFO key with its `##INFO` description. Sample columns are not drawn |
+| Variant | VCF, BEDPE | One mark per record, colored by class: SNV, MNV, insertion, deletion, symbolic SV, BND. Breakend pairs and BEDPE rows also draw as arcs in a band on top of the track (see Structural variants). The detail panel lists every INFO key with its `##INFO` description. With `genotypes: true` the track also draws one row per sample (see Genotypes) |
 | Signal | BigWig, bedGraph | Bars, line or points. Negative values draw below the zero line. Give `url` or `sources`: 1 to 64 BigWig or bedGraph files in one track |
 | Alignment | BAM | Coverage and packed reads |
 
 CRLF and LF text files give the same records. Plain or gzip.
+
+### Genotypes
+
+`genotypes: true` on a VCF track draws the sample calls as a matrix under the marks strip: one row per sample, one cell per call, placed at the genomic position of its record. It is an option of the `variant` type and is off by default. A track without it fetches, draws and saves state as before. BEDPE tracks and other types refuse it.
+
+The `GT` field gives 6 call classes. Five draw in the tokens `--ak-gt-ref`, `--ak-gt-het`, `--ak-gt-alt`, `--ak-gt-mixed` and `--ak-gt-part`, and `no call` draws the background. The readout and the live region say the class in words, with `, phased` or `, haploid` when the call is.
+
+| Class word | `GT` text | Token |
+|---|---|---|
+| `no call` | `./.`, `.`, `.\|.`, an empty cell, FORMAT without `GT`, a text with no allele index | none (background) |
+| `hom ref` | `0/0`, `0\|0`, `0`, `0/0/0` | `--ak-gt-ref` |
+| `het ref/alt` | `0/1`, `1\|0`, `0/2`, `0/0/1`, `0/1/2`: a 0 and a non-zero allele | `--ak-gt-het` |
+| `hom alt` | `1/1`, `2\|2`, `1`, `1/1/1` | `--ak-gt-alt` |
+| `het alt/alt` | `1/2`, `1\|2`, `1/2/2`: 2 or more different non-zero alleles and no 0 | `--ak-gt-mixed` |
+| `partial call` | `./1`, `0/.`, `.\|1`, `0/*`: some alleles missing and some called | `--ak-gt-part` |
+
+A call is phased when it has 2 or more alleles and every separator is `|`, so `0/1\|2` is unphased. A lone allele is haploid. `GT` may sit anywhere in FORMAT, and a record with fewer sample columns than the `#CHROM` line gives no call for the missing ones. `FT`, `GQ`, `DP` and every other FORMAT key never change a class or a color, and no cell dims or hides by `FILTER`. The class is the only meaning of a color. Nothing in the matrix is a pathogenicity, pass or fail cue.
+
+Rows:
+
+- A track with `genotypes: true` has a default height of 200 px (230 with arcs on), which is the 40 px of a variant track plus 160 px of rows. A height set by a drag of the bottom edge stays. The maximum is 1,000 px, which shows 978 rows at 1 px.
+- `sampleHeight` is `'auto'`, or a row height of 8 px, 4 px or 1 px. Auto takes 8 px when every listed sample fits at 8 px, else 4 px when all fit at 4 px, else 1 px. Rows under 8 px draw no no-call outline.
+- The matrix draws in one write-once fill per frame: each pixel column takes the first of up to 8 covering variants that has a call, shortest span first. A pixel never mixes 2 variants.
+- Rows scroll inside the track by the vertical wheel over the rows (at an end the wheel goes to the page), by Up, Down, PageUp, PageDown, Home and End on a focused track, and by a thin scrollbar at the right edge that works by touch. Alt+Up and Alt+Down still move the track. While no region of the track draws rows (density, a region past the cell cap, a track too short for one row, or no sample listed), the scrollbar hides and the wheel, these keys and `s` go to the page.
+- The menu rows `Genotypes`, `Sample height`, `Sort samples` and `Filter samples` of the variant menu, and `genotypeView(id, { sort, filter })`, set the order. `sort` is `'file'`, `'name'` (one `Intl.Collator` with `numeric: true`, ties in file order) or `'call'` (the call at the selected variant: hom alt, het alt/alt, het ref/alt, partial call, hom ref, no call, ties in file order). `filter` is a case-insensitive name substring of at most 100 characters. The key `s` cycles the sort. A sort or filter change moves the offset and the cursor to row 0. Without a selected variant on the track, `'call'` keeps file order and a legend note says `Select a variant to sort by its calls`.
+- Pointer over the rows reads 3 lines: the sample name (`<name> (column <k>)` when a name repeats), the class, and `contig:pos REF>ALT` of the variant the pixel shows. A click selects that variant, puts the row cursor on that sample and opens the detail panel with a section `Sample <name>` that lists every FORMAT key of the sample with its `##FORMAT` description, as given.
+- `VcfHeader.format` holds the `##FORMAT` lines (`number`, `type`, `description`), parsed as `info` is. It is a new field of the public `VcfHeader`.
+
+Limits:
+
+| Limit | Value |
+|---|---|
+| Cells held per track across regions | `GT_CELLS`, 16,777,216 |
+| Records per region | 5,000. Above it the track turns to density, marks and matrix both, and a legend note says `Genotypes show at 5,000 records or fewer in the window` |
+| Filter | 100 characters |
+| SVG | 200,000 rects |
+| Candidates per pixel column | 8 |
+
+- The cell cap is decided by the active region first, then the others from left to right. A region that does not fit draws no rows and the track emits one `gtCap` error, once per overflow. Closing a region or zooming in brings the matrix back.
+- `gtNone` is the error for `genotypes: true` on a file with no sample columns. The track draws its marks only.
+- `gtSvg` is the error for an SVG export that would pass 200,000 rects. The SVG then holds the marks and a line `Genotype rows are not in this SVG; export PNG`. PNG has no cell cap.
+- The reader keeps the sample text of a record only for the detail panel. A window that is decoded blanks the text of each record after its calls are read, so a 2,504-sample window holds one byte per cell.
+
+What stays in memory: sample names, the sample filter, the sort, the row offset, the row cursor and the selected sample. They are never in `tv.options`, the state, the hash, the share link, `exportSession()`, an event, an error message or the console. The Share panel lists them as `Sample names, the sample filter, the sort and the row position` under `Never in the link`. A figure draws the rows in the shown order from the shown offset, as pixels with no labels, and holds no name or filter text. `genotypes` and `sampleHeight` in the state are the only two keys the feature adds.
+
+JBrowse 2 import: `genotypes.show: true` on a `LinearVariantDisplay` of a variant track gives `genotypes: true`. `LinearMultiSampleVariantDisplay` and `LinearMultiSampleVariantMatrixDisplay` also give `genotypes: true`, flagged unverified: the 2 pages that would name them returned 404 when the mapping was written. Settings of the display or the adapter (`rows`, `facet`, `filter`, `colorBy`, `groupBy`, `showTree`, `samplesTsvLocation`, `pedigreeLocation` and the rest) are skipped under one note, `genotypeSettings`, once per track.
 
 ### Structural variants and BEDPE
 
@@ -226,6 +272,17 @@ One option, with the shape of the rows of release 3b. A wrong value is reported 
 
 Unset (Auto) draws arcs for breakend pairs and BEDPE rows when the window holds one. `'on'` also draws `<DEL>`, `<DUP>` and `<INV>` records and shows the band always. `'off'` shows no band. The menu row `Arcs` (Auto, On, Off) sets it, and a change on a track with no `height` that sits at the default height of the old value also sets the default height of the new value. A height set by a drag of the bottom edge stays.
 
+### Options of release 3e
+
+Two options, with the shape of the rows of release 3b. A wrong value is reported once, as a `format` error with `trackId` `config`. `genotypes` on a track that is not a VCF track is also an error.
+
+| Option | Applies to | Type | Default | Example | Error when wrong |
+|---|---|---|---|---|---|
+| `genotypes` | variant (VCF) | `true` or `false` | unset (off) | `genotypes: true` | `tracks[0].genotypes: "x" is not true or false` |
+| `sampleHeight` | variant (VCF) with `genotypes` | `'auto'`, `8`, `4` or `1` | unset (Auto) | `sampleHeight: 4` | `tracks[0].sampleHeight: 3 is not 'auto', 8, 4 or 1` |
+
+A change of `genotypes` refetches the track, since the cells come with the records, and a change of `sampleHeight` redraws only. Both are state keys. The track menu sets both, and a `genotypes` change on a track with no `height`, at the default height of the old value, sets the default height of the new value.
+
 ### Alignment rules
 
 - The default filter drops unmapped (0x4), QC-fail (0x200) and duplicate (0x400) reads.
@@ -274,6 +331,7 @@ The locus box takes one locus or one name as below, or several of them separated
 | `setHighlights(list: (string \| Highlight)[]): void` | Replaces every highlight. See Highlights |
 | `addTrack(t)`, `removeTrack(id)` | `addTrack` resolves with the track ID. `removeTrack` returns nothing |
 | `getState()`, `setState(s)` | `{ v: 1, locus, tracks: [{ id, visible, height, ...options }], highlights }`. `locus` holds every region as coordinates, separated by spaces. No URL or file name. `getState` always writes `highlights`, an empty list included. `setState` replaces the whole view state, so a state without the `highlights` key clears the highlights |
+| `genotypeView(id, { sort, filter })` | Orders the sample rows of the genotype track `id` in memory. `sort` is `'file'`, `'name'` or `'call'`, `filter` a name substring cut to 100 characters. Does nothing on a track without genotypes. No method returns a sample name, the order or the filter |
 | `exportSession()` | A `BrowserConfig` with the URLs, `names` and the state. See Session and sharing |
 | `exportSvg()`, `exportPng({ ratio })` | The view as drawn, every region with its header, overview and ruler. SVG uses the same draw code as the screen. The figure uses the text sizes of the current size. `exportSvg()` throws a `RangeError` past 200,000 heatmap cells and names PNG; export such figures as PNG |
 | `setSize(size)` | `'compact'` or `'large'`; any other value gives `'compact'`. Sets `data-size`, reads the palette and text sizes again and redraws every track. Track heights stay, except a sequence track with `frames` at the default height of the old size, which takes the default of the new size; a track added later takes the default height of the new size. Not part of the state |
@@ -380,6 +438,10 @@ Single-key shortcuts act while focus is inside the browser and outside a text fi
 | Enter or Space on a track menu button | Open its menu |
 | Tab in the track menu | Move through the controls of the menu |
 | Left, Right in a segmented control | A segmented control is one Tab stop. A segment is selected as it gets focus |
+| Up, Down on a focused genotype track | Move the sample cursor one row and scroll it into view. At an end the key passes to the page |
+| PageUp, PageDown on a focused genotype track | Move the cursor one page less 1 row |
+| Home, End on a focused genotype track | First or last listed sample |
+| `s` on a focused genotype track | Cycle the sort: file order, name, call at the selected variant |
 | Alt+Up, Alt+Down on a focused track | Move the track |
 | Esc | Close the name list, then the top menu, panel or dialog, and return focus. With no panel open, Esc clears the current item, and with no current item it clears an allele grouping |
 | `?` | Open the shortcuts sheet |
@@ -494,6 +556,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 - Without `hash`, the Share panel hides the link field and says `This page does not put the view in its address.`
 - `exportSession()` returns JSON that includes URLs. A user saves it on purpose, so it must be treated as a file that holds the same access as the URLs it lists, including any signature in a query. `File` tracks appear as `{ local: name }` and must be opened again.
 - Folder open state, the filter text, facet picks and the rows of a `trackMeta` table are never saved in the state, the address or the session. `exportSession()` keeps `trackMeta` when it is a URL and leaves out a `File`.
+- `genotypes` and `sampleHeight` in the state: written only when set. Sample names, the sample filter, the sort, the row offset and the row cursor are in no state, hash, link, session file, event or message. A saved or shared view opens at the first row in file order.
 - `arcs` in the state: `'on'` or `'off'` for a variant track, written only when set. The hash holds no BEDPE file name, anchor or record value. `setState` with `arcs: 'on'` on a BEDPE track keeps it.
 - `layout` and `scale` of a multi-signal track are state keys, written only when set. Source URLs, file names and colors stay out of the hash and the share link.
 - A session file turns the `File` sources of a track into `{ local: name }` and drops a `File` index. URL and text sources stay. The track waits as one row in the track list, which names up to 3 files and then `and N more`. One `Choose file` pick must hold every named file. A missing name shows a note under the row and opens nothing.

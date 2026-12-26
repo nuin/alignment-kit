@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs] <outdir>
+# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs|gt|cohort] <outdir>
 # Needs node, samtools, bcftools, bgzip, tabix and the UCSC tools faToTwoBit, twoBitToFa, bedGraphToBigWig, bigWigToBedGraph, bedToBigBed, bigBedToBed.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" LC_ALL=C
-mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs] <outdir>}
-need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"; { [ "$mode" = reads ] || [ "$mode" = mods ]; } && need="node samtools"; [ "$mode" = svs ] && need="node bgzip tabix bcftools"; [ "$mode" = arcs ] && need="node bgzip tabix"
+mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs|gt|cohort] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs|gt|cohort] <outdir>}
+need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"; { [ "$mode" = reads ] || [ "$mode" = mods ]; } && need="node samtools"; [ "$mode" = svs ] && need="node bgzip tabix bcftools"; [ "$mode" = arcs ] && need="node bgzip tabix"; [ "$mode" = gt ] && need="node bgzip tabix bcftools"; [ "$mode" = cohort ] && need="node bgzip tabix"
 for t in $need; do command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 1; }; done
 root=$(cd "$(dirname "$0")/.." && pwd); flag=; [ "$mode" = test ] || flag=--$mode
 mkdir -p "$out"; out=$(cd "$out" && pwd)
@@ -40,6 +40,40 @@ if [ "$mode" = arcs ]; then
   cd "$out"
   for f in arcs arcs-dense; do bgzip -c "$f.vcf" > "$f.vcf.gz" && tabix -f -p vcf "$f.vcf.gz"; done
   awk -F'\t' -v OFS='\t' '/^(#|track|browser)/{next} $1!="."&&$2>=0{print} $4!="."&&$5>=0{t=$1;$1=$4;$4=t;t=$2;$2=$5;$5=t;t=$3;$3=$6;$6=t;if(NF>=10){t=$9;$9=$10;$10=t}print}' arcs.bedpe | sort -k1,1 -k2,2n | bgzip > arcs.bedpe.gz && tabix -f -p bed arcs.bedpe.gz
+  exit 0
+fi
+if [ "$mode" = cohort ]; then
+  # demo cohort: 300 samples, GT only; renamed .bgz because Vite serves .gz with Content-Encoding
+  node "$root/scripts/browser-fixtures.mjs" "$out" --cohort
+  cd "$out"
+  bgzip -c cohort.vcf > cohort.vcf.bgz && tabix -f -p vcf cohort.vcf.bgz && rm cohort.vcf
+  exit 0
+fi
+if [ "$mode" = gt ]; then
+  # sample call fixtures. Each candidate row of gt.vcf runs through bcftools query; a row it rejects or prints with other text moves to odd.vcf.
+  node "$root/scripts/browser-fixtures.mjs" "$out" --gt
+  cd "$out"; w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
+  grep '^#' gt.cand.vcf > "$w/h"; : > gt.moved; n=0
+  while IFS= read -r line; do
+    n=$((n+1)); id=$(printf '%s' "$line" | cut -f3); want=$(sed -n "${n}p" gt.cand.exp); { cat "$w/h"; printf '%s\n' "$line"; } > "$w/row.vcf"
+    if got=$(bcftools query -f '[%GT\t]\n' "$w/row.vcf" 2>/dev/null); then
+      [ "$want" = '*' ] && continue
+      [ "$(printf '%s' "$got" | tr '\t' ',')" = "$want" ] || printf '%s\trewrote\n' "$id" >> gt.moved
+    else printf '%s\trejected\n' "$id" >> gt.moved; fi
+  done < <(grep -v '^#' gt.cand.vcf)
+  node "$root/scripts/browser-fixtures.mjs" "$out" --gtfin
+  bgzip -c gt.vcf > gt.vcf.gz && tabix -f -p vcf gt.vcf.gz
+  bgzip -f cohort.vcf && tabix -f -p vcf cohort.vcf.gz
+  bcftools query -f '[%POS\t%SAMPLE\t%GT\n]' gt.vcf.gz > gt.query.txt
+  bcftools query -r "$(node -e "console.log(JSON.parse(require('fs').readFileSync('cohort.queried','utf8')).map(p=>'chr1:'+p).join(','))")" -f '[%POS\t%SAMPLE\t%GT\n]' cohort.vcf.gz > cohort.query.txt
+  # the GT keyword set holds the keywords this bcftools accepts and that select samples of gt.vcf.gz
+  : > classes.txt
+  for k in ref alt mis hom het hap partial RR RA AR AA; do
+    bcftools query -i "GT=\"$k\"" -f '[%SAMPLE\n]' gt.vcf.gz > "$w/k" 2>/dev/null || continue
+    [ -s "$w/k" ] || continue
+    { echo "## $k"; cat "$w/k"; } >> classes.txt
+  done
+  rm -f gt.cand.vcf gt.cand.exp gt.moved cohort.queried cohort.spanning
   exit 0
 fi
 if [ "$mode" = svs ]; then

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import {describe,expect,it,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {checkConfig,fnv8,formatOf,indexCandidates,leaf,pairFiles,resolveTrack,resolveTracks as all} from '../src/browser/config';
+import {checkConfig,SAMPLE_H,fnv8,formatOf,indexCandidates,leaf,pairFiles,resolveTrack,resolveTracks as all} from '../src/browser/config';
 import type {TrackInput} from '../src/browser/types';
 import {Assembly} from '../src/browser/assembly';
 import {MAXTEXT,formatLocus,isLocus,parseLocus,tokenAt,tokens} from '../src/browser/locus';
 import {BrowserTrackError} from '../src/formats/errors';
-import {TrackView,varHeight} from '../src/browser/track-view';
+import {GT_H,TrackView,varHeight} from '../src/browser/track-view';
 const bp=Blob.prototype as {arrayBuffer?:()=>Promise<ArrayBuffer>};
 bp.arrayBuffer??=function(this:Blob){return new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result as ArrayBuffer);f.readAsArrayBuffer(this);});};
 const F=(n:string,s=1)=>new File([new Uint8Array(s)],n);
@@ -212,6 +212,22 @@ describe('release 3a config',()=>{
     const e=checkConfig({tracks:[{url:'a.vcf.gz',arcs:'x' as 'on'}]});expect(e).toHaveLength(1);expect(e[0].message).toBe('tracks[0].arcs: "x" is not \'on\' or \'off\'');expect(e[0].fix).toContain("arcs: 'off'");
     expect(checkConfig({tracks:[{url:'a.vcf.gz',arcs:'on'},{url:'b.vcf.gz',arcs:'off'},{url:'a.bw',arcs:'on'}]})).toEqual([]);
     expect(resolveTrack({url:'https://h/a.bw',arcs:'on'}).options.arcs).toBe('on');
+  });
+  it('checks genotypes and sampleHeight',()=>{
+    const V={url:'a.vcf.gz'};
+    expect(checkConfig({tracks:[{...V,genotypes:'yes' as never}]})[0].message).toContain('tracks[0].genotypes');
+    expect(checkConfig({tracks:[{...V,genotypes:'yes' as never}]})[0].fix).toContain('genotypes: true }]');
+    expect(checkConfig({tracks:[{url:'a.bed',genotypes:true}]})).toHaveLength(1);
+    expect(checkConfig({tracks:[{url:'a.bed',genotypes:true}]})[0].message).toContain('set on a VCF track only');
+    expect(checkConfig({tracks:[{url:'a.bedpe',genotypes:true}]})).toHaveLength(1);
+    expect(checkConfig({tracks:[{...V,sampleHeight:2 as never}]})[0].message).toContain("'auto', 8, 4 or 1");
+    expect(checkConfig({tracks:[{...V,sampleHeight:2 as never}]})[0].fix).toContain('sampleHeight: 4 }]');
+    for(const s of ['auto',8,4,1] as const)expect(checkConfig({tracks:[{...V,genotypes:true,sampleHeight:s}]})).toEqual([]);
+  });
+  it('gives a genotype track 160 px more',()=>{
+    const mk=(o:object,large=false)=>new TrackView('a','A',resolveTrack({url:'https://h/a.vcf.gz',...o}),o,{} as never,large).height;
+    expect([mk({genotypes:true}),mk({genotypes:true,arcs:'on'}),mk({genotypes:true},true),mk({genotypes:true,arcs:'on'},true),mk({genotypes:true,height:300}),mk({})]).toEqual([200,230,210,248,300,40]);
+    expect(GT_H).toBe(160);expect(SAMPLE_H).toEqual([8,4,1]);
   });
   it('lists .bedpe in the Cannot tell the format fix',()=>{
     try{resolveTrack('https://h/mystery.dat');expect.unreachable();}catch(x){expect((x as BrowserTrackError).fix).toContain('.bed, .bedpe, .bb');}

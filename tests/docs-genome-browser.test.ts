@@ -428,6 +428,23 @@ describe('genome browser release 3b docs',()=>{
     for(const s of spans){expect(s).toMatch(/^src\/(browser\/data\/arcs|browser\/draw\/arcs|formats\/bedpe|formats\/vcf)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
     expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
   });
+  it('records the release 3e files screening: 10 corpora, no byte-identical file, every 3e span named',()=>{
+    const a=read('docs/source-similarity-audit.md'),r=JSON.parse(read('docs/source-similarity-results-browser-3e.json'));
+    type Co={name:string;byteIdenticalFiles:number;exact:{matches:number;distinctLocalSpans:number;in3eFiles:{span:string}[]};normalized:{matches:number;distinctLocalSpans:number;in3eFiles:{span:string}[]}};
+    const cs=r.corpora as Co[];expect(cs).toHaveLength(10);expect(cs.every(c=>c.byteIdenticalFiles===0)).toBe(true);
+    expect(a).toContain('### Release 3e files');expect(a).toContain('source-similarity-results-browser-3e.json');
+    expect(r.method.files3e).toEqual(['src/formats/gt.ts','src/formats/vcf.ts','src/browser/draw/genotypes.ts','src/browser/data/gtorder.ts']);
+    const sec=a.slice(a.indexOf('### Release 3e files')),cell=(n:number,d:number)=>n.toLocaleString('en-US')+(n?` (${d})`:'');
+    const rowOf=(label:string)=>{const l=sec.split('\n').find(x=>x.startsWith('| '+label+' |'));if(!l)throw new Error('no row for '+label);return l.split('|').slice(2,4).map(x=>x.trim());};
+    const big=['igv.js','jbrowse-components','cram-js','pileup.js'];
+    for(const n of big){const c=cs.find(x=>x.name===n)!;expect(rowOf(n),n).toEqual([cell(c.exact.matches,c.exact.distinctLocalSpans),cell(c.normalized.matches,c.normalized.distinctLocalSpans)]);}
+    const rest=cs.filter(x=>!big.includes(x.name));expect(rest).toHaveLength(6);
+    expect(rest.every(c=>c.exact.matches===0&&c.normalized.matches===0)).toBe(true);expect(rowOf('bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle')).toEqual(['0','0']);
+    const spans=cs.flatMap(c=>[...c.exact.in3eFiles,...c.normalized.in3eFiles].map(x=>x.span));
+    for(const s of spans){expect(s).toMatch(/^src\/(formats\/gt|formats\/vcf|browser\/draw\/genotypes|browser\/data\/gtorder)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
+    const pk=JSON.parse(read('package.json')).files as string[];for(const f of ['docs/source-similarity-results-browser-3e.json','docs/genome-browser-benchmark-results-3e.json'])expect(pk).toContain(f);
+    expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
+  });
   it('records the release 3b size rows: size after <= recorded row <= cap',()=>{
     const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3b size rows');expect(i).toBeGreaterThan(perf.indexOf('### Release 3a gates'));
     const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),n=(x:string)=>+x.replace(/,/g,'');
@@ -509,16 +526,15 @@ describe('genome browser release 3d docs',()=>{
       expect(g,name).toBeDefined();expect(g.pass,name).toBe(true);expect(num(limit),name).toBe(g.limit);expect(result,name).toBe('met');expect(num(measured),name).toBe(+g.value.toFixed(dec(measured)));
     }
   });
-  it('records the release 3d size rows: size <= the live row of size-budget.json <= cap',()=>{
-    const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
-    expect(Object.keys(budget)).toHaveLength(16);
-    for(const e of Object.keys(budget)){
+  it('records the release 3d size rows: size <= recorded row <= cap',()=>{
+    const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),n=(x:string)=>+x.replace(/,/g,'');
+    const keys=['index.js','react.js','svelte.js','vue.js','element.js','formats.js','jbrowse.js','cli.js','browser-worker.js','genome-browser.global.js','style.css','selector-*.js','menu-*.js','dialogs-*.js','detail-*.js','host-*.js'];
+    for(const e of keys){
       const l=sec3.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
       const c=l.split('|').map(x=>x.trim()),cap=c[2]==='none'?Infinity:n(c[2]);
-      expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBe(budget[e]);expect(n(c[3]),e).toBeLessThanOrEqual(cap);if(caps[e])expect(cap,e).toBe(caps[e]);
+      expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);if(caps[e])expect(cap,e).toBe(caps[e]);
       if(cap===95232&&n(c[4])>94208)expect(n(c[3]),e).toBe(95232);
     }
-    expect(budget['browser-worker.js']).toBeLessThanOrEqual(41984);
   });
   it('gives the UI spec the Arcs menu row, the arc keys, the notes, the detail rows and the 3.42 contrast',()=>{
     expect(ui).toMatch(/\| Variant \| Arcs: Auto, On, Off\./);expect(ui).not.toContain('| Variant | none |');
@@ -533,6 +549,106 @@ describe('genome browser release 3d docs',()=>{
   it('lists the 3d lines under Unreleased',()=>{
     const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));
     for(const k of ['arcs','BEDPE','Mate.lead','Painter.curve','bedpeBad'])expect(sec,k).toContain(k);
+    expect(sec).not.toMatch(BAN);expect(sec.split('### Added: `@nuin/genome-browser`').length-1).toBe(1);
+  });
+});
+
+describe('genome browser release 3e docs',()=>{
+  const ref=read('docs/reference/genome-browser.md'),ui=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md'),rows=(t:string,k:string)=>t.split('\n').filter(l=>l.startsWith('| `'+k+'`'));
+  const perf=read('docs/performance.md'),i3=perf.indexOf('### Release 3e gates'),sec3=perf.slice(i3,perf.indexOf('\n## ',i3));
+  const NEVER='Sample names, the sample filter, the sort and the row position';
+  it('gives genotypes and sampleHeight a row each with the checkConfig message, and replaces the old sentence',()=>{
+    const sec=ref.slice(ref.indexOf('### Options of release 3e'));expect(ref).toContain('### Options of release 3e');expect(ref).not.toContain('Sample columns are not drawn');
+    for(const [k,bad,ex] of [['genotypes',{url:'x.vcf.gz',genotypes:'x'},'genotypes: true'],['sampleHeight',{url:'x.vcf.gz',sampleHeight:3},'sampleHeight: 4']] as const){
+      const r=rows(sec,k);expect(r.length,k).toBe(1);expect(r[0].split(' | ').length,k).toBeGreaterThanOrEqual(6);
+      const e=checkConfig(T(bad) as never);expect(e.length,k).toBeGreaterThan(0);expect(r[0],k).toContain('`'+e[0].message+'`');expect(r[0],k).toContain('`'+ex+'`');
+    }
+  });
+  it('documents the Genotypes section: classes, rows, scrolling, caps and what stays in memory',()=>{
+    const s=ref.slice(ref.indexOf('### Genotypes'),ref.indexOf('### Structural variants'));expect(ref.indexOf('### Genotypes')).toBeGreaterThan(0);
+    for(const t of ['`no call`','`hom ref`','`het ref/alt`','`hom alt`','`het alt/alt`','`partial call`','`GT_CELLS`','16,777,216','5,000 records','978 rows','`genotypeView(id, { sort, filter })`','`VcfHeader.format`','`gtCap`','`gtNone`','`gtSvg`','200,000','`Sample names, the sample filter, the sort and the row position`','8 px, 4 px or 1 px','Intl.Collator','pathogenicity, pass or fail cue'])expect(s,t).toContain(t);
+    for(const k of ['`FT`','`GQ`','`DP`'])expect(s,k).toContain(k);
+    expect(ref).toContain('`LinearMultiSampleVariantDisplay`');expect(ref).toMatch(/LinearMultiSampleVariantDisplay[^\n]*unverified/);expect(ref).toContain('`genotypeSettings`');
+    expect(ref).toContain('| Variant | VCF, BEDPE | ');expect(ref).toMatch(/\| Variant \| VCF, BEDPE \|[^\n]*one row per sample/);
+    expect(ref).toMatch(/`genotypes` and `sampleHeight` in the state/);
+  });
+  it('gives the new Never line of the share panel, the same text as dialogs.ts',()=>{
+    expect(read('src/browser/dialogs.ts')).toContain(NEVER);expect(ui).toContain(NEVER);expect(ui).toContain('They are never in the link.');expect(ui).toContain('Sample columns of VCF files');
+    expect(ref).toContain('sort, the row offset');
+  });
+  it('gives the 5 call-class tokens in the UI spec: values, least ratios, color vision, Colors.gt and the 3 CSS blocks',()=>{
+    const css=read('src/browser/style.css');
+    const get=(n:string,dark:boolean)=>{const m=[...css.matchAll(new RegExp('--ak-'+n+':(#[0-9a-f]{3,6})\\b','g'))],v=m[dark?1:0][1];return v.length===4?'#'+[...v.slice(1)].map(c=>c+c).join(''):v;};
+    const lin=(h:string)=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+    const lum=(h:string)=>{const [r,g,b]=lin(h);return .2126*r+.7152*g+.0722*b;};
+    const num=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+    const least=(k:string,dark:boolean)=>{let w='',v=99;for(const b of ['bg','panel']){const r=num(get('gt-'+k,dark),get(b,dark));if(r<v){v=r;w=b;}}return `${v.toFixed(2)} on ${w}`;};
+    const K=['ref','het','alt','mixed','part'],V=['snv','mnv','ins','del','sv','bnd'];
+    for(const k of K){
+      const r=ui.split('\n').filter(l=>l.startsWith('| `--ak-gt-'+k+'` | `'+get('gt-'+k,false)+'` | `'+get('gt-'+k,true)+'` |'));expect(r.length,k).toBe(1);
+      expect(r[0],k).toContain(`| ${least(k,false)} |`);expect(r[0],k).toContain(`| ${least(k,true)} |`);
+    }
+    // Machado 2009, severity 1: normal, deuteranopia, protanopia, tritanopia (OKLab x 100), the method of UI spec section 1.
+    const SIM:(number[][]|undefined)[]=[undefined,[[0.367322,0.860646,-0.227968],[0.280085,0.672501,0.047413],[-0.011820,0.042940,0.968881]],[[0.152286,1.052583,-0.204868],[0.114503,0.786281,0.099216],[-0.003882,-0.048116,1.051998]],[[1.255528,-0.076749,-0.178779],[-0.078411,0.930809,0.147602],[0.004733,0.691367,0.303900]]];
+    const lab=(h:string,M?:number[][])=>{const q=lin(h),[r,g,b]=M?M.map(m=>Math.min(1,Math.max(0,m[0]*q[0]+m[1]*q[1]+m[2]*q[2]))):q,l=Math.cbrt(0.4122214708*r+0.5363325363*g+0.0514459929*b),m=Math.cbrt(0.2119034982*r+0.6806995451*g+0.1073969566*b),s=Math.cbrt(0.0883024619*r+0.2817188376*g+0.6299787005*b);return [0.2104542553*l+0.7936177850*m-0.0040720468*s,1.9779984951*l-2.4285922050*m+0.4505937099*s,0.0259040371*l+0.7827717662*m-0.8086757660*s];};
+    const dist=(a:string,b:string,M?:number[][])=>{const x=lab(a,M),y=lab(b,M);return 100*Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);};
+    const among=(dark:boolean,M?:number[][])=>{let d=Infinity,p='';K.forEach((a,i)=>K.slice(i+1).forEach(b=>{const x=dist(get('gt-'+a,dark),get('gt-'+b,dark),M);if(x<d){d=x;p=a+'/'+b;}}));return [+d.toFixed(1),p] as const;};
+    const cross=(dark:boolean,M?:number[][])=>Math.min(...K.flatMap(a=>V.map(v=>dist(get('gt-'+a,dark),get('var-'+v,dark),M))));
+    const names:Record<string,string>={ref:'ref',het:'het',alt:'alt',mixed:'mixed',part:'part'};void names;
+    for(const dark of [false,true]){
+      const th=dark?'dark':'light',vs=[0,1,2,3].map(i=>among(dark,SIM[i])),f=(i:number)=>vs[i][0].toFixed(1);
+      const worst=[1,2].reduce((a,i)=>vs[i][0]<vs[a][0]?i:a,0),pair=vs[worst][1]+' '+['','deut','prot'][worst];
+      expect(ui,th).toContain(`| Call classes | ${th} | ${f(0)} / ${f(1)} / ${f(2)} | ${pair} | 11 |`);
+      expect(+f(1)).toBeGreaterThanOrEqual(11);expect(+f(2)).toBeGreaterThanOrEqual(11);expect(+f(0)).toBeGreaterThanOrEqual(11);
+      expect(ui,th).toContain(`tritanopia ${th} ${f(3)}`);
+      expect(ui,th).toContain(`${th} ${[0,1,2,3].map(i=>cross(dark,SIM[i]).toFixed(1)).join(' / ')}`);
+    }
+    expect(+cross(false,SIM[1]).toFixed(1)).toBe(5.7);expect(+cross(true,SIM[1]).toFixed(1)).toBe(7.7);expect(ui).toContain('5.7 light and 7.7 dark');
+    expect(ui).toContain("gt:Record<'ref'|'het'|'alt'|'mixed'|'part',string>");expect(ui).toMatch(/\| `gt` \| `--ak-gt-ref`, `--ak-gt-het`, `--ak-gt-alt`, `--ak-gt-mixed`, `--ak-gt-part` \|/);
+    expect(ui.split('--ak-gt-ref:#818174').length-1).toBe(1);expect(ui.split('--ak-gt-ref:#7d7268').length-1).toBe(2);
+  });
+  it('gives the UI spec the pointer, footer, menu, detail, share, scroll, touch, key and accessibility rows of the genotype matrix',()=>{
+    expect(ui).not.toContain('tracks never scroll inside');expect(ui).toContain('the sample rows of a genotype track scroll inside');
+    for(const t of ['`Genotypes show at 5,000 records or fewer in the window`','`No GT field in view`','`No sample name holds "<text>"`','`Select a variant to sort by its calls`','`Genotypes drawn in <j> of <k> regions`','`Click a sample row to show its fields`','`Sample <name>`','`.ak-gtbar`','`<name> track, <n> samples`','`Genotype rows are not in this SVG; export PNG`','sample <r> of <n>','`s` cycles the sort'])expect(ui,t).toContain(t);
+    const v=ui.split('\n').find(l=>l.startsWith('| Variant | Arcs: Auto, On, Off.'))!;expect(v).toBeDefined();
+    for(const t of ['Genotypes','Sample height: Auto, 8 px, 4 px, 1 px','Sort samples: File order, Name, Call at the selected variant','Filter samples','100 characters'])expect(v,t).toContain(t);
+    expect(ui).toMatch(/\| Pointer line \|[^\n]*genotype matrix[^\n]*sample name/);
+    expect(ui).toMatch(/\| Footer \|[^\n]*one key per call class/);
+    expect(ui).toMatch(/\| Up, Down on a focused genotype track \|/);expect(ui).toMatch(/\| PageUp, PageDown on a focused genotype track \|/);expect(ui).toMatch(/\| Home, End on a focused genotype track \|/);
+    expect(ui).toMatch(/\| `s` on a focused genotype track \|/);
+    expect(ui).toMatch(/Call classes[^\n]*3:1 or more on `--ak-bg` and `--ak-panel`/);expect(v).not.toMatch(/pathogenic|benign/i);
+  });
+  it('records the 3 release 3e gates of the frozen results file in performance.md, with exact values',()=>{
+    const res=JSON.parse(read('docs/genome-browser-benchmark-results-3e.json'));
+    expect(i3).toBeGreaterThan(perf.indexOf('### Release 3d gates'));expect((res.gates as {pass:boolean}[]).filter(g=>g.pass)).toHaveLength(34);expect((res.gates as unknown[]).length).toBe(34);expect(sec3).toContain('34 of 34');
+    const cells=(label:string)=>{const l=sec3.split('\n').find(x=>x.startsWith('| '+label));if(!l)throw new Error('no row for '+label);return l.split('|').map(x=>x.trim()).slice(1,5);};
+    const num=(t:string)=>+/[\d.]+/.exec(t)![0],dec=(t:string)=>(/\.(\d+)/.exec(t)?.[1]??'').length;
+    const gates:[string,string][]=[['1 region, 1,600 variants','genotypes 1 region, 1,600 variants, 2,504 samples at 1 px, pan p95 ms'],['8 regions, 6,000 records','genotypes 8 regions, 6,000 records, 15,024,000 cells, pan p95 ms'],['8 regions, 240 one-row wheel events','genotypes 8 regions, 240 one-row wheel events, scroll p95 ms']];
+    for(const [row,name] of gates){
+      const g=(res.gates as {name:string;value:number;limit:number;pass:boolean}[]).find(x=>x.name===name)!,[,limit,measured,result]=cells(row);
+      expect(g,name).toBeDefined();expect(g.pass,name).toBe(true);expect(num(limit),name).toBe(g.limit);expect(result,name).toBe('met');expect(num(measured),name).toBe(+g.value.toFixed(dec(measured)));
+    }
+    for(const t of ['5.5 ns per pixel','6.6 ms','3.4 ms','`gt1`','8 of 8','4x CPU throttle','30 Hz','27 ms','kept raster','1 px','954 ms','4,582 ms','`gtCap`'])expect(sec3,t).toContain(t);
+  });
+  it('records the release 3e size rows: size <= the live row of size-budget.json <= cap, every row of the file',()=>{
+    const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
+    expect(Object.keys(budget)).toHaveLength(16);
+    for(const e of Object.keys(budget)){
+      const l=sec3.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
+      const c=l.split('|').map(x=>x.trim()),cap=c[2]==='none'?Infinity:n(c[2]);
+      expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBe(budget[e]);expect(n(c[3]),e).toBeLessThanOrEqual(cap);if(caps[e])expect(cap,e).toBe(caps[e]);
+      if(cap===95232&&n(c[4])>94208)expect(n(c[3]),e).toBe(95232);else if(e!=='style.css'&&e!=='genome-browser.global.js')expect(n(c[3])-n(c[4]),e).toBeLessThan(1024+(n(c[4])%1024?0:1));
+    }
+    expect(budget['browser-worker.js']).toBeLessThanOrEqual(41984);
+  });
+  it('names gt.ts, the genotypes option and the memory rule in CLAUDE.md, and genotypeSettings and the sample count in the CLI page',()=>{
+    const md=read('CLAUDE.md'),cli=read('docs/reference/genome-browser-cli.md');
+    for(const t of ['`gt.ts`','`genotypes`','`host.ts`'])expect(md,t).toContain(t);expect(md).toMatch(/sample names[^.]*memory/i);
+    expect(cli).toContain('`genotypeSettings`');expect(cli).toMatch(/\| `format` \|[^\n]*sample count/);expect(cli).toContain('no sample columns');expect(cli).toContain('##FORMAT=<ID=GT');
+  });
+  it('lists the 3e lines under Unreleased',()=>{
+    const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));
+    for(const k of ['genotypes','sampleHeight','genotypeView','VcfHeader.format','gtCap','gtNone','gtSvg'])expect(sec,k).toContain(k);
     expect(sec).not.toMatch(BAN);expect(sec.split('### Added: `@nuin/genome-browser`').length-1).toBe(1);
   });
 });

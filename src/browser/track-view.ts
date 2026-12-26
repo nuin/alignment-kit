@@ -9,9 +9,11 @@ import {bands} from './draw/util';
 import {cell,type Cell} from './pane';
 import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendItem,type LegendKey,type SeriesInfo,type ViewWindow} from './painter';
 import {layoutOf,styleOf} from './draw/signal';
+import {GT_KEYS,GT_WORDS} from './draw/genotypes';
+import {gtThumb} from './data/gtorder';
 import {bandOn,JKEYS} from './draw/alignment';
 import type {ArcClass} from './data/arcs';
-import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H} from './config';
+import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H,SAMPLE_H} from './config';
 import {line,type Msg} from './msg';
 import type {Format,ResolvedTrack,SignalLayout,TrackConfig,TrackType} from './types';
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
@@ -21,7 +23,9 @@ const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,sign
 /** The default data height of a multi-signal track of `n` sources: 36 px a band stacked, 6 px a row of a heatmap (58 px at least), else the signal height; 1.25 times large. */
 export const sigHeight=(n:number,l:SignalLayout,large:boolean):number=>l==='overlay'?(large?HEIGHT_LG:HEIGHT).signal:Math.min(1000,Math.round((l==='stacked'?n*36:Math.max(58,Math.min(1000,n*6)))*(large?1.25:1)));
 /** The default height of a variant track: 70, or 88 large, when `arcs` is 'on' or the format is bedpe; else 40 or 50. */
-export const varHeight=(arcs:TrackConfig['arcs'],f:Format|undefined,large:boolean):number=>arcs==='on'||f==='bedpe'?large?88:70:large?50:40;
+export const varHeight=(arcs:TrackConfig['arcs'],f:Format|undefined,large:boolean,gt?:boolean):number=>(arcs==='on'||f==='bedpe'?large?88:70:large?50:40)+(gt?GT_H:0);
+/** The px a genotype matrix adds to the default height of a variant track. */
+export const GT_H=160;
 /** The default height of a sequence track: 24 px, or 30 px large; with `frames` 3 or 6 the rows of the frames, the forward and the reverse strand at 16 px each, or 18 px large. */
 export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
 /** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its read bodies in front, by `colorBy`, and the 3 junction keys at the end while its junction band shows; under Auto that follows the data in hand. */
@@ -74,6 +78,11 @@ export class TrackView{
   band=false;
   /** Bytes read and bytes planned of the running open, or of the fetch that reported last; a total of 0 is unknown. The sub line and the bar show it. */
   progress:[number,number]=[0,0];
+  /** The sample rows, in memory only: the first row shown, the row cursor (a listed row, -1 for none), the listed sample indexes in row order, the sort and the name filter. They never reach `options`, the state or an event. */
+  gtbar?:HTMLElement;
+  gtRow=0;gtCursor=-1;gtOrder?:Int32Array;gtSort:'file'|'name'|'call'='file';gtFilter='';
+  /** True while the cells of the regions pass `GT_CELLS`; the regions drawn and the regions with cells, for the note. */
+  gtOver=false;gtJK:[number,number]=[0,0];
   /** True while a fetch runs for any pane. */
   get loading():boolean{return this.cells.some(c=>c.loading);}
   /** Pane 0 of the cells, for the tests alone; `last` for the benchmark. No production path reads these. */
@@ -97,7 +106,10 @@ export class TrackView{
     if(n){const l=layoutOf(n,o.layout);return l==='heatmap'?[{label:'above zero',color:c.signal.pos,mark:'ramp'},{label:'below zero',color:c.signal.neg,mark:'ramp'}]:this.series(c)!.map(s=>({label:s.name+(s.bad?', not loaded':''),color:s.color,mark:styleOf(l,o.style)==='line'?'line':'box'}));}
     const k=this.keys_();if(this.type!=='variant')return k;
     const cs=new Set(this.cells.flatMap(x=>x.arcs?.cls??[])),V=c.variant,A:[ArcClass,string,string][]=[['del','DEL arc',V.del],['dup','DUP arc',V.ins],['inv','INV arc',V.sv],['bnd',this.t?.format==='bedpe'?'BEDPE pair':'BND arc',V.bnd]];
-    return [...k,...A.filter(a=>cs.has(a[0])).map(([,label,color])=>({label,color,mark:'line' as const}))];
+    const seen=o.genotypes?this.cells.reduce((m,x)=>m|(x.last?.type==='variant'?x.last.gt?.seen??0:0),0):0,G:LegendItem[]=[];
+    for(let i=1;i<6;i++)if(seen>>i&1)G.push({label:GT_WORDS[i],color:c.gt[GT_KEYS[i-1]],mark:'box'});
+    if(seen&1)G.push({label:GT_WORDS[0],color:c.bg,mark:'box'});
+    return [...k,...A.filter(a=>cs.has(a[0])).map(([,label,color])=>({label,color,mark:'line' as const})),...G];
   }
   private keys_():LegendKey[]{
     const o=this.options,md=this.type==='alignment'&&o.colorBy==='modifications',mk:LegendKey[]=md?o.modCode?['mod-'+o.modCode as LegendKey,'mod-low']:['mod-m','mod-h','mod-a','mod-other','mod-low']:[],k=this.type?md?[...mk,...KEYS.alignment[o.mode==='density'?1:0].filter(x=>x!=='single')]:KEYS[this.type][o.mode==='density'?1:0]:[],j=!this.err&&this.cells.some(x=>{const d=x.last;return d?.type==='alignment'&&!d.zoom&&bandOn(o,d);})?JKEYS:[];
@@ -111,12 +123,12 @@ export class TrackView{
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
     // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort, and a tag grouping of an allele grouping.
-    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(!ALLOWED.arcs.includes(o.arcs!))delete o.arcs;if(!okCut(o.modThreshold))delete o.modThreshold;if(!ALLOWED.modCode.includes(o.modCode!))delete o.modCode;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(!ALLOWED.arcs.includes(o.arcs!))delete o.arcs;if(!okCut(o.modThreshold))delete o.modThreshold;if(!ALLOWED.modCode.includes(o.modCode!))delete o.modCode;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;if(typeof o.genotypes!=='boolean')delete o.genotypes;if(o.sampleHeight!=='auto'&&!SAMPLE_H.includes(o.sampleHeight as number))delete o.sampleHeight;
     if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
     if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
     if(o.group===undefined||!okContig(o.groupContig))delete o.groupContig;
     if(!t?.sources||!ALLOWED.layout.includes(o.layout!))delete o.layout;if(!t?.sources||!ALLOWED.scale.includes(o.scale!))delete o.scale;
-    this.type=t?.type;const n=t?.sources?.length;this.height=Math.max(this.min,clamp(options.height??(n?sigHeight(n,layoutOf(n,o.layout),large):t?t.type==='sequence'?seqHeight(this.options.frames,large):t.type==='variant'?varHeight(o.arcs,t.format,large):(large?HEIGHT_LG:HEIGHT)[t.type]:80)));
+    this.type=t?.type;const n=t?.sources?.length;this.height=Math.max(this.min,clamp(options.height??(n?sigHeight(n,layoutOf(n,o.layout),large):t?t.type==='sequence'?seqHeight(this.options.frames,large):t.type==='variant'?varHeight(o.arcs,t.format,large,o.genotypes):(large?HEIGHT_LG:HEIGHT)[t.type]:80)));
     const more=h('button','ak-btn ak-more gb:text-muted gb:@max-narrow:order-1',{type:'button','data-size':'sm','data-icon':true,'aria-label':`${name} track menu`,'aria-haspopup':'dialog','aria-expanded':'false'},icon('more',14));
     more.addEventListener('click',()=>hk.menu(this,more));
     // Enter acts on the key press itself, so the click the browser would add after it is not a second opening.
@@ -130,6 +142,13 @@ export class TrackView{
     this.edge=h('div','ak-edge',{role:'separator','aria-orientation':'horizontal','aria-label':`Resize ${name}`});
     this.el=h('div','ak-track',{role:'group',tabindex:0,'aria-label':this.lab(),'data-id':id,'--h':this.height+'px'},label,this.body,this.edge);
     this.resize();this.setSub();
+  }
+  /** Shows the scrollbar of the sample rows over the `area` px under the variant strip (from `top`) when `listed` rows do not all show, and lists the row keys on the track; without `b` it hides the bar and drops the keys. The bar is made on first use, so a track without genotypes keeps its DOM. */
+  gtShow(on:boolean,b?:{top:number;area:number;rows:number;listed:number;first:number}):void{
+    if(on)this.el.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown PageUp PageDown Home End s');else this.el.removeAttribute('aria-keyshortcuts');
+    const show=!!b&&b.rows>0&&b.listed>b.rows;if(!this.gtbar){if(!show)return;this.gtbar=h('div','ak-gtbar',{'aria-hidden':'true'},h('i','ak-gtthumb'));this.body.append(this.gtbar);}
+    const e=this.gtbar;e.hidden=!show;if(!show||!b)return;const t=gtThumb(b.area,b.rows,b.listed,b.first),k=e.firstElementChild as HTMLElement;
+    e.style.top=b.top+'px';e.style.height=b.area+'px';k.style.top=t.top+'px';k.style.height=t.h+'px';
   }
   /** The format as the sub line names it. */
   get format():string{return this.t?FORMAT[this.t.format]:'Track';}
@@ -194,7 +213,9 @@ export class TrackView{
     if(box){t.style.right=`calc(100% - ${box.left+box.width-4}px)`;t.style.maxWidth=box.width-8+'px';}
     this.body.append(t);
   }
-  private lab():string{const n=this.t?.sources?.length,k=this.bad.size;return n?`${this.name} track, ${n} sources${k?`, ${k} not loaded`:''}`:`${this.name} track`;}
+  private lab():string{const n=this.t?.sources?.length,k=this.bad.size,m=this.type==='variant'&&this.options.genotypes?this.info?.samples?.length:0;return n?`${this.name} track, ${n} sources${k?`, ${k} not loaded`:''}`:m?`${this.name} track, ${m} sample${m===1?'':'s'}`:`${this.name} track`;}
+  /** Sets the label again, after the samples of a genotype track or its `genotypes` option changed. */
+  setLabel():void{if(!this.err)this.el.setAttribute('aria-label',this.lab());}
   /** Shows or removes the chip of the failed sources and sets the label. The chip sits at the top right of the body, 32 px down while the last column shows a truncation note. */
   setSources():void{
     const k=this.bad.size;if(!this.t?.sources)return;
@@ -251,8 +272,8 @@ export class TrackView{
     const z=cs[cs.length-1],H=this.height,ser=this.series(c),p=new CanvasPainter(prepareCanvas(this.canvas,z.left+z.v.width,H));let n=0;
     cs.forEach((x,i)=>shift(p,x.left,0,()=>{
       const k=this.cells[i],d=k.last=x.d;
-      if(!d){k.hits=[];k.hidden=0;k.arcs=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
-      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o},r=drawTrack(p,d,x.v,H,q,c);k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;n=Math.max(n,k.hidden=r.hidden);
+      if(!d){k.hits=[];k.hidden=0;k.arcs=undefined;k.gt=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
+      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o},r=drawTrack(p,d,x.v,H,q,c);k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;k.gt=r.gt;n=Math.max(n,k.hidden=r.hidden);
     }));
     this.setHidden(n,typeof this.options.readHeight==='number'?this.options.readHeight:1);
   }

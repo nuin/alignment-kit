@@ -1,0 +1,14 @@
+##fileformat=VCFv4.3
+##contig=<ID=chr1,length=40000>
+##INFO=<ID=END,Number=1,Type=Integer,Description="End position">
+##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV type">
+##INFO=<ID=MATEID,Number=.,Type=String,Description="Mate ID">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allele depth">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">
+##FORMAT=<ID=FT,Number=1,Type=String,Description="Sample filter">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+chr1	5000	n1	A	C	.	PASS	.
+chr1	6000	n2	G	T	.	PASS	.
+chr1	7000	n3	C	A,G	.	PASS	.

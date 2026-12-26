@@ -73,6 +73,7 @@
   --ak-codon-start:#b9e0f2;--ak-codon-stop:#f5cf8f;
   --ak-band:#44566b;--ak-band-acen:#b4566c;--ak-band-var:#8b97a6;
   --ak-mod-m:#8f1823;--ak-mod-h:#7438e9;--ak-mod-a:#469478;--ak-mod-other:#a85207;--ak-mod-low:#0c3a93;
+  --ak-gt-ref:#818174;--ak-gt-het:#803009;--ak-gt-alt:#534ef5;--ak-gt-mixed:#1d565f;--ak-gt-part:#9f40a8;
   /* Type, shape and size. */
   --ak-control:28px;--ak-gutter:152px;--ak-detail:296px;
 
@@ -100,6 +101,7 @@
     --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
     --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
     --ak-mod-m:#de3a56;--ak-mod-h:#c7a0d8;--ak-mod-a:#c0fdc0;--ak-mod-other:#fe991a;--ak-mod-low:#3c6ef9;
+    --ak-gt-ref:#7d7268;--ak-gt-het:#efc37e;--ak-gt-alt:#a098c1;--ak-gt-mixed:#26dafe;--ak-gt-part:#bc41c8;
     color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
@@ -122,6 +124,7 @@
       --ak-codon-start:#1d5a78;--ak-codon-stop:#7a5614;
       --ak-band:#c3d2e2;--ak-band-acen:#e0899c;--ak-band-var:#6b7a8c;
       --ak-mod-m:#de3a56;--ak-mod-h:#c7a0d8;--ak-mod-a:#c0fdc0;--ak-mod-other:#fe991a;--ak-mod-low:#3c6ef9;
+      --ak-gt-ref:#7d7268;--ak-gt-het:#efc37e;--ak-gt-alt:#a098c1;--ak-gt-mixed:#26dafe;--ak-gt-part:#bc41c8;
       color-scheme: dark;
     }
   }
@@ -252,6 +255,7 @@
     &[data-drag] .ak-grip { opacity: 1; cursor: grabbing; }
   }
   .ak-body { position: relative; min-width: 0; overflow: hidden; height: var(--h); touch-action: pan-y; &[data-auto] { height: auto; min-height: var(--h); } }
+  .ak-gtbar { position: absolute; right: 0; width: 24px; touch-action: none; & .ak-gtthumb { position: absolute; right: 2px; width: 4px; border-radius: 2px; background: var(--ak-muted); } &::before { position: absolute; top: 0; bottom: 0; right: 2px; width: 4px; background: var(--ak-line); content: ""; } }
   .ak-label {
     @apply gb:relative gb:flex gb:flex-col gb:min-w-0 gb:overflow-hidden gb:pr-1 gb:pl-3;
     padding-top: 3px; background: var(--ak-panel); border-right: 1px solid var(--ak-line);

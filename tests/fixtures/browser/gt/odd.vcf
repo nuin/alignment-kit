@@ -1,0 +1,23 @@
+##fileformat=VCFv4.4
+##contig=<ID=chr1,length=40000>
+##INFO=<ID=END,Number=1,Type=Integer,Description="End position">
+##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV type">
+##INFO=<ID=MATEID,Number=.,Type=String,Description="Mate ID">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allele depth">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">
+##FORMAT=<ID=FT,Number=1,Type=String,Description="Sample filter">
+##moved=g19 rejected
+##moved=g23 rejected
+##moved=g24 rejected
+##moved=g26 rejected
+##moved=g27 rejected
+##moved=short rejected
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	ZZ_SENTINEL_A	ZZ_SENTINEL_B	S03	S04	S05	S06	S07	S08	S09	S10	S11	S12
+chr1	20000	g19	A	C,G	.	PASS	.	GT:DP:GQ:FT	1/1:10:70:LowGQ	./.:15:81:PASS	0|1:20:22:PASS	1|0:25:33:PASS	0/0:30:44:PASS	0/1:35:55:LowGQ	1/1:40:66:PASS	0/*:45:77:PASS	0|1:10:88:PASS	1|0:15:29:PASS	0/0:20:40:LowGQ	0/1:25:51:PASS
+chr1	24000	g23	A	C,G	.	PASS	.	GT:DP:GQ:FT	0/0:10:80:LowGQ	0/1:15:21:PASS	1/1:20:32:PASS	./.:25:43:PASS	0|1:30:54:PASS	1|0:35:65:LowGQ	0/0:40:76:PASS	0/1:45:87:PASS	1/1:10:28:PASS	./.:15:39:PASS	0|1:20:50:LowGQ	:25:61:PASS
+chr1	25000	g24	A	C,G	.	PASS	.	GT	A/B	0/1	1/1	./.	0|1	1|0	0/0	0/1	1/1	./.	0|1	1|0
+chr1	27000	g26	A	C,G	.	PASS	.	GT	1|0	0/0	|0|1	1/1	./.	0|1	1|0	0/0	0/1	1/1	./.	0|1
+chr1	28000	g27	A	C,G	.	PASS	.	GT:DP:GQ:FT	0|1:10:20:LowGQ	1|0:15:31:PASS	0/0:20:42:PASS	/0|1:25:53:PASS	1/1:30:64:PASS	./.:35:75:LowGQ	0|1:40:86:PASS	1|0:45:27:PASS	0/0:10:38:PASS	0/1:15:49:PASS	1/1:20:60:LowGQ	./.:25:71:PASS
+chr1	33000	short	A	C	.	PASS	.	GT	0/1	1/1	./.	0|1	1|0	0/0	0/1	1/1	./.	0|1	1|0
