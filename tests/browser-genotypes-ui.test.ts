@@ -10,6 +10,7 @@ import {BrowserWorker} from '../src/browser/worker-client';
 import {CanvasPainter} from '../src/browser/painter';
 import {LIGHT} from '../src/browser/colors';
 import {decodeGT} from '../src/formats/gt';
+import {GT_WORDS} from '../src/browser/draw/genotypes';
 import {variantKey} from '../src/browser/host-util';
 import type {TrackView} from '../src/browser/track-view';
 import type {VariantData} from '../src/browser/data/types';
@@ -148,5 +149,70 @@ describe('genotype rows in the view',()=>{
   it('shows no GT field in view',async()=>{
     const {root,tv}=await mk({tracks:[{url:H+'gt/gt.vcf.gz',name:'Cohort',genotypes:true}],locus:'chr1:31900-32100'}),t=tv('Cohort');
     await until(()=>(data(t) as VariantData|undefined)?.gt?.none);await until(()=>root.textContent!.includes('No GT field in view'));
+  });
+});
+
+describe('genotype rows input',()=>{
+  const wheel=(el:Element,dy:number,y=24,o:WheelEventInit={})=>{const e=new WheelEvent('wheel',{deltaY:dy,clientX:5,clientY:y,bubbles:true,cancelable:true,...o});el.dispatchEvent(e);return e;};
+  const sr=(root:HTMLElement)=>root.querySelector('.ak-sr')!.textContent!;
+  const comma=(n:string)=>Number(n).toLocaleString('en-US');
+  /** 1 px rows under a 30 px track: 8 of the 12 samples show. */
+  async function small(config:BrowserConfig={tracks:[gt],locus:L1}){
+    const m=await mk(config),t=m.tv('Cohort');await loaded(t);m.x.setOptions(t,{sampleHeight:1});t.setHeight(30);await until(()=>t.cells[0].drawn?.gtv?.rh===1);return {...m,t};
+  }
+  it('scrolls rows by wheel and passes the wheel at an end',async()=>{
+    const {t}=await small();expect(t.gtRow).toBe(0);
+    let e=wheel(t.body,3);expect(t.gtRow).toBe(3);expect(e.defaultPrevented).toBe(true);
+    e=wheel(t.body,3);expect(t.gtRow).toBe(4);expect(e.defaultPrevented).toBe(true);
+    e=wheel(t.body,3);expect(t.gtRow).toBe(4);expect(e.defaultPrevented).toBe(false);
+    e=wheel(t.body,-8);expect(t.gtRow).toBe(0);expect(e.defaultPrevented).toBe(true);
+    e=wheel(t.body,-1);expect(e.defaultPrevented).toBe(false);
+    e=wheel(t.body,3,10);expect(e.defaultPrevented).toBe(false);expect(t.gtRow).toBe(0);
+  });
+  it('moves the cursor by keys and passes them at an end',async()=>{
+    const {b,t}=await small(),k=(n:string)=>key(t.el,n);expect(t.gtCursor).toBe(-1);
+    expect(k('ArrowDown').defaultPrevented).toBe(true);expect(t.gtCursor).toBe(0);
+    b.genotypeView(t.id,{});expect(t.gtCursor).toBe(0);k('ArrowDown');k('ArrowDown');expect(t.gtCursor).toBe(2);
+    expect(k('End').defaultPrevented).toBe(true);expect(t.gtCursor).toBe(11);expect(t.gtRow).toBe(4);
+    expect(k('ArrowDown').defaultPrevented).toBe(false);expect(t.gtCursor).toBe(11);
+    expect(k('Home').defaultPrevented).toBe(true);expect(t.gtCursor).toBe(0);expect(t.gtRow).toBe(0);
+    expect(k('ArrowUp').defaultPrevented).toBe(false);
+    k('PageDown');expect(t.gtCursor).toBe(7);k('PageDown');expect(t.gtCursor).toBe(11);k('PageUp');expect(t.gtCursor).toBe(4);
+    expect(key(t.el,'ArrowDown',{ctrlKey:true}).defaultPrevented).toBe(false);
+  });
+  it('keeps Alt with the arrows for moving tracks and lists the keys',async()=>{
+    const {t}=await small();expect(t.el.getAttribute('aria-keyshortcuts')).toBe('ArrowUp ArrowDown PageUp PageDown Home End s');
+    key(t.el,'ArrowDown',{altKey:true});expect(t.gtCursor).toBe(-1);
+  });
+  it('cycles the sort with s and resets the rows',async()=>{
+    const {t,root}=await small();t.gtRow=3;
+    expect(key(t.el,'s').defaultPrevented).toBe(true);expect(t.gtSort).toBe('name');expect(t.gtRow).toBe(0);expect(t.gtCursor).toBe(0);expect(sr(root)).toBe('Genotypes of Cohort: rows 1 to 8 of 12 samples, sorted by name');
+    key(t.el,'s');expect(t.gtSort).toBe('call');key(t.el,'s');expect(t.gtSort).toBe('file');expect(sr(root)).toContain('sorted by file order');
+  });
+  it('says the cursor sample',async()=>{
+    const {t,root}=await small(),names=t.info!.samples!;
+    key(t.el,'ArrowDown');key(t.el,'ArrowDown');expect(sr(root)).toBe(`${names[1]}, sample 2 of 12`);
+    click(t,'g00',2);await panelLoaded();await until(()=>t.gtCursor===2);const r=byId('g00'),cls=GT_WORDS[classes('g00')[1]];
+    key(t.el,'ArrowUp');expect(t.gtCursor).toBe(1);expect(sr(root)).toBe(`${names[1]}, ${cls}, chr1:${comma(r[1])}, sample 2 of 12`);
+    key(t.el,'Enter');expect(sr(root)).toBe(`${names[1]}, ${cls}, chr1:${comma(r[1])} ${r[3]}>${r[4]}`);
+  });
+  it('drags the scrollbar and keeps it off the lane drag',async()=>{
+    const {t,x}=await small(),bar=t.body.querySelector<HTMLElement>('.ak-gtbar')!;expect(bar).not.toBeNull();expect(bar.hidden).toBe(false);expect(bar.getAttribute('aria-hidden')).toBe('true');
+    const v=JSON.stringify(x.panes[0].view);ptr(bar,'pointerdown',{x:5,y:22});expect(t.gtRow).toBe(0);
+    ptr(bar,'pointermove',{x:60,y:26});expect(Math.abs(t.gtRow-2)).toBeLessThanOrEqual(1);ptr(bar,'pointermove',{x:90,y:40});expect(t.gtRow).toBe(4);
+    ptr(bar,'pointerup',{x:90,y:40});ptr(bar,'pointermove',{x:200,y:22});expect(t.gtRow).toBe(4);expect(JSON.stringify(x.panes[0].view)).toBe(v);
+  });
+  it('hides the scrollbar when every row shows',async()=>{
+    const {t}=await small();t.setHeight(60);await until(()=>t.body.querySelector<HTMLElement>('.ak-gtbar')!.hidden);
+  });
+  it('does nothing on zero listed rows (Review Focus 2)',async()=>{
+    const {b,t}=await small();b.genotypeView(t.id,{filter:'nobody'});expect(t.gtOrder!.length).toBe(0);
+    for(const k of ['ArrowDown','ArrowUp','PageDown','PageUp','Home','End'])expect(key(t.el,k).defaultPrevented).toBe(false);
+    expect(wheel(t.body,3).defaultPrevented).toBe(false);expect(t.gtRow).toBe(0);expect(t.gtCursor).toBe(0);
+  });
+  it('leaves a track without genotypes alone',async()=>{
+    const {t}=await mk({tracks:[{...gt,genotypes:undefined}],locus:L1}).then(m=>({t:m.tv('Cohort')}));await until(()=>data(t));
+    expect(key(t.el,'ArrowDown').defaultPrevented).toBe(false);expect(key(t.el,'s').defaultPrevented).toBe(false);expect(wheel(t.body,3).defaultPrevented).toBe(false);
+    expect(t.el.hasAttribute('aria-keyshortcuts')).toBe(false);expect(t.body.querySelector('.ak-gtbar')).toBeNull();
   });
 });

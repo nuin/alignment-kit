@@ -255,6 +255,7 @@
     &[data-drag] .ak-grip { opacity: 1; cursor: grabbing; }
   }
   .ak-body { position: relative; min-width: 0; overflow: hidden; height: var(--h); touch-action: pan-y; &[data-auto] { height: auto; min-height: var(--h); } }
+  .ak-gtbar { position: absolute; right: 0; width: 24px; touch-action: none; & .ak-gtthumb { position: absolute; right: 2px; width: 4px; border-radius: 2px; background: var(--ak-muted); } &::before { position: absolute; top: 0; bottom: 0; right: 2px; width: 4px; background: var(--ak-line); content: ""; } }
   .ak-label {
     @apply gb:relative gb:flex gb:flex-col gb:min-w-0 gb:overflow-hidden gb:pr-1 gb:pl-3;
     padding-top: 3px; background: var(--ak-panel); border-right: 1px solid var(--ak-line);

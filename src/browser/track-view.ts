@@ -10,6 +10,7 @@ import {cell,type Cell} from './pane';
 import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendItem,type LegendKey,type SeriesInfo,type ViewWindow} from './painter';
 import {layoutOf,styleOf} from './draw/signal';
 import {GT_KEYS,GT_WORDS} from './draw/genotypes';
+import {gtThumb} from './data/gtorder';
 import {bandOn,JKEYS} from './draw/alignment';
 import type {ArcClass} from './data/arcs';
 import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H,SAMPLE_H} from './config';
@@ -78,6 +79,7 @@ export class TrackView{
   /** Bytes read and bytes planned of the running open, or of the fetch that reported last; a total of 0 is unknown. The sub line and the bar show it. */
   progress:[number,number]=[0,0];
   /** The sample rows, in memory only: the first row shown, the row cursor (a listed row, -1 for none), the listed sample indexes in row order, the sort and the name filter. They never reach `options`, the state or an event. */
+  gtbar?:HTMLElement;
   gtRow=0;gtCursor=-1;gtOrder?:Int32Array;gtSort:'file'|'name'|'call'='file';gtFilter='';
   /** True while the cells of the regions pass `GT_CELLS`; the regions drawn and the regions with cells, for the note. */
   gtOver=false;gtJK:[number,number]=[0,0];
@@ -140,6 +142,13 @@ export class TrackView{
     this.edge=h('div','ak-edge',{role:'separator','aria-orientation':'horizontal','aria-label':`Resize ${name}`});
     this.el=h('div','ak-track',{role:'group',tabindex:0,'aria-label':this.lab(),'data-id':id,'--h':this.height+'px'},label,this.body,this.edge);
     this.resize();this.setSub();
+  }
+  /** Shows the scrollbar of the sample rows over the `area` px under the variant strip (from `top`) when `listed` rows do not all show, and lists the row keys on the track; without `b` it hides the bar and drops the keys. The bar is made on first use, so a track without genotypes keeps its DOM. */
+  gtShow(on:boolean,b?:{top:number;area:number;rows:number;listed:number;first:number}):void{
+    if(on)this.el.setAttribute('aria-keyshortcuts','ArrowUp ArrowDown PageUp PageDown Home End s');else this.el.removeAttribute('aria-keyshortcuts');
+    const show=!!b&&b.rows>0&&b.listed>b.rows;if(!this.gtbar){if(!show)return;this.gtbar=h('div','ak-gtbar',{'aria-hidden':'true'},h('i','ak-gtthumb'));this.body.append(this.gtbar);}
+    const e=this.gtbar;e.hidden=!show;if(!show||!b)return;const t=gtThumb(b.area,b.rows,b.listed,b.first),k=e.firstElementChild as HTMLElement;
+    e.style.top=b.top+'px';e.style.height=b.area+'px';k.style.top=t.top+'px';k.style.height=t.h+'px';
   }
   /** The format as the sub line names it. */
   get format():string{return this.t?FORMAT[this.t.format]:'Track';}

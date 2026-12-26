@@ -4,7 +4,8 @@ import {Assembly,loadTable,sequenceTrack} from './assembly';
 import {cytoAt,parseCytobands} from './cytobands';
 import {LIGHT,readColors,type Colors} from './colors';
 import {checkConfig,fileOf,highlightOf,HL_MAX,leaf,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
-import {gtOrder,gtRows,type GtView} from './data/gtorder';
+import {gtOrder,gtRowAt,gtRows,type GtView} from './data/gtorder';
+import {GT_WORDS,gtName} from './draw/genotypes';
 import {insertRange,paired} from './data/pairs';
 import type {AlignmentData,FeatureData,GroupKind,SourceFail,TrackData,VariantData} from './data/types';
 import type {Feature} from '../formats/gff';
@@ -216,6 +217,7 @@ export class GenomeBrowser{
         if(e.altKey&&(e.key==='ArrowUp'||e.key==='ArrowDown')){e.preventDefault();this.move(tv,e.key==='ArrowUp'?-1:1);tv.el.focus();return;}
         if(!e.altKey&&(e.key==='['||e.key===']')){e.preventDefault();this.step(tv,e.key===']'?1:-1);return;}
         if(!e.altKey&&e.key==='Enter'){e.preventDefault();this.enter(tv);return;}
+        if(!e.altKey&&this.gtKey(tv,e))return;
         if(!e.altKey&&e.key==='g'&&tv.type==='alignment'){e.preventDefault();this.groupKey(tv);return;}
       }
       if(!k||e.ctrlKey||e.metaKey||e.altKey||this.panels.blocking()||txt||(k==='left'||k==='right')&&t.closest('.ak-cmd'))return;
@@ -228,12 +230,25 @@ export class GenomeBrowser{
     });
     // Drag pans; two pointers zoom around their first midpoint.
     this.listen(lane,'pointerdown',(e:PointerEvent)=>{
-      const t=e.target as Element;if(e.button!==0||!t.closest('.ak-body')||t.closest('button,a,input,code,[role=alert]'))return;
+      const t=e.target as Element;if(e.button!==0||!t.closest('.ak-body')||t.closest('button,a,input,code,[role=alert],.ak-gtbar'))return;
       this.ptrs.set(e.pointerId,e.clientX);try{lane.setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}
       const xs=[...this.ptrs.values()],mid=(xs[0]+xs[xs.length-1])/2,p=this.at(xs.length===2?mid:e.clientX);this.activate(p);this.point();
       if(xs.length===1){this.drag={x:e.clientX,v:p.view,p};const k=this.tracks.find(x=>x.el===t.closest('.ak-track'));this.down=k&&{tv:k,x:e.clientX,y:e.clientY,p};}
       else if(xs.length===2){this.drag=this.down=undefined;this.pinch={d:Math.abs(xs[0]-xs[1])||1,at:this.x({clientX:mid},p)/this.width(p),v:p.view,p};}
     });
+    // The scrollbar of the sample rows: a press or drag on it sets the first row in proportion to the thumb position.
+    let bar:TrackView|undefined;
+    const barTo=(e:PointerEvent)=>{
+      const k=bar,g=k&&this.gtGeom(k),n=k?.gtOrder?.length;if(!k||!g||!n)return;
+      const free=variantRows(k.height,!!k.cells.find(c=>c.drawn)?.drawn?.band,true).free;
+      k.gtRow=gtRowAt(e.clientY-k.body.getBoundingClientRect().top-free,k.height-free,g.rows,n);this.refresh();
+    };
+    this.listen(lane,'pointerdown',(e:PointerEvent)=>{
+      const t=e.target as Element,k=e.button===0&&t.closest('.ak-gtbar')?this.tracks.find(x=>x.el===t.closest('.ak-track')):undefined;if(!k)return;
+      bar=k;try{(t.closest('.ak-gtbar') as HTMLElement).setPointerCapture?.(e.pointerId);}catch{/* no capture for a synthetic pointer */}e.preventDefault();barTo(e);
+    });
+    this.listen(lane,'pointermove',(e:PointerEvent)=>{if(bar)barTo(e);});
+    for(const n of ['pointerup','pointercancel'])this.listen(lane,n,()=>{bar=undefined;});
     this.listen(lane,'pointermove',(e:PointerEvent)=>{
       if(!this.ptrs.has(e.pointerId)){if(!this.ptrs.size)this.point(e);return;}
       this.ptrs.set(e.pointerId,e.clientX);const xs=[...this.ptrs.values()],z=this.pinch,d=this.drag;
@@ -251,6 +266,7 @@ export class GenomeBrowser{
       const p=this.at(e.clientX),W=this.width(p),v=p.view,s=v.end-v.start;
       if(e.ctrlKey||e.metaKey){e.preventDefault();this.activate(p);this.zoomBy(Math.exp(-e.deltaY*0.002),Math.max(0,Math.min(1,this.x(e,p)/W)),p);}
       else if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&!(e.target as Element).closest('.ak-cmd')){e.preventDefault();this.activate(p);this.setView(pan(v,e.deltaX*s/W,this.length(p),W),p);}
+      else if(e.deltaY&&!e.shiftKey)this.gtWheel(e);
     },{passive:false});
     // A drag on the ruler zooms to the region under it; with Shift held at the press it highlights that region. A press and release in place opens the popover of the highlight there.
     // On the overview row a press and release in place centers the view on the contig position under the press, and a drag zooms to the contig range under it.
@@ -701,7 +717,7 @@ export class GenomeBrowser{
     if(tv.t?.sources){this.readAt(tv);return;}
     const p=this.selAt(tv),list=this.itemsFor(tv,p);if(!list.length)return;
     let i=this.sel?.tv===tv?list.findIndex(x=>this.same(x,this.sel!.it)):-1;if(i<0)i=0;
-    this.pick(tv,list[i],i,list.length,p);this.openDetail(tv,list[i],true,p);
+    this.pick(tv,list[i],i,list.length,p);this.openDetail(tv,list[i],true,p);this.gtSay(tv,true);
   }
   /** A press and release at one point of a track: the item under it becomes current and its detail opens. */
   private click(tv:TrackView,x:number,y:number,p:Pane):void{
@@ -749,10 +765,10 @@ export class GenomeBrowser{
   }
   /** The sample rows a genotype track draws now, or undefined for a track with no genotypes or no samples. The order is made again when the samples changed and, under sort by call, when the selected variant did. */
   private gtView(tv:TrackView,band:boolean):GtView|undefined{
-    if(tv.type!=='variant'||!tv.options.genotypes||!tv.info?.samples?.length)return;
+    if(tv.type!=='variant'||!tv.options.genotypes||!tv.info?.samples?.length){tv.gtShow(false);return;}
     const m=this.gtb.get(tv),s=tv.gtSort==='call'?this.gtSrc(tv):undefined;
     if(!tv.gtOrder||m?.names!==tv.info.samples||tv.gtSort==='call'&&(m.d!==s?.d||m.rec!==s?.rec))this.gtBuild(tv,m?.names===tv.info.samples,band);
-    const g=this.gtGeom(tv,band);tv.gtRow=g.first;
+    const g=this.gtGeom(tv,band),free=variantRows(tv.height,band,true).free;tv.gtRow=g.first;tv.gtShow(true,{top:free,area:tv.height-free,rows:g.rows,listed:tv.gtOrder!.length,first:g.first});
     return {order:tv.gtOrder!,first:g.first,rh:g.rh,...tv.gtCursor>=0&&(tv.el.getRootNode() as Document).activeElement===tv.el&&{cursor:tv.gtCursor}};
   }
   /** Orders and filters the sample rows of a genotype track, in memory: `sort` is file order, `name` or `call` (the calls at the variant selected on the track); `filter` keeps the names that hold its first 100 characters, case ignored. The rows and the cursor go to row 0. Nothing is written to the track options or the state. A track without genotypes does nothing. */
@@ -760,8 +776,37 @@ export class GenomeBrowser{
     const tv=this.tracks.find(t=>t.id===id);if(!tv||this.dead||tv.type!=='variant'||!tv.options.genotypes||!tv.info?.samples?.length)return;
     if(o.sort==='file'||o.sort==='name'||o.sort==='call')tv.gtSort=o.sort;if(typeof o.filter==='string')tv.gtFilter=o.filter.slice(0,100);
     this.gtBuild(tv,false);tv.gtCursor=0;const m=Math.min(this.gtGeom(tv).rows,tv.gtOrder!.length);
-    this.sr.textContent=tv.gtOrder!.length?`Genotypes of ${tv.name}: rows 1 to ${m} of ${tv.gtOrder!.length} samples${tv.gtSort==='file'?'':`, sorted by ${tv.gtSort}`}`:`Genotypes of ${tv.name}: no samples listed`;
+    this.sr.textContent=tv.gtOrder!.length?`Genotypes of ${tv.name}: rows 1 to ${m} of ${tv.gtOrder!.length} samples${`, sorted by ${tv.gtSort==='file'?'file order':tv.gtSort}`}`:`Genotypes of ${tv.name}: no samples listed`;
     this.refresh();
+  }
+  /** True for a track that shows sample rows with at least one listed. */
+  private gtOn(tv:TrackView):boolean{return tv.type==='variant'&&!!tv.options.genotypes&&!!tv.info?.samples?.length&&!!tv.gtOrder;}
+  /** The live text of the row cursor: the sample, its call class at the selected variant when that sits in the active region, its locus (with the alleles on `enter`) and the row. */
+  private gtSay(tv:TrackView,enter=false):void{
+    if(!this.gtOn(tv)||tv.gtCursor<0||tv.gtCursor>=tv.gtOrder!.length)return;
+    const o=tv.gtOrder!,c=tv.gtCursor,s=o[c],nm=gtName(tv.info!.samples!,s),m=this.gtSrc(tv);
+    if(!m){if(!enter)this.sr.textContent=`${nm}, sample ${c+1} of ${o.length}`;return;}
+    const r=m.d.records[m.rec],w=GT_WORDS[m.d.gt!.cells[m.rec*m.d.gt!.n+s]&7],at=`${r.contig}:${num(r.pos)}`;
+    this.sr.textContent=enter?`${nm}, ${w}, ${at} ${r.ref}>${r.alt.join(',')}`:`${nm}, ${w}, ${at}, sample ${c+1} of ${o.length}`;
+  }
+  /** A vertical wheel over the sample rows of a genotype track moves the first row by the rows the delta spans, at least 1. At an end nothing moves and the page gets the wheel. */
+  private gtWheel(e:WheelEvent):void{
+    const tv=this.tracks.find(x=>x.el===(e.target as Element).closest?.('.ak-track'));if(!tv||!this.gtOn(tv))return;
+    const g=this.gtGeom(tv),n=tv.gtOrder!.length,free=variantRows(tv.height,!!tv.cells.find(c=>c.drawn)?.drawn?.band,true).free;
+    if(!(n>g.rows)||e.clientY-tv.body.getBoundingClientRect().top<free)return;
+    const to=Math.min(n-g.rows,Math.max(0,g.first+Math.sign(e.deltaY)*Math.max(1,Math.round(Math.abs(e.deltaY)/g.rh))));
+    if(to===g.first)return;e.preventDefault();tv.gtRow=to;this.refresh();
+  }
+  /** The keys of a focused genotype track: Up, Down, PageUp, PageDown, Home and End move the row cursor and scroll it into view, `s` cycles the sort. At an end of the list the key passes to the page. */
+  private gtKey(tv:TrackView,e:KeyboardEvent):boolean{
+    if(!this.gtOn(tv))return false;
+    if(e.key==='s'){e.preventDefault();this.genotypeView(tv.id,{sort:tv.gtSort==='file'?'name':tv.gtSort==='name'?'call':'file'});return true;}
+    const n=tv.gtOrder!.length,c=tv.gtCursor,g=this.gtGeom(tv),pg=Math.max(1,g.rows-1);
+    const to=e.key==='ArrowDown'?c+1:e.key==='ArrowUp'?Math.max(c-1,0):e.key==='PageDown'?c+pg:e.key==='PageUp'?Math.max(c-pg,0):e.key==='Home'?0:e.key==='End'?n-1:undefined;
+    if(to===undefined||!n)return false;
+    const k=Math.min(n-1,to);if(k===c)return false;
+    e.preventDefault();tv.gtCursor=k;if(g.rows)tv.gtRow=k<g.first?k:k>=g.first+g.rows?k-g.rows+1:g.first;
+    this.gtSay(tv);this.refresh();return true;
   }
   /** Fires the `error` event of a VCF track with `genotypes` and no sample columns, once for the track. */
   private gtNoted(tv:TrackView):void{

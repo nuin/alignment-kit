@@ -79,11 +79,13 @@ export function gtAt(g:GtCols,gt:GtCells,w:GtView,x:number,y:number,free:number)
 /** The class words of call class 0 to 5. */
 export const GT_WORDS=['no call','hom ref','het ref/alt','hom alt','het alt/alt','partial call'];
 const num=(n:number)=>String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g,',');
+/** The name of sample `i`: `name (column k)` when the name repeats. */
+export const gtName=(names:readonly string[],i:number)=>{const nm=names[i]??'';return names.indexOf(nm)!==names.lastIndexOf(nm)?`${nm} (column ${i+1})`:nm;};
 /** The 3 lines of the cell under x,y: the sample name (`name (column k)` when the name repeats), the call class with `, phased` or `, haploid` in its token color, and `contig:pos REF>ALT`. [] outside the rows drawn. */
 export function readGt(d:VariantData,o:DrawOpts,c:Colors,g:GtCols,names:readonly string[],x:number,y:number,h:number):ReadLine[]{
   const gt=d.gt,w=o.gtv;if(!gt||!w)return [];
   const free=variantRows(h,!!o.band,true).free;if(y>=free+Math.floor((h-free)/w.rh)*w.rh)return [];
   const a=gtAt(g,gt,w,x,y,free),r=a&&d.records[a.rec];if(!a||!r)return [];
-  const b=gt.cells[a.cell],k=b&7,nm=names[a.sample]??'',dup=names.indexOf(nm)!==names.lastIndexOf(nm),color=k?c.gt[GT_KEYS[k-1]]:undefined;
-  return [{text:dup?`${nm} (column ${a.sample+1})`:nm},{text:GT_WORDS[k]+(b&8?', phased':b&16?', haploid':''),...(color?{color}:{})},{text:`${r.contig}:${num(r.pos)} ${r.ref}>${r.alt.join(',')}`}];
+  const b=gt.cells[a.cell],k=b&7,color=k?c.gt[GT_KEYS[k-1]]:undefined;
+  return [{text:gtName(names,a.sample)},{text:GT_WORDS[k]+(b&8?', phased':b&16?', haploid':''),...(color?{color}:{})},{text:`${r.contig}:${num(r.pos)} ${r.ref}>${r.alt.join(',')}`}];
 }

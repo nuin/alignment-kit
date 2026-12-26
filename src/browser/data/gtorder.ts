@@ -14,3 +14,11 @@ export function gtOrder(names:readonly string[],sort:'file'|'name'|'call',filter
   else if(sort==='call'&&calls){const r=(i:number)=>RANK[calls[i]&7]??5;a.sort((x,y)=>r(x)-r(y)||x-y);}
   return Int32Array.from(a);
 }
+/** The thumb of the row scrollbar in an `area` px strip: its height, at least 4 px, and its top for the first row `first` of `listed` rows with `rows` shown. */
+export function gtThumb(area:number,rows:number,listed:number,first:number):{h:number;top:number}{
+  const th=Math.min(area,Math.max(4,area*rows/listed));return {h:th,top:listed>rows?(area-th)*first/(listed-rows):0};
+}
+/** The first row for a pointer at `y` px in the scrollbar strip, with the thumb centered on it: in proportion to the thumb position. */
+export function gtRowAt(y:number,area:number,rows:number,listed:number):number{
+  const th=gtThumb(area,rows,listed,0).h,p=area>th?Math.min(1,Math.max(0,(y-th/2)/(area-th))):0;return Math.round(p*Math.max(0,listed-rows));
+}
