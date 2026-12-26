@@ -69,7 +69,7 @@ None of the 7 is answered. This page writes the recommended option of each into 
 - A color, label, sort or threshold that means more than the call class. No cell dims or hides by FILTER, GQ, DP or FT (overview:154). No cell marks a call pathogenic, passed or failed.
 - Opening igv.js, JBrowse, `@gmod`, htslib, htscodecs, bcftools or pysam source. Allowed: the VCF 4.3 to 4.5 specs and the JBrowse 2 public config docs. `bcftools query` may run on fixtures to produce expected values by an independent route.
 - A new track type: `genotypes` is an option of `variant`.
-- Sample names, the filter text, the sort, the row offset, the row cursor or the selected sample in any channel of the table under Session and leak channels.
+- Sample names, the filter text, the sort, the row offset, the row cursor or the selected sample in any channel of the table under Session and leak channels. One exception: a figure draws the rows as shown, so its picture follows the sort and offset (Export).
 - A change for a VCF track without `genotypes: true`: same DOM, pixels, events and state at 1 region.
 
 ## Constraints
@@ -124,7 +124,7 @@ B is the design (my call). A fails the gate at 1 and 2 px. C shows 244 rows at 1
 The 3c spec plans this for 3e: "3e passes its data as `keep` and rasterizes every sample row of the padded window once per data and range. A pan then moves `x` and a row scroll moves `y`, with no upload" (r3c spec:387). This page departs from it (my call; read before approving):
 
 - The matrix fills the visible rows over the visible width on every draw and passes no `keep`. That path is measured: 6.9 ms for 2,000 variants by 978 rows in Chromium, and every gate case passes at 1 px.
-- The kept raster was neither built nor measured. Its canvas is 15.4 MB per pane at 1,000 rows by 3,858 px, 123 MB at 8 panes, beside the 16 MiB of cells. With every sample row at 2,504 samples it is 38.6 MB per pane. Sort, filter, row height and the selection outline each rebuild it.
+- The kept raster was neither built nor measured. Its canvas is 15.4 MB per track at 1,000 rows by 3,858 px, the padded window of one 1,286 px view. 8 panes split the width, so they hold about the same in total. That sits beside the 16 MiB of cells. With every sample row at 2,504 samples it is 38.6 MB per pane. Sort, filter, row height and the selection outline each rebuild it.
 - It would take the fill out of pan frames, the cost that fails at 4x throttle (27.8 ms fill at 1 px).
 - The kept raster stays a later option for slow machines, recorded in `docs/performance.md`. Under question 1 a, a frozen gate that fails at 1 px raises the floor to 2 px instead.
 
@@ -138,7 +138,7 @@ The names, files and signatures below are mine (my call). 3f to 3h may extend th
 - `TrackConfig.sampleHeight?: 'auto' | 8 | 4 | 1` (my call, question 1; read before approving). Under question 1 b the set is `'auto' | 8 | 4 | 2`, and under c `'auto' | 8 | 4`. It is checked as `readHeight` is (`config.ts:186`) and cleaned as `readHeight` is (`track-view.ts:114`, `session.ts:25`).
 - Auto picks 8 px when every listed sample fits the rows area at 8 px, else 4 px when all fit at 4 px, else the floor. The listed samples are the filtered set.
 - `GenomeBrowser.genotypeView(id: string, o: {sort?: 'file' | 'name' | 'call'; filter?: string}): void` orders the rows of track `id` in memory. A filter past 100 characters is cut to 100. On a track without genotypes it does nothing. The element and the wrappers expose it as they expose the other browser methods (my call).
-- No method returns sample names, the order or the filter (my call). The page that called `genotypeView` knows what it passed.
+- No method returns sample names, the order or the filter (my call). The page that called `genotypeView` knows what it passed. `exportSvg()` and the PNG export return the picture only: the order as sample indexes stays inside the private `figure()` (`browser.ts:981`), and the `Figure` type is exported from no entry.
 - Default height: `varHeight` (`track-view.ts:24`) plus 160 (`GT_H`). That gives 200, or 230 with arcs on, and 210 and 248 in the large theme. A toggle on a track with no `height`, at the default of the old value, takes the default of the new value; a dragged height stays. This is the 3d Arcs rule (UI spec:599).
 - No suffix inference: `.vcf`, `.vcf.gz` and `.vcf.bgz` stay `variant` (`config.ts:11-12`).
 - `HEIGHT_MAX` stays 1,000 (`track-view.ts:18`).
@@ -202,7 +202,7 @@ The prototype summed cells in arrival order and counted stale data of panes that
 1. Order: the active region first, then the rest left to right. The active region is `this.active` (`browser.ts:90`, set at :197 by a press, a wheel, `,` and `.`). A change of it alone does not decide the set again (my call).
 2. A pane keeps its cells while the running sum over the panes in order is at most `GT_CELLS`. A pane counts its held cells. A pane of the last set that is pending a fetch keeps its place and counts its held cells until its data arrives, so a later pane cannot take its slot and lose it again (my call). A reset pane counts 0. A pane that does not fit loses its whole matrix.
 3. The set is decided on each arrival and each layout change: a zoom, a pane added or closed, genotypes toggled. Panes outside it drop their cell bytes, so the held cells stay at most 16 Mi per track.
-4. A pane that lost its cells to the cap refetches on its next view change, since `needsFetch` (`host-util.ts:26-29`) returns false for a variant view inside the held window (my call). So a zoom in brings the matrix back once the new padded window fits.
+4. A pane that lost its cells to the cap keeps its `rows` and `n` counts. It refetches when a new decision of the set takes it in, as after a region closes, and on its next view change, since `needsFetch` (`host-util.ts:26-29`) returns false for a variant view inside the held window (my call). So closing a region or zooming in brings the matrix back once the windows fit.
 5. The flag clears when the sum fits again and when genotypes turn off. Each overflow episode reports once.
 6. Report: the `gtCap` Msg on the `error` event, once per episode, with the pane count, as `modsCut` and `bedpeBad` are emitted (`browser.ts:472-473`). A plain legend note reads `Genotypes drawn in <j> of <k> regions`.
 
@@ -360,7 +360,7 @@ Each is a 3-part `Msg` in `src/browser/msg.ts`, listed in `msgs.ts` and sampled 
 ### Session and leak channels
 
 - `STATE_KEYS` (`session.ts:9`, 32 keys ending with `arcs`) gains `genotypes` and `sampleHeight` only. `cleanState` keeps only `STATE_KEYS`, so the `gb` version stays 1 (my call).
-- Never in any channel: sample names, the filter text, the sort, the row offset, the row cursor and the selected sample. They live in memory fields of `TrackView` (`gtRow`, `gtCursor`, `gtOrder`, `gtSort`, `gtFilter`) and die with the page.
+- Never in any channel: sample names, the filter text, the sort, the row offset, the row cursor and the selected sample. The one exception is the figure picture, which draws the rows as shown, with no labels (Export). They live in memory fields of `TrackView` (`gtRow`, `gtCursor`, `gtOrder`, `gtSort`, `gtFilter`) and die with the page.
 - They also stay off `tv.options`. `exportSession` spreads `portable(tv.options)` into the session file (`browser.ts:976`), so any option key reaches the file even outside `STATE_KEYS`.
 
 | Channel | Where | Rule | Test |
@@ -376,7 +376,7 @@ Each is a 3-part `Msg` in `src/browser/msg.ts`, listed in `msgs.ts` and sampled 
 | Legend notes | `footer.ts:6-36` | DOM only; figures draw no legend | none |
 | Detail panel | `detail.ts:130` | DOM only | none |
 | CLI `genome-browser check` | `src/browser-cli/check.ts` | Prints the sample count and the first duplicate's column position, never an ID | `cli-check.test.ts` |
-| PNG and SVG | `figure()` in `browser.ts` near :985; `export.ts:56-60` | No row labels; names never enter the figure options | `figure-export.test.ts` |
+| PNG and SVG | `figure()` in `browser.ts` near :985; `export.ts:56-60` | The picture follows the shown order and offset; no row labels; names and filter text never enter the figure options | `figure-export.test.ts` |
 
 - Share panel: the Never list (`dialogs.ts:82`, UI spec:617) gains `Sample names, the sample filter, the sort and the row position`, and one line says they are never in the link (my call; read before approving). `Sample columns of VCF files` stays in the list.
 - Why the read filter differs: a read filter such as `RG:NA12878` is one value the user typed, and it sits in `STATE_KEYS` (UI spec:617). A sample filter, sort or order draws on the whole roster of a VCF header, and a sort by call shows which samples carry a call at a variant. A typed filter cannot be told apart from a prefix of many names, so the whole class stays out.
@@ -459,7 +459,7 @@ Genotype tracks fetch as VCF tracks do today, with no per-origin gate (my call; 
 - `tests/fixtures/browser/variants.vcf`, `crlf` and `svs` have 8 columns and no `##FORMAT` line. They stay: 3d pinned the 49 records of `variants.vcf` in 6 test files, and `browser-fixtures.test.ts` byte-compares it.
 - New mode `gt` in `scripts/browser-fixtures.sh` (modes at :2), with `need="node bgzip tabix bcftools"` and a `--gt` flag in `scripts/browser-fixtures.mjs`, seed 20261225, files in `tests/fixtures/browser/gt/` (my call). `browser-fixtures.test.ts` compares the default-mode files, so the `gt` files come from the flag only.
 - `gt/gt.vcf`, and `gt/gt.vcf.gz` with `.tbi`: about 12 samples and 40 records that bcftools reads. One row per line of the decode table that bcftools accepts, a multi-allelic record with `*`, a symbolic `<DEL>` with END, a BND pair (band and matrix), CRLF lines, GT not first, FORMAT without GT, a short row, and `0/1|2`.
-- `gt/odd.vcf`, with a `##fileformat=VCFv4.4` header: the rows bcftools 1.25 aborts on or rewrites, namely `A/B`, `0/*` and the leading phase marks `|0|1` and `/0|1` (bcftools prints `/0|1` as `0|1`). The test holds their expected class and bits by hand, from the decode table (my call). The reader decodes every `fileformat` version the same way.
+- `gt/odd.vcf`, with a `##fileformat=VCFv4.4` header: every row that the installed bcftools rejects or rewrites. A scratch run of bcftools 1.25 aborted on `A/B`, `0/*` and a leading `|` under a 4.3 header, and printed `/0|1` as `0|1` under 4.4. The fixture script checks each `gt/gt.vcf` row with bcftools and the builder moves any row it rejects or rewrites, the short row, CRLF lines and GT not first included. The test holds their expected class and bits by hand, from the decode table (my call). The reader decodes every `fileformat` version the same way.
 - `gt/none.vcf` (no sample columns) and `gt/dup.vcf` (2 equal sample IDs).
 - `gt/cohort.vcf.gz`: 1,000 samples by 200 records for the Playwright spec, with `GT:AD:DP:GQ:PL` on some records so that one record spans 2 BGZF blocks. No test covers a spanning record today (my call).
 - The fixture set has 788,139 bytes left under its 3 MiB test (`tests/browser-fixtures.test.ts:146-149`).
@@ -573,11 +573,12 @@ Tasks: about 17 (opinion), in 3 lanes and a closing step:
 5. At JBrowse import, `genotypes.show: true` and the older multi-sample display names turn genotypes on. The 3d import drew marks only.
 6. The share panel shows every user a new Never-list item and one new line after the upgrade, genotypes on or off.
 
-3 calls depart from text approved earlier:
+4 calls depart from text approved earlier or relax a rule:
 
 7. `GT_CELLS` is 16,777,216. The accepted pick says "16 M", and 2 recon reports read it as 16,000,000.
 8. Genotype tracks take no per-origin fetch gate, against 2 of 3 recon reports (Fetch gate).
 9. The matrix fills per draw and passes no `keep`, against the kept raster that r3c spec:387 plans for 3e (The kept raster of r3c spec:387).
+10. A figure draws the sample rows in the shown order from the shown offset, with no labels. So a PNG or SVG of a sort by call shows which rows carry a call, in picture form. The order as sample indexes stays inside the private `figure()`. The other way is file order from row 0, a figure that differs from the view (Export).
 
 ## Maintainer questions
 
