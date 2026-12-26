@@ -27,7 +27,8 @@ export const SKIP:Record<string,string>={
   category:'the category is not a list of 1 to 8 names of 1 to 64 characters without a slash; set category on the track in browser.json, for example ["Reads", "Tumor"]',
   metadata:'null, lists, objects, keys over 64 characters, values over 200 characters and keys past the 32nd do not map; set them as text in metadata of the track in browser.json',
   subadapterType:'a multi-signal track reads BigWig and bedGraph sources only; convert the other files to BigWig and add them to the sources of the track in browser.json',
-  samplesTsvLocation:'a sample sheet does not map and each source is named in the config; set name on each source of the track in browser.json',
+  samplesTsvLocation:'a sample sheet does not map; set name on each source of a multi-signal track in browser.json, and a VCF track takes its sample names from the file header',
+  genotypeSettings:'the browser draws one sample row per VCF sample, with no grouping, filter, layout or color setting from JBrowse; set genotypes on the track in browser.json',
   group:'source groups do not map and the sources draw in config order; split each group into its own track in browser.json',
   manySubadapters:'a track holds at most 64 sources and the first 64 are imported; split the rest into more tracks in browser.json',
   rowsField:'rows grouped by a metadata field do not map and the sources draw stacked in config order; split each group into its own track in browser.json',
@@ -48,7 +49,7 @@ export const SKIP:Record<string,string>={
   notObject:'is not a JSON object; pass the config.json of JBrowse 2',
   notList:'is not a list; check that it holds an array in the config.json of JBrowse 2'
 };
-const CAP=10000,ABS=/^[a-z][a-z0-9+.-]*:/i,WEB=/^https?:\/\//i;
+const GSET=['rows','facet','filter','encoding','legend','records','variantLayout','connectors','runClustering','clusterRegion','height','heightMode','growMaxHeight','renderingMode','showReferenceAlleles','referenceDrawingMode','rowHeight','colorBy','groupBy','showTree','featureColor'],MULTI=['LinearMultiSampleVariantDisplay','LinearMultiSampleVariantMatrixDisplay'],CAP=10000,ABS=/^[a-z][a-z0-9+.-]*:/i,WEB=/^https?:\/\//i;
 type O=Record<string,unknown>;
 const obj=(v:unknown):O|undefined=>v&&typeof v==='object'&&!Array.isArray(v)?v as O:undefined,str=(v:unknown)=>typeof v==='string'&&v?v:undefined;
 const suf=(u:string,s:string)=>{const i=u.search(/[?#]/);return i<0?u+s:u.slice(0,i)+s+u.slice(i);};
@@ -198,6 +199,11 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     if(d.idx){if(il)c.index=il.u;else if(a.csi===true||ix?.indexType==='CSI')c.index=suf(l.u,'.csi');}
     if(an2==='BedpeAdapter'&&a.columnNames!==undefined)many('columnNames',id??`${n+1}`);
     if(d.type==='variant'&&(Array.isArray(t.displays)?t.displays:[]).some(v=>/^Linear(Paired)?ArcDisplay$/.test(str(obj(v)?.type)??'')))c.arcs='on';
+    if(d.format==='vcf'){
+      let on=false,set=a.samplesTsvLocation!==undefined||a.pedigreeLocation!==undefined;
+      for(const o of (Array.isArray(t.displays)?t.displays:[]).map(obj)){if(!o)continue;const g=obj(o.genotypes),ty=str(o.type);if(ty&&MULTI.includes(ty)||ty==='LinearVariantDisplay'&&g?.show===true)on=true;if(g?.reference!==undefined||GSET.some(k=>o[k]!==undefined))set=true;}
+      if(on)c.genotypes=true;if(set)many('genotypeSettings',id??`${n+1}`);
+    }
     fin(c);
   }
   for(const [k,l] of kinds)sk(`${k} of ${IDS(l)}`,k);
@@ -219,7 +225,7 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
   if(Array.isArray(ts)||config.assembly)config.tracks=out;
   return {config,skipped,notes};
 }
-const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases','cytobands'],trk:['id','name','type','sources','layout','scale','arcs','format','url','index','category','metadata'],src:['url','index','format','name','color'],seq:['url','format','index','gzi']};
+const ORD={top:['assembly','names','locus','tracks'],asm:['name','sequence','chromSizes','aliases','cytobands'],trk:['id','name','type','sources','layout','scale','arcs','genotypes','format','url','index','category','metadata'],src:['url','index','format','name','color'],seq:['url','format','index','gzi']};
 const ord=<T extends object>(o:T,keys:string[]):T=>{const r:Record<string,unknown>={},s=o as Record<string,unknown>;for(const k of [...keys,...Object.keys(s)])if(k in s&&!(k in r))r[k]=s[k];return r as T;};
 /** The config with keys in the fixed order `assembly`, `names`, `locus`, `tracks`; a track starts `id`, `name`, `type`, `format`, `url`, `index`. Two imports then diff cleanly. */
 export function orderConfig(c:BrowserConfig):BrowserConfig{

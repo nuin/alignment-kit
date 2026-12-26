@@ -1,4 +1,5 @@
 import {open,readFile,stat} from 'node:fs/promises';
+import {inflateRawSync} from 'node:zlib';
 import http from 'node:http';
 import https from 'node:https';
 import {isIP} from 'node:net';
@@ -19,7 +20,7 @@ export interface CheckResult{url:string;checks:CheckRow[]}
 export const OPTS={origin:{type:'string'},header:{type:'string',short:'H',multiple:true},config:{type:'string'},base:{type:'string'},json:{type:'boolean'}} as const;
 const DESC:Record<string,[string,string]>={origin:['url','origin of the page that loads the files (default https://example.com)'],header:['header','request header "name: value" for hosts that need auth, sent only to the hosts of the URLs, --base and --config named here; values are never printed'],config:['file|url','check every URL of a browser config'],base:['url','folder URL that relative URLs of --config resolve against'],json:['','print the results as JSON']};
 const HELP=()=>helpText('check','Test that a URL serves byte ranges, CORS headers, no transfer encoding, the right format and its index files. A local path gets the format and index checks.',OPTS,DESC,['genome-browser check https://data.example.org/genes.gff3.gz','genome-browser check --config out/browser.json --base https://data.example.org/hg38/']).replace('[options]','[options] [<url|path>...]');
-interface O{origin:string;headers:Record<string,string>;connect?:Io['connect'];format?:Format;index?:string;kind?:'plain'|'names';allow?:Set<string>;ms?:number}
+interface O{origin:string;headers:Record<string,string>;connect?:Io['connect'];format?:Format;index?:string;kind?:'plain'|'names';genotypes?:boolean;allow?:Set<string>;ms?:number}
 const DL=30000,SCHEME=/^(?:[a-z][a-z0-9+.-]*:\/\/|file:|[a-z]:[\\/])/i,CAP=65536,MIB64=67108864,CONF=16777216,SUF=/\.(b?gz|bam)$/i,NAMESF=/\.tsv\.b?gz$/i,TXT=new Set<Format>(['bed','bedgraph','bedpe','gff3','gtf','vcf']);
 interface Res{status:number;headers:http.IncomingHttpHeaders;body:Uint8Array;more:boolean}
 const req=(u:URL,method:string,headers:Record<string,string>,cap:number,cn?:Io['connect'],ms=DL):Promise<Res>=>new Promise((ok,no)=>{
@@ -55,6 +56,28 @@ function formatRow(url:string,p:string,fm:Format|undefined,kind:O['kind'],head:U
     return gz?(big?fail:warn)('format',M.ckGzip(url,big)):fail('format',M.ckMagic(url,'BGZF'));
   }
   return mk('format','ok','plain text');
+}
+/** The text of the first BGZF blocks in `b`, or of `b` itself when it is plain text. */
+function headText(b:Uint8Array):string{
+  if(b[0]!==31||b[1]!==139)return new TextDecoder('latin1').decode(b);
+  const out:Buffer[]=[];
+  for(let i=0;i+18<=b.length&&b[i]===31&&b[i+1]===139&&b[i+3]&4;){
+    const x=b[i+10]|b[i+11]<<8;let bs=-1;for(let j=i+12;j+4<=i+12+x;){const l=b[j+2]|b[j+3]<<8;if(b[j]===66&&b[j+1]===67&&l===2)bs=(b[j+4]|b[j+5]<<8)+1;j+=4+l;}
+    if(bs<0||i+bs>b.length)break;
+    try{out.push(inflateRawSync(b.subarray(i+12+x,i+bs-8)));}catch{break;}
+    i+=bs;if(Buffer.concat(out).includes(10,0)&&/\n#CHROM[^\n]*\n|^#CHROM[^\n]*\n/.test(Buffer.concat(out).toString('latin1')))break;
+  }
+  return Buffer.concat(out).toString('latin1');
+}
+/** The format row of a VCF track with genotypes: the container, the sample count and whether a GT line exists. Sample IDs never reach the row. */
+function gtRow(url:string,head:Uint8Array,r:CheckRow):CheckRow{
+  const t=headText(head),m=/(?:^|\n)(#CHROM[^\n]*)\n/.exec(t),pre=head[0]===31&&head[1]===139?'BGZF':'plain text';
+  if(!m)return mk('format','ok',`${pre}, samples not counted (the header is past 64 KiB)`);
+  const c=m[1].replace(/\r$/,'').split('\t'),n=Math.max(0,c.length-9),gt=/(?:^|\n)##FORMAT=<ID=GT[,>]/.test(t);
+  if(!n)return warn('format',M.ckNoSamples(url));
+  if(!gt)return warn('format',M.ckNoGT(url));
+  const seen=new Set<string>();let d=0,f=0;c.slice(9).forEach((s,k)=>{if(seen.has(s)){d++;if(!f)f=k+1;}else seen.add(s);});
+  return mk('format',r.status,`${pre}, ${n} samples, GT${d?`, ${d} duplicate sample name${d>1?'s':''}, first repeat at sample column ${f}`:''}`);
 }
 const ixt=(b:Uint8Array)=>new TextDecoder('latin1').decode(b.subarray(0,4096));
 /** Why the first bytes of an index file cannot be what its name says, or undefined. */
@@ -123,7 +146,7 @@ export async function checkUrl(url:string,o:O):Promise<CheckResult>{
     try{const h=await open(url,'r');try{head=new Uint8Array(CAP);const{bytesRead}=await h.read(head,0,CAP,0);head=head.subarray(0,bytesRead);size=(await h.stat()).size;}finally{await h.close();}}
     catch(e){checks.push(fail('format',M.ckLocal(url,code(e))));return {url,checks};}
   }
-  const f=formatRow(url,p,fm,kind,head,size);checks.push(f);
+  let f=formatRow(url,p,fm,kind,head,size);if(o.genotypes&&fm==='vcf'&&f.status==='ok')f=gtRow(url,head,f);checks.push(f);
   if(net)checks.push(await preflight(url,o));
   if(f.status==='warn'&&!fm&&!names)return {url,checks};
   const cands=o.index?[o.index]:names?[net?idxUrl(url):url+'.idx']:kind==='plain'||!fm?[]:indexCandidates(E(url),fm).map(D),req2=!!o.index||names||fm==='fasta',big=size!==undefined&&size>MIB64;
@@ -156,7 +179,7 @@ function targets(c:BrowserConfig,base?:string):{t:Tg[];rel:string[];bad:Msg[];in
     if(typeof k.url!=='string')return;const a=abs(k.url,base);if(a===null)return;if(a===undefined){rel.push(k.url);return;}
     const rs=(x:unknown)=>{if(typeof x!=='string')return;const r=abs(x,base);if(r===undefined)rel.push(x);return r??undefined;},i=rs(k.index),g=rs(k.gzi);
     let r:ReturnType<typeof resolveTrack>|undefined;try{r=resolveTrack({...k,url:a,format:k.format??formatOf(a)??dflt,index:i,gzi:g});}catch{/* unknown format: checkUrl warns */}
-    put(a,r?{format:r.format,...typeof r.index==='string'?{index:r.index}:{}}:i?{index:i}:{});
+    put(a,r?{format:r.format,...k.genotypes===true&&r.format==='vcf'?{genotypes:true}:{},...typeof r.index==='string'?{index:r.index}:{}}:i?{index:i}:{});
     if(typeof r?.gzi==='string')put(r.gzi,{kind:'plain'});else if(g)put(g,{kind:'plain'});
   };
   const a=c.assembly,sq=a?.sequence,sc=typeof sq==='object'&&sq&&!(typeof File!=='undefined'&&sq instanceof File)?sq as TrackConfig:undefined;

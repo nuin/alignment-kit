@@ -420,3 +420,36 @@ describe('BEDPE and arc displays',()=>{
     expect((r.config.tracks as TrackConfig[])[0].arcs).toBeUndefined();expect(r.skipped).toContainEqual({what:'displays of track sv',reason:SKIP.displays});
   });
 });
+describe('genotype displays',()=>{
+  const mk=(t:object)=>fromJBrowseConfig({tracks:[{trackId:'v',type:'VariantTrack',...t}]}),ad=(e:object={})=>({adapter:{type:'VcfTabixAdapter',vcfGzLocation:{uri:D+'c.vcf.gz'},...e}}),tr=(r:ReturnType<typeof mk>)=>(r.config.tracks as TrackConfig[])[0];
+  const has=(r:ReturnType<typeof mk>,w:string)=>r.skipped.filter(s=>s.what===w&&s.reason===SKIP.genotypeSettings).length;
+  it('maps genotypes.show true on a LinearVariantDisplay of a VCF track',()=>{
+    for(const type of ['VcfTabixAdapter','VcfAdapter']){const r=mk({adapter:{type,[type==='VcfAdapter'?'vcfLocation':'vcfGzLocation']:{uri:D+'c.vcf.gz'}},displays:[{type:'LinearVariantDisplay',genotypes:{show:true}}]});expect(tr(r).genotypes).toBe(true);}
+  });
+  it('leaves genotypes off for show false, show absent and no display',()=>{
+    for(const d of [[{type:'LinearVariantDisplay',genotypes:{show:false}}],[{type:'LinearVariantDisplay'}],[{type:'LinearVariantDisplay',genotypes:{}}],undefined])expect('genotypes' in tr(mk({...ad(),...d?{displays:d}:{}}))).toBe(false);
+  });
+  it('maps the multi-sample display names',()=>{
+    for(const type of ['LinearMultiSampleVariantDisplay','LinearMultiSampleVariantMatrixDisplay'])expect(tr(mk({...ad(),displays:[{type}]})).genotypes).toBe(true);
+  });
+  it('drops ChordVariantDisplay and LinearMarkDisplay with the displays skip',()=>{
+    for(const type of ['ChordVariantDisplay','LinearMarkDisplay']){const r=mk({...ad(),displays:[{type}]});expect('genotypes' in tr(r)).toBe(false);expect(r.skipped).toEqual([{what:'displays of track v',reason:SKIP.displays}]);}
+  });
+  it('gives no genotypes to a BEDPE track',()=>{expect('genotypes' in tr(mk({adapter:{type:'BedpeAdapter',bedpeLocation:{uri:D+'s.bedpe'}},displays:[{type:'LinearVariantDisplay',genotypes:{show:true}}]}))).toBe(false);});
+  it('skips each genotype slot once per track under genotypeSettings',()=>{
+    const slots:Record<string,unknown>={rows:{field:'haplotype'},facet:[],filter:[],encoding:{},legend:{},records:{},variantLayout:'columns',connectors:{show:false},runClustering:true,clusterRegion:'x',height:300,heightMode:'fixed',growMaxHeight:5,renderingMode:'a',showReferenceAlleles:true,referenceDrawingMode:'a',rowHeight:3,colorBy:'x',groupBy:'x',showTree:true,featureColor:'red'};
+    const r=mk({...ad({samplesTsvLocation:{uri:D+'s.tsv'},pedigreeLocation:{uri:D+'p.ped'}}),displays:[{type:'LinearVariantDisplay',genotypes:{show:true,reference:{show:true}},...slots},{type:'LinearVariantDisplay',rows:{color:'x'}}]});
+    expect(r.skipped.filter(s=>s.reason===SKIP.genotypeSettings)).toEqual([{what:'genotypeSettings of track v',reason:SKIP.genotypeSettings}]);expect(tr(r).genotypes).toBe(true);
+    expect(has(mk({...ad(),displays:[{type:'LinearVariantDisplay',height:9}]}),'genotypeSettings of track v')).toBe(1);
+    expect(has(mk({...ad({samplesTsvLocation:{uri:D+'s.tsv'}})}),'genotypeSettings of track v')).toBe(1);
+    const two=fromJBrowseConfig({tracks:[1,2].map(n=>({trackId:'t'+n,type:'VariantTrack',...ad(),displays:[{type:'LinearVariantDisplay',facet:[]}]}))});
+    expect(two.skipped.filter(s=>s.reason===SKIP.genotypeSettings)).toEqual([{what:'genotypeSettings of 2 tracks',reason:SKIP.genotypeSettings}]);
+  });
+  it('drops tooltip, fetchSizeLimit and forceLoad silently',()=>{
+    const r=mk({...ad(),displays:[{type:'LinearVariantDisplay',tooltip:{show:false},fetchSizeLimit:5,forceLoad:true}]});expect(r.skipped).toEqual([{what:'displays of track v',reason:SKIP.displays}]);
+  });
+  it('words the skip, and orders genotypes after arcs',()=>{
+    expect(SKIP.genotypeSettings.endsWith('set genotypes on the track in browser.json')).toBe(true);expect(SKIP.samplesTsvLocation).toMatch(/; \w/);
+    expect(Object.keys(orderConfig({tracks:[{genotypes:true,arcs:'on',scale:'each',format:'vcf',url:'u'} as TrackConfig]}).tracks![0] as object)).toEqual(['scale','arcs','genotypes','format','url']);
+  });
+});

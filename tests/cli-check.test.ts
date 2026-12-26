@@ -1,5 +1,5 @@
 // @vitest-environment node
-import {chmodSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {readFileSync,chmodSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
@@ -367,5 +367,32 @@ describe('check',()=>{
     let c=row(await one('/sg/m.bed.gz?X-Amz-Signature=a'),'index');expect(c.status).toBe('warn');expect(c.detail).toContain('signature');expect(c.fix).toContain('"index"');expect(c.fix).not.toContain('tabix');
     c=row(await one('/sg/names.tsv.bgz?X-Amz-Signature=a'),'index');expect(c.detail).toContain('signature');expect(c.fix).toContain('"names"');
     c=row(await one('/f403.bed.gz'),'index');expect(c.fix).toContain('tabix -p bed');
+  });
+});
+describe('genotype samples',()=>{
+  const fx=(n:string)=>readFileSync(join('tests/fixtures/browser/gt',n)),NAMES=['check'];
+  it('counts samples and never prints an ID',async()=>{
+    const gz=readFileSync('tests/fixtures/browser/gt/gt.vcf.gz');add('/gt.vcf.gz',new Uint8Array(gz),{},['.tbi']);add('/dup.vcf',new Uint8Array(fx('dup.vcf')));
+    const n=String(fx('gt.vcf').toString().split('\n').find(l=>l.startsWith('#CHROM'))!.split('\t').length-9);
+    const r=await checkUrl(U('/gt.vcf.gz'),{origin:'https://example.com',headers:{},format:'vcf',genotypes:true} as never);
+    expect(row(r,'format').detail).toBe(`BGZF, ${n} samples, GT`);expect(row(r,'format').status).toBe('ok');expect(n).toBe('12');
+    const d=await checkUrl(U('/dup.vcf'),{origin:'https://example.com',headers:{},format:'vcf',genotypes:true} as never);
+    expect(row(d,'format').detail).toBe('plain text, 2 samples, GT, 1 duplicate sample name, first repeat at sample column 2');
+    const cfg=join(dir,'g.json');writeFileSync(cfg,JSON.stringify({tracks:[{url:U('/gt.vcf.gz'),genotypes:true},{url:U('/dup.vcf'),format:'vcf',genotypes:true}]}));
+    for(const json of [false,true]){const t=io();await check(['--config',cfg,...json?['--json']:[]],t.io);const all=t.o.join('')+t.e.join('');expect(all).not.toContain('ZZ_SENTINEL');expect(all).toContain('12 samples');expect(all).toContain('column 2');
+      if(json){const rs=JSON.parse(t.o.join('')) as CheckResult[];expect(new Set(rs.flatMap(x=>x.checks.map(c=>c.name)))).toEqual(new Set(['ranges','origin','expose','encoding','format','preflight','index']));}}
+    const t=io();await check([U('/gt.vcf.gz')],t.io);expect(t.o.join('')).not.toContain('samples');
+    expect(NAMES.length).toBe(1);
+  });
+  it('warns on a file without samples or GT',async()=>{
+    add('/none.vcf.gz',new Uint8Array(bgzf(new Uint8Array(fx('none.vcf')))),{},['.tbi']);
+    const r=await checkUrl(U('/none.vcf.gz'),{origin:'https://example.com',headers:{},format:'vcf',genotypes:true} as never);
+    expect(row(r,'format').status).toBe('warn');expect(row(r,'format').fix).toBeTruthy();
+    add('/nogt.vcf',new TextEncoder().encode('##fileformat=VCFv4.3\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n'));
+    const g=await checkUrl(U('/nogt.vcf'),{origin:'https://example.com',headers:{},format:'vcf',genotypes:true} as never);expect(row(g,'format').status).toBe('warn');
+  });
+  it('says the samples were not counted when the header passes 64 KiB',async()=>{
+    add('/big.vcf',new TextEncoder().encode('##fileformat=VCFv4.3\n'+'##x=1\n'.repeat(12000)+'#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n'));
+    const r=await checkUrl(U('/big.vcf'),{origin:'https://example.com',headers:{},format:'vcf',genotypes:true} as never);expect(row(r,'format').detail).toContain('not counted');
   });
 });
