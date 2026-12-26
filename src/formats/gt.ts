@@ -29,6 +29,7 @@ export async function gtWindow(v:VcfReader,contig:string,start:number,end:number
   const ls=await tabixOf.get(v)!.lines(contig,start,end,o.q),n=o.n,on=n>0&&ls.length<=o.max&&ls.length*n<=GT_CELLS,records:VcfRecord[]=[];
   let cells=new Uint8Array(on?ls.length*n:0),seen=0,gts=0;
   for(const l of ls){
+    o.q?.signal?.throwIfAborted();
     const r=parseVcfLine(l);if(!r)continue;
     if(on){
       const t=r.samples,e=t.indexOf('\t'),gi=e<0?-1:gtIndex(t.slice(0,e)),b=records.length*n;
@@ -36,8 +37,8 @@ export async function gtWindow(v:VcfReader,contig:string,start:number,end:number
       for(let k=0,i=e;k<n;k++){
         const a=i<0?-1:i+1;if(a<0||a>t.length)break;
         let z=t.indexOf('\t',a);if(z<0)z=t.length;
-        if(gi>=0){let f=a;for(let j=0;j<gi;j++){const c=t.indexOf(':',f);if(c<0||c>=z){f=-1;break;}f=c+1;}
-          if(f>=0){let g=t.indexOf(':',f);if(g<0||g>z)g=z;cells[b+k]=decodeGT(t.slice(f,g));}}
+        if(gi>=0){let f=a;for(let j=0;j<gi;j++){while(f<z&&t.charCodeAt(f)!==58)f++;if(f>=z){f=-1;break;}f++;}
+          if(f>=0){let g=f;while(g<z&&t.charCodeAt(g)!==58)g++;cells[b+k]=decodeGT(t.slice(f,g));}}
         i=z;
       }
     }

@@ -87,6 +87,15 @@ describe('gtWindow',()=>{
     const r=await gtWindow(new VcfReader(t),'chr1',0,100,{n:2,max:10});
     expect(r.gt.rows).toBe(2);expect(r.gt.cells.length).toBe(4);expect(r.gt.cells.buffer.byteLength).toBe(4);expect([...r.gt.cells]).toEqual([2,3,3,0]);
   });
+  it('decodes a GT-only file of 20,000 samples in linear time',async()=>{
+    const n=20000,R=200,F=['0/0','0/1','1/1','1/2','./.','0|1','1'],g=(r:number,k:number)=>F[(r*7+k*3+(k>>5))%F.length];
+    const rows:string[]=['##fileformat=VCFv4.3','#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t'+Array.from({length:n},(_,i)=>'s'+i).join('\t')];
+    for(let r=0;r<R;r++)rows.push(`chr1\t${r+1}\t.\tA\tC\t.\t.\t.\tGT\t`+Array.from({length:n},(_,k)=>g(r,k)).join('\t'));
+    const t0=performance.now(),w=await gtWindow(new VcfReader(new TextEncoder().encode(rows.join('\n')+'\n')),'chr1',0,1000,{n,max:5000}),dt=performance.now()-t0;
+    expect(w.gt.rows).toBe(R);expect(w.gt.cells.length).toBe(R*n);
+    for(const [r,k] of [[0,0],[3,19999],[199,12345],[100,1],[57,7777]])expect(w.gt.cells[r*n+k],r+' '+k).toBe(decodeGT(g(r,k)));
+    expect(dt).toBeLessThan(1500);
+  },60000);
   it('sets seen and none',async()=>{
     const r=await win('gt/gt.vcf.gz',12);let o=0;for(const c of r.gt.cells)o|=1<<(c&7);expect(r.gt.seen).toBe(o);expect(r.gt.none).toBeUndefined();
     const i=r.records.findIndex(x=>x.id==='nogt'),s=await gtWindow(rd('gt/gt.vcf'),'chr1',r.records[i].start,r.records[i].end,{n:12,max:5000});
