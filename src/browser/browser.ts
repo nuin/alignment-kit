@@ -789,11 +789,12 @@ export class GenomeBrowser{
     const r=m.d.records[m.rec],w=GT_WORDS[m.d.gt!.cells[m.rec*m.d.gt!.n+s]&7],at=`${r.contig}:${num(r.pos)}`;
     this.sr.textContent=enter?`${nm}, ${w}, ${at} ${r.ref}>${r.alt.join(',')}`:`${nm}, ${w}, ${at}, sample ${c+1} of ${o.length}`;
   }
-  /** A vertical wheel over the sample rows of a genotype track moves the first row by the rows the delta spans, at least 1. At an end nothing moves and the page gets the wheel. */
+  /** A vertical wheel over the sample rows (inside the body, between the first row and the last drawn row) of a genotype track moves the first row by the rows the delta spans, at least 1. At an end nothing moves and the page gets the wheel. */
   private gtWheel(e:WheelEvent):void{
     const tv=this.tracks.find(x=>x.el===(e.target as Element).closest?.('.ak-track'));if(!tv||!this.gtOn(tv))return;
     const g=this.gtGeom(tv),n=tv.gtOrder!.length,free=variantRows(tv.height,!!tv.cells.find(c=>c.drawn)?.drawn?.band,true).free;
-    if(!(n>g.rows)||e.clientY-tv.body.getBoundingClientRect().top<free)return;
+    const y=e.clientY-tv.body.getBoundingClientRect().top;
+    if(!(n>g.rows)||!tv.body.contains(e.target as Node)||y<free||y>=free+g.rows*g.rh)return;
     const to=Math.min(n-g.rows,Math.max(0,g.first+Math.sign(e.deltaY)*Math.max(1,Math.round(Math.abs(e.deltaY)/g.rh))));
     if(to===g.first)return;e.preventDefault();tv.gtRow=to;this.refresh();
   }

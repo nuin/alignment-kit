@@ -168,6 +168,8 @@ describe('genotype rows input',()=>{
     e=wheel(t.body,-8);expect(t.gtRow).toBe(0);expect(e.defaultPrevented).toBe(true);
     e=wheel(t.body,-1);expect(e.defaultPrevented).toBe(false);
     e=wheel(t.body,3,10);expect(e.defaultPrevented).toBe(false);expect(t.gtRow).toBe(0);
+    e=wheel(t.el,3);expect(e.defaultPrevented).toBe(false);expect(t.gtRow).toBe(0);
+    e=wheel(t.body,3,24+9);expect(e.defaultPrevented).toBe(false);expect(t.gtRow).toBe(0);
   });
   it('moves the cursor by keys and passes them at an end',async()=>{
     const {b,t}=await small(),k=(n:string)=>key(t.el,n);expect(t.gtCursor).toBe(-1);
