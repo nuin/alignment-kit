@@ -428,6 +428,23 @@ describe('genome browser release 3b docs',()=>{
     for(const s of spans){expect(s).toMatch(/^src\/(browser\/data\/arcs|browser\/draw\/arcs|formats\/bedpe|formats\/vcf)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
     expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
   });
+  it('records the release 3e files screening: 10 corpora, no byte-identical file, every 3e span named',()=>{
+    const a=read('docs/source-similarity-audit.md'),r=JSON.parse(read('docs/source-similarity-results-browser-3e.json'));
+    type Co={name:string;byteIdenticalFiles:number;exact:{matches:number;distinctLocalSpans:number;in3eFiles:{span:string}[]};normalized:{matches:number;distinctLocalSpans:number;in3eFiles:{span:string}[]}};
+    const cs=r.corpora as Co[];expect(cs).toHaveLength(10);expect(cs.every(c=>c.byteIdenticalFiles===0)).toBe(true);
+    expect(a).toContain('### Release 3e files');expect(a).toContain('source-similarity-results-browser-3e.json');
+    expect(r.method.files3e).toEqual(['src/formats/gt.ts','src/formats/vcf.ts','src/browser/draw/genotypes.ts','src/browser/data/gtorder.ts']);
+    const sec=a.slice(a.indexOf('### Release 3e files')),cell=(n:number,d:number)=>n.toLocaleString('en-US')+(n?` (${d})`:'');
+    const rowOf=(label:string)=>{const l=sec.split('\n').find(x=>x.startsWith('| '+label+' |'));if(!l)throw new Error('no row for '+label);return l.split('|').slice(2,4).map(x=>x.trim());};
+    const big=['igv.js','jbrowse-components','cram-js','pileup.js'];
+    for(const n of big){const c=cs.find(x=>x.name===n)!;expect(rowOf(n),n).toEqual([cell(c.exact.matches,c.exact.distinctLocalSpans),cell(c.normalized.matches,c.normalized.distinctLocalSpans)]);}
+    const rest=cs.filter(x=>!big.includes(x.name));expect(rest).toHaveLength(6);
+    expect(rest.every(c=>c.exact.matches===0&&c.normalized.matches===0)).toBe(true);expect(rowOf('bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle')).toEqual(['0','0']);
+    const spans=cs.flatMap(c=>[...c.exact.in3eFiles,...c.normalized.in3eFiles].map(x=>x.span));
+    for(const s of spans){expect(s).toMatch(/^src\/(formats\/gt|formats\/vcf|browser\/draw\/genotypes|browser\/data\/gtorder)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
+    const pk=JSON.parse(read('package.json')).files as string[];for(const f of ['docs/source-similarity-results-browser-3e.json','docs/genome-browser-benchmark-results-3e.json'])expect(pk).toContain(f);
+    expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
+  });
   it('records the release 3b size rows: size after <= recorded row <= cap',()=>{
     const perf=read('docs/performance.md'),i=perf.indexOf('### Release 3b size rows');expect(i).toBeGreaterThan(perf.indexOf('### Release 3a gates'));
     const sec=perf.slice(i,perf.indexOf('\n## ',i)),caps=JSON.parse(read('packages/genome-browser/size-caps.json')),n=(x:string)=>+x.replace(/,/g,'');

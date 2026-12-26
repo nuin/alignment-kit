@@ -184,3 +184,23 @@ The local side was all of `src/` (249 files, 207,376 tokens). The release 3d fil
 No file is byte-identical to an upstream file. No span of the four release 3d files matches at either threshold, so no bullet is owed: `src/browser/data/arcs.ts`, `src/browser/draw/arcs.ts`, `src/formats/bedpe.ts` and `src/formats/vcf.ts` hold no exact run of 20 tokens and no normalized run of 40 tokens against any of the ten corpora. Against the release 3b run (238 files, 196,464 tokens), the exact matches moved from 20 at 13 spans to 21 at 14 and the normalized spans from 44, 80, 34 and 39 to 47, 84, 36 and 39 (igv.js, jbrowse-components, cram-js, pileup.js) for 10,912 new tokens. The added spans sit in files of other releases, such as `src/browser/folders.ts:24` (exact, 20 tokens, release 3c), and none sits in a 3d file.
 
 A compact result file is in [source-similarity-results-browser-3d.json](source-similarity-results-browser-3d.json). The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only. The clones are deleted after the final review.
+
+### Release 3e files (2026-12-26)
+
+The screening ran on 2026-12-26 on the tree of commit `b236450` of `feat/genome-browser-r3e`, after the maintainer approved the clone on 2026-12-25. The ten shallow clones sat at the pinned commits of the tables above (pileup.js at `88290d0c74e62e5d3849d03a0b211153e2fd33d2`) in `../audit-corpora`: the script wrote each revision and all ten equal those of the release 3d run. Only `scripts/similarity-audit.mjs` read them, with `scripts/similarity-corpora-browser.json`. The review read the local side of each match, and nobody opened the upstream files.
+
+The local side was all of `src/` (252 files, 212,085 tokens). The release 3e files are `src/formats/gt.ts`, the record hunks of `src/formats/vcf.ts` (the screen compares all of `vcf.ts`), `src/browser/draw/genotypes.ts` and `src/browser/data/gtorder.ts`.
+
+| Source | Exact matches (distinct local spans) | Normalized matches (distinct local spans) |
+|---|---|---|
+| igv.js | 0 | 8,537 (48) |
+| jbrowse-components | 21 (14) | 17,957 (84) |
+| cram-js | 0 | 343 (36) |
+| pileup.js | 0 | 220 (41) |
+| bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle | 0 | 0 |
+
+No file is byte-identical to an upstream file. 1 normalized span sits in a 3e file, against igv.js, and no exact run of 20 tokens sits in one. `src/formats/vcf.ts`, `src/browser/draw/genotypes.ts` and `src/browser/data/gtorder.ts` have no match at either threshold. Against the release 3d run (249 files, 207,376 tokens), the exact matches stay at 21 in 14 spans, and the normalized spans moved from 47, 84, 36 and 39 to 48, 84, 36 and 41 (igv.js, jbrowse-components, cram-js, pileup.js) for 4,709 new tokens. The 2 added pileup.js spans sit in files outside the four 3e files.
+
+- `src/formats/gt.ts:9`, 40 tokens, normalized, against igv.js: the declaration `let alle=0,called=0,zero=0,first=0,diff=0,sep=0,pipes=0,cur=0,dig=0,bad=0;`, the 10 counters of the genotype text scan in `decodeGT`. Normalization turns each name and each number into one token, so any `let` of 10 identifiers initialized to numbers matches; the upstream hit is line 3 of `js/cram/cram-bundle.js`, a bundled file. The local counters track one GT cell (allele count, called, zero, first, separator kind, digit run), and the run holds no logic beyond the declaration. It stays.
+
+A compact result file is in [source-similarity-results-browser-3e.json](source-similarity-results-browser-3e.json). The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only. The clones are deleted after the final review.
