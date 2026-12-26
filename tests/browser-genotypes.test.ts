@@ -11,7 +11,8 @@ import {variantRows} from '../src/browser/data/arcs';
 import {gtOrder,gtRows} from '../src/browser/data/gtorder';
 import {LIGHT,readColors,rgb} from '../src/browser/colors';
 import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
-import {fillCells,gtCols,GT_DEPTH} from '../src/browser/draw/genotypes';
+import {fillCells,gtAt,gtCols,readGt,GT_DEPTH} from '../src/browser/draw/genotypes';
+import {readout} from '../src/browser/painter';
 import {variantKey} from '../src/browser/draw/variant';
 
 const T:[string,number][]=[['0/0',1],['0|0',9],['0',17],['0/0/0',1],['0/1',2],['1|0',10],['0/2',2],['0/0/1',2],['0/1/2',2],['1/1',3],['2|2',11],['1',19],['1/1/1',3],['1/2',4],['1|2',12],['1/2/2',4],['./1',5],['0/.',5],['.|1',13],['0/*',5],['./.',0],['.',16],['.|.',8],['',0],['A/B',0],['0/1|2',2],['|0|1',10],['/0|1',2],['0/7',2]];
@@ -278,5 +279,60 @@ describe('matrix fill',()=>{
     const g=p.of('rect').filter(q=>q.fill===LIGHT.variant.snv);expect(g.length).toBeGreaterThan(0);for(const q of g){expect(q.y).toBe(4);expect(q.h).toBe(14);}
     const e:VariantData={type:'variant',start:0,end:100,truncated:false,records:[],at:{start:new Int32Array(0),end:new Int32Array(0),cls:new Uint8Array(0)},density:Float32Array.from([1,2,3])};
     const q=new Rec(),r=drawTrack(q,e,win(0,100,100),100,{gtv:{order,first:0,rh:8}},LIGHT);expect(q.of('pixels').length).toBe(0);expect(r.gt).toBeUndefined();
+  });
+});
+
+describe('genotype readout',()=>{
+  const rec=(pos:number,alt:string)=>parseVcfLine(`chr1\t${pos}\t.\tA\t${alt}\t.\t.\t.`)!;
+  const mk=(recs:ReturnType<typeof rec>[],gts:string[][],names:string[])=>{
+    const n=names.length,cells=Uint8Array.from(gts.flat(),decodeGT),d:VariantData={type:'variant',start:0,end:100,truncated:false,records:recs,at:{start:Int32Array.from(recs,x=>x.start),end:Int32Array.from(recs,x=>x.end),cls:new Uint8Array(recs.length)},gt:{n,rows:recs.length,cells,seen:0}};
+    return {d,n,order:Int32Array.from({length:n},(_,i)=>i),names};
+  };
+  const free=22,rh=8;
+  it('names the variant the pixel shows',()=>{
+    // 100 px over 100 bp: the long record (pos 11 to 99) and the short one (pos 51) share pixel 50. The short one has no call in row 0 and a call in row 1.
+    const long=rec(11,'C,G'),short=rec(51,'T');long.end=99;
+    const {d,order,names}=mk([long,short],[['0/1','./.'],['./.','1/1']],['S1','S2']);
+    const v=win(0,100,100),w={order,first:0,rh},g=gtCols(d,v),gt=d.gt!;
+    expect(g.len[50]).toBe(2);expect(g.list[50*GT_DEPTH]).toBe(1);
+    expect(gtAt(g,gt,w,50.5,free+1,free)).toEqual({rec:0,sample:0,cell:0});
+    expect(gtAt(g,gt,w,50.5,free+rh+1,free)).toEqual({rec:1,sample:1,cell:3});
+    // a pixel whose candidates all have no call names the first candidate, the shortest span
+    const q=mk([long,short],[['./.','./.'],['./.','./.']],['S1','S2']);
+    expect(gtAt(gtCols(q.d,v),q.d.gt!,{order:q.order,first:0,rh},50.5,free+1,free)?.rec).toBe(1);
+    const h=free+2*rh,o={gtv:w},a=readGt(d,o,LIGHT,g,names,50.5,free+1,h),b=readGt(d,o,LIGHT,g,names,50.5,free+rh+1,h);
+    expect(a.map(l=>l.text)).toEqual(['S1','het ref/alt','chr1:11 A>C,G']);expect(a[1].color).toBe(LIGHT.gt.het);
+    expect(b.map(l=>l.text)).toEqual(['S2','hom alt','chr1:51 A>T']);expect(b[1].color).toBe(LIGHT.gt.alt);
+    const z=mk([short],[['./.']],['S1']);
+    expect(readGt(z.d,o,LIGHT,gtCols(z.d,v),['S1'],50.5,free+1,h)[1]).toEqual({text:'no call'});
+  });
+  it('reads phased, haploid and repeated names',()=>{
+    const r=rec(10,'C'),{d,order}=mk([r],[['0|1','1'],['./.','0|0']].slice(0,1),['A','A']);
+    const v=win(0,100,100),g=gtCols(d,v),o={gtv:{order,first:0,rh}},h=free+2*rh;
+    const t=(y:number)=>readGt(d,o,LIGHT,g,['A','A'],10.5,y,h).map(l=>l.text);
+    expect(t(free+1)).toEqual(['A (column 1)','het ref/alt, phased','chr1:10 A>C']);
+    expect(t(free+rh+1)).toEqual(['A (column 2)','hom alt, haploid','chr1:10 A>C']);
+    const k=mk([r],[['./1','0/0/1']],['X','Y']);
+    expect(readGt(k.d,o,LIGHT,gtCols(k.d,v),k.names,10.5,free+1,h)[1].text).toBe('partial call');
+    expect(readGt(k.d,o,LIGHT,gtCols(k.d,v),k.names,10.5,free+rh+1,h)[1].text).toBe('het ref/alt');
+    const m=mk([r],[['1/2','0/0']],['X','Y']);
+    expect(readGt(m.d,o,LIGHT,gtCols(m.d,v),m.names,10.5,free+1,h)[1].text).toBe('het alt/alt');
+    expect(readGt(m.d,o,LIGHT,gtCols(m.d,v),m.names,10.5,free+rh+1,h)[1].text).toBe('hom ref');
+  });
+  it('answers the strip above free and nothing in an empty column',()=>{
+    const r=rec(10,'C'),{d,order,names}=mk([r],[['0/1']],['S1']);
+    const v=win(0,100,100),g=gtCols(d,v),o={gtv:{order,first:0,rh}},h=free+rh,c={cols:g,names};
+    const hits=[{x:10,y:0,w:2,h:12,key:variantKey(r),i:0}];
+    expect(readout(d,v,h,o,LIGHT,10.5,5,hits,c)).toEqual(readout(d,v,h,o,LIGHT,10.5,5,hits));
+    expect(readout(d,v,h,o,LIGHT,10.5,free+1,hits,c).map(l=>l.text)).toEqual(['S1','het ref/alt','chr1:10 A>C']);
+    expect(readout(d,v,h,o,LIGHT,50.5,free+1,hits,c)).toEqual([]);
+    expect(readout(d,v,h,o,LIGHT,10.5,free+rh+3,hits,c)).toEqual([]);
+    expect(gtAt(g,d.gt!,o.gtv,50.5,free+1,free)).toBeUndefined();expect(gtAt(g,d.gt!,o.gtv,10.5,free-1,free)).toBeUndefined();
+    expect(gtAt(g,d.gt!,o.gtv,10.5,free+5*rh,free)).toBeUndefined();expect(gtAt(g,d.gt!,o.gtv,-1,free+1,free)).toBeUndefined();
+    expect(readout(d,v,h,{},LIGHT,10.5,free+1,hits,c)).toEqual(readout(d,v,h,{},LIGHT,10.5,free+1,hits));
+  });
+  it('pushes one rows hit',()=>{
+    const r=rec(10,'C'),{d,order}=mk([r],[['0/1','0/0','1/1']],['A','B','C']),p=new Rec(),dr=drawTrack(p,d,win(0,100,100),free+2*rh,{gtv:{order,first:1,rh}},LIGHT);
+    const g=dr.hits.filter(x=>x.key==='g');expect(g).toEqual([{x:0,y:free,w:100,h:2*rh,key:'g'}]);expect(dr.gt?.cols).toBe(100);
   });
 });

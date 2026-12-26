@@ -253,8 +253,8 @@ export class TrackView{
     const z=cs[cs.length-1],H=this.height,ser=this.series(c),p=new CanvasPainter(prepareCanvas(this.canvas,z.left+z.v.width,H));let n=0;
     cs.forEach((x,i)=>shift(p,x.left,0,()=>{
       const k=this.cells[i],d=k.last=x.d;
-      if(!d){k.hits=[];k.hidden=0;k.arcs=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
-      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o},r=drawTrack(p,d,x.v,H,q,c);k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;n=Math.max(n,k.hidden=r.hidden);
+      if(!d){k.hits=[];k.hidden=0;k.arcs=undefined;k.gt=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
+      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o},r=drawTrack(p,d,x.v,H,q,c);k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;k.gt=r.gt;n=Math.max(n,k.hidden=r.hidden);
     }));
     this.setHidden(n,typeof this.options.readHeight==='number'?this.options.readHeight:1);
   }

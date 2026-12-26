@@ -288,7 +288,7 @@ export class GenomeBrowser{
     // Over the coverage of an alignment track: the depth and the A, C, G, T, insertion and deletion counts of the column.
     const tv=this.tracks.find(t=>t.el===(e.target as Element).closest?.('.ak-track')),d=tv&&this.reads(tv,q),c=tv?.cells[this.panes.indexOf(q)].hits[0],j=d?p0-d.cov.start:-1;
     const md=!!d&&d.mods&&tv.options.colorBy==='modifications';n.textContent=d&&c?.key==='c'&&e.clientY-tv.body.getBoundingClientRect().top<=(md?58:c.h)&&j>=0&&j<d.cov.depth.length?countsText(d.cov,j)+(md?'; '+modsText(d,j,modView(tv.options)):''):'';
-    const ci=tv?this.panes.indexOf(q):-1,k=tv?.cells[ci],ls=k?.last&&k.drawn?readout(k.last,{...v,width:W},tv!.height,k.drawn,this.colors,x,e.clientY-tv!.body.getBoundingClientRect().top,k.hits):[];
+    const ci=tv?this.panes.indexOf(q):-1,k=tv?.cells[ci],ls=k?.last&&k.drawn?readout(k.last,{...v,width:W},tv!.height,k.drawn,this.colors,x,e.clientY-tv!.body.getBoundingClientRect().top,k.hits,k.gt?{cols:k.gt,names:tv!.info?.samples??[]}:undefined):[];
     rd.replaceChildren(...ls.map(l=>h('div','',undefined,...(l.color?[(()=>{const s=h('span','gb:inline-block gb:size-2 gb:mr-1');s.style.background=l.color;return s;})()]:[]),l.text)));
   }
   /** The highlights of a list that this assembly can place, in order: of its first 100 entries, each with a locus in coordinates on a contig of the assembly, without exact duplicates. */

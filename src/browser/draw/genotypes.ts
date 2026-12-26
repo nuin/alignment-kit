@@ -3,7 +3,7 @@ import type {GtCells} from '../../formats/gt';
 import type {GtView} from '../data/gtorder';
 import type {VariantData} from '../data/types';
 import {variantRows} from '../data/arcs';
-import type {Drawn,DrawOpts,Painter,ViewWindow} from '../painter';
+import type {Drawn,DrawOpts,Painter,ReadLine,ViewWindow} from '../painter';
 import {variantKey} from './variant';
 /** The most records one pixel column keeps as candidates. */
 export const GT_DEPTH=8;
@@ -53,7 +53,7 @@ export function drawMatrix(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawO
   if(!(rows>0))return;
   const g=gtCols(d,v),s=v.width/(v.end-v.start),{start,end}=d.at;r.gt=g;
   p.line(0,free-0.5,v.width,free-0.5,c.line,1);
-  p.pixels(0,free,g.cols,rows*rh,g.cols,rows,fillCells(g,gt,w,rows,palette(c)));
+  p.pixels(0,free,g.cols,rows*rh,g.cols,rows,fillCells(g,gt,w,rows,palette(c)));r.hits.push({x:0,y:free,w:v.width,h:rows*rh,key:'g'});
   const x0=(i:number)=>(start[i]-v.start)*s,x1=(i:number)=>Math.max((end[i]-v.start)*s,x0(i)+2);
   if(rh>=8)for(let i=0;i<start.length;i++){
     const xs=x0(i),xe=x1(i);if(xe<=0||xs>=v.width)continue;
@@ -65,4 +65,22 @@ export function drawMatrix(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawO
   }
   const q=w.cursor;
   if(q!==undefined&&q>=w.first&&q<w.first+rows){const y=free+(q-w.first)*rh;p.line(0,y,v.width,y,c.ink,1);p.line(0,y+rh,v.width,y+rh,c.ink,1);}
+}
+
+/** The record and sample of the cell under x,y (CSS px from the column's left edge and the body's top): the pixel's first candidate with a call, else its first candidate. `undefined` above `free`, outside the listed rows or in a column without candidates. */
+export function gtAt(g:GtCols,gt:GtCells,w:GtView,x:number,y:number,free:number):{rec:number;sample:number;cell:number}|undefined{
+  const i=Math.floor(x),j=Math.floor((y-free)/w.rh),l=w.first+j;
+  if(!(i>=0&&i<g.cols&&y>=free&&j>=0&&l<w.order.length))return;
+  const m=g.len[i],s=w.order[l];if(!m)return;
+  for(let q=0;q<m;q++){const r=g.list[i*GT_DEPTH+q];if(gt.cells[r*gt.n+s]&7)return {rec:r,sample:s,cell:r*gt.n+s};}
+  const r=g.list[i*GT_DEPTH];return {rec:r,sample:s,cell:r*gt.n+s};
+}
+const WORDS=['no call','hom ref','het ref/alt','hom alt','het alt/alt','partial call'],num=(n:number)=>String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g,',');
+/** The 3 lines of the cell under x,y: the sample name (`name (column k)` when the name repeats), the call class with `, phased` or `, haploid` in its token color, and `contig:pos REF>ALT`. [] outside the rows drawn. */
+export function readGt(d:VariantData,o:DrawOpts,c:Colors,g:GtCols,names:readonly string[],x:number,y:number,h:number):ReadLine[]{
+  const gt=d.gt,w=o.gtv;if(!gt||!w)return [];
+  const free=variantRows(h,!!o.band,true).free;if(y>=free+Math.floor((h-free)/w.rh)*w.rh)return [];
+  const a=gtAt(g,gt,w,x,y,free),r=a&&d.records[a.rec];if(!a||!r)return [];
+  const b=gt.cells[a.cell],k=b&7,nm=names[a.sample]??'',dup=names.indexOf(nm)!==names.lastIndexOf(nm),color=k?c.gt[KEYS[k-1]]:undefined;
+  return [{text:dup?`${nm} (column ${a.sample+1})`:nm},{text:WORDS[k]+(b&8?', phased':b&16?', haploid':''),...(color?{color}:{})},{text:`${r.contig}:${num(r.pos)} ${r.ref}>${r.alt.join(',')}`}];
 }

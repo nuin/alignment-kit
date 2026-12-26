@@ -10,6 +10,8 @@ import {drawSequence} from './draw/sequence';
 import {drawSignal,readSignal} from './draw/signal';
 import {bands,type Band} from './draw/util';
 import {readArc} from './draw/arcs';
+import {readGt} from './draw/genotypes';
+import {variantRows} from './data/arcs';
 import {drawVariants,variantGlyph} from './draw/variant';
 /** `alpha` is 1 when absent. `font` is a CSS font shorthand: `600 12px family`. */
 export interface TextOpts{fill:string;font?:string;align?:CanvasTextAlign;alpha?:number}
@@ -137,8 +139,10 @@ export interface ReadLine{text:string;color?:string}
  * - `color` is a resolved color (`ColorKey` rule). `c` is the same `Colors` that `drawTrack` takes, so a type reads its own tokens there.
  * - A type with hit boxes passes the hits of the last draw; a box with `i` names the record at that index.
  * - The Enter text of the Keyboard section is 3c's alone. 3e writes its own.
+ * - `gt` (a genotype track): below the strip it returns the 3 lines of the cell under the pointer, from the candidate lists of the last draw and the sample names, which never enter `o`.
  */
-export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number,hits:Hit[]=[]):ReadLine[]{
+export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number,hits:Hit[]=[],gt?:{cols:GtCols;names:readonly string[]}):ReadLine[]{
+  if(d.type==='variant'&&gt&&o.gtv&&y>=variantRows(h,!!o.band,true).free)return readGt(d,o,c,gt.cols,gt.names,x,y,h);
   return d.type==='signal'&&(d.series??1)>1?readSignal(d,v,h,o,x,y):d.type==='variant'?readArc(d,o,c,lastHit(hits,x,y)):[];
 }
 /** Draws one track's data into the box 0,0 to `v.width`,`h`, over the highlights of `o`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. */
