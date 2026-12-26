@@ -60,7 +60,7 @@ const palette=(c:Colors):Uint32Array=>{
   return p;
 };
 const box=(p:Painter,x0:number,y0:number,x1:number,y1:number,stroke:string)=>p.path([x0,y0,x1,y0,x1,y1,x0,y1,x0,y0],stroke,null,1,1);
-/** The sample rows under the strip of a variant track: a rule at `free - 0.5`, the cells in one `pixels` call, outlines on no calls from 8 px rows, the selected variant's column and the cursor row. No sample name is drawn. Sets `r.gt`. */
+/** The sample rows under the strip of a variant track: a rule at `free - 0.5`, the cells in one `pixels` call, from 8 px rows one `curves` stroke of a box per drawn no call (a run of clear pixels in a row with one first candidate), the selected variant's column and the cursor row. No sample name is drawn. Sets `r.gt`. */
 export function drawMatrix(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,r:Drawn):void{
   const gt=d.gt,w=o.gtv;if(!gt||!w||!gt.cells.length)return;
   const free=variantRows(h,!!o.band,true).free,rh=w.rh,rows=Math.min(w.order.length-w.first,Math.floor((h-free)/rh));
@@ -72,9 +72,17 @@ export function drawMatrix(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawO
   if(left!==undefined&&runs>left){p.text('Genotype rows are not in this SVG; export PNG',8,free+14,{fill:c.muted,font:`11px ${c.font}`});r.gtSkip=true;r.gtRuns=runs;return;}
   p.pixels(0,free,g.cols,rows*rh,g.cols,rows,px);r.hits.push({x:0,y:free,w:v.width,h:rows*rh,key:'g'});
   const x0=(i:number)=>(start[i]-v.start)*s,x1=(i:number)=>Math.max((end[i]-v.start)*s,x0(i)+2);
-  if(rh>=8)for(let i=0;i<start.length;i++){
-    const xs=x0(i),xe=x1(i);if(xe<=0||xs>=v.width)continue;
-    for(let j=0;j<rows;j++)if(!(gt.cells[i*gt.n+w.order[w.first+j]]&7))box(p,xs+0.5,free+j*rh+0.5,xe-0.5,free+(j+1)*rh-0.5,c.muted);
+  if(rh>=8){
+    const u=new Uint32Array(px.buffer),{cols,list,len}=g,L:number[]=[];
+    for(let j=0;j<rows;j++){
+      const k=j*cols,y=free+j*rh+0.5,z=y+rh-1,m=(y+z)/2;
+      for(let i=0;i<cols;){
+        if(!len[i]||u[k+i]){i++;continue;}
+        const f=list[i*GT_DEPTH];let e=i+1;while(e<cols&&len[e]&&!u[k+e]&&list[e*GT_DEPTH]===f)e++;
+        const a=i+0.5,b=e-0.5,x=(a+b)/2;L.push(a,y,x,y,b,y,b,y,b,m,b,z,b,z,x,z,a,z,a,z,a,m,a,y);i=e;
+      }
+    }
+    if(L.length)p.curves(L,c.muted,1);
   }
   if(o.selected){
     const i=d.records.findIndex(q=>variantKey(q)===o.selected);

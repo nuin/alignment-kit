@@ -206,10 +206,10 @@ describe('call-class tokens',()=>{
 });
 
 class Rec implements Painter{
-  calls:({k:'rect';x:number;y:number;w:number;h:number;fill:string}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string}|{k:'path';pts:number[];stroke:string|null}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray;keep?:object}|{k:'other'})[]=[];
+  calls:({k:'rect';x:number;y:number;w:number;h:number;fill:string}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string}|{k:'path';pts:number[];stroke:string|null}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray;keep?:object}|{k:'curves';q:number[];stroke:string}|{k:'other'})[]=[];
   rect(x:number,y:number,w:number,h:number,fill:string){this.calls.push({k:'rect',x,y,w,h,fill});}
   line(x1:number,y1:number,x2:number,y2:number,stroke:string){this.calls.push({k:'line',x1,y1,x2,y2,stroke});}
-  curve(){this.calls.push({k:'other'});}curves(){this.calls.push({k:'other'});}
+  curve(){this.calls.push({k:'other'});}curves(q:number[],stroke:string){this.calls.push({k:'curves',q:[...q],stroke});}
   path(pts:number[],stroke:string|null){this.calls.push({k:'path',pts,stroke});}
   text(_s:string,_x:number,_y:number,_o:TextOpts){this.calls.push({k:'other'});}
   clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
@@ -256,10 +256,39 @@ describe('matrix fill',()=>{
   it('draws no rows when the height is at or under the strip',()=>{
     const {d,order}=small();for(const h of [22,10,0]){const p=new Rec(),r=drawTrack(p,d,win(0,100,100),h,{gtv:{order,first:0,rh:8}},LIGHT);expect(p.of('pixels').length).toBe(0);expect(r.gt).toBeUndefined();}
   });
-  it('outlines no calls from 8 px rows only',()=>{
+  /** The boxes of the outline stroke as [x0,y0,x1,y1], 24 numbers (4 straight quadratics) each. */
+  const boxes=(q:number[])=>{const b:number[][]=[];for(let i=0;i<q.length;i+=24){const s=q.slice(i,i+24);for(let k=0;k<24;k+=6){expect(s[k+2]).toBeCloseTo((s[k]+s[k+4])/2);expect(s[k+3]).toBeCloseTo((s[k+1]+s[k+5])/2);}expect([s[4],s[5],s[10],s[11],s[16],s[17],s[22],s[23]]).toEqual([s[6],s[7],s[12],s[13],s[18],s[19],s[0],s[1]]);b.push([s[0],s[1],s[10],s[11]]);}return b;};
+  const outlines=(p:Rec)=>p.of('curves').filter(q=>q.stroke===LIGHT.muted);
+  it('outlines no calls from 8 px rows only, in one stroke',()=>{
     const {d,order,n}=small(),cells=d.gt!.cells,rows=4,none=(rows_:number)=>{let k=0;for(let i=0;i<6;i++)for(let j=0;j<rows_;j++)if(!cells[i*n+j])k++;return k;};
-    const at=(rh:number)=>{const p=new Rec();drawTrack(p,d,win(0,100,100),22+rows*rh,{gtv:{order,first:0,rh}},LIGHT);return p.of('path').filter(q=>q.stroke===LIGHT.muted).length;};
-    expect(none(rows)).toBeGreaterThan(0);expect(at(8)).toBe(none(rows));expect(at(4)).toBe(0);expect(at(1)).toBe(0);
+    const at=(rh:number)=>{const p=new Rec();drawTrack(p,d,win(0,100,100),22+rows*rh,{gtv:{order,first:0,rh}},LIGHT);expect(p.of('path').filter(q=>q.stroke===LIGHT.muted)).toHaveLength(0);return outlines(p);};
+    // 6 records 10 px apart, each 2 px wide: every no-call cell is one run of 2 pixels
+    const o=at(8);expect(none(rows)).toBeGreaterThan(0);expect(o).toHaveLength(1);const b=boxes(o[0].q);expect(b).toHaveLength(none(rows));
+    for(const [x0,y0,x1,y1] of b){expect(x1-x0).toBe(1);expect(y1-y0).toBe(7);expect((y0-22.5)%8).toBe(0);}
+    expect(at(4)).toHaveLength(0);expect(at(1)).toHaveLength(0);
+  });
+  it('strokes 100 samples by 1,600 all-no-call records in one curves call',()=>{
+    const N=1600,S=100,W=1286,start=Int32Array.from({length:N},(_,i)=>i*100),end=start.map(x=>x+1+(x%700));
+    const d:VariantData={type:'variant',start:0,end:N*100,truncated:false,records:[],at:{start,end,cls:new Uint8Array(N)},gt:{n:S,rows:N,cells:new Uint8Array(N*S),seen:1}};
+    const p=new Rec(),r=drawTrack(p,d,win(0,N*100,W),22+S*8,{gtv:{order:Int32Array.from({length:S},(_,i)=>i),first:0,rh:8}},LIGHT),g=r.gt!;
+    let runs=0;for(let i=0;i<g.cols;i++)if(g.len[i]&&!(i>0&&g.len[i-1]&&g.list[(i-1)*GT_DEPTH]===g.list[i*GT_DEPTH]))runs++;
+    const o=outlines(p);expect(o).toHaveLength(1);expect(p.of('curves')).toHaveLength(1);expect(runs).toBeGreaterThan(100);expect(o[0].q.length).toBe(24*S*runs);
+    expect(p.of('path').filter(q=>q.stroke===LIGHT.muted)).toHaveLength(0);
+  });
+  it('outlines a no call only where its pixels show',()=>{
+    // 100 px over 100 bp. Long spans pixels 9 to 29; short (pos 20) spans 19 and 20 and is its first candidate there.
+    const lg=parseVcfLine('chr1\t10\t.\tA\tC\t.\t.\t.')!,sh=vr(20);lg.end=30;
+    const gts=[['./.','0/1'],['1/1','./.'],['./.','./.']],cells=Uint8Array.from([0,1].flatMap(i=>gts.map(r=>decodeGT(r[i]))));
+    const d:VariantData={type:'variant',start:0,end:100,truncated:false,records:[lg,sh],at:{start:Int32Array.of(9,19),end:Int32Array.of(30,20),cls:new Uint8Array(2)},gt:{n:3,rows:2,cells,seen:0}};
+    const p=new Rec();drawTrack(p,d,win(0,100,100),22+3*8,{gtv:{order:Int32Array.of(0,1,2),first:0,rh:8}},LIGHT);
+    const o=outlines(p);expect(o).toHaveLength(1);const b=boxes(o[0].q),row=(j:number)=>b.filter(x=>x[1]===22.5+j*8).map(x=>[x[0],x[2]]);
+    // row 0: short has a call, so the long record's no call is outlined on each side and never over pixels 19 and 20
+    expect(row(0)).toEqual([[9.5,18.5],[21.5,29.5]]);
+    // row 1: the short no call passes to the long record's call, so nothing is outlined
+    expect(row(1)).toEqual([]);
+    // row 2: both no calls; the run splits where the first candidate changes
+    expect(row(2)).toEqual([[9.5,18.5],[19.5,20.5],[21.5,29.5]]);
+    expect(b).toHaveLength(5);
   });
   it('outlines the selected column and the cursor row',()=>{
     const {d,recs,order}=small(),rh=8,h=22+4*rh,sel=variantKey(recs[3]),p=new Rec();
