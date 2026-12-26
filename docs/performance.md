@@ -366,24 +366,24 @@ Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3e, a
 
 | Entry | Cap | Row | Size | Size at base |
 |---|---:|---:|---:|---:|
-| `index.js` | 95,232 | 89,088 | 88,836 | 82,918 |
-| `react.js` | 95,232 | 90,112 | 89,902 | 83,989 |
-| `svelte.js` | 95,232 | 90,112 | 89,705 | 83,789 |
-| `vue.js` | 95,232 | 90,112 | 90,048 | 84,133 |
-| `element.js` | 95,232 | 91,136 | 90,220 | 84,304 |
+| `index.js` | 95,232 | 89,088 | 88,990 | 82,918 |
+| `react.js` | 95,232 | 90,112 | 90,055 | 83,989 |
+| `svelte.js` | 95,232 | 90,112 | 89,858 | 83,789 |
+| `vue.js` | 95,232 | 91,136 | 90,200 | 84,133 |
+| `element.js` | 95,232 | 91,136 | 90,372 | 84,304 |
 | `formats.js` | none | 24,576 | 23,741 | 23,608 |
 | `jbrowse.js` | none | 8,192 | 7,253 | 6,854 |
-| `cli.js` | none | 30,720 | 30,112 | 29,038 |
+| `cli.js` | none | 30,720 | 30,247 | 29,038 |
 | `browser-worker.js` | 41,984 | 39,936 | 39,032 | 38,068 |
-| `genome-browser.global.js` | 204,800 | 204,800 | 163,609 | 155,803 |
+| `genome-browser.global.js` | 204,800 | 204,800 | 163,783 | 155,803 |
 | `style.css` | 14,336 | 14,336 | 6,639 | 6,498 |
 | `selector-*.js` | none | 6,144 | 5,303 | 5,302 |
-| `menu-*.js` | none | 6,144 | 5,506 | 5,283 |
+| `menu-*.js` | none | 6,144 | 5,507 | 5,283 |
 | `dialogs-*.js` | none | 4,096 | 4,065 | 3,969 |
 | `detail-*.js` | none | 4,096 | 3,951 | 3,821 |
 | `host-*.js` | none | 16,384 | 15,634 | 14,768 |
 
-Release 3e takes `element.js` from 84,304 to 90,220 gzip bytes (+5,916) against the spec estimate of 87,537 (low) to 90,077 (high): 143 above the high end and 3,988 under the 94,208 report line. The worker goes from 38,068 to 39,032 (+964), inside the estimate of 39,018 to 39,199 and 1,928 under the 40,960 report line. `host-*.js` takes the decoder (+866) and `cli.js` the header read (+1,074). The decoder `gt.ts` sits in the worker and the host chunk only: `grep -l decodeGT packages/genome-browser/dist/*.js` lists `browser-worker.js` and one `host-*.js`. `genome-canvas` `genome-worker.js` keeps its base size, since nothing under `src/genome/` changed.
+Release 3e takes `element.js` from 84,304 to 90,372 gzip bytes (+6,068) against the spec estimate of 87,537 (low) to 90,077 (high): 295 above the high end and 3,836 under the 94,208 report line. The final review fixes added 152 to 154 bytes to each of the 5 entries, so the `vue.js` row went from 90,112 to 91,136. The worker goes from 38,068 to 39,032 (+964), inside the estimate of 39,018 to 39,199 and 1,928 under the 40,960 report line. `host-*.js` takes the decoder (+866) and `cli.js` the header read (+1,209). The decoder `gt.ts` sits in the worker and the host chunk only: `grep -l decodeGT packages/genome-browser/dist/*.js` lists `browser-worker.js` and one `host-*.js`. `genome-canvas` `genome-worker.js` keeps its base size, since nothing under `src/genome/` changed.
 
 ## Synteny atlas
 
