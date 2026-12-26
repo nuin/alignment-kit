@@ -4,8 +4,9 @@ import {Assembly,loadTable,sequenceTrack} from './assembly';
 import {cytoAt,parseCytobands} from './cytobands';
 import {LIGHT,readColors,type Colors} from './colors';
 import {checkConfig,fileOf,highlightOf,HL_MAX,leaf,pairFiles,pairNames,resolveNames,resolveTrack,resolveTracks,type ResolvedNames} from './config';
+import {gtOrder,gtRows,type GtView} from './data/gtorder';
 import {insertRange,paired} from './data/pairs';
-import type {AlignmentData,FeatureData,GroupKind,SourceFail,TrackData} from './data/types';
+import type {AlignmentData,FeatureData,GroupKind,SourceFail,TrackData,VariantData} from './data/types';
 import type {Feature} from '../formats/gff';
 import {frame,h,icon,num} from './dom';
 import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} from './export';
@@ -13,14 +14,16 @@ import type {DetailPanel,DetailFor} from './detail';
 import {bandOn,changeAt,countsText,groupLabel,maxDepth,tagKey} from './draw/alignment';
 import {modsNote,modsText,modView} from './draw/mods';
 import {layoutOf,lineTexts,scaleOf,signalRange} from './draw/signal';
+import {gtAt} from './draw/genotypes';
 import {drawRuler} from './draw/ruler';
+import {variantKey as drawKey} from './draw/variant';
 import type {Band} from './draw/util';
 import {footer,type Footer,type LegendGroup} from './footer';
 import {needsFetch,padWindow,READS_MAX,readKey,readName,type TrackInfo} from './host-util';
 import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
-import {bedpeBad,cytobandRead,err,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,type Msg} from './msg';
+import {bedpeBad,cytobandRead,err,gtNone,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,type Msg} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,readout,type DrawOpts,type ViewWindow} from './painter';
 import {cell,cols,need,PANES_MAX,type Cell,type Pane} from './pane';
@@ -32,7 +35,7 @@ import {mergeMeta,parseTrackMeta,type MetaRow} from './trackmeta';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
 import {ITEMS,seqHeight,sigHeight,TrackView,varHeight,type Held} from './track-view';
-import {BAND_H_MIN} from './data/arcs';
+import {BAND_H_MIN,variantRows} from './data/arcs';
 import type {BrowserConfig,BrowserState,Highlight,Locus,NameHit,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
 import {BrowserWorker} from './worker-client';
 /** `locus` fires on every view change of the first region, `loci` on every view change of any region, with the locus of each. `state` fires at once when a track changes, 150 ms after the last of a run of view changes, and once per `setState`. */
@@ -92,7 +95,9 @@ export class GenomeBrowser{
   private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private meta=new Map<string,MetaRow>();private mgen=0;private metaErr?:string;private sv:SelView={};private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private mods:PanelMods=panelMods();private opens=new Map<string,number>();private pend=new Set<string>();private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};private dseq=0;private dwait=false;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
-  private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private mbad=new Set<string>();private pbad=new Set<string>();private ndown=false;
+  private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private mbad=new Set<string>();private pbad=new Set<string>();private gnone=new Set<string>();
+  /** What each genotype track's row order was built from: the sample names and, under sort by call, the data and record of the selected variant; and the record index found for a selection. */
+  private gtb=new WeakMap<TrackView,{names:readonly string[];d?:VariantData;rec?:number}>();private gtr=new WeakMap<TrackView,{d:VariantData;it:Item;rec:number}>();private ndown=false;
   private hls:Mark[]=[];private hpanel?:{refresh():void};
   /** The track whose next grouped data the live region announces. */
   private gsay?:{tv:TrackView;p?:Pane};
@@ -437,7 +442,7 @@ export class GenomeBrowser{
     const cs=this.panes.map((p,i)=>{
       const v=p.view,b=this.box(p),len=this.length(p);tv.cells[i].bands=this.bands(p);
       return {d:tv.opening?undefined:this.col(tv,p,i,b,len),v:{...v,width:b.width,len},left:b.left};
-    }),o=cs.length>1||tv.t?.sources?trackScale(tv,cs):tv.type==='variant'&&arcBand(tv,cs)?{band:true as const}:undefined;
+    }),o0=cs.length>1||tv.t?.sources?trackScale(tv,cs):tv.type==='variant'&&arcBand(tv,cs)?{band:true as const}:undefined,gtv=this.gtView(tv,!!o0?.band),o=gtv?{...o0,gtv}:o0;
     tv.draw(cs.map(x=>({...x,o})),this.colors);
   }
   /** One column of a track: its fetch when the data no longer covers the view, its message and its truncation line. Returns the data to draw, if any. The sub line follows the active pane. */
@@ -520,7 +525,9 @@ export class GenomeBrowser{
       // An unplaced track is named, and its format error titled, by its file.
       const c=typeof input==='object'?input:{url:input},f=fileName(c.url??c.file),file=f==='<file>'?undefined:f,tv=new TrackView(t.trackId!,c.name??file??'Track',undefined,c,hooks,this.large);tv.cells=this.panes.map(cell);tv.file=file;this.tracks.push(tv);this.list.append(tv.el);this.grab(tv);this.fail(tv,t);return tv;
     }
-    const tv=new TrackView(t.id,t.name,t,t.options,hooks,this.large);tv.cells=this.panes.map(cell);this.tracks.push(tv);tv.shown=t.options.visible!==false;
+    const tv=new TrackView(t.id,t.name,t,t.options,hooks,this.large);tv.cells=this.panes.map(cell);
+    // The row cursor of a genotype track draws while the track has focus.
+    for(const e of ['focus','blur'])tv.el.addEventListener(e,()=>{if(tv.options.genotypes)this.refresh();});this.tracks.push(tv);tv.shown=t.options.visible!==false;
     if(tv.shown)this.list.append(tv.el);this.grab(tv);return tv;
   }
   private open(tv:TrackView,o?:Opening):Promise<void>{
@@ -528,7 +535,7 @@ export class GenomeBrowser{
     tv.opening=true;tv.bad.clear();tv.said.clear();tv.progress=o?.at??[0,0];tv.info=undefined;tv.resetCells(c=>{c.job++;c.data=c.held=c.pending=undefined;});if(this.menuFor===tv)this.mref?.();this.refresh();
     if(o)o.on=on;
     return (o?o.p:this.worker.open(tv.t!,on)).then(info=>{
-      if(this.dead||tv.job!==n)return;tv.opening=false;tv.progress=[0,0];tv.info=info;this.srcFail(tv,info.bad??[]);this.asm.bind(tv.id,info.contigs);
+      if(this.dead||tv.job!==n)return;tv.opening=false;tv.progress=[0,0];tv.info=info;tv.setLabel();this.gtNoted(tv);this.srcFail(tv,info.bad??[]);this.asm.bind(tv.id,info.contigs);
       tv.nomap=info.contigs.length>0&&!info.contigs.some(c=>this.asm.canonical(c)!==undefined);this.picker?.refresh();this.refresh();
     },e=>{if(this.dead||tv.job!==n||isAbort(e))return;tv.opening=false;tv.progress=[0,0];this.fail(tv,e);});
   }
@@ -545,7 +552,7 @@ export class GenomeBrowser{
   removeTrack(id:string):void{
     const i=this.tracks.findIndex(t=>t.id===id);if(i<0)return;const [tv]=this.tracks.splice(i,1);
     this.drop(tv);if(this.menuFor===tv)this.panels.close('menu');
-    tv.job++;tv.resetCells(c=>{c.job++;});tv.dispose();tv.el.remove();this.worker.close(id);this.taken.delete(id);
+    tv.job++;tv.resetCells(c=>{c.job++;});tv.dispose();tv.el.remove();this.worker.close(id);this.taken.delete(id);this.gnone.delete(id);
     if(id===this.ref){this.ref=undefined;this.worker.assembly({aliases:this.asm.aliases});this.stale();}
     this.chrome();this.refresh();this.state();
   }
@@ -594,6 +601,7 @@ export class GenomeBrowser{
     if(o.group===undefined){delete o.groupKind;delete o.groupContig;}
     // The data in hand stays on screen until the new window arrives.
     if(load)tv.resetCells(c=>{if(c.held)c.held={...c.held,start:Infinity,end:-Infinity};if(c.pending)c.job++;c.pending=undefined;});
+    if('genotypes' in p){tv.setLabel();this.gtNoted(tv);}
     this.chrome();this.refresh();this.state();
   }
   private menu(tv:TrackView,opener:HTMLElement):void{
@@ -708,8 +716,56 @@ export class GenomeBrowser{
       if(g&&tv.options.mode!=='density')this.groupAt(tv,pos,g.kind,true,p);else if(j>=0&&j<d.cov.depth.length)this.coverage(tv,d,j,p);
       return;
     }
+    if(hit.key==='g'){this.gtClick(tv,p,i,px,py);return;}
     const list=this.itemsFor(tv,p),k=list.findIndex(it=>it.key===hit.key);if(k<0)return;
     this.pick(tv,list[k],k,list.length,p);this.openDetail(tv,list[k],false,p);
+  }
+  /** A press on a cell of the sample rows: the variant of that column becomes current and opens its detail, and the row cursor goes to the sample of that row. */
+  private gtClick(tv:TrackView,p:Pane,i:number,x:number,y:number):void{
+    const k=tv.cells[i],d=k.last,w=k.drawn?.gtv,g=k.gt;if(d?.type!=='variant'||!d.gt||!w||!g)return;
+    const a=gtAt(g,d.gt,w,x,y,variantRows(tv.height,!!k.drawn!.band,true).free),r=a&&d.records[a.rec];if(!a||!r)return;
+    const key=drawKey(r),list=itemsOf(d,p.view.start,p.view.end,this.asm.fileName(tv.id,p.view.contig)),j=list.findIndex(it=>it.key===key);if(j<0)return;
+    tv.gtCursor=w.order.indexOf(a.sample);this.pick(tv,list[j],j,list.length,p);this.openDetail(tv,list[j],false,p);
+  }
+  /** The cells and record index of the variant selected on `tv`, when it sits in the data of the active region: the calls that sort by call ranks by. */
+  private gtSrc(tv:TrackView):{d:VariantData;rec:number}|undefined{
+    const s=this.sel;if(!s||s.tv!==tv||s.pane!==this.cur)return;
+    const c=tv.cells[this.panes.indexOf(s.pane)],d=c?.data;if(d?.type!=='variant'||!d.gt?.cells.length||c.held?.contig!==s.pane.view.contig)return;
+    let m=this.gtr.get(tv);if(!m||m.d!==d||m.it!==s.it){m={d,it:s.it,rec:d.records.findIndex(r=>drawKey(r)===s.it.key)};this.gtr.set(tv,m);}
+    return m.rec>=0?m:undefined;
+  }
+  /** The row height, row count and clamped first row of a genotype track; `band` is whether the arc band shows, by the last drawing when not given. */
+  private gtGeom(tv:TrackView,band=!!tv.cells.find(c=>c.drawn)?.drawn?.band):ReturnType<typeof gtRows>{
+    return gtRows(tv.height,variantRows(tv.height,band,true).free,tv.gtOrder?.length??0,tv.options.sampleHeight,tv.gtRow);
+  }
+  /** Lists the samples of `tv` in row order from its sort and filter. With `keep` the cursor follows its sample to the new row and scrolls into view; without it the rows and the cursor go back to the start. */
+  private gtBuild(tv:TrackView,keep:boolean,band?:boolean):void{
+    const names=tv.info!.samples!,n=names.length,s=tv.gtSort==='call'?this.gtSrc(tv):undefined,was=keep&&tv.gtCursor>=0?tv.gtOrder?.[tv.gtCursor]:undefined;
+    tv.gtOrder=gtOrder(names,tv.gtSort,tv.gtFilter,s&&s.d.gt!.cells.subarray(s.rec*n,s.rec*n+n));this.gtb.set(tv,{names,d:s?.d,rec:s?.rec});
+    if(!keep){tv.gtRow=0;tv.gtCursor=-1;return;}
+    const c=was===undefined?-1:tv.gtOrder.indexOf(was),g=this.gtGeom(tv,band);tv.gtCursor=c;
+    if(c>=0&&g.rows)tv.gtRow=c<g.first?c:c>=g.first+g.rows?c-g.rows+1:g.first;
+  }
+  /** The sample rows a genotype track draws now, or undefined for a track with no genotypes or no samples. The order is made again when the samples changed and, under sort by call, when the selected variant did. */
+  private gtView(tv:TrackView,band:boolean):GtView|undefined{
+    if(tv.type!=='variant'||!tv.options.genotypes||!tv.info?.samples?.length)return;
+    const m=this.gtb.get(tv),s=tv.gtSort==='call'?this.gtSrc(tv):undefined;
+    if(!tv.gtOrder||m?.names!==tv.info.samples||tv.gtSort==='call'&&(m.d!==s?.d||m.rec!==s?.rec))this.gtBuild(tv,m?.names===tv.info.samples,band);
+    const g=this.gtGeom(tv,band);tv.gtRow=g.first;
+    return {order:tv.gtOrder!,first:g.first,rh:g.rh,...tv.gtCursor>=0&&(tv.el.getRootNode() as Document).activeElement===tv.el&&{cursor:tv.gtCursor}};
+  }
+  /** Orders and filters the sample rows of a genotype track, in memory: `sort` is file order, `name` or `call` (the calls at the variant selected on the track); `filter` keeps the names that hold its first 100 characters, case ignored. The rows and the cursor go to row 0. Nothing is written to the track options or the state. A track without genotypes does nothing. */
+  genotypeView(id:string,o:{sort?:'file'|'name'|'call';filter?:string}):void{
+    const tv=this.tracks.find(t=>t.id===id);if(!tv||this.dead||tv.type!=='variant'||!tv.options.genotypes||!tv.info?.samples?.length)return;
+    if(o.sort==='file'||o.sort==='name'||o.sort==='call')tv.gtSort=o.sort;if(typeof o.filter==='string')tv.gtFilter=o.filter.slice(0,100);
+    this.gtBuild(tv,false);tv.gtCursor=0;const m=Math.min(this.gtGeom(tv).rows,tv.gtOrder!.length);
+    this.sr.textContent=tv.gtOrder!.length?`Genotypes of ${tv.name}: rows 1 to ${m} of ${tv.gtOrder!.length} samples${tv.gtSort==='file'?'':`, sorted by ${tv.gtSort}`}`:`Genotypes of ${tv.name}: no samples listed`;
+    this.refresh();
+  }
+  /** Fires the `error` event of a VCF track with `genotypes` and no sample columns, once for the track. */
+  private gtNoted(tv:TrackView):void{
+    if(tv.type!=='variant'||tv.t?.format!=='vcf'||!tv.options.genotypes||!tv.info||tv.info.samples?.length||this.gnone.has(tv.id))return;
+    this.gnone.add(tv.id);this.emit('error',err('format',gtNone(tv.t?fileOf(tv.t):tv.file??tv.name),tv.id));
   }
   /** The key the painter outlines in `tv` for the current item, if it is in `d`. A read is found again by name and flag, because its index belongs to one fetch. */
   private selKey(tv:TrackView,d:TrackData,p:Pane):string|undefined{
@@ -727,7 +783,7 @@ export class GenomeBrowser{
   }
   /** The legend note of an alignment track: the no-sequence note, then in the mode the note of the calls in hand. Cells with no calls, or a zoom request, add none. */
   private legendNote(t:TrackView,rd?:AlignmentData):{note?:string}{
-    const ms=t.options.colorBy==='modifications'?t.cells.flatMap(c=>{const d=c.data;return d?.type==='alignment'&&d.mods&&!d.zoom?[d.mods]:[];}):[],mn=ms.length?modsNote(ms,modView(t.options).k):undefined,n=[rd?.noRef?'Load a sequence to mark shared base changes':undefined,mn,...this.arcNotes(t)].filter(Boolean).join('. ');
+    const ms=t.options.colorBy==='modifications'?t.cells.flatMap(c=>{const d=c.data;return d?.type==='alignment'&&d.mods&&!d.zoom?[d.mods]:[];}):[],mn=ms.length?modsNote(ms,modView(t.options).k):undefined,n=[rd?.noRef?'Load a sequence to mark shared base changes':undefined,mn,...this.arcNotes(t),...this.gtNotes(t)].filter(Boolean).join('. ');
     return n?{note:n}:{};
   }
   /** The notes of the arcs of a variant track: the count left out, the density cut and a track too short for the band. */
@@ -735,6 +791,12 @@ export class GenomeBrowser{
     if(t.type!=='variant')return [];
     const a=t.options.arcs,ds=t.cells.flatMap(c=>c.data?.type==='variant'?[c.data]:[]),be=ds.some(d=>(d.breakends??0)>0),om=t.cells.reduce((s,c)=>s+(c.arcs?.omitted??0),0);
     return [om>0?`${num(om)} ${om===1?'arc':'arcs'} not drawn: 500 draw per region, longest first`:'',ds.some(d=>d.density&&((d.breakends??0)>0||a==='on'))?'Arcs show at 5,000 records or fewer in the window':'',a!=='off'&&t.height<BAND_H_MIN&&(a==='on'||t.band||be)?'Arcs need a track 34 px or taller':''];
+  }
+  /** The notes of the sample rows of a variant track: a window in density, a window with no GT field, a filter that lists no sample, and sort by call without a selected variant in the active region. The filter text stays in the DOM. */
+  private gtNotes(t:TrackView):string[]{
+    if(t.type!=='variant'||!t.options.genotypes||!t.info?.samples?.length)return [];
+    const ds=t.cells.flatMap(c=>c.data?.type==='variant'?[c.data]:[]);
+    return [ds.some(d=>d.density&&(t.options.mode==='density'||!d.records.length))?'Genotypes show at 5,000 records or fewer in the window':'',ds.some(d=>d.gt?.none)?'No GT field in view':'',t.gtOrder&&!t.gtOrder.length&&t.gtFilter?`No sample name holds "${t.gtFilter}"`:'',t.gtSort==='call'&&!this.gtSrc(t)?'Select a variant to sort by its calls':''];
   }
   /** The alignment data a track holds for the contig in view. */
   private reads(tv:TrackView,p=this.panes[0]):AlignmentData|undefined{const c=tv.cells[this.panes.indexOf(p)],d=c.data;return c.held?.contig===p.view.contig&&d?.type==='alignment'&&!d.zoom?d:undefined;}

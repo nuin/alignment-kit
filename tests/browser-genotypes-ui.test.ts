@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {panelLoaded} from './lazy-helpers';
+import {readFileSync} from 'node:fs';
+import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
+import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
+import '../src/genome-browser-element';
+import type {MsaBrowserElement} from '../src/genome-browser-element';
+import {BrowserWorker} from '../src/browser/worker-client';
+import {CanvasPainter} from '../src/browser/painter';
+import {LIGHT} from '../src/browser/colors';
+import {decodeGT} from '../src/formats/gt';
+import {variantKey} from '../src/browser/host-util';
+import type {TrackView} from '../src/browser/track-view';
+import type {VariantData} from '../src/browser/data/types';
+
+vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
+const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n));
+const H='https://h.test/',GT=['gt/gt.vcf.gz','gt/gt.vcf.gz.tbi','gt/gt.vcf','gt/none.vcf'];
+let W=870,made:{b:GenomeBrowser;el:HTMLElement}[]=[],fetched=0;
+const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+beforeEach(()=>{
+  fetched=0;
+  vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+    fetched++;const n=String(url).replace(H,'').replace(/\?.*$/,'');if(n!=='ref.2bit'&&!GT.includes(n))return new Response('',{status:404});
+    const b=raw(n),m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
+    const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
+    return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
+  });
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>ctx() as never);
+  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>W);
+});
+afterEach(()=>{for(const m of made){m.b.destroy();m.el.remove();}made=[];vi.unstubAllGlobals();vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);vi.restoreAllMocks();document.body.replaceChildren();});
+const SEQ={assembly:{sequence:H+'ref.2bit'}};
+type In={tracks:TrackView[];panes:{view:unknown}[];colors:typeof LIGHT;setOptions(tv:TrackView,p:object):void;setTheme(t:string):void;box(p:unknown):{left:number;width:number}};
+async function mk(config:BrowserConfig={}){
+  const el=document.createElement('div');document.body.append(el);
+  const b=await createBrowser(el,{worker:false,...SEQ,...config});made.push({b,el});
+  const root=el.querySelector<HTMLElement>('.ak-browser')!,x=b as unknown as In;
+  const tv=(name:string)=>x.tracks.find(t=>t.name===name)!,track=(name:string)=>tv(name).el;
+  return {b,el,root,x,tv,track};
+}
+const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();const v=await f();if(!v)throw new Error('not yet');},{timeout:4000,interval:5});
+const ptr=(el:Element,type:string,o:{x?:number;y?:number}={})=>{
+  const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:o.x??0,clientY:o.y??0,button:0});
+  Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'mouse'},isPrimary:{value:true}});el.dispatchEvent(e);return e;
+};
+const key=(el:Element,k:string,o:KeyboardEventInit={})=>{const e=new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true,...o});el.dispatchEvent(e);return e;};
+const gt={url:H+'gt/gt.vcf.gz',name:'Cohort',genotypes:true},L1='chr1:1-12000';
+const data=(t:TrackView,i=0)=>{const d=t.cells[i].last;return d?.type==='variant'?d:undefined;};
+const loaded=(t:TrackView,i=0)=>until(()=>data(t,i)?.gt?.n===12&&t.cells[i].drawn?.gtv);
+const lines=(f:string)=>readFileSync(dir+f,'utf8').split('\n').filter(l=>l&&!l.startsWith('#')).map(l=>l.split('\t'));
+const R=[5,4,2,0,1,3];
+const rows=lines('gt/gt.vcf'),byId=(id:string)=>rows.find(r=>r[2]===id)!;
+const classes=(id:string)=>byId(id).slice(9).map(f=>decodeGT(f.split(':')[0])&7);
+const ranked=(cls:number[])=>[...cls.keys()].sort((a,b)=>R[cls[a]]-R[cls[b]]||a-b);
+/** The CSS px column of record `id` and the y of listed row `r`, from the last drawing. */
+const at=(t:TrackView,id:string,r:number,i=0)=>{
+  const d=data(t,i)!,k=t.cells[i],g=k.gt!,w=k.drawn!.gtv!,rec=d.records.findIndex(q=>q.id===id);let c=-1;
+  for(let j=0;j<g.cols&&c<0;j++)for(let q=0;q<g.len[j];q++)if(g.list[j*8+q]===rec){c=j;break;}
+  expect(c,id).toBeGreaterThanOrEqual(0);return {x:c+0.5,y:22+(r-w.first)*w.rh+w.rh/2};
+};
+const click=(t:TrackView,id:string,r:number,i=0,left=0)=>{const p=at(t,id,r,i),body=t.body;ptr(body,'pointerdown',{x:left+p.x,y:p.y});ptr(body,'pointerup',{x:left+p.x,y:p.y});};
+
+describe('genotype rows in the view',()=>{
+  it('draws the rows of a genotype track and leaves options alone',async()=>{
+    const px=vi.spyOn(CanvasPainter.prototype,'pixels'),{b,x,tv}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort');await loaded(t);
+    expect(data(t)!.gt!.n).toBe(12);const before=Object.keys(t.options).sort(),opts=JSON.stringify(t.options);
+    px.mockClear();b.setSize('compact');await frame();expect(px).toHaveBeenCalledTimes(1);
+    b.genotypeView(t.id,{sort:'name',filter:'ZZ'});expect(Array.from(t.gtOrder!)).toEqual([0,1]);expect(t.gtRow).toBe(0);expect(t.gtCursor).toBe(0);
+    expect(Object.keys(t.options).sort()).toEqual(before);expect(JSON.stringify(t.options)).toBe(opts);expect(x.tracks).toContain(t);
+    expect(JSON.stringify(b.getState())).not.toMatch(/ZZ|SENTINEL/);
+  });
+  it('does nothing on a track without genotypes or an unknown id',async()=>{
+    const {b,tv}=await mk({tracks:[{...gt,genotypes:undefined}],locus:L1}),t=tv('Cohort');await until(()=>data(t));
+    b.genotypeView(t.id,{sort:'name',filter:'x'});b.genotypeView('nope',{sort:'name'});expect([t.gtSort,t.gtFilter,t.gtOrder]).toEqual(['file','',undefined]);
+  });
+  it('cuts the filter to 100 characters',async()=>{
+    const {b,tv}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort');await loaded(t);b.genotypeView(t.id,{filter:'S'.repeat(150)});expect(t.gtFilter).toHaveLength(100);expect(t.gtOrder!.length).toBe(0);
+  });
+  it('lists the seen classes in the legend',async()=>{
+    const {b,tv,root}=await mk({tracks:[gt],locus:'chr1:1-3000'}),t=tv('Cohort');await loaded(t);
+    const words=['no call','hom ref','het ref/alt','hom alt','het alt/alt','partial call'],labels=()=>[...root.querySelectorAll('[data-tag]')].map(e=>e.textContent!).filter(s=>words.includes(s));
+    await until(()=>labels().length);expect(labels().sort()).toEqual(['hom alt','hom ref','het ref/alt','no call'].sort());
+    const ks=t.legend(LIGHT).filter(k=>typeof k!=='string');expect(ks.find(k=>(k as {label:string}).label==='no call')).toMatchObject({color:LIGHT.bg,mark:'box'});
+    expect(ks.find(k=>(k as {label:string}).label==='hom alt')).toMatchObject({color:LIGHT.gt.alt});
+    b.setLocus('chr1:12001-20000');await until(()=>data(t)!.gt!.seen&32);await until(()=>labels().length===6);expect(labels().sort()).toEqual([...words].sort());
+  });
+  it('clicks a cell: selection, cursor and detail',async()=>{
+    const {b,root,tv}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort'),sel:{trackId:string;item:{kind:string;record:{id:string}}}[]=[];b.on('select',v=>sel.push(v as never));await loaded(t);
+    click(t,'g03',3);await panelLoaded();await until(()=>sel.length);
+    expect(sel[0].item.kind).toBe('variant');expect(variantKey(sel[0].item.record as never)).toBe('4000:A:C,G');
+    expect(Object.keys(sel[0])).toEqual(['trackId','item']);expect('sample' in sel[0].item).toBe(false);
+    expect(t.gtCursor).toBe(3);expect(root.querySelector('.ak-detail')).not.toBeNull();
+  });
+  it('resorts on a new selection under sort by call',async()=>{
+    const {b,tv}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort');await loaded(t);b.genotypeView(t.id,{sort:'call'});await frame();
+    expect(Array.from(t.gtOrder!)).toEqual([...Array(12).keys()]);
+    click(t,'g00',2);await panelLoaded();await until(()=>t.gtOrder!.join()===ranked(classes('g00')).join());
+    expect(Array.from(t.gtOrder!)).toEqual(ranked(classes('g00')));expect(t.gtOrder![t.gtCursor]).toBe(2);
+    click(t,'g01',5);await until(()=>Array.from(t.gtOrder!).join()===ranked(classes('g01')).join());
+    const w=t.cells[0].drawn!.gtv!;expect(t.gtOrder![t.gtCursor]).toBe(ranked(classes('g00')).at(5));expect(t.gtCursor).toBeGreaterThanOrEqual(w.first);expect(t.gtCursor).toBeLessThan(w.first+12);
+  });
+  it('keeps file order without a selection in the pane (Review Focus 4)',async()=>{
+    const {b,x,tv,track,root}=await mk({tracks:[gt],locus:'chr1:1-6000 chr1:6001-12000'}),t=tv('Cohort');await loaded(t,0);await loaded(t,1);
+    b.genotypeView(t.id,{sort:'call'});await frame();const note='Select a variant to sort by its calls';
+    expect(root.textContent).toContain(note);
+    click(t,'g07',3,1,x.box(x.panes[1]).left);await panelLoaded();await until(()=>t.gtOrder!.join()===ranked(classes('g07')).join());
+    expect(Array.from(t.gtOrder!)).toEqual(ranked(classes('g07')));expect(root.textContent).not.toContain(note);
+    key(track('Cohort'),',');await until(()=>Array.from(t.gtOrder!).join()===[...Array(12).keys()].join());expect(root.textContent).toContain(note);
+  });
+  it('clamps the rows when the height changes (Review Focus 3)',async()=>{
+    const px=vi.spyOn(CanvasPainter.prototype,'pixels'),{tv}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort');await loaded(t);
+    t.gtRow=10;t.setHeight(1000);await until(()=>t.gtRow===0);expect(t.gtRow).toBe(0);
+    const o=await mk({tracks:[{...gt,arcs:'on'}],locus:L1}),u=o.tv('Cohort');await loaded(u);
+    px.mockClear();u.setHeight(50);await frame();await frame();await frame();expect(px).not.toHaveBeenCalled();expect(u.gtRow).toBe(0);
+  });
+  it('redraws in dark tokens without a fetch (Review Focus 5)',async()=>{
+    const px=vi.spyOn(CanvasPainter.prototype,'pixels'),{x,root,tv}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort');await loaded(t);
+    const has=(c:string)=>{const m=px.mock.calls.at(-1)?.[6] as Uint8ClampedArray|undefined;if(!m)return false;const r=parseInt(c.slice(1,3),16),g=parseInt(c.slice(3,5),16),b=parseInt(c.slice(5,7),16);for(let i=0;i<m.length;i+=4)if(m[i]===r&&m[i+1]===g&&m[i+2]===b&&m[i+3]===255)return true;return false;};
+    await frame();const n=fetched;expect(has('#112233')).toBe(false);
+    px.mockClear();root.style.setProperty('--ak-gt-het','#112233');x.setTheme('dark');await until(()=>px.mock.calls.length);expect(has('#112233')).toBe(true);expect(fetched).toBe(n);
+  });
+  it('refetches on genotypes and only redraws on sampleHeight',async()=>{
+    const f=vi.spyOn(BrowserWorker.prototype,'fetch'),{x,tv}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort');await loaded(t);
+    f.mockClear();x.setOptions(t,{genotypes:false});await until(()=>f.mock.calls.length&&!t.loading);expect(f).toHaveBeenCalledTimes(1);
+    f.mockClear();x.setOptions(t,{genotypes:true});await until(()=>f.mock.calls.length&&!t.loading&&data(t)?.gt);expect(f).toHaveBeenCalledTimes(1);
+    f.mockClear();x.setOptions(t,{sampleHeight:4});await frame();await frame();expect(f).not.toHaveBeenCalled();expect(t.cells[0].drawn!.gtv!.rh).toBe(4);
+  });
+  it('emits gtNone once on a file without samples',async()=>{
+    const errs:{message:string}[]=[],el=document.createElement('div');document.body.append(el);
+    const b=await createBrowser(el,{worker:false,...SEQ,tracks:[{url:H+'gt/none.vcf',name:'None',genotypes:true}],locus:'chr1:1-12000'});made.push({b,el});b.on('error',e=>errs.push(e));
+    const t=(b as unknown as In).tracks.find(x=>x.name==='None')!;await until(()=>t.info&&data(t));await frame();
+    expect(errs.filter(e=>/Genotypes of none\.vcf/.test(e.message))).toHaveLength(1);
+    b.setLocus('chr1:2001-9000');await frame();await frame();expect(errs.filter(e=>/Genotypes of none\.vcf/.test(e.message))).toHaveLength(1);
+  });
+  it('reaches genotypeView through the element (R2)',async()=>{
+    const el=document.createElement('msa-browser') as MsaBrowserElement,ready=vi.fn();el.addEventListener('browser-ready',ready);
+    el.config={worker:false,...SEQ,tracks:[gt],locus:L1};document.body.append(el);await vi.waitFor(()=>expect(ready).toHaveBeenCalled(),{timeout:4000});
+    expect(typeof el.browser!.genotypeView).toBe('function');el.remove();
+  });
+  it('labels the track with its sample count and shows the notes',async()=>{
+    const {b,tv,root,track}=await mk({tracks:[gt],locus:L1}),t=tv('Cohort');await loaded(t);
+    expect(track('Cohort').getAttribute('aria-label')).toBe('Cohort track, 12 samples');
+    b.genotypeView(t.id,{filter:'nobody'});await until(()=>root.textContent!.includes('No sample name holds "nobody"'));expect(t.gtOrder!.length).toBe(0);expect(t.gtRow).toBe(0);
+  });
+  it('shows no GT field in view',async()=>{
+    const {root,tv}=await mk({tracks:[{url:H+'gt/gt.vcf.gz',name:'Cohort',genotypes:true}],locus:'chr1:31900-32100'}),t=tv('Cohort');
+    await until(()=>(data(t) as VariantData|undefined)?.gt?.none);await until(()=>root.textContent!.includes('No GT field in view'));
+  });
+});

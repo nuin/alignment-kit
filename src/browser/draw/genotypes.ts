@@ -38,11 +38,12 @@ export function fillCells(g:GtCols,gt:GtCells,w:GtView,rows:number,pal:Uint32Arr
   }
   return out;
 }
-const KEYS=['ref','het','alt','mixed','part'] as const;
+/** The `Colors.gt` key of call class 1 to 5. */
+export const GT_KEYS=['ref','het','alt','mixed','part'] as const;
 /** Little-endian rgba words, one per call class 0 to 5; a color that is not hex falls back to the light value. */
 const palette=(c:Colors):Uint32Array=>{
   const p=new Uint32Array(6);
-  KEYS.forEach((k,i)=>{const a=rgb(c.gt[k])??rgb(LIGHT.gt[k])!;p[i+1]=(a[0]|a[1]<<8|a[2]<<16|255<<24)>>>0;});
+  GT_KEYS.forEach((k,i)=>{const a=rgb(c.gt[k])??rgb(LIGHT.gt[k])!;p[i+1]=(a[0]|a[1]<<8|a[2]<<16|255<<24)>>>0;});
   return p;
 };
 const box=(p:Painter,x0:number,y0:number,x1:number,y1:number,stroke:string)=>p.path([x0,y0,x1,y0,x1,y1,x0,y1,x0,y0],stroke,null,1,1);
@@ -75,12 +76,14 @@ export function gtAt(g:GtCols,gt:GtCells,w:GtView,x:number,y:number,free:number)
   for(let q=0;q<m;q++){const r=g.list[i*GT_DEPTH+q];if(gt.cells[r*gt.n+s]&7)return {rec:r,sample:s,cell:r*gt.n+s};}
   const r=g.list[i*GT_DEPTH];return {rec:r,sample:s,cell:r*gt.n+s};
 }
-const WORDS=['no call','hom ref','het ref/alt','hom alt','het alt/alt','partial call'],num=(n:number)=>String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g,',');
+/** The class words of call class 0 to 5. */
+export const GT_WORDS=['no call','hom ref','het ref/alt','hom alt','het alt/alt','partial call'];
+const num=(n:number)=>String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g,',');
 /** The 3 lines of the cell under x,y: the sample name (`name (column k)` when the name repeats), the call class with `, phased` or `, haploid` in its token color, and `contig:pos REF>ALT`. [] outside the rows drawn. */
 export function readGt(d:VariantData,o:DrawOpts,c:Colors,g:GtCols,names:readonly string[],x:number,y:number,h:number):ReadLine[]{
   const gt=d.gt,w=o.gtv;if(!gt||!w)return [];
   const free=variantRows(h,!!o.band,true).free;if(y>=free+Math.floor((h-free)/w.rh)*w.rh)return [];
   const a=gtAt(g,gt,w,x,y,free),r=a&&d.records[a.rec];if(!a||!r)return [];
-  const b=gt.cells[a.cell],k=b&7,nm=names[a.sample]??'',dup=names.indexOf(nm)!==names.lastIndexOf(nm),color=k?c.gt[KEYS[k-1]]:undefined;
-  return [{text:dup?`${nm} (column ${a.sample+1})`:nm},{text:WORDS[k]+(b&8?', phased':b&16?', haploid':''),...(color?{color}:{})},{text:`${r.contig}:${num(r.pos)} ${r.ref}>${r.alt.join(',')}`}];
+  const b=gt.cells[a.cell],k=b&7,nm=names[a.sample]??'',dup=names.indexOf(nm)!==names.lastIndexOf(nm),color=k?c.gt[GT_KEYS[k-1]]:undefined;
+  return [{text:dup?`${nm} (column ${a.sample+1})`:nm},{text:GT_WORDS[k]+(b&8?', phased':b&16?', haploid':''),...(color?{color}:{})},{text:`${r.contig}:${num(r.pos)} ${r.ref}>${r.alt.join(',')}`}];
 }

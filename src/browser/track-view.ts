@@ -9,6 +9,7 @@ import {bands} from './draw/util';
 import {cell,type Cell} from './pane';
 import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendItem,type LegendKey,type SeriesInfo,type ViewWindow} from './painter';
 import {layoutOf,styleOf} from './draw/signal';
+import {GT_KEYS,GT_WORDS} from './draw/genotypes';
 import {bandOn,JKEYS} from './draw/alignment';
 import type {ArcClass} from './data/arcs';
 import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H,SAMPLE_H} from './config';
@@ -76,6 +77,8 @@ export class TrackView{
   band=false;
   /** Bytes read and bytes planned of the running open, or of the fetch that reported last; a total of 0 is unknown. The sub line and the bar show it. */
   progress:[number,number]=[0,0];
+  /** The sample rows, in memory only: the first row shown, the row cursor (a listed row, -1 for none), the listed sample indexes in row order, the sort and the name filter. They never reach `options`, the state or an event. */
+  gtRow=0;gtCursor=-1;gtOrder?:Int32Array;gtSort:'file'|'name'|'call'='file';gtFilter='';
   /** True while a fetch runs for any pane. */
   get loading():boolean{return this.cells.some(c=>c.loading);}
   /** Pane 0 of the cells, for the tests alone; `last` for the benchmark. No production path reads these. */
@@ -99,7 +102,10 @@ export class TrackView{
     if(n){const l=layoutOf(n,o.layout);return l==='heatmap'?[{label:'above zero',color:c.signal.pos,mark:'ramp'},{label:'below zero',color:c.signal.neg,mark:'ramp'}]:this.series(c)!.map(s=>({label:s.name+(s.bad?', not loaded':''),color:s.color,mark:styleOf(l,o.style)==='line'?'line':'box'}));}
     const k=this.keys_();if(this.type!=='variant')return k;
     const cs=new Set(this.cells.flatMap(x=>x.arcs?.cls??[])),V=c.variant,A:[ArcClass,string,string][]=[['del','DEL arc',V.del],['dup','DUP arc',V.ins],['inv','INV arc',V.sv],['bnd',this.t?.format==='bedpe'?'BEDPE pair':'BND arc',V.bnd]];
-    return [...k,...A.filter(a=>cs.has(a[0])).map(([,label,color])=>({label,color,mark:'line' as const}))];
+    const seen=o.genotypes?this.cells.reduce((m,x)=>m|(x.last?.type==='variant'?x.last.gt?.seen??0:0),0):0,G:LegendItem[]=[];
+    for(let i=1;i<6;i++)if(seen>>i&1)G.push({label:GT_WORDS[i],color:c.gt[GT_KEYS[i-1]],mark:'box'});
+    if(seen&1)G.push({label:GT_WORDS[0],color:c.bg,mark:'box'});
+    return [...k,...A.filter(a=>cs.has(a[0])).map(([,label,color])=>({label,color,mark:'line' as const})),...G];
   }
   private keys_():LegendKey[]{
     const o=this.options,md=this.type==='alignment'&&o.colorBy==='modifications',mk:LegendKey[]=md?o.modCode?['mod-'+o.modCode as LegendKey,'mod-low']:['mod-m','mod-h','mod-a','mod-other','mod-low']:[],k=this.type?md?[...mk,...KEYS.alignment[o.mode==='density'?1:0].filter(x=>x!=='single')]:KEYS[this.type][o.mode==='density'?1:0]:[],j=!this.err&&this.cells.some(x=>{const d=x.last;return d?.type==='alignment'&&!d.zoom&&bandOn(o,d);})?JKEYS:[];
@@ -196,7 +202,9 @@ export class TrackView{
     if(box){t.style.right=`calc(100% - ${box.left+box.width-4}px)`;t.style.maxWidth=box.width-8+'px';}
     this.body.append(t);
   }
-  private lab():string{const n=this.t?.sources?.length,k=this.bad.size;return n?`${this.name} track, ${n} sources${k?`, ${k} not loaded`:''}`:`${this.name} track`;}
+  private lab():string{const n=this.t?.sources?.length,k=this.bad.size,m=this.type==='variant'&&this.options.genotypes?this.info?.samples?.length:0;return n?`${this.name} track, ${n} sources${k?`, ${k} not loaded`:''}`:m?`${this.name} track, ${m} sample${m===1?'':'s'}`:`${this.name} track`;}
+  /** Sets the label again, after the samples of a genotype track or its `genotypes` option changed. */
+  setLabel():void{if(!this.err)this.el.setAttribute('aria-label',this.lab());}
   /** Shows or removes the chip of the failed sources and sets the label. The chip sits at the top right of the body, 32 px down while the last column shows a truncation note. */
   setSources():void{
     const k=this.bad.size;if(!this.t?.sources)return;
