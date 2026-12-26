@@ -1,0 +1,68 @@
+import {LIGHT,rgb,type Colors} from '../colors';
+import type {GtCells} from '../../formats/gt';
+import type {GtView} from '../data/gtorder';
+import type {VariantData} from '../data/types';
+import {variantRows} from '../data/arcs';
+import type {Drawn,DrawOpts,Painter,ViewWindow} from '../painter';
+import {variantKey} from './variant';
+/** The most records one pixel column keeps as candidates. */
+export const GT_DEPTH=8;
+/** Pixel column i holds `len[i]` record indexes (into `VariantData.at`) at `list[i*GT_DEPTH ..]`, the shortest span first and the later record first on a tie. @public */
+export interface GtCols{cols:number;list:Int32Array;len:Uint8Array}
+/** The records each pixel column of the window shows. A record spans from `x(start)` to `max(x(end), x(start)+2)` CSS px; a column keeps its `GT_DEPTH` first by that order. */
+export function gtCols(d:VariantData,v:ViewWindow):GtCols{
+  const cols=Math.max(0,Math.ceil(v.width)),list=new Int32Array(cols*GT_DEPTH),len=new Uint8Array(cols),sp=new Float64Array(cols*GT_DEPTH),s=v.width/(v.end-v.start),{start,end}=d.at;
+  if(!isFinite(s))return {cols,list,len};
+  for(let i=0;i<start.length;i++){
+    const xs=(start[i]-v.start)*s,xe=Math.max((end[i]-v.start)*s,xs+2);if(xe<=0||xs>=cols)continue;
+    const sl=xe-xs,a=Math.max(0,Math.floor(xs)),b=Math.min(cols,Math.ceil(xe));
+    for(let c=a;c<b;c++){
+      const k=c*GT_DEPTH;let m=len[c],q=0;while(q<m&&sp[k+q]<sl)q++;
+      if(q>=GT_DEPTH)continue;
+      if(m===GT_DEPTH)m--;
+      for(let j=m-1;j>=q;j--){list[k+j+1]=list[k+j];sp[k+j+1]=sp[k+j];}
+      list[k+q]=i;sp[k+q]=sl;len[c]=m+1;
+    }
+  }
+  return {cols,list,len};
+}
+/** The rgba bytes of the matrix, `g.cols x rows` cells with row j showing sample `w.order[w.first+j]`. A pixel takes the first candidate whose cell class is not 0 in one `Uint32` store of `pal[class]`; `pal[0]` is 0, so a no call leaves the pixel clear. */
+export function fillCells(g:GtCols,gt:GtCells,w:GtView,rows:number,pal:Uint32Array):Uint8ClampedArray{
+  const {cols,list,len}=g,n=gt.n,cells=gt.cells,out=new Uint8ClampedArray(cols*rows*4),u=new Uint32Array(out.buffer);
+  for(let j=0;j<rows;j++){
+    const s=w.order[w.first+j],o=j*cols;
+    for(let i=0;i<cols;i++){
+      const m=len[i],k=i*GT_DEPTH;
+      for(let q=0;q<m;q++){const t=cells[list[k+q]*n+s]&7;if(t){u[o+i]=pal[t];break;}}
+    }
+  }
+  return out;
+}
+const KEYS=['ref','het','alt','mixed','part'] as const;
+/** Little-endian rgba words, one per call class 0 to 5; a color that is not hex falls back to the light value. */
+const palette=(c:Colors):Uint32Array=>{
+  const p=new Uint32Array(6);
+  KEYS.forEach((k,i)=>{const a=rgb(c.gt[k])??rgb(LIGHT.gt[k])!;p[i+1]=(a[0]|a[1]<<8|a[2]<<16|255<<24)>>>0;});
+  return p;
+};
+const box=(p:Painter,x0:number,y0:number,x1:number,y1:number,stroke:string)=>p.path([x0,y0,x1,y0,x1,y1,x0,y1,x0,y0],stroke,null,1,1);
+/** The sample rows under the strip of a variant track: a rule at `free - 0.5`, the cells in one `pixels` call, outlines on no calls from 8 px rows, the selected variant's column and the cursor row. No sample name is drawn. Sets `r.gt`. */
+export function drawMatrix(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,r:Drawn):void{
+  const gt=d.gt,w=o.gtv;if(!gt||!w||!gt.cells.length)return;
+  const free=variantRows(h,!!o.band,true).free,rh=w.rh,rows=Math.min(w.order.length-w.first,Math.floor((h-free)/rh));
+  if(!(rows>0))return;
+  const g=gtCols(d,v),s=v.width/(v.end-v.start),{start,end}=d.at;r.gt=g;
+  p.line(0,free-0.5,v.width,free-0.5,c.line,1);
+  p.pixels(0,free,g.cols,rows*rh,g.cols,rows,fillCells(g,gt,w,rows,palette(c)));
+  const x0=(i:number)=>(start[i]-v.start)*s,x1=(i:number)=>Math.max((end[i]-v.start)*s,x0(i)+2);
+  if(rh>=8)for(let i=0;i<start.length;i++){
+    const xs=x0(i),xe=x1(i);if(xe<=0||xs>=v.width)continue;
+    for(let j=0;j<rows;j++)if(!(gt.cells[i*gt.n+w.order[w.first+j]]&7))box(p,xs+0.5,free+j*rh+0.5,xe-0.5,free+(j+1)*rh-0.5,c.muted);
+  }
+  if(o.selected){
+    const i=d.records.findIndex(q=>variantKey(q)===o.selected);
+    if(i>=0&&i<start.length){const xs=x0(i),xe=x1(i),y1=free+rows*rh;box(p,xs-0.5,free-0.5,xe+0.5,y1+0.5,c.ink);box(p,xs+0.5,free+0.5,xe-0.5,y1-0.5,c.bg);}
+  }
+  const q=w.cursor;
+  if(q!==undefined&&q>=w.first&&q<w.first+rows){const y=free+(q-w.first)*rh;p.line(0,y,v.width,y,c.ink,1);p.line(0,y+rh,v.width,y+rh,c.ink,1);}
+}

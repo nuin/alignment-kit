@@ -5,6 +5,7 @@ import type {Drawn,DrawOpts,LegendKey,Painter,ViewWindow} from '../painter';
 import {variantRows} from '../data/arcs';
 import {peKey} from '../host-util';
 import {drawArcs} from './arcs';
+import {drawMatrix} from './genotypes';
 import {ring} from './util';
 /** The key of a variant in `Hit` and `DrawOpts.selected`. */
 export const variantKey=(r:VcfRecord):string=>`${r.contig}:${r.pos}:${r.ref}:${r.alt.join(',')}${peKey(r)}`;
@@ -28,7 +29,7 @@ export function drawVariants(p:Painter,d:VariantData,v:ViewWindow,h:number,o:Dra
     return;
   }
   if(o.band)drawArcs(p,d,v,h,o,c,r);
-  const y=variantRows(h,!!o.band).mark,seen=new Set<string>();
+  const y=variantRows(h,!!o.band,!!o.gtv).mark,seen=new Set<string>();
   for(const q of d.records){
     const xs=x(q.start),xe=x(q.end),cx=(xs+xe)/2;if(xe<-8||xs>v.width+8)continue;
     const k=q.cls,key=variantKey(q),pt=k==='snv'||k==='mnv'||k==='ins';let bx=xs,bw=Math.max(xe-xs,1);
@@ -41,4 +42,5 @@ export function drawVariants(p:Painter,d:VariantData,v:ViewWindow,h:number,o:Dra
     seen.add(k);r.hits.push({x:bx,y:y-7,w:Math.max(bw,6),h:14,key});
   }
   for(const k of ['snv','mnv','ins','del','sv','bnd'] as const)if(seen.has(k))r.legend.push(k);
+  if(o.gtv&&d.gt)drawMatrix(p,d,v,h,o,c,r);
 }

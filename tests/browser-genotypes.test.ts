@@ -1,4 +1,4 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi,afterEach} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {decodeGT,gtIndex,gtWindow,type GtCells} from '../src/formats/gt';
 import {parseVcfLine,VcfReader} from '../src/formats/vcf';
@@ -9,6 +9,10 @@ import type {VariantData} from '../src/browser/data/types';
 import {GT_CELLS} from '../src/formats/limits';
 import {variantRows} from '../src/browser/data/arcs';
 import {gtOrder,gtRows} from '../src/browser/data/gtorder';
+import {LIGHT,readColors,rgb} from '../src/browser/colors';
+import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
+import {fillCells,gtCols,GT_DEPTH} from '../src/browser/draw/genotypes';
+import {variantKey} from '../src/browser/draw/variant';
 
 const T:[string,number][]=[['0/0',1],['0|0',9],['0',17],['0/0/0',1],['0/1',2],['1|0',10],['0/2',2],['0/0/1',2],['0/1/2',2],['1/1',3],['2|2',11],['1',19],['1/1/1',3],['1/2',4],['1|2',12],['1/2/2',4],['./1',5],['0/.',5],['.|1',13],['0/*',5],['./.',0],['.',16],['.|.',8],['',0],['A/B',0],['0/1|2',2],['|0|1',10],['/0|1',2],['0/7',2]];
 
@@ -157,5 +161,122 @@ describe('genotype rows',()=>{
     expect([...gtOrder(['a','b','c','d','e','f'],'call',undefined,Uint8Array.from([1,3,0,2,4,5]))]).toEqual([1,4,3,5,0,2]);
     expect([...gtOrder(['a','b'],'call',undefined,Uint8Array.from([9,11]))]).toEqual([1,0]);
     expect([...gtOrder(['a','b'],'call')]).toEqual([0,1]);
+  });
+});
+
+const css=readFileSync('src/browser/style.css','utf8'),GK=['ref','het','alt','mixed','part'] as const;
+const LV=['#818174','#803009','#534ef5','#1d565f','#9f40a8'],DV=['#7d7268','#efc37e','#a098c1','#26dafe','#bc41c8'];
+const gv=(k:string,from:number)=>new RegExp('--ak-gt-'+k+':(#[0-9a-f]{6})').exec(css.slice(from))![1];
+const dk=css.indexOf('data-theme=dark'),au=css.indexOf('data-theme=auto');
+describe('call-class tokens',()=>{
+  afterEach(()=>{vi.unstubAllGlobals();});
+  it('writes the 5 values in each of the 3 blocks of style.css',()=>{
+    expect(GK.map(k=>gv(k,0))).toEqual(LV);expect(GK.map(k=>gv(k,dk))).toEqual(DV);expect(GK.map(k=>gv(k,au))).toEqual(DV);
+    expect(css.match(/--ak-gt-ref:/g)!.length).toBe(3);expect(/--ak-gt-[a-z]*\d/.test(css)).toBe(false);
+  });
+  it('reads them in both themes',()=>{
+    expect(GK.map(k=>LIGHT.gt[k])).toEqual(LV);
+    const el={style:{getPropertyValue:()=>''}} as unknown as HTMLElement,props:Record<string,string>={};
+    vi.stubGlobal('getComputedStyle',()=>({getPropertyValue:(n:string)=>props[n]??''}));
+    expect(readColors(el).gt).toEqual(LIGHT.gt);
+    GK.forEach((k,i)=>{props['--ak-gt-'+k]=' '+DV[i];});
+    expect(GK.map(k=>readColors(el).gt[k])).toEqual(DV);
+  });
+  it('meets 3:1 on bg and panel and 11 apart under 3 visions',()=>{
+    const hex=(h:string)=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),lin=(h:string)=>hex(h).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+    const lum=(h:string)=>{const k=lin(h);return k[0]*.2126+k[1]*.7152+k[2]*.0722;},ratio=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+    const SIM:(number[][]|undefined)[]=[undefined,[[0.367322,0.860646,-0.227968],[0.280085,0.672501,0.047413],[-0.011820,0.042940,0.968881]],[[0.152286,1.052583,-0.204868],[0.114503,0.786281,0.099216],[-0.003882,-0.048116,1.051998]]];
+    const lab=(h:string,M?:number[][])=>{
+      const q=lin(h),[r,g,b]=M?M.map(m=>Math.min(1,Math.max(0,m[0]*q[0]+m[1]*q[1]+m[2]*q[2]))):q,l=Math.cbrt(0.4122214708*r+0.5363325363*g+0.0514459929*b),m=Math.cbrt(0.2119034982*r+0.6806995451*g+0.1073969566*b),t=Math.cbrt(0.0883024619*r+0.2817188376*g+0.6299787005*b);
+      return [0.2104542553*l+0.7936177850*m-0.0040720468*t,1.9779984951*l-2.4285922050*m+0.4505937099*t,0.0259040371*l+0.7827717662*m-0.8086757660*t];
+    };
+    const least=(cols:string[],M?:number[][])=>{let d=Infinity;cols.forEach((a,i)=>cols.slice(i+1).forEach(b=>{const x=lab(a,M),y=lab(b,M);d=Math.min(d,100*Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]));}));return d;};
+    for(const [vals,bgs] of [[LV,['#ffffff','#f6f8fb']],[DV,['#172333','#1d2b3c']]] as const){
+      for(const v of vals)for(const b of bgs)expect(ratio(v,b),v+' on '+b).toBeGreaterThanOrEqual(3);
+      SIM.forEach((M,i)=>expect(least([...vals],M),'vision '+i).toBeGreaterThanOrEqual(11));
+    }
+  });
+  it('keeps the class order of decodeGT',()=>{
+    const gt=['0/0','0/1','1/1','1/2','./1'],cells=Uint8Array.from(gt,decodeGT),d:VariantData={type:'variant',start:0,end:100,truncated:false,records:[],at:{start:Int32Array.of(10),end:Int32Array.of(11),cls:new Uint8Array(1)},gt:{n:5,rows:1,cells,seen:0}};
+    const p=new Rec();drawTrack(p,d,win(0,100,100),80,{gtv:{order:Int32Array.from([0,1,2,3,4]),first:0,rh:8}},LIGHT);
+    const px=p.calls.find(q=>q.k==='pixels')!;if(px.k!=='pixels')throw new Error('no pixels');
+    GK.forEach((k,j)=>{const o=(j*px.cols+10)*4,w=rgb(LIGHT.gt[k])!;expect([...px.rgba.slice(o,o+4)],gt[j]).toEqual([...w,255]);});
+  });
+});
+
+class Rec implements Painter{
+  calls:({k:'rect';x:number;y:number;w:number;h:number;fill:string}|{k:'line';x1:number;y1:number;x2:number;y2:number;stroke:string}|{k:'path';pts:number[];stroke:string|null}|{k:'pixels';x:number;y:number;w:number;h:number;cols:number;rows:number;rgba:Uint8ClampedArray;keep?:object}|{k:'other'})[]=[];
+  rect(x:number,y:number,w:number,h:number,fill:string){this.calls.push({k:'rect',x,y,w,h,fill});}
+  line(x1:number,y1:number,x2:number,y2:number,stroke:string){this.calls.push({k:'line',x1,y1,x2,y2,stroke});}
+  curve(){this.calls.push({k:'other'});}curves(){this.calls.push({k:'other'});}
+  path(pts:number[],stroke:string|null){this.calls.push({k:'path',pts,stroke});}
+  text(_s:string,_x:number,_y:number,_o:TextOpts){this.calls.push({k:'other'});}
+  clip(_x:number,_y:number,_w:number,_h:number,fn:()=>void){fn();}
+  measure(s:string){return s.length*5;}
+  pixels(x:number,y:number,w:number,h:number,cols:number,rows:number,rgba:Uint8ClampedArray,keep?:object){this.calls.push({k:'pixels',x,y,w,h,cols,rows,rgba,keep});}
+  of<K extends string>(k:K){return this.calls.filter(q=>q.k===k) as Extract<Rec['calls'][number],{k:K}>[];}
+}
+const win=(start:number,end:number,width:number):ViewWindow=>({contig:'c',start,end,width});
+const lcg=(seed:number)=>{let x=seed>>>0;return ()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296;};};
+const pack=(h:string)=>{const a=rgb(h)!;return (a[0]|a[1]<<8|a[2]<<16|255<<24)>>>0;},PAL=Uint32Array.from([0,...LV.map(pack)]);
+describe('matrix fill',()=>{
+  const make=(seed:number,W:number)=>{
+    const r=lcg(seed),N=300,S=50,SPAN=10000,sc=W/SPAN,start=new Int32Array(N),end=new Int32Array(N),cover=new Uint8Array(Math.ceil(W)+1);
+    for(let i=0;i<N;){
+      const a=Math.floor(r()*SPAN),l=1+Math.floor(r()<0.15?r()*400:r()*20),xs=a*sc,xe=Math.max((a+l)*sc,xs+2),from=Math.floor(xs),to=Math.min(Math.ceil(W),Math.ceil(xe));
+      let ok=true;for(let c=from;c<to;c++)if(cover[c]>=GT_DEPTH){ok=false;break;}
+      if(!ok)continue;for(let c=from;c<to;c++)cover[c]++;start[i]=a;end[i]=a+l;i++;
+    }
+    const cells=new Uint8Array(N*S);for(let i=0;i<cells.length;i++){const z=r()<0.3;cells[i]=z?(r()<.5?0:16):(1+Math.floor(r()*5))|(r()<.5?8:0);}
+    const order=Int32Array.from({length:S},(_,i)=>i);for(let i=S-1;i>0;i--){const j=Math.floor(r()*(i+1)),t=order[i];order[i]=order[j];order[j]=t;}
+    const d:VariantData={type:'variant',start:0,end:SPAN,truncated:false,records:[],at:{start,end,cls:new Uint8Array(N)},gt:{n:S,rows:N,cells,seen:0}};
+    return {d,v:win(0,SPAN,W),order,sc,N,S};
+  };
+  for(const [seed,W] of [[7,300],[8,1286],[9,1286.4]] as const)it(`equals the reference loop on seed ${seed}, width ${W}`,()=>{
+    const {d,v,order,sc,N,S}=make(seed,W),gt=d.gt!,rows=20,w={order,first:3,rh:8},g=gtCols(d,v),cols=Math.ceil(W);
+    expect(g.cols).toBe(cols);expect(Math.max(...g.len)).toBeLessThanOrEqual(GT_DEPTH);
+    const span=(i:number)=>{const xs=d.at.start[i]*sc;return Math.max(d.at.end[i]*sc,xs+2)-xs;},cover=(i:number,c:number)=>{const xs=d.at.start[i]*sc,xe=Math.max(d.at.end[i]*sc,xs+2);return xs<c+1&&xe>c;};
+    const ids=Array.from({length:N},(_,i)=>i).sort((a,b)=>span(b)-span(a)||a-b),want=new Uint32Array(cols*rows);
+    for(const i of ids)for(let c=0;c<cols;c++)if(cover(i,c))for(let j=0;j<rows;j++){const t=gt.cells[i*S+order[3+j]]&7;if(t)want[j*cols+c]=PAL[t];}
+    const got=fillCells(g,gt,w,rows,PAL);expect(got.length).toBe(cols*rows*4);expect(new Uint32Array(got.buffer)).toEqual(want);
+    expect(want.some(x=>x)).toBe(true);
+  });
+  const vr=(pos:number)=>parseVcfLine(`chr1\t${pos}\t.\tA\tC\t.\t.\t.`)!;
+  const small=(n=6,seed=3)=>{
+    const r=lcg(seed),recs=[10,20,30,40,50,60].map(vr),cells=new Uint8Array(recs.length*n);for(let i=0;i<cells.length;i++)cells[i]=r()<0.35?0:1+Math.floor(r()*5);
+    const d:VariantData={type:'variant',start:0,end:100,truncated:false,records:recs,at:{start:Int32Array.from(recs,x=>x.start),end:Int32Array.from(recs,x=>x.end),cls:new Uint8Array(recs.length)},gt:{n,rows:recs.length,cells,seen:0}};
+    return {d,recs,n,order:Int32Array.from({length:n},(_,i)=>i)};
+  };
+  it('makes one pixels call of ceil(width) columns and no keep',()=>{
+    const {d,order}=small(),p=new Rec(),r=drawTrack(p,d,win(0,100,123.4),22+8*5,{gtv:{order,first:1,rh:8}},LIGHT),px=p.of('pixels');
+    expect(px.length).toBe(1);expect(px[0]).toMatchObject({x:0,y:22,cols:124,w:124,rows:5,h:40});expect(px[0].rgba.length).toBe(124*5*4);expect(px[0].keep).toBeUndefined();
+    expect(r.gt?.cols).toBe(124);expect(p.of('line').some(q=>q.y1===21.5&&q.stroke===LIGHT.line)).toBe(true);
+  });
+  it('draws no rows when the height is at or under the strip',()=>{
+    const {d,order}=small();for(const h of [22,10,0]){const p=new Rec(),r=drawTrack(p,d,win(0,100,100),h,{gtv:{order,first:0,rh:8}},LIGHT);expect(p.of('pixels').length).toBe(0);expect(r.gt).toBeUndefined();}
+  });
+  it('outlines no calls from 8 px rows only',()=>{
+    const {d,order,n}=small(),cells=d.gt!.cells,rows=4,none=(rows_:number)=>{let k=0;for(let i=0;i<6;i++)for(let j=0;j<rows_;j++)if(!cells[i*n+j])k++;return k;};
+    const at=(rh:number)=>{const p=new Rec();drawTrack(p,d,win(0,100,100),22+rows*rh,{gtv:{order,first:0,rh}},LIGHT);return p.of('path').filter(q=>q.stroke===LIGHT.muted).length;};
+    expect(none(rows)).toBeGreaterThan(0);expect(at(8)).toBe(none(rows));expect(at(4)).toBe(0);expect(at(1)).toBe(0);
+  });
+  it('outlines the selected column and the cursor row',()=>{
+    const {d,recs,order}=small(),rh=8,h=22+4*rh,sel=variantKey(recs[3]),p=new Rec();
+    drawTrack(p,d,win(0,100,100),h,{selected:sel,gtv:{order,first:0,rh}},LIGHT);
+    const ink=p.of('path').filter(q=>q.stroke===LIGHT.ink),bg=p.of('path').filter(q=>q.stroke===LIGHT.bg);
+    expect(ink.length).toBe(1);expect(bg.length).toBe(1);
+    const xs=(a:number[])=>a.filter((_,i)=>i%2===0),ys=(a:number[])=>a.filter((_,i)=>i%2===1);
+    expect(Math.min(...xs(ink[0].pts))).toBeLessThan(Math.min(...xs(bg[0].pts)));expect(Math.max(...xs(ink[0].pts))).toBeGreaterThan(Math.max(...xs(bg[0].pts)));
+    expect(Math.min(...ys(bg[0].pts))).toBeGreaterThanOrEqual(22);expect(Math.max(...ys(ink[0].pts))).toBeGreaterThan(22+4*rh);
+    const q=new Rec();drawTrack(q,d,win(0,100,100),h,{gtv:{order,first:0,rh,cursor:2}},LIGHT);
+    expect(q.of('line').filter(l=>l.stroke===LIGHT.ink).map(l=>l.y1)).toEqual([22+2*rh,22+3*rh]);
+    const o=new Rec();drawTrack(o,d,win(0,100,100),h,{gtv:{order,first:0,rh,cursor:9}},LIGHT);expect(o.of('line').filter(l=>l.stroke===LIGHT.ink).length).toBe(0);
+    const f=new Rec();drawTrack(f,d,win(0,100,100),h,{gtv:{order,first:2,rh,cursor:3}},LIGHT);expect(f.of('line').filter(l=>l.stroke===LIGHT.ink).map(l=>l.y1)).toEqual([22+rh,22+2*rh]);
+  });
+  it('puts the strip at mark 11 and draws no matrix in density',()=>{
+    const {d,order}=small(),p=new Rec();drawTrack(p,d,win(0,100,100),100,{gtv:{order,first:0,rh:8}},LIGHT);
+    const g=p.of('rect').filter(q=>q.fill===LIGHT.variant.snv);expect(g.length).toBeGreaterThan(0);for(const q of g){expect(q.y).toBe(4);expect(q.h).toBe(14);}
+    const e:VariantData={type:'variant',start:0,end:100,truncated:false,records:[],at:{start:new Int32Array(0),end:new Int32Array(0),cls:new Uint8Array(0)},density:Float32Array.from([1,2,3])};
+    const q=new Rec(),r=drawTrack(q,e,win(0,100,100),100,{gtv:{order,first:0,rh:8}},LIGHT);expect(q.of('pixels').length).toBe(0);expect(r.gt).toBeUndefined();
   });
 });
