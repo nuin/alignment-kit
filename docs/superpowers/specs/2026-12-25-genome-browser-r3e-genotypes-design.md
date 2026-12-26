@@ -23,21 +23,22 @@ The overview spec `docs/superpowers/specs/2026-12-17-genome-browser-r3-design.md
 - 2026-12-17, the overview owner table (overview:59-70): 3e owns the `--ak-gt-*` tokens. It reuses `Painter.pixels`, the pointer readout, the packed transfer and the legend keys of 3c, and the variant row model of 3d.
 - 2026-12-23, the 3d answers: the worker cap is decided at this spec, with its prototype (overview:177). Further entry levers are decided by the maintainer when a measured release passes 94,208, and none is approved in advance. Lazy chunks get one size row each, matched by glob, without a cap.
 - 2026-12-25: "next phase ultracode" started the 3e recon. After the recon page, "next phase" is the go to write this spec. It answered none of the 7 recon questions.
+- 2026-12-25: "picks are fine, Q5 yes, delete clones after final review" answers all 7 questions with the recommended option of each. Answered by the maintainer lists them.
 - Standing: zero runtime dependencies, clean-room code, no pathogenicity or pass/fail logic, sizes and gates under Node 22.14.0.
 
-Every other choice below is marked "(my call)" and is open to correction at review. A choice that rests on an open maintainer question is marked "(my call, question N)". Maintainer questions, at the end, says what changes under each other option.
+Every other choice below is marked "(my call)" and is open to correction at review. A choice that rests on a maintainer answer is marked "(question N)". Maintainer questions, at the end, keeps the figures and options as the record.
 
-### Open maintainer questions
+### Answered by the maintainer
 
-None of the 7 is answered. This page writes the recommended option of each into the design.
+2026-12-25, "picks are fine, Q5 yes, delete clones after final review":
 
-1. Smallest sample row: 1 px (recommended), 2 px or 4 px.
-2. Worker cap: keep 41,984 with a report line at 40,960 (recommended), raise it to 43,008, or full minify of the worker build.
-3. Entry lever timing: decide at the measured 3e head, before 3f starts (recommended), decide at the 3f head, or move genotype code behind `import()` now.
-4. Where the decode lives: an internal function that only the host imports, with `VcfReader` and `VcfRecord` unchanged (recommended), or a public `genotypes` option on `VcfReader.records`.
-5. Similarity screen: re-clone the 10 corpora, run the script on the 3e files and delete the clones on a set date (recommended; needs an explicit go and the date), or rule the GT decoder outside overview:158 and record why.
-6. Wide reads above the 5,000-record cut: accept, with an ungated benchmark row (recommended), a 64 MiB query budget for genotype tracks, or a stop at 5,000 records.
-7. Palette: palette A, with the cross distance to `--ak-var-*` recorded as measured (recommended), a pale hom ref under an extended exception, or a cross rule of 11 with a recolor of `--ak-var-*`.
+1. Smallest sample row: 1 px. If a frozen gate fails at 1 px, the floor becomes 2 px.
+2. Worker cap: 41,984 stays. A measured release past 40,960 goes to the maintainer for a lever, and past 41,984 the build stops. Precondition: 3g keeps `cram.js` out of the worker row.
+3. Entry lever: decided at the measured 3e head, before 3f starts.
+4. Decode: an internal function that only the host imports. `VcfReader` and `VcfRecord` keep their public shape.
+5. Similarity screen: yes. The 10 corpora are cloned again at their pinned commits for the run on the 3e files, and the clones are deleted after 3e's final review.
+6. Wide reads above the 5,000-record cut: accepted, with an ungated benchmark row.
+7. Palette A, with no cross rule. The UI spec records the cross distance to `--ak-var-*`, 5.7 light and 7.7 dark, as measured.
 
 ## Goals
 
@@ -97,14 +98,15 @@ Baseline on master `1355a65`, Node 22.14.0, gzip 9 of the static closure (`sizeR
 
 - Measure with `PATH=/Users/nuin/.nvm/versions/node/v22.14.0/bin:$PATH`. The default `node` on this machine is 26.15.0 and compresses smaller.
 - Stop rules: a measured entry above 95,232 stops the build, and the maintainer picks the lever (3d answers). A worker above 41,984 stops the build (overview:118).
-- Report lines: an entry above 94,208 goes to the maintainer for a lever, and the build goes on. A worker above 40,960 goes to the maintainer the same way (my call, question 2 a).
-- Question 3 b: the last task measures the 3e head and reports the 5 entries and the 3f forecast to the maintainer, who picks the next lever before the 3f spec (my call, question 3).
+- Report lines: an entry above 94,208 goes to the maintainer for a lever, and the build goes on. A worker above 40,960 goes to the maintainer the same way (question 2).
+- Question 3: the last task measures the 3e head and reports the 5 entries and the 3f forecast to the maintainer, who picks the next lever before the 3f spec (question 3).
 - Only the maintainer raises a cap (`scripts/check-size.mjs:5`). Rows under a cap rise to the next KiB above the measured size (my call, as in 3d).
 - Measure the closure after every commit that adds an import under `src/browser/`. In the prototype one import moved `element.js` by +799, then -514 when undone: `GT_CELLS` sat in `gt.ts`, so `browser.ts` pulled the decoder into the entry. `GT_CELLS` lives in `src/formats/limits.ts`, and no entry-side module imports `gt.ts`.
-- The worker forecast assumes that 3g keeps `cram.js` out of the worker row. Today's solo worker build (`splitting: false`, `scripts/build-packages.mjs:67`) inlines every `import()`. The 3g spec owns that build change (precondition of question 2 a).
+- The worker forecast assumes that 3g keeps `cram.js` out of the worker row. Today's solo worker build (`splitting: false`, `scripts/build-packages.mjs:67`) inlines every `import()`. The 3g spec owns that build change (precondition of question 2).
 - The branch is `feat/genome-browser-r3e`, with one PR for the release (overview:50).
 - Sonnet implements and reviews each task, and Opus reviews the whole branch. Each Workflow run holds at most 8 concurrent agents and 40 in total.
 - There is no version bump, and changelog lines go under `## Unreleased`.
+- Question 5: the closing step clones the 10 corpora of `scripts/similarity-corpora-browser.json` at their pinned commits into `../audit-corpora`, as shallow clones, and runs `scripts/similarity-audit.mjs` on the 3e files: `src/formats/gt.ts`, the `vcf.ts` record hunks, `src/browser/draw/genotypes.ts` and `src/browser/data/gtorder.ts`. Only the script reads the folder; no agent opens, lists or searches it. The clones are deleted after 3e's final review.
 
 ## Approaches
 
@@ -126,7 +128,7 @@ The 3c spec plans this for 3e: "3e passes its data as `keep` and rasterizes ever
 - The matrix fills the visible rows over the visible width on every draw and passes no `keep`. That path is measured: 6.9 ms for 2,000 variants by 978 rows in Chromium, and every gate case passes at 1 px.
 - The kept raster was neither built nor measured. Its canvas is 15.4 MB per track at 1,000 rows by 3,858 px, the padded window of one 1,286 px view. 8 panes split the width, so they hold about the same in total. That sits beside the 16 MiB of cells. With every sample row at 2,504 samples it is 38.6 MB per pane. Sort, filter, row height and the selection outline each rebuild it.
 - It would take the fill out of pan frames, the cost that fails at 4x throttle (27.8 ms fill at 1 px).
-- The kept raster stays a later option for slow machines, recorded in `docs/performance.md`. Under question 1 a, a frozen gate that fails at 1 px raises the floor to 2 px instead.
+- The kept raster stays a later option for slow machines, recorded in `docs/performance.md`. Under question 1, a frozen gate that fails at 1 px raises the floor to 2 px instead.
 
 ## Design
 
@@ -135,7 +137,7 @@ The names, files and signatures below are mine (my call). 3f to 3h may extend th
 ### Config and API shapes
 
 - `TrackConfig.genotypes?: boolean`, for `variant` tracks. Unset means off (my call; read before approving). `checkConfig` rejects a non-boolean through `badKey` (`msg.ts:17`), and rejects `genotypes` on a non-variant track or a BEDPE track (my call). Booleans are cleaned with `BOOL` in `session.ts`, as `pairs` is.
-- `TrackConfig.sampleHeight?: 'auto' | 8 | 4 | 1` (my call, question 1; read before approving). Under question 1 b the set is `'auto' | 8 | 4 | 2`, and under c `'auto' | 8 | 4`. It is checked as `readHeight` is (`config.ts:186`) and cleaned as `readHeight` is (`track-view.ts:114`, `session.ts:25`).
+- `TrackConfig.sampleHeight?: 'auto' | 8 | 4 | 1` (question 1; read before approving). If a frozen gate fails at 1 px, the set becomes `'auto' | 8 | 4 | 2`. It is checked as `readHeight` is (`config.ts:186`) and cleaned as `readHeight` is (`track-view.ts:114`, `session.ts:25`).
 - Auto picks 8 px when every listed sample fits the rows area at 8 px, else 4 px when all fit at 4 px, else the floor. The listed samples are the filtered set.
 - `GenomeBrowser.genotypeView(id: string, o: {sort?: 'file' | 'name' | 'call'; filter?: string}): void` orders the rows of track `id` in memory. A filter past 100 characters is cut to 100. On a track without genotypes it does nothing. The element and the wrappers expose it as they expose the other browser methods (my call).
 - No method returns sample names, the order or the filter (my call). The page that called `genotypeView` knows what it passed. `exportSvg()` and the PNG export return the picture only: the order as sample indexes stays inside the private `figure()` (`browser.ts:981`), and the `Figure` type is exported from no entry.
@@ -180,14 +182,13 @@ Cell byte: bits 0 to 2 hold the class, bit 3 is phased and bit 4 haploid. Bits 5
 - `VcfReader.records` splits only the first 8 fields and keeps the text after the 8th tab as `samples`. That string equals today's `f.slice(8).join('\t')` (`vcf.ts:70-73`). In Node the split halves the read at 10,000 samples (496 to 255 ms per 1,000 records), for marks-only tracks too.
 - The parse of one line moves out of the loop into a module-level function of `vcf.ts`, `parseVcfLine(l: string): VcfRecord | undefined` (my call). `records` maps lines through it, and `src/formats.ts` does not re-export it.
 - `VcfHeader.format: Map<string, {number: string; type: string; description: string}>` comes from the `##FORMAT` lines, parsed as `##INFO` is (`vcf.ts:51-56`). The detail panel prints its descriptions. `VcfHeader` is public (`src/formats.ts:17`), so this adds a public field (my call).
-- Question 4 b (my call): `src/formats/gt.ts` holds `gtIndex`, `decodeGT` and a module-level `gtWindow`. `gtWindow` reads the window's lines, parses each with `parseVcfLine`, decodes its GT into the cells and blanks its `samples` before the next line. So at most one record's sample text is held beyond the line array. Only `host.ts` imports `gt.ts`.
+- Question 4: `src/formats/gt.ts` holds `gtIndex`, `decodeGT` and a module-level `gtWindow`. `gtWindow` reads the window's lines, parses each with `parseVcfLine`, decodes its GT into the cells and blanks its `samples` before the next line. So at most one record's sample text is held beyond the line array. Only `host.ts` imports `gt.ts`.
 - `gtWindow` reaches the reader's private `TabixFile` through a module-level `WeakMap<VcfReader, TabixFile>` in `vcf.ts`. The constructor fills it, and `src/formats.ts` does not re-export it (my call). A method on the class would keep its imports in `formats.js`: esbuild keeps every method of a bundled class, so the method's import of `gt.ts` stays (recon toy build).
 - `one()` (`host.ts:147-151`), the detail lookup, keeps `records` with `samples`, since the detail panel cuts one sample's column from that text.
 - Cells: `rows` records by `n` samples, row k at `[k*n, (k+1)*n)`. Above 5,000 records in the window (`DENSITY_ABOVE`, `features.ts:4`) no cells are made. Above `GT_CELLS` in one window, `cells` is empty, and `rows` and `n` say what was skipped. The builder picks how `gtWindow` sizes `cells` before the record count is known. The array sent must be whole: `transferList` copies a view over part of a buffer (`host-util.ts:32-40`).
 - `seen` is the mask of the classes in `cells`, bit k for class k, for the legend.
 - Genotypes off: no decode, and `variantData` blanks `samples` as today.
 - `TrackInfo.samples?: string[]` (`host-util.ts:14`) comes from `#CHROM` and crosses once per track open, for every VCF track (my call): the menu can turn genotypes on later without a new open. Host `open` copies it with the other fields (`host.ts:243`). The prototype first dropped it there, which left sort, filter and the readout dead in Chromium (fixed in `689b191`). Names cross the worker boundary in memory only, and no channel of the leak table reads `TrackInfo`.
-- Question 4 a instead: a `genotypes` option on `QueryOptions` returns cells on each `VcfRecord` and leaves `samples` out. `samples` turns optional in `formats.js`, and `gt.ts` enters its closure (guess +500 to 650 bytes). The option becomes documented API.
 
 ### Data flow from worker to main thread
 
@@ -305,7 +306,7 @@ Variant row of the track menu (UI spec:599), in the lazy `menu-*.js` chunk (my c
 
 5 tokens, hand-written in the 3 browser blocks of `src/browser/style.css` (light, with `--ak-var-*` near :71; dark near :98; auto-dark near :120) and in `src/browser/colors.ts` (`Colors.gt`, `LIGHT`, `readColors`). `src/tokens.json` and `src/style.css` stay as they are (overview:74). Names hold no digits, because `tests/tokens.test.ts` reads names with `[a-z-]+`.
 
-Palette A (my call, question 7 a). Light bg `#ffffff`, panel `#f6f8fb`; dark bg `#172333`, panel `#1d2b3c`:
+Palette A (question 7). Light bg `#ffffff`, panel `#f6f8fb`; dark bg `#172333`, panel `#1d2b3c`:
 
 | Token | Class | Light | On bg | On panel | Dark | On bg | On panel |
 |---|---|---|---:|---:|---|---:|---:|
@@ -324,12 +325,11 @@ Palette A (my call, question 7 a). Light bg `#ffffff`, panel `#f6f8fb`; dark bg 
 
 - Distance is the least pairwise OKLab x 100 after Machado 2009 at severity 1, as in UI spec:165-183.
 - Rules (my call): every class stands at 3:1 or more on `--ak-bg` and `--ak-panel` in both themes (UI spec:108). The least distance among the 5 under normal, deuteranopia and protanopia is at least 11, as for bases and variant classes. A tritanopia figure is recorded beside it; the UI spec has no tritanopia model today.
-- No cross rule against `--ak-var-*` (question 7 a). The UI spec's one cross-set rule, Mismatch against bases, takes 11 (UI spec:175, :181), and reads no longer draw `--ak-mismatch` (UI spec:56). The UI spec records 5.7 light and 7.7 dark for call classes as measured figures. The matrix and the marks strip never share a pixel row, and the legend names both.
+- No cross rule against `--ak-var-*` (question 7). The UI spec's one cross-set rule, Mismatch against bases, takes 11 (UI spec:175, :181), and reads no longer draw `--ak-mismatch` (UI spec:56). The UI spec records 5.7 light and 7.7 dark for call classes as measured figures. The matrix and the marks strip never share a pixel row, and the legend names both.
 - Dark hom ref on `--ak-hover` is 2.34:1. Hover is a state of the row list, and tracks have none.
 - The UI spec gets 5 token rows in section 1, one `Call classes` row per theme in the color-vision table, and a tritanopia note.
 - A token test follows `tests/browser-mods.test.ts:80-91`. A docs test follows the 3b mod-token test at `tests/docs-genome-browser.test.ts:361-374`.
 - The palette came from a heuristic search, and its hue families are a guess about meaning. The Playwright spec saves a screenshot of the matrix in both themes for a visual check at review (my call).
-- Question 7 b instead: hom ref `#c5e3f5` light at 1.34:1 and `#3c2f32` dark at 1.24:1, with the read-body exception (UI spec:106-110) extended to it. Question 7 c: a cross rule of 11, which needs a recolor of the 6 `--ak-var-*` tokens.
 
 ### Messages
 
@@ -354,7 +354,7 @@ Each is a 3-part `Msg` in `src/browser/msg.ts`, listed in `msgs.ts` and sampled 
 | `GT_DEPTH` | 8 candidates per pixel column | new, `draw/genotypes.ts` | See Fill |
 | Filter | 100 characters | new | Memory only |
 
-- Question 6 a (my call): the 5,000-record cut stays after the read. 8 regions of 2,000 variants read about 40 MB of text each and draw 1 matrix in 4.4 s cold (prototype). An ungated benchmark row records it. Worker RSS in a browser was not measured; in Node it grew 2 to 4 times the window text (38.2 MiB of text, 161 MiB growth).
+- Question 6: the 5,000-record cut stays after the read. 8 regions of 2,000 variants read about 40 MB of text each and draw 1 matrix in 4.4 s cold (prototype). An ungated benchmark row records it. Worker RSS in a browser was not measured; in Node it grew 2 to 4 times the window text (38.2 MiB of text, 161 MiB growth).
 - A marks-only track on the same file pays the same read today, since density mode needs every record's position.
 
 ### Session and leak channels
@@ -450,7 +450,7 @@ Genotype tracks fetch as VCF tracks do today, with no per-origin gate (my call; 
 - `docs/reference/genome-browser-cli.md`: the `format` row's sample count, and the skip list (:193) with `genotypeSettings`.
 - UI spec: tokens in section 1 near the variant rows (:70-75); the color-vision table (:165) with `Call classes` rows and a tritanopia note; Pointer (:575); Footer (:581); Track menus, Variant row (:599, pinned from `tests/docs-genome-browser.test.ts:524`); Detail panel (:606); Share rules (:617); `interface Colors` (:673); the sentence "tracks never scroll inside" (:729), which 3e makes false; Touch (:745); section 7 rows (:762-763) and bullets (:776-777); section 9 (:791, :794).
 - `docs/performance.md`: the 3e size rows, the fill figures, the `gt1` result at 4x throttle, and the kept raster as the open route for slow machines.
-- `docs/source-similarity-audit.md`: under question 5 a, a `### Release 3e files` section with the run; under 5 b, the same section with the maintainer's ruling and why no run.
+- `docs/source-similarity-audit.md`: a `### Release 3e files` section with the run, as for 3d (`docs/source-similarity-audit.md:186`). Beside it go `docs/source-similarity-results-browser-3e.json`, its `package.json` entry next to the 3d one (`package.json:21`) and a docs test next to the 3d one (`tests/docs-genome-browser.test.ts:416-419`) (question 5).
 - `CHANGELOG.md`, under `## Unreleased`.
 - `CLAUDE.md`, the genome browser paragraph: `gt.ts`, the `genotypes` option and the rule that sample names stay in memory.
 
@@ -500,7 +500,7 @@ At the branch head, under Node 22.14.0:
 - Every call-class token stands at 3:1 or more on `--ak-bg` and `--ak-panel` in both themes, with least distance 11 or more under the 3 spec visions.
 - `git diff master -- src/genome src/tokens.json src/style.css` is empty, and genome-canvas `genome-worker.js` keeps its `1355a65` size.
 - The `formats.js`, `jbrowse.js`, `cli.js`, `host-*.js` and glob rows are re-measured and written in `size-budget.json`.
-- Under question 5 a, the similarity record and its results file exist and the clones are gone by the set date.
+- The similarity record and its results file exist (question 5). The 10 clones are deleted after 3e's final review.
 
 Benchmark gates (my call). Each runs on `.bench/browser/cohort.vcf.gz`, at track height 1,000, DPR 1, the floor of question 1, with `genotypes: true`:
 
@@ -510,7 +510,7 @@ Benchmark gates (my call). Each runs on `.bench/browser/cohort.vcf.gz`, at track
 - `gtScroll`: the `gt8` layout, 240 wheel events of one row each, one per frame, the same gate.
 - `ok` also needs the in-page matrix count to equal the planted pane count and no `gtCap` emit.
 - Ungated rows: the cold first draw of the `gt1` window (740 ms at 4,000 records in the prototype), SVG export of 1 region, and the cold read of 8 regions of 2,000 variants (4.4 s in the prototype) with its matrix count (question 6).
-- Under question 1 a, if a frozen gate fails at 1 px, the floor becomes 2 px, the option set changes as in Config and API shapes, and the gates freeze again at 2 px.
+- Under question 1, if a frozen gate fails at 1 px, the floor becomes 2 px, the option set changes as in Config and API shapes, and the gates freeze again at 2 px.
 
 ## Left to the builder
 
@@ -538,7 +538,7 @@ Bytes start from the clean prototype `822a552`, measured: `element.js` +2,713, `
 - The other entries after 3e, L to H: `index.js` 86,152 to 88,693, `react.js` 87,220 to 89,760, `svelte.js` 87,022 to 89,562, `vue.js` 87,364 to 89,904.
 - Each row rises to the next KiB above its measured size. The worker row passes 38,912 on every path and rises to 39,936.
 - `host-*.js` sits 12 bytes under its 15,360 row at `822a552`, so its row rises (no cap).
-- `formats.js`: 23,674 measured under question 4 b; the refactor's figure is a guess near that. Under 4 a, about 24,200 to 24,300 (guess) against its 24,576 row.
+- `formats.js`: 23,674 measured; the refactor of question 4 is a guess near that, against its 24,576 row.
 - `genome-browser.global.js`: 160,038 (L) to 163,366 (H), under 204,800. `style.css` stays near 6,587.
 - Glob rows with little room at `822a552`: `dialogs-*.js` 126 bytes, `detail-*.js` 273, `menu-*.js` 859. The menu rows (guess +450 to 700) and the keys-sheet lines (guess 60 to 90 bytes a row) land there. Glob rows have no cap.
 
@@ -582,9 +582,11 @@ Tasks: about 17 (opinion), in 3 lanes and a closing step:
 
 ## Maintainer questions
 
-None is answered yet. Each item gives the figures, the options and the recommendation that this page writes into the design. Figures come from one Apple M3 Max with a 120 Hz display, in headed Chromium 145, unless marked otherwise.
+All 7 were answered on 2026-12-25 with the recommendation of each. The figures and options stay below as the record. Figures come from one Apple M3 Max with a 120 Hz display, in headed Chromium 145, unless marked otherwise.
 
 ### 1. The smallest sample row
+
+Answer (2026-12-25): a, a 1 px floor; the frozen gates decide, and a failure raises the floor to 2 px.
 
 - `gt1` (1,600 centered variants, a view reachable at any locus, 978 rows at 1 px): 8 of 8 runs pass at normal speed, worst p95 interval 9.4 ms. Draw p95 is 7.8 ms at 1 px, 0.5 ms under one 8.3 ms vsync, and 4.2 ms at 2 px.
 - `gt1` at 4x CPU throttle: 8 of 8 fail. At 1 px the median interval is 33.3 ms (30 Hz) and the fill 27 ms. At 2 px the median is 16.7 ms and the p95 23.3 to 25.1 ms. 4 px was not run at 4x (guess: about 10 ms draw).
@@ -601,6 +603,8 @@ None is answered yet. Each item gives the figures, the options and the recommend
 
 ### 2. The worker cap from 3e on
 
+Answer (2026-12-25): a, 41,984 stays with a report line at 40,960.
+
 Overview:177 makes this the maintainer's call at this spec. Forecast on `822a552` (+642), L to H: 39,018 to 39,199 after 3e, 39,983 to 40,487 after 3g, 40,345 to 40,970 after a guessed 3h, against 41,984.
 
 - a. Keep 41,984, with the entry rule: a measured release past 40,960 goes to the maintainer for a lever, and past 41,984 it stops. H at a guessed 3h (40,970) passes 40,960 by 10. Precondition: the 3g build change keeps `cram.js` (19,000 to 32,000, overview:105) out of the worker row.
@@ -610,6 +614,8 @@ Overview:177 makes this the maintainer's call at this spec. Forecast on `822a552
 - Recommendation (my call): a. The least room through a guessed 3h is 1,014 (H).
 
 ### 3. When the next entry lever is chosen
+
+Answer (2026-12-25): b, decided at the measured 3e head before 3f starts.
 
 No 3e path passes 94,208 (90,077 at most, H). At 3f, `element.js` is 93,322 on L (886 under), 94,327 on M (119 over) and 96,754 on H (1,522 over the 95,232 cap). The 2026-12-23 rule picks a lever when a measured release passes 94,208.
 
@@ -621,6 +627,8 @@ No 3e path passes 94,208 (90,077 at most, H). At 3f, `element.js` is 93,322 on L
 
 ### 4. Where the genotype decode lives
 
+Answer (2026-12-25): b, an internal function that only the host imports.
+
 `formats.js` is a published entry: `src/formats.ts:17` exports `VcfReader` and `VcfRecord`, and :23 exports `QueryOptions`, so a host-only query option is public by type. The prototype decodes in `host.ts` after `records` and then blanks `samples`. Measured at `822a552`: `formats.js` 23,674, +66 on master; `gt.ts` sits only in the worker and `host-*.js`.
 
 - a. Public: a `genotypes` option on `VcfReader.records` returns cells on each `VcfRecord` and leaves `samples` out, so `samples` turns optional. A TypeScript caller that reads `r.samples` as a string then gets `string | undefined`. `gt.ts` enters `formats.js`: guess +500 to 650, about 24,200 to 24,300 against the 24,576 row. Not built. The option becomes documented API.
@@ -628,6 +636,8 @@ No 3e path passes 94,208 (90,077 at most, H). At 3f, `element.js` is 93,322 on L
 - Recommendation (my call): b. The published types stay as they are, and a public decode can follow a request.
 
 ### 5. The similarity screen
+
+Answer (2026-12-25): a, re-clone the 10 corpora; delete the clones after 3e's final review.
 
 Overview:158 runs `scripts/similarity-audit.mjs` on new format parsers only. `src/formats/gt.ts` and the `vcf.ts` record hunks are new parser code inside an existing reader, as 3d's `svFields` hunk was; 3d screened that hunk (my call there, `docs/source-similarity-audit.md:174`). 2 of the 10 corpora, igv.js and jbrowse-components, hold genotype decoders. `../audit-corpora` was deleted after 3d merged.
 
@@ -637,6 +647,8 @@ Overview:158 runs `scripts/similarity-audit.mjs` on new format parsers only. `sr
 
 ### 6. Reads of wide windows above the 5,000-record cut
 
+Answer (2026-12-25): a, accept, with an ungated benchmark row.
+
 Asked, not measured: no run measured worker RSS in a browser, and no run tried an early stop. 8 regions of 2,000 variants read 8 windows of about 40 MB of text and draw 1 matrix in 4.4 s cold. Worker RSS grows 2 to 4 times the window text in Node; a 237 MiB rich window could need 0.5 to 1 GB (guess). A marks-only track on the same file pays the same read today.
 
 - a. Accept. 3e adds the 8-field split, which halves the read at 10,000 samples in Node, and the per-line decode that drops the second text copy (guess: half the growth). An ungated benchmark row records the 8-region read.
@@ -645,6 +657,8 @@ Asked, not measured: no run measured worker RSS in a browser, and no run tried a
 - Recommendation (my call): a. Options b and c change what a user sees on a file that works as marks only today.
 
 ### 7. The call-class palette
+
+Answer (2026-12-25): a, palette A with no cross rule.
 
 The UI spec's one cross-set rule, Mismatch against bases, takes 11 (UI spec:175, :181), and reads no longer draw `--ak-mismatch` (UI spec:56). Palette A measures 5.7 light and 7.7 dark against `--ak-var-*` (deuteranopia, the least of the 3 spec visions; 7.6 dark under tritanopia). No set in about 80 search runs passed 9.3.
 
