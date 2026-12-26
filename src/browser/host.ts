@@ -15,6 +15,7 @@ import {TabixFile,type TabixOptions} from '../formats/tabix-file';
 import {BedpeReader} from '../formats/bedpe';
 import {TwoBit} from '../formats/twobit';
 import type {Progress,QueryOptions} from '../formats/types';
+import {gtWindow} from '../formats/gt';
 import {VcfReader,type VcfRecord} from '../formats/vcf';
 import {parseTagFilter} from '../formats/tags';
 import {normContig} from '../genome/contigs';
@@ -22,6 +23,7 @@ import {parseMods,readMods} from './data/mods';
 import {coverage,downsample,junctions,keepReads,layoutReads,gather,subset} from './data/alignment';
 import {chooseMode,density,DENSITY_ABOVE,featureKey,layoutFeatures} from './data/features';
 import {summarize} from './data/signal';
+import type {GtCells} from '../formats/gt';
 import type {AlignmentData,FeatureData,SignalData,SourceFail,TrackData,VariantData} from './data/types';
 import {variantArrays} from './data/variants';
 import {fileOf,isGzi,leaf} from './config';
@@ -51,9 +53,9 @@ function featureData(list:Feature[]|BedRecord[],j:FetchJob,c:Ctx):FeatureData{
   if(f.length>DENSITY_ABOVE)return {type:'feature',...span(j,c),mode,count:f.length,features:[],rows:new Int32Array(0),density:d};
   return {type:'feature',...span(j,c),mode,count:f.length,features:list,rows:layoutFeatures(list,c.rows!,mode==='collapsed'?'collapsed':'expanded'),density:d};
 }
-function variantData(r:VcfRecord[],j:FetchJob,c:Ctx,bad?:VariantData['bad']):VariantData{
+function variantData(r:VcfRecord[],j:FetchJob,c:Ctx,bad?:VariantData['bad'],gt?:GtCells):VariantData{
   const at=variantArrays(r);for(const x of r)x.samples='';
-  return {type:'variant',...span(j,c),records:r.length>DENSITY_ABOVE?[]:r,at,breakends:r.filter(x=>x.mate||x.sv?.single).length,...(bad?{bad}:{}),...(chooseMode(r.length,0,Infinity,j.options.mode??'expanded')==='density'?{density:density(at.start,at.end,j.start,j.end,px(j))}:{})};
+  return {type:'variant',...span(j,c),...(gt?{gt}:{}),records:r.length>DENSITY_ABOVE?[]:r,at,breakends:r.filter(x=>x.mate||x.sv?.single).length,...(bad?{bad}:{}),...(chooseMode(r.length,0,Infinity,j.options.mode??'expanded')==='density'?{density:density(at.start,at.end,j.start,j.end,px(j))}:{})};
 }
 function signalData(s:SignalBins,j:FetchJob,c:Ctx):SignalData{const how=j.options.summary??'mean';return {type:'signal',...span(j,c),how,values:summarize(s,j.start,j.end,px(j),how)};}
 const noReads=():ReadBatch=>{
@@ -140,10 +142,10 @@ async function make(t:ResolvedTrack,o:Omit<TabixOptions,'format'>):Promise<Rd>{
   const fm=t.format;
   if(fm==='bam')return bam(t,o);
   if(fm==='vcf'){
-    const [f,contigs,ix]=await tabixed(t,ix=>new VcfReader(t.data,ix,o),o),lengths=await f.contigs();
+    const [f,contigs,ix]=await tabixed(t,ix=>new VcfReader(t.data,ix,o),o),lengths=await f.contigs(),samples=(await f.header()).samples;
     return {
-      info:{contigs,...(lengths.length?{lengths}:{}),...ix},
-      get:async(j,c)=>variantData(await f.records(j.contig,j.start,j.end,q(c)),j,c),none:(j,c)=>variantData([],j,c),
+      info:{contigs,...(lengths.length?{lengths}:{}),...ix,samples},
+      get:async(j,c)=>{if(!j.options.genotypes)return variantData(await f.records(j.contig,j.start,j.end,q(c)),j,c);const w=await gtWindow(f,j.contig,j.start,j.end,{n:samples.length,max:DENSITY_ABOVE,q:q(c)});return variantData(w.records,j,c,undefined,w.gt);},none:(j,c)=>variantData([],j,c),
       one:async(contig,it,c)=>{
         const r=(await f.records(contig,...wide(it),q(c))).find(x=>variantKey(x)===it.key);if(!r)return undefined;
         const h=await f.header(c.signal),info:Record<string,string>={};for(const k of Object.keys(r.info))info[k]=h.info.get(k)?.description??'';
@@ -240,7 +242,7 @@ export class TrackHost{
       return {p:this.multi(ps),n:0,sub};
     });
     const s:Slot={t,key,sh,rows:new Map()};this.tracks.set(t.id,s);
-    try{const i=(await sh.p).info;return {contigs:[...i.contigs],...(i.lengths?{lengths:i.lengths.map(c=>({...c}))}:{}),...(i.index?{index:i.index}:{}),...(i.bad?{bad:i.bad.map(x=>({...x}))}:{})};}
+    try{const i=(await sh.p).info;return {contigs:[...i.contigs],...(i.lengths?{lengths:i.lengths.map(c=>({...c}))}:{}),...(i.index?{index:i.index}:{}),...(i.bad?{bad:i.bad.map(x=>({...x}))}:{}),...(i.samples?{samples:[...i.samples]}:{})};}
     catch(e){const x=tag(e,t.id);if(this.tracks.get(t.id)===s){if(coded(e,'too-large'))s.bad=x;else this.close(t.id);}throw x;}
   }
   /** The entry under `key`, made by `mk` when absent, with its count raised by 1. A failed entry leaves the map. */

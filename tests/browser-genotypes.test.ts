@@ -1,7 +1,11 @@
 import {describe,it,expect} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {decodeGT,gtIndex} from '../src/formats/gt';
+import {decodeGT,gtIndex,gtWindow,type GtCells} from '../src/formats/gt';
 import {parseVcfLine,VcfReader} from '../src/formats/vcf';
+import {TrackHost} from '../src/browser/host';
+import {resolveTrack} from '../src/browser/config';
+import {transferList} from '../src/browser/host-util';
+import type {VariantData} from '../src/browser/data/types';
 import {GT_CELLS} from '../src/formats/limits';
 
 const T:[string,number][]=[['0/0',1],['0|0',9],['0',17],['0/0/0',1],['0/1',2],['1|0',10],['0/2',2],['0/0/1',2],['0/1/2',2],['1/1',3],['2|2',11],['1',19],['1/1/1',3],['1/2',4],['1|2',12],['1/2/2',4],['./1',5],['0/.',5],['.|1',13],['0/*',5],['./.',0],['.',16],['.|.',8],['',0],['A/B',0],['0/1|2',2],['|0|1',10],['/0|1',2],['0/7',2]];
@@ -37,4 +41,75 @@ describe('VCF reader for genotypes',()=>{
   });
   it('keeps both names out of formats.js',async()=>{const m=await import('../src/formats');expect('parseVcfLine' in m).toBe(false);expect('tabixOf' in m).toBe(false);});
   it('sets GT_CELLS to 16 MiB',()=>{expect(GT_CELLS).toBe(16777216);});
+});
+
+const raw=(f:string)=>new Uint8Array(readFileSync(D+f)),rd=(f:string)=>f.endsWith('.gz')?new VcfReader(raw(f),raw(f+'.tbi')):new VcfReader(raw(f)),sh=(s:string)=>s.replace(/\r$/,'');
+const qtab=(f:string)=>readFileSync(D+f,'utf8').split('\n').filter(Boolean).map(l=>{const [p,s,g]=l.split('\t');return {pos:+p,s,g};});
+describe('gtWindow',()=>{
+  const win=(f:string,n:number,max=5000,c='chr1',e=40000)=>gtWindow(rd(f),c,0,e,{n,max});
+  const nogt=new Set([32000]),check=(r:{records:{pos:number}[];gt:GtCells},q:{pos:number;s:string;g:string}[],names:string[])=>{
+    const at=new Map<number,number>();r.records.forEach((x,i)=>{if(!at.has(x.pos))at.set(x.pos,i);});
+    for(const {pos,s,g} of q){const i=at.get(pos);expect(i,String(pos)).toBeDefined();if(nogt.has(pos))continue; // bcftools prints . for a FORMAT without GT; the cell is 0 (spec 167)
+      expect(r.gt.cells[i!*r.gt.n+names.indexOf(s)],pos+' '+s).toBe(decodeGT(g));}
+  };
+  const pl=JSON.parse(readFileSync(D+'gt/planted.json','utf8')) as {samples:string[];cohort:{spanning:string}};
+  it('decodes gt.vcf.gz as bcftools query prints it',async()=>{
+    const r=await win('gt/gt.vcf.gz',12);expect(r.gt.n).toBe(12);expect(r.gt.rows).toBe(r.records.length);expect(r.gt.cells.length).toBe(r.records.length*12);
+    const q=qtab('gt/gt.query.txt');expect(q.length).toBeGreaterThan(300);check(r,q,pl.samples);
+  });
+  it('gives the same cells from the plain file',async()=>{
+    const a=await win('gt/gt.vcf',12),b=await win('gt/gt.vcf.gz',12);
+    expect(a.gt.rows).toBe(b.gt.rows);expect(a.gt.seen).toBe(b.gt.seen);expect([...a.gt.cells]).toEqual([...b.gt.cells]);expect(a.records.map(x=>x.pos)).toEqual(b.records.map(x=>x.pos));
+  });
+  it('decodes the spanning cohort record',async()=>{
+    const r=await win('gt/cohort.vcf.gz',1000),names=Array.from({length:1000},(_,i)=>'C'+String(i+1).padStart(4,'0'));
+    expect(r.records.some(x=>x.id===pl.cohort.spanning)).toBe(true);check(r,qtab('gt/cohort.query.txt'),names);
+  });
+  it('decodes odd.vcf by the hand table',async()=>{
+    const r=await win('gt/odd.vcf',12),p=JSON.parse(readFileSync(D+'gt/planted.json','utf8')) as {odd:{id:string;gt:string}[]},want=new Map(T.concat([['0|1',10]])),ix=new Map(r.records.map((x,i)=>[x.id,i]));
+    const seen=new Map<string,number>();
+    for(const {id,gt} of p.odd){const k=seen.get(id)??0;seen.set(id,k+1);expect(r.gt.cells[ix.get(id)!*12+k],id+' '+gt).toBe(want.get(gt));}
+  });
+  it('makes no cells for 0 samples, too many lines or too many cells',async()=>{
+    const a=await win('gt/none.vcf',0);expect(a.gt.cells.length).toBe(0);expect(a.gt.rows).toBe(3);
+    const b=await win('gt/gt.vcf.gz',12,3);expect(b.gt.cells.length).toBe(0);expect(b.gt.rows).toBe(b.records.length);expect(b.gt.n).toBe(12);
+    const c=await win('gt/gt.vcf.gz',GT_CELLS);expect(c.gt.cells.length).toBe(0);expect(c.gt.rows).toBe(c.records.length);
+  });
+  it('sends a whole buffer and blank sample text',async()=>{
+    for(const f of ['gt/gt.vcf.gz','gt/odd.vcf','gt/dup.vcf']){
+      const r=await win(f,12);expect(r.gt.cells.buffer.byteLength).toBe(r.gt.cells.byteLength);expect(r.gt.cells.length).toBe(r.gt.rows*12);
+      for(const x of r.records)expect(x.samples).toBe('');
+    }
+    // a line that parseVcfLine skips cuts the array
+    const t=new TextEncoder().encode('##fileformat=VCFv4.3\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\tt2\nchr1\t5\t.\tA\tC\t.\t.\t.\tGT\t0/1\t1/1\nchr1\tx\t.\tA\tC\t.\t.\t.\tGT\t0/1\t1/1\nchr1\t9\t.\tA\tC\t.\t.\t.\tGT\t1/1\n');
+    const r=await gtWindow(new VcfReader(t),'chr1',0,100,{n:2,max:10});
+    expect(r.gt.rows).toBe(2);expect(r.gt.cells.length).toBe(4);expect(r.gt.cells.buffer.byteLength).toBe(4);expect([...r.gt.cells]).toEqual([2,3,3,0]);
+  });
+  it('sets seen and none',async()=>{
+    const r=await win('gt/gt.vcf.gz',12);let o=0;for(const c of r.gt.cells)o|=1<<(c&7);expect(r.gt.seen).toBe(o);expect(r.gt.none).toBeUndefined();
+    const i=r.records.findIndex(x=>x.id==='nogt'),s=await gtWindow(rd('gt/gt.vcf'),'chr1',r.records[i].start,r.records[i].end,{n:12,max:5000});
+    expect(s.records.map(x=>x.id)).toEqual(['nogt']);expect(s.gt.none).toBe(true);expect(s.gt.seen).toBe(1);
+  });
+});
+
+describe('host genotypes',()=>{
+  const J=(t:{id:string},options:object)=>({track:t.id,contig:'chr1',start:0,end:40000,bpPerPx:40,options}),sig=()=>new AbortController().signal;
+  const vcf=async(options:object={})=>{
+    const h=new TrackHost(),t=resolveTrack({file:new File([raw('gt/gt.vcf.gz')],'gt.vcf.gz'),index:new File([raw('gt/gt.vcf.gz.tbi')],'gt.vcf.gz.tbi')}),info=await h.open(t,{});
+    return {h,t,info,d:(await h.fetch(J(t,options),sig())) as VariantData};
+  };
+  it('sends cells only for genotype jobs and names for every VCF track',async()=>{
+    const pl=JSON.parse(readFileSync(D+'gt/planted.json','utf8')) as {samples:string[]};
+    const a=await vcf({genotypes:true});expect(a.info.samples).toEqual(pl.samples);
+    expect(a.d.gt!.n).toBe(12);expect(a.d.gt!.cells.length).toBe(a.d.gt!.rows*12);expect(a.d.gt!.rows).toBe(a.d.records.length);
+    expect(transferList(a.d)).toContain(a.d.gt!.cells.buffer);for(const r of a.d.records)expect(r.samples).toBe('');
+    const b=await vcf();expect('gt' in b.d).toBe(false);expect(b.info.samples).toEqual(pl.samples);for(const r of b.d.records)expect(r.samples).toBe('');
+    const h=new TrackHost(),t=resolveTrack({text:'chr1\t1\t10\tx\n',format:'bed'});expect('samples' in await h.open(t,{})).toBe(false);
+    const one=await a.h.detail(a.t.id,{start:999,end:1000,key:'',contig:'chr1'},sig());expect(one).toEqual({});
+    const rec=a.d.records[0],det=(await a.h.detail(a.t.id,{start:rec.start,end:rec.end,key:`${rec.pos}:${rec.ref}:${rec.alt.join(',')}`,contig:'chr1'},sig())) as {record:{samples:string}};
+    expect(det.record.samples).toBe(lines('gt/gt.vcf')[0].split('\t').slice(8).join('\t'));
+  });
+  it('gives names of a VCF without samples as an empty list',async()=>{
+    const h=new TrackHost(),t=resolveTrack({file:new File([raw('gt/none.vcf')],'none.vcf')});expect((await h.open(t,{})).samples).toEqual([]);
+  });
 });

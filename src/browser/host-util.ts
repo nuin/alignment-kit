@@ -11,7 +11,7 @@ export interface FetchJob{track:string;contig:string;start:number;end:number;bpP
 /** The kind of index a track's file was read through, from the magic bytes of the index and never from its suffix. */
 export type IndexType='BAI'|'CSI'|'tabix';
 /** `bad` lists the sources whose open failed; `i` is the 0-based source index. */
-export interface TrackInfo{contigs:string[];lengths?:Contig[];index?:IndexType;bad?:SourceFail[]}
+export interface TrackInfo{contigs:string[];lengths?:Contig[];index?:IndexType;bad?:SourceFail[];/** The `#CHROM` sample names of a VCF track. */samples?:string[]}
 /** The assembly as the host sees it: `ref` is the ID of the open sequence track that gives reference bases for mismatch and allele colors; `aliases` are the alias table rows, each naming one contig. */
 export interface HostAssembly{ref?:string;aliases?:string[][]}
 /** Widest alignment window the host reads (ruling R11), whatever `visibilityWindow` says: coverage costs 29 bytes per base. A wider job comes back with `zoom` set and no reads. */

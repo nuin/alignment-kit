@@ -2,6 +2,7 @@ import type {ReadBatch} from '../../formats/bam';
 import type {BedRecord} from '../../formats/bed';
 import type {Feature} from '../../formats/gff';
 import type {ErrorCode} from '../../formats/errors';
+import type {GtCells} from '../../formats/gt';
 import type {VcfRecord} from '../../formats/vcf';
 /** Reads with 0x4, 0x200 or 0x400 never pass; these three options drop more, and `tag` keeps only the reads whose tag equals one of its values. */
 export interface ReadFilter{hideSecondary:boolean;hideSupplementary:boolean;minMapq:number;tag?:{tag:string;values:string[]}}
@@ -40,7 +41,7 @@ export interface AlignmentData extends Span{type:'alignment';tid:number;cov:Cove
 export interface FeatureData extends Span{type:'feature';mode:'expanded'|'collapsed'|'density';count?:number;features:Feature[]|BedRecord[];rows:Int32Array;density?:Float32Array}
 /** `at` holds `variantArrays` of the window's records; `density` is set in density mode (above 5,000 records, or when the track asks for it). Above 5,000 records `records` is empty and only `at` and `density` are sent. */
 /** `breakends` counts the records with a mate or a single breakend, before the density cut. `bad` is the BEDPE rows the reader could not read: the count, the first cause and, for a file in memory, its 1-based line. */
-export interface VariantData extends Span{type:'variant';records:VcfRecord[];at:{start:Int32Array;end:Int32Array;cls:Uint8Array};density?:Float32Array;breakends?:number;bad?:{n:number;why:string;line?:number}}
+export interface VariantData extends Span{type:'variant';records:VcfRecord[];at:{start:Int32Array;end:Int32Array;cls:Uint8Array};density?:Float32Array;breakends?:number;bad?:{n:number;why:string;line?:number};/** The sample calls of the window, only for a job with `genotypes`. */gt?:GtCells}
 /** A source of a multi-signal track whose query failed. `i` is the 0-based source index. */
 export interface SourceFail{i:number;code:ErrorCode;message:string;fix:string}
 /** One value per pixel from `summarize`, NaN where the file has no data. */
