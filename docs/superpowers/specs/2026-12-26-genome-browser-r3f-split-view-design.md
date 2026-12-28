@@ -648,7 +648,7 @@ The 7 answers come first. The maintainer took each pick on 2026-12-26.
 6. A mate already in view refuses with `splitShown`, naming the region that holds it (answer 6).
 7. The figure draws joins and read links, with the screen's cap and order (answer 7).
 
-Then question 9, which has no pick: what happens when a perf gate still fails after its fallback.
+Then question 9 (answer a): a perf gate that still fails after its fallback stops the build at that lane, and the measured figures go to the maintainer.
 
 The 13 calls of the recon, each my call:
 
