@@ -125,9 +125,14 @@ describe('genome browser guide',()=>{
     const s=section(SECTIONS.indexOf('Write the config')),c=fences(s).filter(f=>f.info==='json config').map(f=>f.body).join('\n');
     for(const k of ['svs.vcf.gz','svs.mirror.bedpe.gz','arcs:'])expect(c,k).toContain(k);expect(s).toContain('`arcs`');expect(h2.length).toBe(SECTIONS.length);
   });
+  it('shows a genotype track example inside Write the config',()=>{
+    const s=section(SECTIONS.indexOf('Write the config')),c=fences(s).filter(f=>f.info==='json config').map(f=>f.body).join('\n');
+    for(const k of ['cohort.vcf.gz','genotypes: true','sampleHeight: 4'])expect(c,k).toContain(k);
+    expect(s).toContain('### Sample genotypes');for(const t of ['`genotypes`','`sampleHeight`','`genotypeView`','`Sort samples`','`Filter samples`'])expect(s,t).toContain(t);
+  });
   it('loads every config block',async()=>{
     const cfgs=FS.filter(f=>f.info==='json config');expect(cfgs.length).toBeGreaterThanOrEqual(8);
-    const bytes=(n:string)=>{for(const p of [join(dir,'out',n),FX+n,FX+'svs/'+n])if(existsSync(p))return new Uint8Array(readFileSync(p));};
+    const bytes=(n:string)=>{for(const p of [join(dir,'out',n),FX+n,FX+'svs/'+n,FX+'gt/'+n])if(existsSync(p))return new Uint8Array(readFileSync(p));};
     let hits=0;
     vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
       hits++;let n=decodeURIComponent(String(url).replace(/\?.*$/,'').replace(/^.*\//,''));if(/^(liver|lung|brain)\.bw$/.test(n))n='signal.bw';

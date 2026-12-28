@@ -1,6 +1,7 @@
 import type {TrackData} from './data/types';
 import type {Band} from './draw/util';
 import type {View} from './nav';
+import type {GtCols} from './draw/genotypes';
 import type {Drawn,DrawOpts,Hit} from './painter';
 import type {Held} from './track-view';
 /** The gap between 2 columns and the least width of a column, in px. */
@@ -23,6 +24,10 @@ export interface Cell{data?:TrackData;held?:Held;pending?:Held;
   last?:TrackData;
   /** The arcs of the last drawing: the classes drawn, the count drawn and the count left out. */
   arcs?:Drawn['arcs'];
+  /** The sample cells were dropped under the cap of the track, until the next arrival. */
+  cut?:true;
+  /** The candidate lists of the last drawing's sample matrix. */
+  gt?:GtCols;
   /** The options of the last drawing of this cell. */
   drawn?:DrawOpts;
   /** The key of the item drawn with the selection outline, and of a read's mate in view. */

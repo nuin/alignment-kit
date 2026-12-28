@@ -7,7 +7,7 @@ import {seg} from './seg';
 import {HEIGHT_MAX,HEIGHT_MIN,sm as small,type TrackView} from './track-view';
 import type {TrackConfig} from './types';
 /** What the menu does to its track. `set` writes options; a key whose value is undefined is deleted. `group` acts as the `g` key on the track and `ungroup` ends its allele grouping. */
-export interface MenuHooks{set(patch:Partial<TrackConfig>):void;height(n:number):void;move(d:-1|1):void;remove():void;group():void;ungroup():void;retry():void}
+export interface MenuHooks{set(patch:Partial<TrackConfig>):void;height(n:number):void;move(d:-1|1):void;remove():void;group():void;ungroup():void;retry():void;genotypeView(o:{sort?:'file'|'name'|'call';filter?:string}):void}
 const sm={type:'button','data-variant':'outline','data-size':'sm'};
 /** A row of the menu: a muted label and its control. */
 const mrow=(label:string|HTMLElement,control:HTMLElement):HTMLElement=>h('div','gb:flex gb:items-center gb:justify-between gb:gap-2 gb:px-2 gb:py-1',undefined,typeof label==='string'?h('span','gb:text-muted gb:whitespace-nowrap',undefined,label):label,control);
@@ -102,6 +102,13 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors
     kids.push(mrow(h('span','gb:text-ink gb:pl-6',undefined,'Minimum MAPQ'),mq),mrow(h('span','gb:text-ink gb:pl-6',undefined,'Tag'),tf),note('Unmapped, QC-fail and duplicate reads are never drawn.'));
   }else if(type==='variant'){
     kids.push(S('Arcs',[['auto','Auto'],['on','On'],['off','Off']],o.arcs??'auto','arcs','auto'),note('Auto joins breakend pairs and BEDPE rows. On adds deletions, duplications and inversions. Up to 500 per region, at 5,000 records or fewer in the window.'));
+    if(tv.t?.format==='vcf'&&(o.genotypes||tv.info?.samples?.length)){
+      const gp=h('div',''),rows=()=>gp.replaceChildren(...(tv.options.genotypes?[
+        radios('Sample height',[['auto','Auto'],['8','8 px'],['4','4 px'],['1','1 px']],String(tv.options.sampleHeight??'auto'),v=>hk.set({sampleHeight:v==='auto'?undefined:Number(v) as 8})),
+        radios('Sort samples',[['file','File order'],['name','Name'],['call','Call at the selected variant']],tv.gtSort,v=>hk.genotypeView({sort:v as 'file'})),
+        mrow('Filter samples',text('Filter samples',tv.gtFilter,'132px',s=>hk.genotypeView({filter:s}),()=>tv.gtFilter,'Name',100))]:[]));
+      rows();kids.push(rule(),check('Genotypes',!!o.genotypes,v=>{hk.set({genotypes:v||undefined});rows();}),gp);
+    }
   }else if(type==='sequence'){
     kids.push(mrow('Translation',seg('Translation',[['0','Off'],['3','3 frames'],['6','6 frames']],String(o.frames??0),v=>hk.set({frames:v==='0'?undefined:+v as 3|6}))));
   }else if(type==='feature'){

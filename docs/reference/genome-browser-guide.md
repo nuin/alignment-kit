@@ -362,6 +362,29 @@ A VCF with breakend records and a BEDPE file draw as arcs in a band above the ma
 - `prep` does not write BEDPE files. `genome-browser check` reads them like BED.
 - Rows that cannot be read are counted and reported once per track, as a `format` error that names the first one.
 
+### Sample genotypes
+
+A VCF with sample columns draws one row per sample when the track sets `genotypes: true`. The matrix sits under the marks strip, and each cell is the call of one sample at one variant:
+
+```json config
+{
+  assembly: { name: 'cohort-demo', chromSizes: 'https://data.example.org/hg38/chrom.sizes' },
+  tracks: [
+    { url: 'https://data.example.org/hg38/cohort.vcf.gz', id: 'cohort', name: 'Cohort', genotypes: true, sampleHeight: 4 }
+  ],
+  locus: 'chr1:1-2000'
+}
+```
+
+- `genotypes` is off unless you set it. The track then grows 160 px, so it shows 44 rows at 4 px.
+- `sampleHeight` is `'auto'`, 8, 4 or 1 px per row. Leave it out for Auto, which picks the tallest rows that fit every listed sample.
+- The calls come from the `GT` field. The 5 colors are hom ref, het ref/alt, hom alt, het alt/alt and partial call, and a no call shows the background. The legend lists the classes in view.
+- Scroll the rows with the wheel over them, with Up, Down, PageUp, PageDown, Home and End on a focused track, or with the scrollbar at the right edge.
+- The variant menu has `Sort samples` (file order, name, or the call at the selected variant) and `Filter samples` (a name substring). From code, `genotypeView` takes the track ID and the same two settings: `browser.genotypeView('cohort', { sort: 'name', filter: 'NA12' })`.
+- A sample name, the filter, the sort and the row position stay in the page. The link, the session file and every event leave them out, so a shared view opens at the first row in file order.
+- Above 5,000 records in the window the track turns to density and draws no rows. Zoom in to see them. One track holds at most 16,777,216 cells across all regions.
+- `genome-browser check` with `--config` reads the header of a track with `genotypes: true` and prints the sample count.
+
 ### Many signal files in one track
 
 A `signal` track with a `sources` list joins several BigWig or bedGraph files. Each source takes an optional `name` and `color`.

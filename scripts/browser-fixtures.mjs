@@ -1,11 +1,11 @@
 // Writes the text inputs of the genome browser fixtures. Deterministic: seeded PRNG, no timestamps.
-// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--reads <ref.fa>|--mods <ref.fa>]
+// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--gt|--cohort|--reads <ref.fa>|--mods <ref.fa>]
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 const args=process.argv.slice(2),rv=args.includes('--reads')?args.indexOf('--reads')+1:args.includes('--mods')?args.indexOf('--mods')+1:-1,out=args.find((a,i)=>!a.startsWith('--')&&i!==rv),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
-if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--reads <ref.fa>|--mods <ref.fa>]');process.exit(2)}
+if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--gt|--cohort|--reads <ref.fa>|--mods <ref.fa>]');process.exit(2)}
 const P={test:{len:[40000,12000],cov:20,amp:1000,genes:[8,3],snv:40,bins:100},demo:{len:[200000,60000],cov:8,amp:300,genes:[40,12],snv:400,bins:200},bench:{len:[30000,12000],cov:100,amp:10000,genes:[8,3],snv:200,bins:100}}[mode];
 const names=['chr1','chr2'],L=Object.fromEntries(names.map((n,i)=>[n,P.len[i]]));
 let st=20261205>>>0;
@@ -228,6 +228,61 @@ if(args.includes('--svs')){
   const windows=['chr1:900-5200','chr1:37500-38500','chr2:2500-3500','chr2:3001-3100','chr1:34001-35000','chr1:9001-9400'];
   w('svs.vcf',vcfText);w('svs.bedpe',bedText);
   w('planted.json',JSON.stringify({sha256:{'svs.vcf':sha(vcfText),'svs.bedpe':sha(bedText)},contigs:CL,windows,vcf,bedpe},null,1)+'\n');
+  process.exit(0);
+}
+if(args.includes('--cohort')){
+  // demo cohort: seed 20261225, 300 samples SYN0001 to SYN0300, about 120 records over chr1 (200,000 bp) and chr2 (60,000 bp), FORMAT GT
+  st=20261225>>>0;const CL={chr1:200000,chr2:60000},NS=300,nm=Array.from({length:NS},(_,i)=>'SYN'+String(i+1).padStart(4,'0')),rows=[];
+  const gtp=()=>{const r=rnd();return r<0.62?'0/0':r<0.78?'0/1':r<0.86?'1/1':r<0.9?'0|1':r<0.93?'1|0':r<0.97?'./.':'1/1'};
+  for(const[c,n]of[['chr1',84],['chr2',36]]){const ps=new Set();while(ps.size<n)ps.add(ri(500,CL[c]-500));for(const p of[...ps].sort((a,b)=>a-b))rows.push([c,p,'.',pick('ACGT'),'.','.','.',`AC=${ri(1,60)}`,'GT',...nm.map(gtp)].join('\t'))}
+  w('cohort.vcf',['##fileformat=VCFv4.3','##source=synthetic cohort of alignment-kit',...Object.entries(CL).map(([c,l])=>`##contig=<ID=${c},length=${l}>`),'##INFO=<ID=AC,Number=A,Type=Integer,Description="Alternate allele count">','##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',['#CHROM','POS','ID','REF','ALT','QUAL','FILTER','INFO','FORMAT',...nm].join('\t'),...rows.map(r=>{const f=r.split('\t');f[4]=pick('ACGT'.replace(f[3],''));return f.join('\t')})].join('\n')+'\n');
+  process.exit(0);
+}
+if(args.includes('--gt')||args.includes('--gtfin')){
+  // sample call fixtures, seed 20261225. --gt writes the candidate rows (gt.cand.vcf) and what bcftools must print for each (gt.cand.exp); the shell moves the rows bcftools rejects or rewrites and runs --gtfin
+  st=20261225>>>0;
+  const hd=v=>[`##fileformat=VCFv${v}`,'##contig=<ID=chr1,length=40000>','##INFO=<ID=END,Number=1,Type=Integer,Description="End position">','##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV type">','##INFO=<ID=MATEID,Number=.,Type=String,Description="Mate ID">','##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">','##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allele depth">','##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">','##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">','##FORMAT=<ID=FT,Number=1,Type=String,Description="Sample filter">'];
+  const SM=['ZZ_SENTINEL_A','ZZ_SENTINEL_B',...Array.from({length:10},(_,i)=>'S'+String(i+3).padStart(2,'0'))],cols=['#CHROM','POS','ID','REF','ALT','QUAL','FILTER','INFO','FORMAT'];
+  // the 29 texts of the decode table of src/formats/gt.ts
+  const TX=['0/0','0|0','0','0/0/0','0/1','1|0','0/2','0/0/1','0/1/2','1/1','2|2','1','1/1/1','1/2','1|2','1/2/2','./1','0/.','.|1','0/*','./.','.','.|.','','A/B','0/1|2','|0|1','/0|1','0/7'];
+  const BG=['0/0','0/1','1/1','./.','0|1','1|0'],bg=(r,j)=>BG[(r*5+j*7+(r>>1))%6];
+  const dp=(r,j)=>10+(r*3+j*5)%40,gq=(r,j)=>20+(r+j*11)%70;
+  const rows=[];
+  const row=(id,pos,ref,alt,info,fmt,gts,o={})=>{const cells=gts.map((g,j)=>fmt==='GT'?g:fmt==='GT:DP:GQ:FT'?`${g}:${dp(pos,j)}:${gq(pos,j)}:${(pos+j)%5===0?'LowGQ':'PASS'}`:fmt==='AD:GT'?`${(pos+j)%9+1},${(pos*3+j)%7},${j%3}:${g}`:`${dp(pos,j)}`);
+    rows.push({id,pos,line:[ 'chr1',pos,id,ref,alt,'.','PASS',info,fmt,...cells].join('\t'),gts:fmt==='DP'?null:gts,crlf:!!o.crlf})};
+  TX.forEach((t,k)=>{const g=SM.map((_,j)=>j===k%12?t:bg(k,j));row('g'+String(k).padStart(2,'0'),1000+k*1000,'A','C,G','.',k%2?'GT:DP:GQ:FT':'GT',g,{crlf:k===3||k===14})});
+  row('gtnot1st',31000,'A','C,G','.','AD:GT',SM.map((_,j)=>j===4?'1/2':bg(31,j)));
+  row('nogt',32000,'A','C','.','DP',SM.map(()=>''));
+  rows.push({id:'short',pos:33000,line:['chr1',33000,'short','A','C','.','PASS','.','GT',...SM.slice(0,11).map((_,j)=>bg(33,j))].join('\t'),gts:null,crlf:false});
+  row('star',34000,'G','A,*','.','GT',SM.map((_,j)=>['1/2','0/2','2/2','1|2','2','./2','0/1','1/1','./.','0/0','2|1','0|2'][j]));
+  row('tri',35000,'A','C,G,T','.','GT',SM.map((_,j)=>['1/2','2/3','3/3','0/3','1/3','./3','1|3','2|2','0/1','1/1','3|2','0/0'][j]));
+  row('del1',36000,'A','<DEL>','SVTYPE=DEL;END=36500','GT',SM.map((_,j)=>bg(36,j)));
+  row('bnd1',37000,'A','A]chr1:39000]','SVTYPE=BND;MATEID=bnd2','GT',SM.map((_,j)=>bg(37,j)));
+  row('bnd2',39000,'A','A]chr1:37000]','SVTYPE=BND;MATEID=bnd1','GT',SM.map((_,j)=>bg(39,j)));
+  const nl=r=>r.line+(r.crlf?'\r\n':'\n');
+  if(args.includes('--gt')&&!args.includes('--gtfin')){
+    w('gt.cand.vcf',hd('4.3').concat(cols.concat(SM).join('\t')).join('\n')+'\n'+rows.map(nl).join(''));
+    w('gt.cand.exp',rows.map(r=>r.gts?r.gts.map(g=>g).join(',')+',':'*').join('\n')+'\n');
+    // the cohort: 1,000 samples by 200 records; the record `spanning` has 5 ALT alleles, 21 PL values a sample and a line past 65,280 bytes
+    const NS=1000,nm=Array.from({length:NS},(_,i)=>'C'+String(i+1).padStart(4,'0')),crows=[],SP=100,gtc=(na)=>{const r=rnd();return r<0.7?'0/0':r<0.85?'0/'+ri(1,na):r<0.92?(()=>{const a=ri(1,na);return a+'/'+a})():r<0.95?'./.':r<0.98?'0|'+ri(1,na):ri(1,na)+'|'+ri(1,na)};
+    const PLS=['0,30,300','0,24,223','30,0,250','300,30,0'],cq=[];
+    for(let i=0;i<200;i++){const pos=100+190*i,na=i===SP?5:1,ad=i===SP||i%7===3,ref=pick('ACGT'),alts=Array.from({length:na},(_,k)=>'ACGT'.replace(ref,'')[k%3]).join(',');
+      const cells=nm.map((_,j)=>{const g=gtc(na);if(!ad)return g;const k=(i+j)%4,pl=na===1?PLS[k%3].split(',').join(','):Array.from({length:(na+1)*(na+2)/2},(_,m)=>(m*17+k*31)%300+100).join(',');return `${g}:${(i+j)%30},${(i*j)%25}${na>1?','+Array(na-1).fill(7).join(','):''}:${20+(i+j)%40}:${50+(j%49)}:${pl}`});
+      crows.push({id:'c'+String(i+1).padStart(3,'0'),pos,line:['chr1',pos,'c'+String(i+1).padStart(3,'0'),ref,alts,'.','PASS','.',ad?'GT:AD:DP:GQ:PL':'GT',...cells].join('\t')})}
+    const ch=hd('4.3').filter(l=>!/ID=(END|SVTYPE|MATEID|FT)/.test(l)).concat('##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Genotype likelihoods">');
+    w('cohort.vcf',ch.concat(cols.concat(nm).join('\t')).join('\n')+'\n'+crows.map(r=>r.line).join('\n')+'\n');
+    w('cohort.queried',JSON.stringify([crows[0],crows[1],crows[50],crows[SP],crows[150],crows[199]].map(r=>r.pos)));
+    w('cohort.spanning',crows[SP].id);
+  }else{
+    const moved=new Map(readFileSync(join(out,'gt.moved'),'utf8').split('\n').filter(Boolean).map(l=>l.split('\t'))),keep=rows.filter(r=>!moved.has(r.id)),mv=rows.filter(r=>moved.has(r.id));
+    const sha=x=>createHash('sha256').update(x).digest('hex'),H=v=>hd(v).concat(cols.concat(SM).join('\t'));
+    const gtv=H('4.3').join('\n')+'\n'+keep.map(nl).join(''),oddv=hd('4.4').concat([...moved].map(([i,r])=>`##moved=${i} ${r}`),cols.concat(SM).join('\t')).join('\n')+'\n'+mv.map(nl).join('');
+    const nonev=hd('4.3').concat(cols.slice(0,8).join('\t')).join('\n')+'\n'+['chr1\t5000\tn1\tA\tC\t.\tPASS\t.','chr1\t6000\tn2\tG\tT\t.\tPASS\t.','chr1\t7000\tn3\tC\tA,G\t.\tPASS\t.'].join('\n')+'\n';
+    const dupv=hd('4.3').concat(cols.concat(['ZZ_SENTINEL_A','ZZ_SENTINEL_A']).join('\t')).join('\n')+'\n'+['chr1\t5000\td1\tA\tC\t.\tPASS\t.\tGT\t0/1\t1/1','chr1\t6000\td2\tG\tT\t.\tPASS\t.\tGT\t0|1\t./.','chr1\t7000\td3\tC\tA\t.\tPASS\t.\tGT\t1/1\t0/0'].join('\n')+'\n';
+    w('gt.vcf',gtv);w('odd.vcf',oddv);w('none.vcf',nonev);w('dup.vcf',dupv);
+    const odd=mv.flatMap(r=>(r.gts||[]).map(g=>({id:r.id,gt:g})));
+    w('planted.json',JSON.stringify({sha256:{'gt.vcf':sha(gtv),'odd.vcf':sha(oddv),'none.vcf':sha(nonev),'dup.vcf':sha(dupv)},samples:SM,records:keep.map(r=>({id:r.id,pos:r.pos})),odd,moved:mv.map(r=>r.id),cohort:{samples:1000,records:200,spanning:readFileSync(join(out,'cohort.spanning'),'utf8'),queried:JSON.parse(readFileSync(join(out,'cohort.queried'),'utf8'))}},null,1)+'\n');
+  }
   process.exit(0);
 }
 if(args.includes('--arcs')){

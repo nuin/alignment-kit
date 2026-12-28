@@ -424,7 +424,7 @@ describe('tags: menu, state, config, share',()=>{
     [...m.root.querySelectorAll<HTMLElement>('button')].find(x=>x.getAttribute('aria-label')==='Share'||x.textContent==='Share')!.click();await panelLoaded();await frame();
     const d=m.root.querySelector('[role=dialog][aria-label="Share this view"]')!,lists=[...d.querySelectorAll('ul')];
     expect([...lists[0].children].map(x=>x.textContent)).toEqual(['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights','Read filters and tag values']);
-    expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample columns of VCF files']);expect(d.querySelector('pre')!.textContent).toContain('"filterTag":"RG:rg1"');
+    expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample columns of VCF files','Sample names, the sample filter, the sort and the row position']);expect(d.querySelector('pre')!.textContent).toContain('"filterTag":"RG:rg1"');
   });
   it('Color by Tag draws on the data in hand with no fetch, and the legend lists the values',async()=>{
     const m=await mk({tracks:[rdt],locus:PAIRS}),menu=await m.open();pick(menu,'Color by','Tag');type(input(menu,'Color tag')!,'RG');await frame();

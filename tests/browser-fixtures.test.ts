@@ -181,3 +181,51 @@ describe('svs fixtures',()=>{
     expect(line).toBeGreaterThan(0);expect(row.feet).toEqual([1000,5000]);
   });
 });
+describe('gt fixtures',()=>{
+  const D=join(fx,'gt'),P=()=>JSON.parse(readFileSync(join(D,'planted.json'),'utf8')),txt=(f:string)=>readFileSync(join(D,f),'utf8'),sha=(f:string)=>createHash('sha256').update(readFileSync(join(D,f))).digest('hex');
+  const dataLines=(s:string)=>s.split('\n').map(l=>l.replace(/\r$/,'')).filter(l=>l&&l[0]!=='#');
+  it('holds 12 files under 512 KiB in all, with the planted sha256 of the 4 text files',()=>{
+    const p=P(),names=readdirSync(D).sort();
+    expect(names).toEqual(['classes.txt','cohort.query.txt','cohort.vcf.gz','cohort.vcf.gz.tbi','dup.vcf','gt.query.txt','gt.vcf','gt.vcf.gz','gt.vcf.gz.tbi','none.vcf','odd.vcf','planted.json']);
+    expect(names.reduce((a,f)=>a+statSync(join(D,f)).size,0)).toBeLessThan(524288);
+    expect(p.sha256).toEqual({'gt.vcf':sha('gt.vcf'),'odd.vcf':sha('odd.vcf'),'none.vcf':sha('none.vcf'),'dup.vcf':sha('dup.vcf')});
+  });
+  it('ties every planted record of gt.vcf to its bcftools text',()=>{
+    const p=P(),q=txt('gt.query.txt').trim().split('\n').map(l=>l.split('\t')),data=dataLines(txt('gt.vcf'));
+    expect(p.records.length).toBe(data.length);expect(data.length).toBeGreaterThanOrEqual(30);
+    expect(p.samples.length).toBeGreaterThanOrEqual(10);
+    for(const[i,r]of p.records.entries()){
+      expect(data[i].split('\t').slice(0,3).join(' ')).toBe(`chr1 ${r.pos} ${r.id}`);
+      const rows=q.filter(l=>+l[0]===r.pos);expect(rows.length,r.id).toBe(p.samples.length);
+      expect(rows.map(l=>l[1]),r.id).toEqual(p.samples);
+    }
+    for(const id of['gtnot1st','nogt','star','del1','bnd1','bnd2','tri','short'])expect(p.records.some((r:{id:string})=>r.id===id)||p.moved.includes(id),id).toBe(true);
+  });
+  it('names the sentinels and the moved rows',()=>{
+    const p=P(),g=dataLines(txt('gt.vcf')).map(l=>l.split('\t')[2]),o=dataLines(txt('odd.vcf')).map(l=>l.split('\t')[2]);
+    expect(p.samples).toContain('ZZ_SENTINEL_A');expect(p.samples).toContain('ZZ_SENTINEL_B');
+    expect(txt('odd.vcf').startsWith('##fileformat=VCFv4.4\n')).toBe(true);expect(txt('gt.vcf').startsWith('##fileformat=VCFv4.3\n')).toBe(true);
+    expect(p.moved.length).toBeGreaterThan(0);
+    for(const id of p.moved){expect(o,id).toContain(id);expect(g,id).not.toContain(id)}
+    expect(o.length).toBeGreaterThanOrEqual(p.moved.length);
+    expect(p.odd.length).toBeGreaterThan(0);for(const c of p.odd){expect(o).toContain(c.id);expect(typeof c.gt).toBe('string')}
+    expect(dataLines(txt('none.vcf')).length).toBe(3);expect(dataLines(txt('none.vcf'))[0].split('\t').length).toBe(8);
+    const dh=txt('dup.vcf').split('\n').find(l=>l.startsWith('#CHROM'))!.split('\t');
+    expect(dh.slice(9)).toEqual(['ZZ_SENTINEL_A','ZZ_SENTINEL_A']);expect(dataLines(txt('dup.vcf')).length).toBe(3);
+  });
+  it('plants a cohort record past one BGZF block',()=>{
+    const p=P(),t=gunzipSync(readFileSync(join(D,'cohort.vcf.gz'))).toString('latin1'),lines=t.split('\n'),data=lines.filter(l=>l&&l[0]!=='#');
+    expect(data.length).toBe(200);expect(p.cohort.samples).toBe(1000);expect(p.cohort.records).toBe(200);
+    expect(lines.find(l=>l.startsWith('#CHROM'))!.split('\t').length).toBe(9+1000);
+    const sp=data.find(l=>l.split('\t')[2]===p.cohort.spanning)!;expect(sp.length+1).toBeGreaterThan(65280);
+    expect(data.filter(l=>l.split('\t')[8]==='GT').length).toBeGreaterThan(100);expect(data.some(l=>l.split('\t')[8]==='GT:AD:DP:GQ:PL')).toBe(true);
+    expect(members(readFileSync(join(D,'cohort.vcf.gz')))).toBeGreaterThan(2);
+    const q=txt('cohort.query.txt').trim().split('\n');expect(q.length).toBe(1000*p.cohort.queried.length);
+  });
+  it('lists a section per GT keyword in classes.txt',()=>{
+    const p=P(),L=txt('classes.txt').split('\n').filter(Boolean),heads=L.filter(l=>l.startsWith('## '));
+    expect(heads.length).toBeGreaterThanOrEqual(4);
+    for(const l of L)if(!l.startsWith('## '))expect(p.samples,l).toContain(l);
+    expect(L[0].startsWith('## ')).toBe(true);
+  });
+});

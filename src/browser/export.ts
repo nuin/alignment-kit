@@ -11,8 +11,8 @@ import type {Locus,TrackType} from './types';
 const HEAD=44;
 /** The largest side of a PNG in px, and its largest area: browsers refuse a canvas above these. */
 const SIDE=16384,AREA=268_435_456;
-/** What an export draws: the view, the label column and the tracks that show, top to bottom. A track has its label, its height and what it drew; `note` is the title line of a message or an error; at 2 or more regions each column holds its own in `notes`, in `tracks` order, and an error title draws once, in the first column. `danger` is the label stripe of a track that could not be placed. `highlights` are the highlighted regions of the contig, 0-based half-open: they draw on the ruler and under each track but an error row (`err`), as on screen. `cyto` are the bands of the contig, drawn as the ideogram. `cols` is set at 2 or more regions: each column with its contig, its box in the data area, its header `title`, and the data of each track in `tracks` order; `tracks[].data` and the fields of the first region are then not read. */
-export interface Figure{contig:string;length:number;start:number;end:number;label:number;width:number;tracks:{name:string;sub:string;type?:TrackType;h:number;data?:TrackData;opts:DrawOpts;note?:string;err?:boolean}[];colors:Colors;danger:string;highlights?:Band[];cyto?:Cyto;cols?:{contig:string;length:number;start:number;end:number;left:number;width:number;title:string;highlights?:Band[];cyto?:Cyto;data:(TrackData|undefined)[];notes:(string|undefined)[]}[]}
+/** What an export draws: the view, the label column and the tracks that show, top to bottom. A track has its label, its height and what it drew; `gt` is the sample rows of a genotype track: the shown order as sample indexes, the first row and the row height, with no names; `note` is the title line of a message or an error; at 2 or more regions each column holds its own in `notes`, in `tracks` order, and an error title draws once, in the first column. `danger` is the label stripe of a track that could not be placed. `highlights` are the highlighted regions of the contig, 0-based half-open: they draw on the ruler and under each track but an error row (`err`), as on screen. `cyto` are the bands of the contig, drawn as the ideogram. `cols` is set at 2 or more regions: each column with its contig, its box in the data area, its header `title`, and the data of each track in `tracks` order; `tracks[].data` and the fields of the first region are then not read. */
+export interface Figure{contig:string;length:number;start:number;end:number;label:number;width:number;tracks:{name:string;sub:string;type?:TrackType;h:number;data?:TrackData;opts:DrawOpts;note?:string;err?:boolean;gt?:{order:Int32Array;first:number;rh:number}}[];colors:Colors;danger:string;highlights?:Band[];cyto?:Cyto;cols?:{contig:string;length:number;start:number;end:number;left:number;width:number;title:string;highlights?:Band[];cyto?:Cyto;data:(TrackData|undefined)[];notes:(string|undefined)[]}[]}
 type FigTrack=Figure['tracks'][number];
 /** The label column in px for a root of `w` px: the gutter of UI spec section 6, and 152 where the column is hidden. */
 export const labelWidth=(w:number):number=>w>=560&&w<768?120:152;
@@ -27,7 +27,7 @@ const fit=(p:Painter,s:string,font:string,w:number):string=>{
   if(p.measure(s,font)<=w)return s;let n=s.length;while(n>1&&p.measure(s.slice(0,n)+'…',font)>w)n--;return s.slice(0,n)+'…';
 };
 /** Draws the figure: background, the ruler head of each column, then each track with its 1 px line and its label, once per column. Not drawn: toolbar, footer, legend, center and pointer lines, selection, pills and buttons. */
-function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
+function paintFigure(p:SvgPainter|CanvasPainter,f:Figure,skipped:string[]=[],runs:number[]=[]):void{
   const c=f.colors,[W,H]=figureSize(f),L=f.label,T=hd(f),cs=f.cols??[{...f,left:0,title:'',data:f.tracks.map(t=>t.data),notes:f.tracks.map(t=>t.note)}],bold=`600 13px ${c.font}`,name=`600 12px ${c.font}`,small=`11px ${c.font}`;
   const win=(x:(typeof cs)[number])=>({...x,len:x.length});
   p.rect(0,0,W,H,c.bg);
@@ -57,7 +57,9 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
           {const m=Math.floor((t.h-4-31)/g);for(let j=0;j<Math.min(n,m);j++){if(n>m&&j===m-1){p.text(`and ${n-j} more`,24,31+(j+1)*g,{fill:c.muted,font:small});break;}sw(j,31+(j+1)*g);}}
         }
         cs.forEach((x,i0)=>shift(p,L+x.left,0,()=>{
-          if(x.data[k])drawTrack(p,x.data[k]!,win(x),t.h,{...t.opts,selected:undefined,highlights:x.highlights},c);else if(!t.err)bands(p,win(x),0,t.h,x.highlights,c);
+          if(x.data[k]){const r=drawTrack(p,x.data[k]!,win(x),t.h,{...t.opts,selected:undefined,highlights:x.highlights,...(t.gt&&{gtv:t.gt})},c);
+            if(r.gtSkip){const q=skipped.indexOf(t.name);if(q<0){skipped.push(t.name);runs.push(r.gtRuns??0);}else runs[q]+=r.gtRuns??0;}
+          }else if(!t.err)bands(p,win(x),0,t.h,x.highlights,c);
           const n=t.err?i0===0?t.note:undefined:x.notes[k];
           // Muted text keeps a `bg` plate over a highlight.
           const nt=()=>{if(n&&x.highlights?.length&&!t.err)p.rect(4,7,Math.ceil(p.measure(n,small))+8,15,c.bg);if(n)p.text(n,8,18,{fill:c.muted,font:small});};
@@ -67,8 +69,8 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure):void{
     },t.name);
   });
 }
-/** The figure as an SVG document: text stays text, colors and the font family are resolved values. */
-export function figureSvg(f:Figure):string{const [w,h]=figureSize(f),p=new SvgPainter(w,h);paintFigure(p,f);return p.toString();}
+/** The figure as an SVG document: text stays text, colors and the font family are resolved values. The name of each track whose sample rows would pass the 200,000 cells of an SVG goes into `skipped` and its cell count into `runs`, and that track draws a line of text in their place. */
+export function figureSvg(f:Figure,skipped:string[]=[],runs:number[]=[]):string{const [w,h]=figureSize(f),p=new SvgPainter(w,h);paintFigure(p,f,skipped,runs);return p.toString();}
 /** The figure as a PNG at `ratio` times its size. Rejects for a ratio that is not positive, a canvas past 16,384 px a side or 268,435,456 px, and a browser that cannot encode. */
 export function figurePng(f:Figure,ratio:number):Promise<Blob>{
   if(!(ratio>0)||!Number.isFinite(ratio))return Promise.reject(new RangeError('The pixel ratio must be a positive number.'));

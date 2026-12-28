@@ -11,13 +11,13 @@ export interface FetchJob{track:string;contig:string;start:number;end:number;bpP
 /** The kind of index a track's file was read through, from the magic bytes of the index and never from its suffix. */
 export type IndexType='BAI'|'CSI'|'tabix';
 /** `bad` lists the sources whose open failed; `i` is the 0-based source index. */
-export interface TrackInfo{contigs:string[];lengths?:Contig[];index?:IndexType;bad?:SourceFail[]}
+export interface TrackInfo{contigs:string[];lengths?:Contig[];index?:IndexType;bad?:SourceFail[];/** The `#CHROM` sample names of a VCF track. */samples?:string[]}
 /** The assembly as the host sees it: `ref` is the ID of the open sequence track that gives reference bases for mismatch and allele colors; `aliases` are the alias table rows, each naming one contig. */
 export interface HostAssembly{ref?:string;aliases?:string[][]}
 /** Widest alignment window the host reads (ruling R11), whatever `visibilityWindow` says: coverage costs 29 bytes per base. A wider job comes back with `zoom` set and no reads. */
 export const READS_MAX=1_000_000;
 /** What `detail` looks up: the item's span and its key from `featureKey`, `variantKey` or `readKey`. `contig` is the file's name for the contig the item was drawn on; without it `detail` uses the contig of the track's last delivered fetch. */
-export interface DetailItem{start:number;end:number;key:string;contig?:string}
+export interface DetailItem{start:number;end:number;key:string;contig?:string;/** The `##FORMAT` descriptions of a variant, by key, which the detail of a VCF record carries beside `info`. */format?:Record<string,string>}
 /** The window to fetch for the view [start,end), in whole bases (start floored, end ceiled): one view width more on each side, inside [0,length]. With `max`, the padding shrinks so the window stays at most `max` wide; a view wider than `max` gets none. A length of 0 means unknown and leaves the end open. */
 export function padWindow(start:number,end:number,length:number,max=Infinity):[number,number]{
   const s=Math.floor(start),z=Math.ceil(end),v=Math.max(0,z-s),w=Math.max(0,Math.min(v,Math.floor((max-v)/2))),e=z+w;return [Math.max(0,s-w),length>0?Math.min(length,e):e];

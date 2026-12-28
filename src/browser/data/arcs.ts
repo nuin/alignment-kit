@@ -31,7 +31,8 @@ export function joinText(m:Mate,mate:string):string|undefined{
   const {lead,right}=m;if(lead===undefined||right===undefined)return undefined;
   return `${lead?'after':'before'} this base: ${mate} and the bases to its ${right?'right':'left'}${lead===right?'':', reverse complemented'}`;
 }
-export function variantRows(h:number,on:boolean):VariantRows{
+export function variantRows(h:number,on:boolean,gt?:boolean):VariantRows{
+  if(gt){const band=on?BAND_MAX:0;return {band,mark:band+11,free:band+STRIP};}
   if(!on||h<BAND_H_MIN)return {band:0,mark:h/2,free:h};
   const band=Math.min(BAND_MAX,h-STRIP);return {band,mark:band+11,free:band+STRIP};
 }

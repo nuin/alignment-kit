@@ -55,8 +55,8 @@ test.describe('the demo page',()=>{
     const drawn=await page.evaluate(()=>{const c=document.querySelector<HTMLCanvasElement>('.ak-track[aria-label="Genes track"] canvas')!;const d=c.getContext('2d')!.getImageData(0,0,c.width,c.height).data;for(let i=3;i<d.length;i+=4)if(d[i])return true;return false;});
     expect(drawn).toBe(true);
     await expect(page.getByText('Synthetic data.')).toBeVisible();
-    for(const f of ['ref.2bit','genes.gff3.bgz','variants.vcf.bgz','names.tsv.bgz','reads.bam','sample-b.bam','signal.bw','cytobands.txt'])await expect(page.locator('.files li').filter({has:page.locator('code',{hasText:f})})).toContainText('synthetic');
-    await expect(page.locator('.files li')).toHaveCount(8);
+    for(const f of ['ref.2bit','genes.gff3.bgz','variants.vcf.bgz','names.tsv.bgz','reads.bam','sample-b.bam','signal.bw','cytobands.txt','cohort.vcf.bgz'])await expect(page.locator('.files li').filter({has:page.locator('code',{hasText:f})})).toContainText('synthetic');
+    await expect(page.locator('.files li')).toHaveCount(9);
   });
 
   test('locus entry goes to a locus, a feature and rejects a bad name',async({page})=>{

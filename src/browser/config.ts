@@ -118,6 +118,8 @@ export const namesBad=(n:unknown):Bad|undefined=>namesOf(n,u=>new URL(u,'https:/
 export const resolveNames=(n:NamesConfig|undefined):{names?:ResolvedNames;local?:string}=>n===undefined?{}:namesOf(n);
 /** The allowed values of the enumerated track options, one table for the config check, the track view, the saved state and the menu. */
 export const READ_H:readonly number[]=[10,4,1];
+/** The fixed heights of a sample row of a genotype matrix, in px. */
+export const SAMPLE_H:readonly number[]=[8,4,1];
 export const ALLOWED={colorBy:['strand','firstOfPair','mapq','pairs','tag','modifications'],junctions:['on','off'],groupBy:['tag'],sortBy:['base','strand','mapq'],groupKind:['ins','del'],modCode:['m','h','a','other'],layout:['overlay','stacked','heatmap'],scale:['shared','each'],arcs:['on','off']} as const satisfies Record<string,readonly string[]>;
 /** True for the `group` of an alignment track: a whole number of 1 or more. */
 export const okGroup=(x:unknown):x is number=>Number.isInteger(x)&&(x as number)>0;
@@ -159,7 +161,7 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
     });
   }
   const U="'https://data.example.org/ref.2bit'",fr=(x:unknown,p:string,e=`tracks: [{ url: ${U}, frames: 3 }]`)=>{if(x!==undefined&&x!==0&&x!==3&&x!==6)no(p,x,'0, 3 or 6',e);};
-  const B="tracks: [{ url: 'https://data.example.org/reads.bam', ",en=(x:unknown,p:string,ok:readonly string[],e:string)=>{if(x!==undefined&&!ok.includes(x as string))no(p,x,ok.map(v=>`'${v}'`).join(' or '),B+e+' }]');};
+  const B="tracks: [{ url: 'https://data.example.org/reads.bam', ",V="tracks: [{ url: 'https://data.example.org/calls.vcf.gz', ",en=(x:unknown,p:string,ok:readonly string[],e:string)=>{if(x!==undefined&&!ok.includes(x as string))no(p,x,ok.map(v=>`'${v}'`).join(' or '),B+e+' }]');};
   if(Array.isArray(c.tracks))c.tracks.forEach((t,i)=>{
     if(typeof t!=='object'||t===null)return;const p=`tracks[${i}].`;fr(t.frames,p+'frames');
     if(t.category!==undefined&&!okPath(t.category))no(p+'category',t.category,'a list of 1 to 8 names of 1 to 64 characters without a slash',"tracks: [{ url: 'https://data.example.org/reads.bam', category: ['Reads', 'Tumor'] }]");
@@ -193,6 +195,12 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
     if(t.filterTag!==undefined&&!okFilter(t.filterTag))no(p+'filterTag',t.filterTag,'a tag and its values, as TAG:value or TAG:value1,value2, in at most 200 characters',B+"filterTag: 'RG:sample1' }]");
     if(t.quality!==undefined&&typeof t.quality!=='boolean')no(p+'quality',t.quality,'true or false',B+'quality: false }]');
     if(t.pairs!==undefined&&typeof t.pairs!=='boolean')no(p+'pairs',t.pairs,'true or false',B+'pairs: true }]');
+    if(t.genotypes!==undefined){
+      const f=t.format??formatOf(typeof t.url==='string'?t.url:t.file?.name??t.local??t.name??''),ty=t.type??(f&&TYPE[f]);
+      if(typeof t.genotypes!=='boolean')no(p+'genotypes',t.genotypes,'true or false',V+'genotypes: true }]');
+      else if(f==='bedpe'||(ty&&ty!=='variant'))no(p+'genotypes',t.genotypes,'set on a VCF track only',V+'genotypes: true }]');
+    }
+    if(t.sampleHeight!==undefined&&t.sampleHeight!=='auto'&&!SAMPLE_H.includes(t.sampleHeight as number))no(p+'sampleHeight',t.sampleHeight,"'auto', 8, 4 or 1",V+'sampleHeight: 4 }]');
     const IE=B+'insertMin: 250, insertMax: 450 }]',a=t.insertMin,z=t.insertMax;let ok=true;
     for(const k of ['insertMin','insertMax'] as const)if(t[k]!==undefined&&!okInsert(t[k])){no(p+k,t[k],'a whole number of 0 or more',IE);ok=false;}
     if(ok&&a!>z!)no(p+'insertMin',a,`at most the insertMax of ${z}`,IE);

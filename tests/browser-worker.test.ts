@@ -147,7 +147,7 @@ it('opens every release 1 format and reports its contigs',async()=>{
   expect(await h.open(local('ref.fa.gz','ref.fa.gz.fai',{gzi:file('ref.fa.gz.gzi')}),{})).toEqual({contigs:['chr1','chr2'],lengths:len});
   expect(await h.open(local('signal.bw'),{})).toEqual({contigs:['chr1','chr2'],lengths:len});
   expect((await h.open(local('extra.bb'),{})).contigs).toEqual(['chr1','chr2']);
-  expect(await h.open(local('variants.vcf.gz','variants.vcf.gz.tbi'),{})).toEqual({contigs:['1','2'],lengths:[{name:'1',length:40000},{name:'2',length:12000}],index:'tabix'});
+  expect(await h.open(local('variants.vcf.gz','variants.vcf.gz.tbi'),{})).toEqual({contigs:['1','2'],lengths:[{name:'1',length:40000},{name:'2',length:12000}],index:'tabix',samples:[]});
   expect(await h.open(local('genes.gff3.gz','genes.gff3.gz.tbi'),{})).toEqual({contigs:['chr1','chr2'],index:'tabix'});
   expect(await h.open(local('genes.gtf'),{})).toEqual({contigs:['chr1','chr2']});
   expect(await h.open(local('bed3.bed.gz','bed3.bed.gz.tbi'),{})).toEqual({contigs:['chr1','chr2'],index:'tabix'});

@@ -375,7 +375,7 @@ describe('dialogs',()=>{
     btn('Share').click();await panelLoaded();const d=dialog(root,'Share this view');expect(d.getAttribute('aria-modal')).toBeNull();
     const link=d.querySelector<HTMLInputElement>('input[aria-label="Link to this view"]')!;expect(link.readOnly).toBe(true);
     expect(link.value).toBe(location.href.replace(/#.*$/,'')+writeHash(b.getState(),location.hash));expect(readHash(link.value.slice(link.value.indexOf('#')))).toEqual(b.getState());
-    const lists=[...d.querySelectorAll('ul')];expect([...lists[0].children].map(x=>x.textContent)).toEqual(['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights','Read filters and tag values']);expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample columns of VCF files']);
+    const lists=[...d.querySelectorAll('ul')];expect([...lists[0].children].map(x=>x.textContent)).toEqual(['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights','Read filters and tag values']);expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample columns of VCF files','Sample names, the sample filter, the sort and the row position']);
     expect(d.textContent).toContain('In the link');expect(d.textContent).toContain('Never in the link');
     const pre=d.querySelector<HTMLElement>('pre[tabindex="0"]')!;expect(pre.getAttribute('aria-label')).toBe('Decoded link');expect(pre.getAttribute('role')).toBe('group');
     const st=b.getState();expect(pre.textContent).toBe(stateText(st));expect(pre.textContent).toBe('{"v":1,"locus":'+JSON.stringify(st.locus)+',"tracks":[\n'+st.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+'],\n"highlights":[]}');
@@ -411,9 +411,9 @@ describe('dialogs',()=>{
     const {root,btn}=await mk({tracks:[genes]});btn('Share').click();await panelLoaded();key(dialog(root,'Share this view'),'Escape');
     expect(dialog(root,'Share this view')).toBeNull();expect(document.activeElement).toBe(btn('Share'));
   });
-  it('the shortcuts sheet lists 15 rows in 3 groups and closes on Esc',async()=>{
+  it('the shortcuts sheet lists 19 rows in 3 groups and closes on Esc',async()=>{
     const {root,btn}=await mk({tracks:[genes]});btn('Keyboard shortcuts').click();await panelLoaded();const d=dialog(root,'Keyboard shortcuts');
-    expect(d.getAttribute('aria-modal')).toBe('true');expect([...d.querySelectorAll('[role=heading][aria-level="3"]')].map(x=>x.textContent)).toEqual(['Move','Tracks','Panels']);expect(d.querySelectorAll('li')).toHaveLength(15);expect([...d.querySelectorAll('li')].map(x=>x.textContent)).toEqual(expect.arrayContaining(['Highlight the selected item, or the viewh','Highlight a regionShiftdrag on the ruler','Group reads at the nearest shared changeg']));
+    expect(d.getAttribute('aria-modal')).toBe('true');expect([...d.querySelectorAll('[role=heading][aria-level="3"]')].map(x=>x.textContent)).toEqual(['Move','Tracks','Panels']);expect(d.querySelectorAll('li')).toHaveLength(19);expect([...d.querySelectorAll('li')].map(x=>x.textContent)).toEqual(expect.arrayContaining(['Highlight the selected item, or the viewh','Highlight a regionShiftdrag on the ruler','Group reads at the nearest shared changeg']));
     expect([...d.querySelectorAll('[role=heading][aria-level="3"]')][1].parentElement!.textContent).toContain('Group reads at the nearest shared changeg');
     key(d,'Escape');expect(dialog(root,'Keyboard shortcuts')).toBeNull();
   });
@@ -458,6 +458,25 @@ function clean070(x:any):BrowserState|undefined{
   }
   return {v:1,locus:x.locus,tracks,...(Array.isArray(x.highlights)?{highlights:hl}:{})};
 }
+describe('3e state: genotypes and sampleHeight',()=>{
+  it('cleans genotypes and sampleHeight, and nothing of the rows',()=>{
+    expect(STATE_KEYS).toContain('genotypes');expect(STATE_KEYS).toContain('sampleHeight');
+    for(const k of ['gtFilter','gtSort','gtRow','gtCursor','gtOrder','samples'])expect(STATE_KEYS).not.toContain(k);
+    const one=(o:object)=>cleanState({v:1,locus:'chr1:1-5',tracks:[{id:'v',visible:true,height:150,...o}]})!.tracks[0];
+    expect(one({genotypes:true,sampleHeight:4,gtFilter:'ZZ_FILTER'})).toEqual({id:'v',visible:true,height:150,genotypes:true,sampleHeight:4});
+    expect(one({genotypes:'x',sampleHeight:3})).toEqual({id:'v',visible:true,height:150});
+    expect(one({sampleHeight:'auto'}).sampleHeight).toBe('auto');
+  });
+  it('saves and links a genotype track without its sample names, filter or sort',async()=>{
+    files={...files,'gt/gt.vcf.gz':'gt/gt.vcf.gz','gt/gt.vcf.gz.tbi':'gt/gt.vcf.gz.tbi'};
+    const {b}=await mk({assembly:undefined,tracks:[{url:H+'gt/gt.vcf.gz',name:'Cohort',genotypes:true,sampleHeight:4}],locus:'chr1:1-12000',hash:true}),t=(b as unknown as {tracks:{id:string;cells:{drawn?:{gtv?:object}}[]}[]}).tracks[0];
+    await until(()=>t.cells[0].drawn?.gtv);b.genotypeView(t.id,{sort:'name',filter:'ZZ_FILTER'});b.genotypeView(t.id,{sort:'call',filter:'ZZ_SENTINEL'});await new Promise(r=>setTimeout(r,250));
+    const st=b.getState(),ses=b.exportSession();
+    expect(st.tracks[0]).toMatchObject({genotypes:true,sampleHeight:4});expect(Object.keys(st.tracks[0]).sort()).toEqual(['genotypes','height','id','sampleHeight','visible']);
+    for(const txt of [JSON.stringify(st),JSON.stringify(ses),stateText(st),decodeURIComponent(location.hash),writeHash(st,'')])expect(txt).not.toMatch(/ZZ_|SENTINEL|gtFilter|gtSort|gtRow|gtCursor/);
+    expect(ses.tracks![0]).toMatchObject({genotypes:true,sampleHeight:4});
+  });
+});
 describe('2b state: locus cap and groupContig',()=>{
   const tr=(o:object)=>({id:'a',visible:true,height:150,...o}),one=(o:object)=>cleanState({v:1,locus:'chr1:1-5',tracks:[tr(o)]})!.tracks[0];
   it('cleanState accepts a locus of 2,400 characters and rejects 2,401',()=>{
@@ -537,6 +556,6 @@ describe('2b state: locus cap and groupContig',()=>{
   });
   it('arcs on and off round trip through the hash, and the key is written only when set',()=>{
     for(const a of ['on','off'] as const){const s:BrowserState={v:1,locus:'chr1:1-5',tracks:[tr({arcs:a})]};expect(readHash(writeHash(s,''))).toEqual(s);expect(JSON.parse(stateText(s))).toEqual(s);expect(one({arcs:a})).toEqual(tr({arcs:a}));}
-    expect(one({arcs:'auto'})).toEqual(tr({}));expect(JSON.stringify(readHash(writeHash({v:1,locus:'chr1:1-5',tracks:[tr({})]},'')))).not.toContain('arcs');expect(STATE_KEYS.at(-1)).toBe('arcs');
+    expect(one({arcs:'auto'})).toEqual(tr({}));expect(JSON.stringify(readHash(writeHash({v:1,locus:'chr1:1-5',tracks:[tr({})]},'')))).not.toContain('arcs');expect(STATE_KEYS.slice(-3)).toEqual(['arcs','genotypes','sampleHeight']);
   });
 });

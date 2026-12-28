@@ -1,5 +1,7 @@
 import type {Colors} from './colors';
 import type {ArcClass} from './data/arcs';
+import type {GtView} from './data/gtorder';
+import type {GtCols} from './draw/genotypes';
 import type {TrackData} from './data/types';
 import type {TrackConfig} from './types';
 import {drawAlignment} from './draw/alignment';
@@ -8,6 +10,8 @@ import {drawSequence} from './draw/sequence';
 import {drawSignal,readSignal} from './draw/signal';
 import {bands,type Band} from './draw/util';
 import {readArc} from './draw/arcs';
+import {readGt} from './draw/genotypes';
+import {variantRows} from './data/arcs';
 import {drawVariants,variantGlyph} from './draw/variant';
 /** `alpha` is 1 when absent. `font` is a CSS font shorthand: `600 12px family`. */
 export interface TextOpts{fill:string;font?:string;align?:CanvasTextAlign;alpha?:number}
@@ -43,10 +47,10 @@ export interface Hit{x:number;y:number;w:number;h:number;key:string;i?:number}
 export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'quiet-fwd'|'quiet-rev'|'pair-short'|'pair-long'|'pair-rl'|'pair-ll'|'pair-rr'|'pair-other'|'mod-m'|'mod-h'|'mod-a'|'mod-other'|'mod-low'|'junction-fwd'|'junction-rev'|'junction-none'|'shared'|'single'|'seq'|'bases'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'start'|'stop'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
 /** The last hit (the one drawn on top) that holds the point, without copying the list. */
 export const lastHit=(l:Hit[],px:number,py:number):Hit|undefined=>{for(let i=l.length-1;i>=0;i--){const b=l[i];if(px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)return b;}return undefined;};
-export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[];arcs?:{cls:ArcClass[];drawn:number;omitted:number}}
+export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[];arcs?:{cls:ArcClass[];drawn:number;omitted:number};gt?:GtCols;gtSkip?:true;gtRuns?:number}
 /** `highlights` are the highlighted regions on the contig of the window, in its 0-based half-open positions. `range`, `depthMax`, `densityMax`, `featureMax` and `arcMax` are the y range shared by the columns of a track; the draw functions read them in place of their own. Of an alignment track: `mate` is the key of the mate of the selected read, and `insert` the expected insert range in bp that `colorBy: 'pairs'` colors sizes by; without it no size is colored. */
 export interface SeriesInfo{name:string;color:string;bad?:boolean}
-export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number};range?:{min:number;max:number};depthMax?:number;densityMax?:number;featureMax?:number;arcMax?:number;series?:SeriesInfo[];ranges?:{min:number;max:number}[];band?:true};
+export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number};range?:{min:number;max:number};depthMax?:number;densityMax?:number;featureMax?:number;arcMax?:number;series?:SeriesInfo[];ranges?:{min:number;max:number}[];band?:true;gtv?:GtView};
 export class CanvasPainter implements Painter{
   constructor(readonly ctx:CanvasRenderingContext2D){}
   private a(alpha:number|undefined,fn:()=>void){const c=this.ctx,o=c.globalAlpha;if(alpha!==undefined&&alpha!==1)c.globalAlpha=o*alpha;fn();c.globalAlpha=o;}
@@ -80,6 +84,8 @@ let mctx:CanvasRenderingContext2D|null|undefined;
 /** SVG document back end. Colors and the font family are written as given: pass resolved values, never `var()`. */
 export class SvgPainter implements Painter{
   private o:string[]=[];private n=0;private cells=0;
+  /** The rect cells this document can still take. */
+  get cellsLeft(){return SVG_CELLS-this.cells;}
   constructor(readonly w:number,readonly h:number){}
   private at(fill:string|null,alpha?:number,a='fill'){return `${a}="${fill?esc(fill):'none'}"${alpha!==undefined&&alpha!==1?` ${a}-opacity="${f(alpha)}"`:''}`;}
   group(x:number,y:number,fn:()=>void,tag?:string){this.o.push(`<g transform="translate(${f(x)} ${f(y)})"${tag===undefined?'':` data-part="${esc(tag)}"`}>`);fn();this.o.push('</g>');}
@@ -135,8 +141,10 @@ export interface ReadLine{text:string;color?:string}
  * - `color` is a resolved color (`ColorKey` rule). `c` is the same `Colors` that `drawTrack` takes, so a type reads its own tokens there.
  * - A type with hit boxes passes the hits of the last draw; a box with `i` names the record at that index.
  * - The Enter text of the Keyboard section is 3c's alone. 3e writes its own.
+ * - `gt` (a genotype track): below the strip it returns the 3 lines of the cell under the pointer, from the candidate lists of the last draw and the sample names, which never enter `o`.
  */
-export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number,hits:Hit[]=[]):ReadLine[]{
+export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number,hits:Hit[]=[],gt?:{cols:GtCols;names:readonly string[]}):ReadLine[]{
+  if(d.type==='variant'&&gt&&o.gtv&&y>=variantRows(h,!!o.band,true).free)return readGt(d,o,c,gt.cols,gt.names,x,y,h);
   return d.type==='signal'&&(d.series??1)>1?readSignal(d,v,h,o,x,y):d.type==='variant'?readArc(d,o,c,lastHit(hits,x,y)):[];
 }
 /** Draws one track's data into the box 0,0 to `v.width`,`h`, over the highlights of `o`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. */

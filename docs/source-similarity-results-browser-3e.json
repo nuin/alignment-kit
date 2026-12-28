@@ -1,0 +1,257 @@
+{
+  "date": "2026-12-26",
+  "method": {
+    "exactMinimumTokens": 20,
+    "normalizedMinimumTokens": 40,
+    "scope": "all of src/ against each corpus, at commit b236450 of feat/genome-browser-r3e; local side only",
+    "files3e": [
+      "src/formats/gt.ts",
+      "src/formats/vcf.ts",
+      "src/browser/draw/genotypes.ts",
+      "src/browser/data/gtorder.ts"
+    ]
+  },
+  "local": {
+    "files": 252,
+    "tokens": 212085
+  },
+  "corpora": [
+    {
+      "name": "igv.js",
+      "url": "https://github.com/igvteam/igv.js",
+      "revision": "42bc9378d927947bdfebdf5cae0274882292648b",
+      "sourceDirs": [
+        "js"
+      ],
+      "files": 277,
+      "tokens": 192455,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      },
+      "normalized": {
+        "matches": 8537,
+        "longest": 167,
+        "distinctLocalSpans": 48,
+        "in3eFiles": [
+          {
+            "span": "src/formats/gt.ts:9-9",
+            "tokens": 40
+          }
+        ]
+      }
+    },
+    {
+      "name": "jbrowse-components",
+      "url": "https://github.com/GMOD/jbrowse-components",
+      "revision": "e9adbaf303bd8d018e680d9b2fff508c3cafae41",
+      "sourceDirs": [
+        "packages",
+        "plugins"
+      ],
+      "files": 6569,
+      "tokens": 3603548,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 21,
+        "longest": 88,
+        "distinctLocalSpans": 14,
+        "in3eFiles": []
+      },
+      "normalized": {
+        "matches": 17957,
+        "longest": 168,
+        "distinctLocalSpans": 84,
+        "in3eFiles": []
+      }
+    },
+    {
+      "name": "bam-js",
+      "url": "https://github.com/GMOD/bam-js",
+      "revision": "98645a157ad59118075f1977b7262450f85233b8",
+      "sourceDirs": [
+        "src"
+      ],
+      "files": 18,
+      "tokens": 12819,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      },
+      "normalized": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      }
+    },
+    {
+      "name": "bbi-js",
+      "url": "https://github.com/GMOD/bbi-js",
+      "revision": "fb0544a9f53d7fe3e5fad28496775d4a30d2b568",
+      "sourceDirs": [
+        "src"
+      ],
+      "files": 12,
+      "tokens": 7148,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      },
+      "normalized": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      }
+    },
+    {
+      "name": "cram-js",
+      "url": "https://github.com/GMOD/cram-js",
+      "revision": "7b065ef64ac136347247418ae4c33e515caf0d96",
+      "sourceDirs": [
+        "src"
+      ],
+      "files": 53,
+      "tokens": 31486,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      },
+      "normalized": {
+        "matches": 343,
+        "longest": 113,
+        "distinctLocalSpans": 36,
+        "in3eFiles": []
+      }
+    },
+    {
+      "name": "tabix-js",
+      "url": "https://github.com/GMOD/tabix-js",
+      "revision": "ad6fbb446a74e1ea04006cd277bce7d771d98637",
+      "sourceDirs": [
+        "src"
+      ],
+      "files": 9,
+      "tokens": 4433,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      },
+      "normalized": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      }
+    },
+    {
+      "name": "twobit-js",
+      "url": "https://github.com/GMOD/twobit-js",
+      "revision": "3c446a8a260a22f4f821a1564bab2873f432230d",
+      "sourceDirs": [
+        "src"
+      ],
+      "files": 2,
+      "tokens": 690,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      },
+      "normalized": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      }
+    },
+    {
+      "name": "indexedfasta",
+      "url": "https://github.com/GMOD/indexedfasta-js",
+      "revision": "52e2aaa7ae28d81002c210000d4e3041e593af58",
+      "sourceDirs": [
+        "src"
+      ],
+      "files": 4,
+      "tokens": 928,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      },
+      "normalized": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      }
+    },
+    {
+      "name": "bgzf-filehandle",
+      "url": "https://github.com/GMOD/bgzf-filehandle",
+      "revision": "f261db53c03f5a57a6abb044dc98857f0d9f0835",
+      "sourceDirs": [
+        "src"
+      ],
+      "files": 14,
+      "tokens": 7415,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      },
+      "normalized": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      }
+    },
+    {
+      "name": "pileup.js",
+      "url": "https://github.com/hammerlab/pileup.js",
+      "revision": "88290d0c74e62e5d3849d03a0b211153e2fd33d2",
+      "sourceDirs": [
+        "src/main",
+        "style"
+      ],
+      "files": 71,
+      "tokens": 44318,
+      "byteIdenticalFiles": 0,
+      "exact": {
+        "matches": 0,
+        "longest": 0,
+        "distinctLocalSpans": 0,
+        "in3eFiles": []
+      },
+      "normalized": {
+        "matches": 220,
+        "longest": 47,
+        "distinctLocalSpans": 41,
+        "in3eFiles": []
+      }
+    }
+  ]
+}
