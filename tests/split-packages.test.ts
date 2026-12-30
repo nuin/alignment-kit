@@ -48,14 +48,14 @@ describe('removed entries', () => {
   });
 });
 describe('genome-browser ESM files', () => {
-  it('ship without comments or indentation, keep their names and keep "use client" on react.js', () => {
+  it('ship without comments or indentation, keep their export names and keep "use client" on react.js', () => {
     const d = 'packages/genome-browser/dist', js = readdirSync(d).filter(f => f.endsWith('.js') && f !== 'cli.js' && f !== 'genome-browser.global.js');
     expect(js).toEqual(expect.arrayContaining(['index.js', 'react.js', 'svelte.js', 'vue.js', 'element.js', 'formats.js', 'jbrowse.js', 'browser-worker.js']));
     for (const f of js) {
       const t = readFileSync(join(d, f), 'utf8');
       expect(t, f).not.toContain('/**'); expect(t, f).not.toMatch(/^ {2,}\S/m);
     }
-    expect(js.some(f => /[ ,]GenomeBrowser=class\{constructor\(el,config\b/.test(readFileSync(join(d, f), 'utf8')))).toBe(true);
+    expect(readFileSync(join(d, 'index.js'), 'utf8')).toMatch(/export\{[^}]*\bas GenomeBrowser\b/);
     expect(readFileSync(join(d, 'react.js'), 'utf8')).toMatch(/^"use client";/);
   });
 });
@@ -73,9 +73,10 @@ describe('genome-browser base modification parser',()=>{
   it('stays out of the static closure of the 5 entries and sits in the host chunk and the worker',()=>{
     const d='packages/genome-browser/dist';if(!existsSync(d+'/index.js')||statSync(d+'/index.js').mtimeMs<newest('src'))execFileSync('node',['scripts/build-packages.mjs'],{stdio:'ignore'});
     const rd=(f:string)=>readFileSync(join(d,f));
-    for(const e of ['index.js','react.js','svelte.js','vue.js','element.js'])for(const f of staticClosure(e,rd))expect(rd(f).toString(),f).not.toMatch(/\b(parseMods|readCalls)\b/);
+    const MODS=['MM does not follow the SAMtags form','noML:0'];   // src/browser/data/mods.ts:37 (readCalls), :79 (parseMods)
+    for(const e of ['index.js','react.js','svelte.js','vue.js','element.js'])for(const f of staticClosure(e,rd))for(const l of MODS)expect(rd(f).toString().includes(l),f).toBe(false);
     const host=readdirSync(d).filter(f=>/^host-.*\.js$/.test(f));expect(host).toHaveLength(1);
-    for(const f of [host[0],'browser-worker.js'])for(const n of ['parseMods','readCalls'])expect(rd(f).toString(),f).toContain(n);
+    for(const f of [host[0],'browser-worker.js'])for(const l of MODS)expect(rd(f).toString(),f).toContain(l);
   },180000);
 });
 describe('genome-browser lazy panels',()=>{
@@ -83,9 +84,10 @@ describe('genome-browser lazy panels',()=>{
   const built=()=>{if(!existsSync(d+'/index.js')||statSync(d+'/index.js').mtimeMs<newest('src'))execFileSync('node',['scripts/build-packages.mjs'],{stdio:'ignore'});};
   it('keeps the name index reader out of the static closure of the 5 entries and in the host chunk and the worker',()=>{
     built();
-    for(const e of ENTRIES5)for(const f of staticClosure(e,rd))expect(rd(f).toString(),f).not.toMatch(/\b(NameIndex|parseIdx|startBlock)\b/);
+    const IDX=['its .idx file is larger than 16 MiB','this reader opens version'];   // src/browser/names-index.ts:65 (NameIndex), :33 (parseIdx)
+    for(const e of ENTRIES5)for(const f of staticClosure(e,rd))for(const l of IDX)expect(rd(f).toString().includes(l),f).toBe(false);
     const host=readdirSync(d).filter(f=>/^host-.*\.js$/.test(f));expect(host).toHaveLength(1);
-    for(const f of [host[0],'browser-worker.js'])expect(rd(f).toString(),f).toContain('NameIndex');
+    for(const f of [host[0],'browser-worker.js'])for(const l of IDX)expect(rd(f).toString(),f).toContain(l);
   },180000);
   it('keeps the selector with its folders, the track menu, the dialogs and the detail panel out of the 5 entries, each in one chunk of its own',()=>{
     built();
@@ -93,12 +95,29 @@ describe('genome-browser lazy panels',()=>{
       const f=readdirSync(d).filter(x=>new RegExp(`^${pre}-.*\\.js$`).test(x));expect(f,pre).toHaveLength(1);expect(rd(f[0]).toString()).toContain(lit);
       for(const e of ENTRIES5)for(const g of staticClosure(e,rd))expect(rd(g).toString(),g).not.toContain(lit);
     }
-    expect(rd(readdirSync(d).find(x=>/^selector-/.test(x))!).toString()).toContain('listView');   // folders.ts stays in the selector chunk (R6)
+    expect(rd(readdirSync(d).find(x=>/^selector-/.test(x))!).toString()).toContain('tracks match');   // folders.ts stays in the selector chunk (R6)
   },180000);
   it('keeps the tabix reader out of the static closure of the 5 entries and in the closure of the host chunk and the worker',()=>{
     built();const T='The index carries';
     for(const e of ENTRIES5)for(const f of staticClosure(e,rd))expect(rd(f).toString().includes(T),f).toBe(false);
     const host=readdirSync(d).filter(f=>/^host-.*\.js$/.test(f));expect(host).toHaveLength(1);
     expect(staticClosure(host[0],rd).some(f=>rd(f).toString().includes(T))).toBe(true);expect(rd('browser-worker.js').toString()).toContain(T);
+  },180000);
+});
+describe('genome-browser names under full minify',()=>{
+  const d='packages/genome-browser/dist',ENTRIES5=['index.js','react.js','svelte.js','vue.js','element.js'],rd=(f:string)=>readFileSync(join(d,f));
+  const built=()=>{if(!existsSync(d+'/index.js')||statSync(d+'/index.js').mtimeMs<newest('src'))execFileSync('node',['scripts/build-packages.mjs'],{stdio:'ignore'});};
+  const P=`import {resolve} from 'node:path';const d='${d}',[i,f,v,r]=await Promise.all(['index.js','formats.js','vue.js','react.js'].map(x=>import(resolve(d,x))));const e=new i.BrowserTrackError('http','m','f');console.log(JSON.stringify({keys:Object.keys(i).sort(),same:f.BrowserTrackError===i.BrowserTrackError,err:[e.name,e.code,e.fix,e instanceof f.BrowserTrackError,e instanceof Error],proto:Object.getOwnPropertyNames(i.GenomeBrowser.prototype),vue:v.GenomeBrowser.name,react:typeof r.GenomeBrowser}));`;
+  it('keeps the names a consumer reads: exports, the error name and class, public methods, the Vue name and the element tag',()=>{   // Review Focus 1
+    built();const out=node('--input-type=module','-e',P);expect(out.status,out.stderr).toBe(0);const o=JSON.parse(out.stdout);
+    expect(o.keys).toEqual(['BrowserTrackError','GenomeBrowser','createBrowser']);expect(o.same).toBe(true);expect(o.err).toEqual(['BrowserTrackError','http','f',true,true]);
+    for(const m of ['setLocus','getLocus','setLoci','getLoci','getState','setState','exportSvg','exportPng','exportSession','addTrack','removeTrack','genotypeView','getHighlights','setHighlights','on','destroy'])expect(o.proto,m).toContain(m);
+    expect(o.vue).toBe('GenomeBrowser');expect(o.react).toBe('function');expect(rd('element.js').toString()).toContain('customElements.define("msa-browser",');
+  },180000);
+  it('keeps the genotype window reader of gt.ts out of the static closure of the 5 entries and in the host chunk and the worker',()=>{   // Review Focus 4
+    built();const G=/rows:[\w$]+\.length,cells\b/;   // src/formats/gt.ts:51
+    for(const e of ENTRIES5)for(const g of staticClosure(e,rd))expect(G.test(rd(g).toString()),g).toBe(false);
+    const host=readdirSync(d).filter(x=>/^host-.*\.js$/.test(x));expect(host).toHaveLength(1);
+    for(const g of [host[0],'browser-worker.js'])expect(rd(g).toString(),g).toMatch(G);
   },180000);
 });

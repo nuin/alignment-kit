@@ -630,13 +630,13 @@ describe('genome browser release 3e docs',()=>{
     }
     for(const t of ['5.5 ns per pixel','6.6 ms','3.4 ms','`gt1`','8 of 8','4x CPU throttle','30 Hz','27 ms','kept raster','1 px','954 ms','4,582 ms','`gtCap`'])expect(sec3,t).toContain(t);
   });
-  it('records the release 3e size rows: size <= the live row of size-budget.json <= cap, every row of the file',()=>{
+  it('records the release 3e size rows: size <= recorded row <= cap, every row of size-budget.json',()=>{
     const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
     expect(Object.keys(budget)).toHaveLength(16);
     for(const e of Object.keys(budget)){
       const l=sec3.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
       const c=l.split('|').map(x=>x.trim()),cap=c[2]==='none'?Infinity:n(c[2]);
-      expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBe(budget[e]);expect(n(c[3]),e).toBeLessThanOrEqual(cap);if(caps[e])expect(cap,e).toBe(caps[e]);
+      expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);if(caps[e])expect(cap,e).toBe(caps[e]);
       if(cap===95232&&n(c[4])>94208)expect(n(c[3]),e).toBe(95232);else if(e!=='style.css'&&e!=='genome-browser.global.js')expect(n(c[3])-n(c[4]),e).toBeLessThan(1024+(n(c[4])%1024?0:1));
     }
     expect(budget['browser-worker.js']).toBeLessThanOrEqual(41984);
@@ -650,5 +650,26 @@ describe('genome browser release 3e docs',()=>{
     const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));
     for(const k of ['genotypes','sampleHeight','genotypeView','VcfHeader.format','gtCap','gtNone','gtSvg'])expect(sec,k).toContain(k);
     expect(sec).not.toMatch(BAN);expect(sec.split('### Added: `@nuin/genome-browser`').length-1).toBe(1);
+  });
+});
+
+describe('genome browser prep for 3f docs',()=>{
+  const perf=read('docs/performance.md'),i=perf.indexOf('### Prep for 3f size rows'),sec=perf.slice(i,perf.indexOf('\n## ',i)),n=(x:string)=>+x.replace(/,/g,'');
+  const e3=perf.slice(perf.indexOf('### Release 3e gates'),i),row=(t:string,e:string)=>{const l=t.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);return l.split('|').map(x=>x.trim());};
+  it('records the prep for 3f size rows: each row equals size-budget.json, holds its size within 1 KiB and is at most its cap',()=>{
+    expect(i).toBeGreaterThan(perf.indexOf('### Release 3e gates'));expect(i).toBeLessThan(perf.indexOf('## Synteny atlas'));
+    const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json'));expect(Object.keys(budget)).toHaveLength(16);
+    for(const e of Object.keys(budget)){
+      const c=row(sec,e),b=row(e3,e),cap=c[2]==='none'?Infinity:n(c[2]);
+      expect(n(c[3]),e).toBe(budget[e]);expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);expect(cap,e).toBe(caps[e]??Infinity);
+      if(e!=='style.css'&&e!=='genome-browser.global.js')expect(n(c[3])-n(c[4]),e).toBeLessThan(1024+(n(c[4])%1024?0:1));
+      expect(n(c[5]),e).toBe(n(c[3])-n(c[4]));expect(n(c[7]),e).toBe(n(c[4])-n(c[6]));expect(n(c[6]),e).toBe(n(b[4]));expect(n(c[8]),e).toBe(n(b[3]));
+    }
+  });
+  it('drops "names stay readable" from Unreleased and states the short names in the reference',()=>{
+    const log=read('CHANGELOG.md'),u=log.indexOf('## Unreleased'),un=log.slice(u,log.indexOf('\n## 0.',u));expect(un).not.toContain('names stay readable');
+    for(const t of ['full esbuild minify','90,372 to 85,640','`t.showDetail`'])expect(un,t).toContain(t);
+    const ref=read('docs/reference/genome-browser.md'),ent=ref.slice(ref.indexOf('## Entries'));
+    for(const t of ['ship minified','`t.showDetail`','React DevTools','keep their names'])expect(ent,t).toContain(t);
   });
 });

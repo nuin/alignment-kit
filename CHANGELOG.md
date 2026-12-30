@@ -61,7 +61,7 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ### Changed
 
-- `@nuin/genome-browser`: the ESM files also shorten syntax (esbuild `minifySyntax`), and names stay readable. `element.js` goes from 77,996 to 76,790 gzip bytes.
+- `@nuin/genome-browser`: the ESM files ship with full esbuild minify, as `genome-browser.global.js` did already. Classes, functions and local variables have short names. A stack trace through `node_modules` shows frames like `t.showDetail`. Exports, methods, property keys and `<msa-browser>` keep their names. `element.js` goes from 90,372 to 85,640 gzip bytes (-4,732). `browser-worker.js` goes from 39,032 to 37,127. Ten rows of `size-budget.json` fall to the next KiB above their size.
 - `@nuin/genome-browser`: the 64 MiB cap message reads `byte cap for tables read whole` (it read `for assembly tables`), since `trackMeta` shares the reader with the chromSizes, alias and cytoband tables. Release 3a takes `element.js` from 76,790 to 81,459 gzip bytes (+4,669), and 5 size rows in `size-budget.json` rise.
 - `@nuin/genome-browser`: a track with none or several of `url`, `file`, `text` and `sources` is refused with `A track needs exactly one of url, file, text or sources`.
 - `@nuin/genome-browser`: `exportSvg()` throws for a heatmap of more than 200,000 cells.

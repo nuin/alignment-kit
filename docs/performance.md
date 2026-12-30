@@ -362,7 +362,7 @@ Fill cost, measured on the recon prototype (commit `822a552`, headed Chromium 14
 
 `gt1` at 4x CPU throttle (the same prototype run): 8 of 8 runs fail the 16 ms limit. At 1 px the median interval is 33.3 ms (30 Hz) and the fill takes 27 ms. At 2 px the median is 16.7 ms and the p95 is 23.3 to 25.1 ms, so a 2 px floor would hold 60 Hz at the median and still fail the gate. The browser draws the matrix again in each pan frame and keeps no raster. The kept raster of the release 3c plan (r3c spec:387) would take the fill out of pan frames. It is not built. It stays the open route for slow machines, with an entry cost that is not measured. The throttle scales JavaScript time and leaves GPU raster out, and the 60 Hz verdict is inferred from a 120 Hz display.
 
-Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3e, against the caps in `packages/genome-browser/size-caps.json`. The Row column is the value in `packages/genome-browser/size-budget.json`, and `tests/docs-genome-browser.test.ts` checks that it equals that file and is at least the size. A row is the next KiB above its size, and the `style.css` and `genome-browser.global.js` rows stay at their caps, as in the earlier releases. The last column is the size at the branch base (`1355a65`).
+Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3e, against the caps in `packages/genome-browser/size-caps.json`. The Row column was the value in `packages/genome-browser/size-budget.json` at the head of release 3e. `tests/docs-genome-browser.test.ts` checked that it equalled that file until the prep for 3f lowered 10 rows. It now checks that each row is at least its size and at most its cap. A row is the next KiB above its size, and the `style.css` and `genome-browser.global.js` rows stay at their caps, as in the earlier releases. The last column is the size at the branch base (`1355a65`).
 
 | Entry | Cap | Row | Size | Size at base |
 |---|---:|---:|---:|---:|
@@ -384,6 +384,33 @@ Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3e, a
 | `host-*.js` | none | 16,384 | 15,634 | 14,768 |
 
 Release 3e takes `element.js` from 84,304 to 90,372 gzip bytes (+6,068) against the spec estimate of 87,537 (low) to 90,077 (high): 295 above the high end and 3,836 under the 94,208 report line. The final review fixes added 152 to 154 bytes to each of the 5 entries, so the `vue.js` row went from 90,112 to 91,136. The worker goes from 38,068 to 39,032 (+964), inside the estimate of 39,018 to 39,199 and 1,928 under the 40,960 report line. `host-*.js` takes the decoder (+866) and `cli.js` the header read (+1,209). The decoder `gt.ts` sits in the worker and the host chunk only: `grep -l decodeGT packages/genome-browser/dist/*.js` lists `browser-worker.js` and one `host-*.js`. `genome-canvas` `genome-worker.js` keeps its base size, since nothing under `src/genome/` changed.
+
+### Prep for 3f size rows
+
+The table gives gzip bytes under Node 22.14.0 after `npm run build` at the head of the prep for 3f branch. The caps are those of `packages/genome-browser/size-caps.json`. The branch builds the ESM files of `@nuin/genome-browser` with full esbuild minify (`{minify:true}` in `scripts/build-packages.mjs`). No source file changes. The Row column is the value in `packages/genome-browser/size-budget.json`. `tests/docs-genome-browser.test.ts` checks that each row equals that file. A row is the next KiB above its size. The `style.css` and `genome-browser.global.js` rows stay at their caps. `fb91ba6` is the head of release 3e, and its 2 columns repeat the release 3e table.
+
+| Entry | Cap | Row | Size | Room | Size at fb91ba6 | Change | Row at fb91ba6 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `index.js` | 95,232 | 84,992 | 84,386 | 606 | 88,990 | -4,604 | 89,088 |
+| `react.js` | 95,232 | 86,016 | 85,357 | 659 | 90,055 | -4,698 | 90,112 |
+| `svelte.js` | 95,232 | 86,016 | 85,131 | 885 | 89,858 | -4,727 | 90,112 |
+| `vue.js` | 95,232 | 86,016 | 85,454 | 562 | 90,200 | -4,746 | 91,136 |
+| `element.js` | 95,232 | 86,016 | 85,640 | 376 | 90,372 | -4,732 | 91,136 |
+| `formats.js` | none | 23,552 | 22,714 | 838 | 23,741 | -1,027 | 24,576 |
+| `jbrowse.js` | none | 7,168 | 7,099 | 69 | 7,253 | -154 | 8,192 |
+| `cli.js` | none | 30,720 | 30,247 | 473 | 30,247 | 0 | 30,720 |
+| `browser-worker.js` | 41,984 | 37,888 | 37,127 | 761 | 39,032 | -1,905 | 39,936 |
+| `genome-browser.global.js` | 204,800 | 204,800 | 163,783 | 41,017 | 163,783 | 0 | 204,800 |
+| `style.css` | 14,336 | 14,336 | 6,639 | 7,697 | 6,639 | 0 | 14,336 |
+| `selector-*.js` | none | 5,120 | 5,094 | 26 | 5,303 | -209 | 6,144 |
+| `menu-*.js` | none | 6,144 | 5,242 | 902 | 5,507 | -265 | 6,144 |
+| `dialogs-*.js` | none | 4,096 | 3,866 | 230 | 4,065 | -199 | 4,096 |
+| `detail-*.js` | none | 4,096 | 3,738 | 358 | 3,951 | -213 | 4,096 |
+| `host-*.js` | none | 15,360 | 15,070 | 290 | 15,634 | -564 | 16,384 |
+
+Full minify takes `element.js` from 90,372 to 85,640 gzip bytes (-4,732). `index.js` goes from 88,990 to 84,386 (-4,604). `browser-worker.js` goes from 39,032 to 37,127 (-1,905). `formats.js` goes from 23,741 to 22,714, and `jbrowse.js` from 7,253 to 7,099. `genome-browser.global.js` and `cli.js` were built with `minify: true` already, so they keep their bytes. `style.css` keeps its bytes too. `element.js` sits 8,568 bytes under the 94,208 report line. The worker sits 3,833 bytes under the 40,960 report line.
+
+Identifiers in `dist` now have short names, so a probe by name finds nothing. `grep -l decodeGT packages/genome-browser/dist/*.js` (release 3e, above) lists no file. The closure tests in `tests/split-packages.test.ts` probe string literals and property keys, which minify keeps.
 
 ## Synteny atlas
 
