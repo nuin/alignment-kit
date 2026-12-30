@@ -723,7 +723,7 @@ test.describe('content security policy',()=>{
     const msgs:string[]=[],perr:string[]=[];page.on('console',m=>{if(/Content Security Policy|violat/i.test(m.text()))msgs.push(m.text());});page.on('pageerror',e=>perr.push(e.message));
     await distPage(page,strict,cfg);const w=page.waitForEvent('worker');await page.goto('/csp/index.html');expect((await w).url()).toContain('browser-worker');
     await page.waitForFunction(()=>(window as any).gb||(window as any).gbError);expect(await page.evaluate(()=>(window as any).gbError)).toBeUndefined();
-    await expect(page.locator('.ak-track [data-sub]').last()).toContainText(sub);
+    await expect(page.locator('.ak-track [data-sub]').last()).toContainText(new RegExp(`${sub}.*[1-9][\\d,]* in view`));
     await page.getByRole('button',{name:'Tracks',exact:true}).click();await expect(dialog(page,'Tracks')).toBeVisible();
     expect(await page.evaluate(()=>(window as any).errs)).toEqual([]);expect(msgs).toEqual([]);expect(perr).toEqual([]);
   });
