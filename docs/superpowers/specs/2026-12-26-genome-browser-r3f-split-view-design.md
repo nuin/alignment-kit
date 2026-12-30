@@ -31,6 +31,7 @@ Cites:
 - 2026-12-25, 3e answers 2 and 3 (3e spec, "Answered by the maintainer", items 2 and 3). Answer 2: the worker cap stays 41,984, with a report line at 40,960. 3g keeps `cram.js` out of the worker row. Answer 3: the entry lever is decided at the measured 3e head, before 3f starts.
 - 2026-12-26: "next phase ultracode" after the recon. Read as the go to write this spec. It answered no pick and no question.
 - 2026-12-26: "picks are fine, merged", the reply to the draft report. It takes the pick of all 9 maintainer questions: full minify in a prep PR (1), picks 2 to 7 as written, the existing clones (8, a) and a stop on a perf gate that still fails after its fallback (9, a). Each is marked "(answer N)".
+- 2026-12-30, "yes, ultracode": this spec is approved, with its 26 calls to read before approving as written. Its plan follows the prep PR and recounts the byte figures from that PR's measured rows.
 
 Every other choice below carries "(my call)" or "(answer N)". Maintainer questions, at the end, keeps the options and figures as the record.
 

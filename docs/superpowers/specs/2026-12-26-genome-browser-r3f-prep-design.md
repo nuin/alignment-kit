@@ -17,6 +17,7 @@ The prep PR turns on full esbuild minify for the ESM files of `@nuin/genome-brow
 - 2026-12-25, 3e answer 2: the worker cap stays 41,984; a release past 40,960 goes to the maintainer.
 - 2026-12-26: 'next phase ultracode' after the recon page. The orchestrator's brief reports this reply, and no recon file records it. It is read as the go to write this spec. It confirmed none of the 7 picks.
 - 2026-12-26: "picks are fine, merged", the reply to the draft report. It takes pick 1: full minify now, as the first step of O8. It also takes the picks of the 3f spec's questions 2 to 9.
+- 2026-12-30, "yes, ultracode": this spec is approved, with its calls as written. The plan is written next.
 
 The full-minify choice rests on answer 1 and is marked "(answer 1)". Pick 1 here is recon question 1 (`recon-3f.md` section 5, O8). Overview pick 1 is the selector behind `import()`, spent by the 3d prep PR (overview:176). Every other choice below is marked "(my call)".
 
