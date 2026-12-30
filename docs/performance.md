@@ -387,12 +387,12 @@ Release 3e takes `element.js` from 84,304 to 90,372 gzip bytes (+6,068) against 
 
 ### Prep for 3f size rows
 
-The table gives gzip bytes under Node 22.14.0 after `npm run build` at the head of the prep for 3f branch. The caps are those of `packages/genome-browser/size-caps.json`. The branch builds the ESM files of `@nuin/genome-browser` with full esbuild minify (`{minify:true}` in `scripts/build-packages.mjs`). No source file changes. The Row column is the value in `packages/genome-browser/size-budget.json`. `tests/docs-genome-browser.test.ts` checks that each row equals that file. A row is the next KiB above its size. The `style.css` and `genome-browser.global.js` rows stay at their caps. `fb91ba6` is the head of release 3e, and its 2 columns repeat the release 3e table.
+The table gives gzip bytes under Node 22.14.0 after `npm run build` at the head of the prep for 3f branch. The caps are those of `packages/genome-browser/size-caps.json`. The branch builds the ESM files of `@nuin/genome-browser` with full esbuild minify (`{minify:true}` in `scripts/build-packages.mjs`). A follow-up adds one source line: `src/genome-browser-react.tsx` sets `displayName`, and `react.js` grows from 85,357 to 85,371 bytes (+14). The Row column is the value in `packages/genome-browser/size-budget.json`. `tests/docs-genome-browser.test.ts` checks that each row equals that file. A row is the next KiB above its size. The `style.css` and `genome-browser.global.js` rows stay at their caps. `fb91ba6` is the head of release 3e, and its 2 columns repeat the release 3e table.
 
 | Entry | Cap | Row | Size | Room | Size at fb91ba6 | Change | Row at fb91ba6 |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `index.js` | 95,232 | 84,992 | 84,386 | 606 | 88,990 | -4,604 | 89,088 |
-| `react.js` | 95,232 | 86,016 | 85,357 | 659 | 90,055 | -4,698 | 90,112 |
+| `react.js` | 95,232 | 86,016 | 85,371 | 645 | 90,055 | -4,684 | 90,112 |
 | `svelte.js` | 95,232 | 86,016 | 85,131 | 885 | 89,858 | -4,727 | 90,112 |
 | `vue.js` | 95,232 | 86,016 | 85,454 | 562 | 90,200 | -4,746 | 91,136 |
 | `element.js` | 95,232 | 86,016 | 85,640 | 376 | 90,372 | -4,732 | 91,136 |

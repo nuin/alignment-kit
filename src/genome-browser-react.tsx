@@ -12,4 +12,5 @@ export function GenomeBrowser({config,locus,onReady,onLocus,onLoci,onSelect,onEr
   useIso(()=>controller.current?.update(current.current),[config,locus,onReady,onLocus,onLoci,onSelect,onError,onState]);
   return <div ref={host} className={className} style={style} id={id} />;
 }
+GenomeBrowser.displayName='GenomeBrowser';   // full minify renames the function; React DevTools and warnings read displayName
 export type { BrowserProps } from './genome-browser-integration';

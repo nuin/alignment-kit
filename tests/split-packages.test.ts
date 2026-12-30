@@ -107,12 +107,12 @@ describe('genome-browser lazy panels',()=>{
 describe('genome-browser names under full minify',()=>{
   const d='packages/genome-browser/dist',ENTRIES5=['index.js','react.js','svelte.js','vue.js','element.js'],rd=(f:string)=>readFileSync(join(d,f));
   const built=()=>{if(!existsSync(d+'/index.js')||statSync(d+'/index.js').mtimeMs<newest('src'))execFileSync('node',['scripts/build-packages.mjs'],{stdio:'ignore'});};
-  const P=`import {resolve} from 'node:path';const d='${d}',[i,f,v,r]=await Promise.all(['index.js','formats.js','vue.js','react.js'].map(x=>import(resolve(d,x))));const e=new i.BrowserTrackError('http','m','f');console.log(JSON.stringify({keys:Object.keys(i).sort(),same:f.BrowserTrackError===i.BrowserTrackError,err:[e.name,e.code,e.fix,e instanceof f.BrowserTrackError,e instanceof Error],proto:Object.getOwnPropertyNames(i.GenomeBrowser.prototype),vue:v.GenomeBrowser.name,react:typeof r.GenomeBrowser}));`;
-  it('keeps the names a consumer reads: exports, the error name and class, public methods, the Vue name and the element tag',()=>{   // Review Focus 1
+  const P=`import {resolve} from 'node:path';const d='${d}',[i,f,v,r]=await Promise.all(['index.js','formats.js','vue.js','react.js'].map(x=>import(resolve(d,x))));const e=new i.BrowserTrackError('http','m','f');console.log(JSON.stringify({keys:Object.keys(i).sort(),same:f.BrowserTrackError===i.BrowserTrackError,err:[e.name,e.code,e.fix,e instanceof f.BrowserTrackError,e instanceof Error],proto:Object.getOwnPropertyNames(i.GenomeBrowser.prototype),vue:v.GenomeBrowser.name,react:typeof r.GenomeBrowser,reactName:r.GenomeBrowser.displayName}));`;
+  it('keeps the names a consumer reads: exports, the error name and class, public methods, the Vue name, the React displayName and the element tag',()=>{   // Review Focus 1
     built();const out=node('--input-type=module','-e',P);expect(out.status,out.stderr).toBe(0);const o=JSON.parse(out.stdout);
     expect(o.keys).toEqual(['BrowserTrackError','GenomeBrowser','createBrowser']);expect(o.same).toBe(true);expect(o.err).toEqual(['BrowserTrackError','http','f',true,true]);
     for(const m of ['setLocus','getLocus','setLoci','getLoci','getState','setState','exportSvg','exportPng','exportSession','addTrack','removeTrack','genotypeView','getHighlights','setHighlights','on','destroy'])expect(o.proto,m).toContain(m);
-    expect(o.vue).toBe('GenomeBrowser');expect(o.react).toBe('function');expect(rd('element.js').toString()).toContain('customElements.define("msa-browser",');
+    expect(o.vue).toBe('GenomeBrowser');expect(o.react).toBe('function');expect(o.reactName).toBe('GenomeBrowser');expect(rd('element.js').toString()).toContain('customElements.define("msa-browser",');
   },180000);
   it('keeps the genotype window reader of gt.ts out of the static closure of the 5 entries and in the host chunk and the worker',()=>{   // Review Focus 4
     built();const G=/rows:[\w$]+\.length,cells\b/;   // src/formats/gt.ts:51
