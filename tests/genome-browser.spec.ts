@@ -685,8 +685,8 @@ test.describe('content security policy',()=>{
   });
 
   const dist='packages/genome-browser/dist',built=existsSync(dist+'/index.js');
-  /** Serves the built package from /csp/dist/ with a one-feature BED, under the header `csp` on the page only. */
-  const distPage=async(page:Page,csp:string)=>{
+  /** Serves the built package from /csp/dist/ with a one-feature BED, under the header `csp` on the page only. `cfg` is the `createBrowser` options as JS source. */
+  const distPage=async(page:Page,csp:string,cfg="{worker:false,assembly:{chromSizes:'/csp/sizes'},tracks:[{url:'/csp/genes.bed',name:'Genes'}],locus:'chr1:1-1000'}")=>{
     await page.route('**/csp/dist/*',r=>{
       const n=new URL(r.request().url()).pathname.split('/').pop()!;
       if(!/^[\w.-]+\.(js|css)$/.test(n)||!existsSync(`${dist}/${n}`))return r.abort();
@@ -694,7 +694,7 @@ test.describe('content security policy',()=>{
     });
     await page.route('**/csp/sizes',r=>r.fulfill({contentType:'text/plain',body:'chr1\t10000\n'}));
     await page.route('**/csp/genes.bed',r=>r.fulfill({contentType:'text/plain',body:'chr1\t100\t900\tg1\n'}));
-    await page.route('**/csp/boot.js',r=>r.fulfill({contentType:'text/javascript',body:"import {createBrowser} from './dist/index.js';window.errs=[];createBrowser(document.getElementById('b'),{worker:false,assembly:{chromSizes:'/csp/sizes'},tracks:[{url:'/csp/genes.bed',name:'Genes'}],locus:'chr1:1-1000'}).then(b=>{b.on('error',e=>window.errs.push(e.message));window.gb=b;});"}));
+    await page.route('**/csp/boot.js',r=>r.fulfill({contentType:'text/javascript',body:`import {createBrowser,BrowserTrackError} from './dist/index.js';window.errs=[];window.errx=[];createBrowser(document.getElementById('b'),${cfg}).then(b=>{b.on('error',e=>{window.errs.push(e.message);window.errx.push({name:e.name,code:e.code,inst:e instanceof BrowserTrackError});});window.gb=b;},e=>{window.gbError=String(e);});`}));
     await page.route('**/csp/index.html',r=>r.fulfill({contentType:'text/html',headers:{'content-security-policy':csp},body:'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>csp</title><link rel=stylesheet href=/csp/dist/style.css></head><body><div id=b></div><script type=module src=/csp/boot.js></script></body></html>'}));
   };
   test("every lazy panel opens from dist under script-src 'self'",async({page})=>{
@@ -713,6 +713,28 @@ test.describe('content security policy',()=>{
     await page.unroute('**/csp/dist/selector-*.js');
     await page.getByRole('button',{name:'Tracks',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as any).errs.length)).toBe(2);
     await expect(dialog(page,'Tracks')).toHaveCount(0);
+  });
+  const strict="script-src 'self'; worker-src 'self'";
+  for(const [name,cfg,sub] of [
+    ['a routed one-feature BED',"{assembly:{chromSizes:'/csp/sizes'},tracks:[{url:'/csp/genes.bed',name:'Genes'}],locus:'chr1:1-1000'}",'BED'],
+    ['the dev-server GFF3',"{assembly:{sequence:'/browser/ref.2bit'},tracks:['/browser/genes.gff3.bgz'],locus:'chr1:1-6000'}",'GFF3'],
+  ] as const)test(`the minified worker from dist draws ${name} and a lazy panel opens`,async({page})=>{
+    test.skip(!built,'run npm run build first: dist is not built');
+    const msgs:string[]=[],perr:string[]=[];page.on('console',m=>{if(/Content Security Policy|violat/i.test(m.text()))msgs.push(m.text());});page.on('pageerror',e=>perr.push(e.message));
+    await distPage(page,strict,cfg);const w=page.waitForEvent('worker');await page.goto('/csp/index.html');expect((await w).url()).toContain('browser-worker');
+    await page.waitForFunction(()=>(window as any).gb||(window as any).gbError);expect(await page.evaluate(()=>(window as any).gbError)).toBeUndefined();
+    await expect(page.locator('.ak-track [data-sub]').last()).toContainText(sub);
+    await page.getByRole('button',{name:'Tracks',exact:true}).click();await expect(dialog(page,'Tracks')).toBeVisible();
+    expect(await page.evaluate(()=>(window as any).errs)).toEqual([]);expect(msgs).toEqual([]);expect(perr).toEqual([]);
+  });
+  test('a file that answers 404 to the minified worker reaches the page as a BrowserTrackError of code http',async({page})=>{
+    test.skip(!built,'run npm run build first: dist is not built');
+    await page.route('**/csp/missing.bed',r=>r.fulfill({status:404,contentType:'text/plain',body:''}));
+    await distPage(page,strict,"{assembly:{chromSizes:'/csp/sizes'},tracks:[{url:'/csp/missing.bed',name:'Gone'}],locus:'chr1:1-1000'}");
+    const w=page.waitForEvent('worker');await page.goto('/csp/index.html');expect((await w).url()).toContain('browser-worker');
+    await expect.poll(()=>page.evaluate(()=>(window as any).errx.length)).toBeGreaterThan(0);
+    const x=await page.evaluate(()=>(window as any).errx);expect(x[0]).toEqual({name:'BrowserTrackError',code:'http',inst:true});expect(x.every((e:{inst:boolean})=>e.inst)).toBe(true);
+    expect(await page.evaluate(()=>(window as any).errs[0])).toMatch(/^Request failed \(404\): /);
   });
 });
 
