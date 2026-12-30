@@ -65,6 +65,8 @@
 1. `CLAUDE.md:48` tells agents to run `grep -l decodeGT packages/genome-browser/dist/*.js` and expect `browser-worker.js` plus one `host-*.js`. After this PR it lists no file. The spec keeps `CLAUDE.md` unchanged, so this plan leaves it (R19). Replace the clause with a pointer to the closure test, in this PR or a later one?
 2. After full minify the `/react` component has the function name `v` and no `displayName`. React DevTools and React warnings then show `v`. The fix is one line in `src/genome-browser-react.tsx`, with its size not measured. The spec changes no file under `src/`. Add the line in this PR, or keep the documented short name (R8)?
 
+Answers (2026-12-30, "picks are fine, yes to both, merged", after PR #76 merged): 1 yes, `CLAUDE.md:48` points to the closure test. 2 yes, `src/genome-browser-react.tsx` sets `displayName`, and `react.js` grows by 14 bytes to 85,371. Both land in one follow-up PR.
+
 ## Order
 
 | Order | Task | Implementer | Reviewer |
