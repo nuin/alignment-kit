@@ -3,13 +3,14 @@
   "method": {
     "exactMinimumTokens": 20,
     "normalizedMinimumTokens": 40,
-    "scope": "all of src/ against each corpus, at commit e5e3dc7 of feat/genome-browser-r3f; local side only",
+    "scope": "all of src/ against each corpus, at commit 91965e4 of feat/genome-browser-r3f; local side only",
     "files3f": [
       "src/browser/data/sa.ts",
       "src/browser/draw/links.ts",
       "src/browser/draw/arcs.ts",
       "src/browser/draw/alignment.ts",
-      "src/browser/data/arcs.ts"
+      "src/browser/data/arcs.ts",
+      "src/browser/data/joins-index.ts"
     ]
   },
   "local": {

@@ -451,7 +451,7 @@ describe('genome browser release 3b docs',()=>{
     type Co={name:string;byteIdenticalFiles:number;exact:{matches:number;distinctLocalSpans:number;in3fFiles:{span:string}[]};normalized:{matches:number;distinctLocalSpans:number;in3fFiles:{span:string}[]}};
     const cs=r.corpora as Co[];expect(cs).toHaveLength(10);expect(cs.every(c=>c.byteIdenticalFiles===0)).toBe(true);
     expect(a).toContain('### Release 3f files');expect(a).toContain('source-similarity-results-browser-3f.json');
-    expect(r.method.files3f).toEqual(['src/browser/data/sa.ts','src/browser/draw/links.ts','src/browser/draw/arcs.ts','src/browser/draw/alignment.ts','src/browser/data/arcs.ts']);
+    expect(r.method.files3f).toEqual(['src/browser/data/sa.ts','src/browser/draw/links.ts','src/browser/draw/arcs.ts','src/browser/draw/alignment.ts','src/browser/data/arcs.ts','src/browser/data/joins-index.ts']);
     const sec=a.slice(a.indexOf('### Release 3f files')),cell=(n:number,d:number)=>n.toLocaleString('en-US')+(n?` (${d})`:'');
     const rowOf=(label:string)=>{const l=sec.split('\n').find(x=>x.startsWith('| '+label+' |'));if(!l)throw new Error('no row for '+label);return l.split('|').slice(2,4).map(x=>x.trim());};
     const big=['igv.js','jbrowse-components','cram-js','pileup.js'];
@@ -459,7 +459,7 @@ describe('genome browser release 3b docs',()=>{
     const rest=cs.filter(x=>!big.includes(x.name));expect(rest).toHaveLength(6);
     expect(rest.every(c=>c.exact.matches===0&&c.normalized.matches===0)).toBe(true);expect(rowOf('bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle')).toEqual(['0','0']);
     const spans=cs.flatMap(c=>[...c.exact.in3fFiles,...c.normalized.in3fFiles].map(x=>x.span));
-    for(const s of spans){expect(s).toMatch(/^src\/(browser\/data\/sa|browser\/draw\/links|browser\/draw\/arcs|browser\/draw\/alignment|browser\/data\/arcs)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
+    for(const s of spans){expect(s).toMatch(/^src\/(browser\/data\/sa|browser\/draw\/links|browser\/draw\/arcs|browser\/draw\/alignment|browser\/data\/arcs|browser\/data\/joins-index)\.ts:/);const[p,l]=s.split(':'),[x,y]=l.split('-');expect(a,s).toContain('`'+p+':'+(x===y?x:l)+'`');}
     const pk=JSON.parse(read('package.json')).files as string[];for(const f of ['docs/source-similarity-results-browser-3f.json','docs/genome-browser-benchmark-results-3f.json'])expect(pk).toContain(f);
     expect(a).toContain(`(${r.local.files} files, ${r.local.tokens.toLocaleString('en-US')} tokens)`);
   });
