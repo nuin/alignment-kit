@@ -1,6 +1,6 @@
 # Genome browser 3g — CRAM alignments
 
-Draft for review, 2027-01-01. Base `d5c7e74` (3f). The [release overview](2026-12-17-genome-browser-r3-design.md) sets the order. The maintainer confirmed the planned CRAM 3.0 and default 3.1 codec set on January 1. The choices below about packaging, unsupported slices and testing are proposals. No production code or budget change accompanies this draft.
+Implementation scope, 2027-01-01. Base `d5c7e74` (3f). The [release overview](2026-12-17-genome-browser-r3-design.md) sets the order. The maintainer confirmed the planned CRAM 3.0 and default 3.1 codec set on January 1. The prototype measurements below predate implementation. The [current size ledger](../../performance.md#current-genome-browser-sizes) covers the shipped paths in this checkout.
 
 ## What a user should be able to do
 
@@ -67,10 +67,10 @@ The following build probe inserted a minimal dynamic loader and calls to both ex
 - Test two-way parity with synthetic BAM controls, single and split windows, panning, detail after requery, file drop, explicit index overrides, session restore, index failures and reference replacement. Assert zero outbound requests in the local-file case after code loads. Trap a planted header URI and fail the test if requested. Record cold module load and first draw separately from warm pan. Retain all 42 existing gates. Investigate the deferred `gt1` with matched fresh pages before changing rendering or thresholds.
 - Run the [2c acceptance gates](2026-12-14-genome-browser-r2c-design.md), package and demo checks, Chromium and WebKit, and the similarity audit over the new parser. Record corpus revisions and report gaps. Keep all reference implementation source closed during development. Update CLI, guide, UI spec, package README, performance ledger and Unreleased notes. No version bump.
 
-## Decisions for review
+## Implementation decisions
 
 1. Accept the single-copy global design subject to packed-consumer and CSP tests, with the ESM reader lazy on both paths.
 2. Accept the stated verified-slice subset or require additional slice support for first release. Codec scope is already settled.
 3. Resolve reference/session correctness and paired benchmark validity in independent fixes before comparing 3g. Keep the CRAM PR focused on its reader and integration.
 
-The next release step is builder review and maintainer approval of scope before the implementation plan. The scratch module is disposable and must stay out of the shipped source.
+The [implementation plan](../plans/2027-01-01-genome-browser-r3g.md) tracks local verification. The worker uses a sibling asset URL for default Vite builds and the global uses a private factory. Both paths were tested from npm tarballs. Overlapping slices without an external reference checksum are refused. The scratch prototype is absent from the shipped source.

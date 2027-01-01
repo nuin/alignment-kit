@@ -828,3 +828,9 @@ The root is often taller than the screen: 8 tracks on a phone are about 1,000 px
 - Compiled Tailwind output: at most 14,336 bytes gzip (`gzip -c`). The prototype is 5,568 bytes (26,332 raw, 308 rules, 168 distinct `gb:` utilities).
 - `packages/genome-browser/size-budget.json` row `"style.css": 14848` covers the output plus `src/fonts.css` (2 `@font-face` rules).
 - The build fails when the output holds `@property`, `@layer`, `:root`, `--tw-`, `color-mix`, an unflattened `&`, or a selector that does not start with `.ak-browser`.
+
+### CRAM alignment tracks and opening data
+
+CRAM uses the existing alignment controls, keyboard map and theme tokens. Show **CRAM, CRAI** in the track list. When the sequence is unavailable, show **Choose a reference** with the indexed FASTA and 2bit options before zoom guidance. Changing the reference clears the old detail and read data.
+
+In the example, **Open data** opens a native modal. **Files** accepts a mixed selection or drop, **URLs** accepts a list of links, **JBrowse 2** previews imports and skipped settings, and **Session** reopens a saved view. The user reviews the reference and index pairings before **Open view** replaces the example. Escape or Cancel restores focus. The example reserves at least 120 px for Sample A on narrow screens.

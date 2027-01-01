@@ -87,6 +87,7 @@ Suffixes are matched case-insensitively after removing a query string. A derived
 
 | Suffix | Type | Index tried, in order |
 |---|---|---|
+| `.cram` | alignment | `.cram.crai`, `.crai` (replacing `.cram`) |
 | `.bam` | alignment | `.bam.bai`, `.bai` (replacing `.bam`), `.bam.csi` |
 | `.vcf.gz`, `.vcf.bgz` | variant | `.tbi`, `.csi` appended |
 | `.gff3.gz`, `.gff.gz`, `.gtf.gz`, `.bed.gz`, `.bedgraph.gz`, and the same with `.bgz` | feature or signal | `.tbi`, `.csi` appended |
@@ -108,7 +109,7 @@ A `.gz` or `.bgz` file without a tabix or CSI index loads whole if it is under t
 | Feature | GFF3, GTF, BED3 to BED12, BigBed | Genes, transcripts, exons and CDS. GFF3 joins features by `ID` and `Parent`; GTF groups by `transcript_id`, then `gene_id`. BED12 blocks and thick ranges draw exons and CDS. BigBed extra fields show in the detail panel |
 | Variant | VCF, BEDPE | One mark per record, colored by class: SNV, MNV, insertion, deletion, symbolic SV, BND. Breakend pairs and BEDPE rows also draw as arcs in a band on top of the track (see Structural variants). The detail panel lists every INFO key with its `##INFO` description. With `genotypes: true` the track also draws one row per sample (see Genotypes) |
 | Signal | BigWig, bedGraph | Bars, line or points. Negative values draw below the zero line. Give `url` or `sources`: 1 to 64 BigWig or bedGraph files in one track |
-| Alignment | BAM | Coverage and packed reads |
+| Alignment | BAM and CRAM | Coverage and packed reads |
 
 CRLF and LF text files give the same records. Plain or gzip.
 
@@ -680,3 +681,19 @@ Shared code is bundled into each package, so installing two packages duplicates 
 The ESM files ship minified, with no source maps. Classes, functions and local variables have short names. A stack trace through `node_modules` shows frames like `t.showDetail`. The `/react` component sets `displayName`, so React DevTools shows it as `GenomeBrowser`. Exports, methods, property keys and the `<msa-browser>` tag keep their names.
 
 Measurements and gates are in [performance](../performance.md#genome-browser).
+
+## Opening CRAM
+
+For local data, select the CRAM, its CRAI and a matching 2bit file together. You can also choose a FASTA and its FAI, plus a GZI for BGZF FASTA. In the [example](../../examples/browser/), **Open data** previews the pairings before opening. Add any missing files to the same selection. A saved session keeps file names and contig lengths so the Tracks panel can ask for the files again. Session JSON can include signed URLs. Only share it with people who may use those links.
+
+```ts
+const view = await createBrowser(host, {
+  assembly: { sequence: './reference.2bit' },
+  tracks: [{ url: './reads.cram', index: './reads.cram.crai', name: 'Reads' }],
+  locus: 'chr1:1,000-2,000'
+})
+```
+
+The reader supports indexed, coordinate-sorted CRAM 3.0 and the default 3.1 codecs. It checks container and block CRCs, contig length and the slice MD5 against the selected assembly. It never contacts a URI in a header. Unplaced slices are ignored. Multi-reference slices, embedded references, missing checksums, arithmetic coding and optional bzip2 or LZMA blocks require conversion to a supported encoding or an indexed BAM. A rejected slice stops the query. A mismatch means you should check which reference was used to write the file.
+
+The ESM worker and fallback load `cram.js` on demand. Keep this file beside `browser-worker.js` when copying the worker. The global script contains the reader and works with the existing Blob worker policy. The same alignment track controls, filters and read details apply to both formats.

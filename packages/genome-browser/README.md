@@ -1,6 +1,6 @@
 # @nuin/genome-browser
 
-A linear genome browser in one call: ruler, locus box, pan and zoom, stacked tracks and a detail panel for FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph and BAM files. Track types and index files are inferred from file names. Files are read by byte range in the browser, so there is no server component. It shows values as given in the input files and makes no clinical interpretation. No runtime dependencies. MIT.
+A linear genome browser in one call: ruler, locus box, pan and zoom, stacked tracks and a detail panel for FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph, BAM and CRAM files. Track types and index files are inferred from file names. Files are read by byte range in the browser, so there is no server component. It shows values as given in the input files and makes no clinical interpretation. No runtime dependencies. MIT.
 
 ```sh
 npm install @nuin/genome-browser
@@ -72,3 +72,7 @@ import '@nuin/genome-browser/element';                      // defines <msa-brow
 Reference: [genome browser](https://github.com/nuin/alignment-kit/blob/master/docs/reference/genome-browser.md): setup, file type inference, display options, the error table with fixes, CSP, keyboard, and the session and hash rules.
 
 Design: [genome browser spec](https://github.com/nuin/alignment-kit/blob/master/docs/superpowers/specs/2026-12-05-genome-browser-design.md).
+
+### Indexed CRAM
+
+Set `assembly.sequence` to the matching indexed FASTA or 2bit and add `{ url: 'reads.cram' }` to tracks. The browser tries `reads.cram.crai` then `reads.crai`. It checks single-reference slices against the assembly. CRAM 3.0 and default 3.1 encodings are supported. Keep `cram.js` next to a copied worker. The global build is self-contained.

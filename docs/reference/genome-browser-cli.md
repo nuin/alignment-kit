@@ -49,7 +49,7 @@ Without lengths, `prep` still writes the files and explains how to add `assembly
 - Local paths only: plain text, gzip or BGZF. The gzip magic bytes decide, so `cat a.gz b.gz` and any multi-member file give every line. CRLF line ends and a leading byte order mark are removed.
 - The format comes from `--format`, else from the suffix with `.gz` or `.bgz` removed (the rule of the browser, `formatOf`), else from the first line: `##gff-version` is GFF3 and `##fileformat=VCF` is VCF. Any other file stops `prep` with a message that asks for a suffix or `--format`, because GFF3 without a header looks like GTF and BED4 looks like bedGraph.
 - A file with no format suffix that `--format` names gets the output name `<name without its last extension>.<format>.gz`: `annot.txt` with `--format gff3` writes `annot.gff3.gz`, so the browser infers its format.
-- BAM, FASTA, 2bit, BigWig and BigBed files need no `prep`. A message names them and gives the `samtools index` or `samtools faidx` command, or the config line to use.
+- BAM, CRAM, FASTA, 2bit, BigWig and BigBed files need no `prep`. A message names them and gives the `samtools index` or `samtools faidx` command, or the config line to use.
 - 2 inputs that would write the same output name (`a/genes.gff3` and `b/genes.gff3`) stop the run before anything is written. So does an output that is also an input.
 
 ### What `prep` does to each file
@@ -149,6 +149,8 @@ genome-browser check [options] [<url|path>...]
 | `preflight` | OPTIONS asking to send `Range` and any `-H` names | allowed with `Access-Control-Allow-Origin` of `*` or the origin on the answer, or a same-origin URL | refused with no `-H`: only browsers older than Chrome 99, Firefox 117 and Safari 16.0 send it for one range | refused with `-H`, or an answer with no `Access-Control-Allow-Origin` (browsers block the request) |
 | `index` | the same checks on each candidate URL, in order; a `.tsv.bgz` URL checks `<url>.idx` | the first candidate passes, or the format needs none | none found for a file of 64 MiB or less (not a BAM) | none found above 64 MiB, or a missing `.bai`, `.csi`, `.fai`, `.gzi` or `.idx`: the browser cannot open a BAM without its index. A signed URL whose index answers 401 or 403 says the signature covers one file and shows the config line for a signed index URL |
 
+For CRAM, `check` probes the 3.0 or 3.1 signature and the first compressed CRAI row. A config needs `assembly.sequence`. Reference bases are verified when a browser reads a slice.
+
 With `--config`, a separate `assembly` failure means that no source supplies contig lengths, even if all file checks pass. A size table, sequence, visible BAM, BigWig, BigBed or VCF with lengths can supply them. A VCF header that extends beyond the probe without a length gets a warning. This check looks for a source. It does not validate every row or mount the page.
 
 For a VCF track of a `--config` file with `genotypes: true`, the `format` row also reads the header from the first 64 KiB of the body (it inflates the BGZF blocks there up to the end of the `#CHROM` line, at most about 1 MiB of text, and stops at a block that inflates past 64 KiB) and adds the sample count and whether a `##FORMAT=<ID=GT` line exists, as `BGZF, 2,504 samples, GT`. It warns when the `#CHROM` line has no sample columns (`no sample columns`, so the track has no rows) and when the header has no `##FORMAT=<ID=GT` line. When the header passes 64 KiB it says `samples not counted`. For duplicate sample IDs the row prints the count and the sample column of the first repeat, never an ID. No sample ID reaches the output, text or `--json`.
@@ -190,6 +192,7 @@ What maps:
 | `ChromSizesAdapter`, or a 2bit `chromSizesLocation` with no sequence | `assembly.chromSizes` |
 | `refNameAliases` | `assembly.aliases` |
 | Assembly `cytobands` with a `CytobandAdapter` and its `cytobandLocation`, or a `uri` shorthand | `assembly.cytobands` |
+| `CramAdapter` with `cramLocation`, `craiLocation` or `index.location` | An alignment track using the selected assembly sequence. The browser ignores track-level reference adapters. |
 | `BamAdapter`, with `index` and `csi` | an alignment track |
 | `VcfTabixAdapter`, `VcfAdapter` | a variant track |
 | A `LinearVariantDisplay` with `genotypes.show: true`, or a `LinearMultiSampleVariantDisplay` or `LinearMultiSampleVariantMatrixDisplay`, on a VCF track | `genotypes: true` on the track. The 2 multi-sample display names are unverified: the pages that would name them returned 404 when the mapping was written |
@@ -203,7 +206,7 @@ What maps:
 
 Only tracks whose `assemblyNames` include the chosen assembly are imported. A relative `uri` resolves against its `baseUri`, else `--base`, else stays relative, and a note says the page URL will resolve it.
 
-What is skipped, each with a reason and a next step in the output: `CramAdapter` (release 3), local paths, blob and internet-account locations, other track types such as Hi-C, GWAS, LD, MAF and synteny, unknown adapters, `aggregateTextSearchAdapters` and `textSearching` (run `genome-browser prep`), `cytobands` with another adapter type, with no URL or at the top level of the config, the settings of a genotype display and of `samplesTsvLocation` and `pedigreeLocation` on a VCF adapter (one `genotypeSettings` note per track: set `genotypes` on the track in `browser.json`), `geneticCodes`, `plugins`, `connections`, `internetAccounts`, `configuration`, a `category` that breaks the folder rules, `metadata` entries that do not map, `displays` and other views. The same table is exported as `SKIP` from `@nuin/genome-browser/jbrowse`, which also exports `fromJBrowseConfig(json, opts)` and `orderConfig(config)` for use in a page or in Node.
+What is skipped, each with a reason and a next step in the output: local paths, blob and internet-account locations, other track types such as Hi-C, GWAS, LD, MAF and synteny, unknown adapters, `aggregateTextSearchAdapters` and `textSearching` (run `genome-browser prep`), `cytobands` with another adapter type, with no URL or at the top level of the config, the settings of a genotype display and of `samplesTsvLocation` and `pedigreeLocation` on a VCF adapter (one `genotypeSettings` note per track: set `genotypes` on the track in `browser.json`), `geneticCodes`, `plugins`, `connections`, `internetAccounts`, `configuration`, a `category` that breaks the folder rules, `metadata` entries that do not map, `displays` and other views. The same table is exported as `SKIP` from `@nuin/genome-browser/jbrowse`, which also exports `fromJBrowseConfig(json, opts)` and `orderConfig(config)` for use in a page or in Node.
 
 ```sh
 $ genome-browser import config.json -o browser.json

@@ -30,6 +30,8 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ### Added: `@nuin/genome-browser`
 
+- Indexed CRAM 3.0 and default 3.1 alignments with reference checks, CRAI detection and JBrowse 2 import. The example previews files, URLs, JBrowse 2 and sessions before opening.
+
 - Track folders: a track takes `category` (a list of names such as `['Reads', 'Tumor']`) and `metadata` (string keys and values). The selector shows the tracks in folders, each with its track count, a text filter and metadata facets with counts.
 - `trackMeta` in the config: a TSV (URL or `File`, plain or gzip) with one row per track ID, a `category` column and any other columns as metadata. Inline values and the table merge, and the table fills only the keys a track lacks.
 - Each folder and the root list show at most 200 track rows. `Show all` opens at most 24 hidden tracks per press, and `Show 200 more` adds the next 200 rows.

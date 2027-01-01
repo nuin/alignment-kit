@@ -4,6 +4,10 @@ This guide takes you from a folder of GFF3, VCF and BAM files to a page that any
 
 The same names are used throughout: `genes.gff3` and `variants.vcf` are the input files, `https://data.example.org/hg38/` is the host folder, and `sample-b.bam` is a BAM file on that host. The option tables are in [Genome browser](genome-browser.md) and the command options in [Genome browser command line](genome-browser-cli.md).
 
+### Open your data in the example
+
+Run `npm run dev` from the project and open `/examples/browser/`. Select **Open data**. Choose a 2bit or indexed FASTA, a BAM or CRAM and its matching index, then **Open view**. The file list accepts additional selections if you forgot an index. The **URLs** tab accepts one HTTP or HTTPS data link per line. To migrate a JBrowse 2 setup, choose **JBrowse 2**, select its JSON file, choose the assembly and supply the base folder URL for relative links. Review the tracks and skipped settings before opening. Only the selected assembly supplies CRAM reference bases. **Session** opens a previously exported session. Reselect local files in **Tracks**.
+
 ## What you need
 
 - Node 22 or later, for the `genome-browser` command. The command has no dependencies. It is not needed on the page.
@@ -650,7 +654,6 @@ skipped internetAccounts: logins are not supported; use public URLs or set fetch
 skipped configuration: JBrowse theme and settings do not map; set theme and size in the browser config
 skipped aggregateTextSearchAdapters: names are searched through an index file; run genome-browser prep -o out genes.gff3
 skipped geneticCodes: translation uses the standard code, NCBI table 1; open the contig in JBrowse 2 and pick the genetic code in its track menu
-skipped track cram (CramAdapter): CRAM needs the reference sequence to decode and comes in release 3; convert it to BAM with samtools view -b -T ref.fa -o reads.bam reads.cram
 skipped track local (LocalPathLocation): a local path, a drive letter or a non-http scheme cannot load in a page; upload the file and use its URL
 skipped track blob (BlobLocation): a browser blob lasts one session; upload the file and use its URL
 skipped track acct (internetAccountId): the file needs a JBrowse internet account and the browser sends no login; use a public URL or set fetchInit in the browser config
@@ -664,10 +667,10 @@ skipped track unk (MadeUpAdapter): the browser has no reader for this adapter; c
 skipped displays of track cat: display settings do not map; set color, height and mode on each track of the browser config
 skipped displayDefaults of track cat: display settings do not map; set color, height and mode on each track of the browser config
 skipped textSearching of track cat: names are searched through an index file; run genome-browser prep -o out genes.gff3
-wrote skipped.json (2 tracks, 20 skipped parts)
+wrote skipped.json (3 tracks, 19 skipped parts)
 ```
 
-Skipped parts include CRAM tracks, local paths, blob and login locations, other track types such as Hi-C and GWAS, unknown adapters, plugins and connections. The reasons come from the same table that `@nuin/genome-browser/jbrowse` exports as `SKIP`.
+Skipped parts include local paths, blob and login locations, other track types such as Hi-C and GWAS, unknown adapters, plugins and connections. The reasons come from the same table that `@nuin/genome-browser/jbrowse` exports as `SKIP`.
 
 Imported relative URLs resolve against their `baseUri`, else `--base`, else they stay relative and a note says so. Run `check` on the result before you load it.
 
