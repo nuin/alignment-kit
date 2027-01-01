@@ -176,6 +176,11 @@ describe('read links',()=>{
       expect([p.lines.length,x.links]).toEqual([0,0]);
     }
   });
+  it('a target held by the own column draws no link to an earlier overlapping column of the same contig',()=>{
+    const m={s:1200,e:1300,f:65,mref:0,mpos:1500,row:0},o=(r:LR[])=>lcol(r,{contig:'chrA',left:408,start:1000,end:3000,tid:0});
+    expect(run([A(),o([m])],0).ls).toHaveLength(0);expect(run([A(),o([m])],1).ls).toHaveLength(0);
+    expect(run([A(),o([{...m,mpos:500}])],1).ls).toHaveLength(1);
+  });
   it('a source overlaps its own column view and sits in a row under fit',()=>{
     const m={s:2500,e:2600,f:65,mref:1,mpos:5000,row:0};
     expect(run([A([m]),B()]).ls).toHaveLength(0);

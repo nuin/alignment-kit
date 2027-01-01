@@ -285,6 +285,7 @@ const lb=(q:Cand,ci:number,x:number)=>{let a=0,z=q.k.length;while(a<z){const m=a
 export function mateLinks(p:Painter,cs:(LinkCol|undefined)[],names:readonly string[]|undefined,c:Colors,active:number):{mate:number;split:number;cut:number}{
   const out={mate:0,split:0,cut:0},nc=cs.map(x=>x&&normContig(x.v.contig)),ix=cs.map(x=>x&&linkIndex(x.d,names)),mk=new Set<string>(),sc=(x:LinkCol)=>x.v.width/(x.v.end-x.v.start);
   const low=(n:string,pos:number)=>nc.findIndex((m,j)=>m===n&&pos>=cs[j]!.v.start&&pos<cs[j]!.v.end);
+  const own=(i:number,pos:number,n:string)=>nc[i]===n&&pos>=cs[i]!.v.start&&pos<cs[i]!.v.end;
   type E={k:number;sa:number;j:number;pos:number};
   const cand=(i:number,r:number):E[]=>{
     const a=cs[i]!,L=a.d.layout,b=a.d.batch,q=ix[i]!.rank[r],e:E[]=[];
@@ -292,7 +293,7 @@ export function mateLinks(p:Painter,cs:(LinkCol|undefined)[],names:readonly stri
       const t=cs[j],ci=t?ix[i]!.cn.indexOf(nc[j]!):-1;if(ci<0)continue;
       for(let m=lb(q,ci,t!.v.start),z=lb(q,ci,t!.v.end);m<z;m++){
         const k=q.k[m],rd=L.idx[k],pos=q.pos[m];
-        if(L.row[k]>=a.rg.fit||b.end[rd]<=a.v.start||b.start[rd]>=a.v.end||j===i||low(nc[j]!,pos)!==j)continue;
+        if(L.row[k]>=a.rg.fit||b.end[rd]<=a.v.start||b.start[rd]>=a.v.end||j===i||low(nc[j]!,pos)!==j||own(i,pos,nc[j]!))continue;
         e.push({k,sa:q.sa[m],j,pos});
       }
     }
