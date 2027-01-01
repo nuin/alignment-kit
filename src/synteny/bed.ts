@@ -36,3 +36,31 @@ export function matchContig(name: string, contigs: string[]): number {
   const b = base(name); i = contigs.indexOf(b); if (i >= 0) return i;
   return contigs.findIndex(c => base(c) === b);
 }
+
+interface OverlayRows {
+  rows: BedFeature[];
+  last?: { start: number; end: number; max: number; view: ReturnType<typeof visibleFeatures> };
+}
+// A load replaces each parsed BED array. Keep one window per contig with it,
+// so drawing and pointer hit tests use exactly the same rows in file order.
+const overlays = new WeakMap<BedFeature[], Map<string, OverlayRows>>();
+export function overlayWindow(files: BedFeature[], name: string, start: number, end: number, max = 500) {
+  let groups = overlays.get(files);
+  if (!groups) {
+    groups = new Map<string, OverlayRows>();
+    for (const feature of files) {
+      const key = base(feature.contig);
+      let group = groups.get(key);
+      if (!group) groups.set(key, group = { rows: [] });
+      group.rows.push(feature);
+    }
+    overlays.set(files, groups);
+  }
+  const group = groups.get(base(name));
+  if (!group) return { shown: [], hidden: 0 };
+  const last = group.last;
+  if (last && last.start === start && last.end === end && last.max === max) return last.view;
+  const view = visibleFeatures(group.rows, start, end, max);
+  group.last = { start, end, max, view };
+  return view;
+}

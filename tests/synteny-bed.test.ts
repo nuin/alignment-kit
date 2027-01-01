@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseBed9, visibleFeatures, mirrorFeature, matchContig, type BedFeature } from '../src/synteny/bed';
+import { parseBed9, visibleFeatures, overlayWindow, mirrorFeature, matchContig, type BedFeature } from '../src/synteny/bed';
 const f = (o: Partial<BedFeature>): BedFeature => ({ contig: 'c', start: 0, end: 10, name: '', score: 0, strand: 0, ...o });
 describe('bed', () => {
   it('parses BED3 to BED12, colors, blocks, CRLF and skips bad lines', () => {
@@ -33,4 +33,17 @@ describe('bed', () => {
     const r = parseBed9('tracking_ctg\t1\t5\nbrowser2\t1\t5\ntrack name=x\nbrowser position chr1\nc1\t\t5\nc1\t1.5\t5\nc1\t1\t\n', w);
     expect(r.map(x => x.contig)).toEqual(['tracking_ctg', 'browser2']); expect(w[0]).toContain('3 BED lines');
   });
+});
+
+it('shares visible BED rows with hit testing, preserving order, identity, suffixes and caps',()=>{
+  const rows=Array.from({length:2000},(_,i)=>f({contig:['c','c+','d','c-'][i%4],start:(37*i)%500,end:(37*i)%500+1+i%29}));
+  const source=rows.filter(x=>matchContig(x.contig,['c-'])===0);
+  for(const [start,end,cap] of [[0,500,500],[100,200,30],[100,200,45],[123,124,20],[0,200000,50]]){
+    const view=overlayWindow(rows,'c-',start,end,cap);
+    expect(view).toEqual(visibleFeatures(source,start,end,cap));
+    expect(overlayWindow(rows,'c+',start,end,cap)).toBe(view);
+    if(view.shown.length)expect(rows.includes(view.shown[0])).toBe(true);
+  }
+  expect(overlayWindow(rows,'absent',0,500,5).shown).toEqual([]);
+  expect(overlayWindow([f({start:8})],'c',0,10,5).shown).toHaveLength(1);
 });

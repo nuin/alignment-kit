@@ -3,7 +3,7 @@ import { chrome } from '../genome/colors';
 import { lodRange, type LodLevel } from './lod';
 import { ESTIMATE } from './types';
 import { queryX, targetX, type QueryRow } from './layout';
-import { visibleFeatures, matchContig, type BedFeature } from './bed';
+import { overlayWindow, type BedFeature } from './bed';
 import { syntenyColors, opacityFor, idClassOpacity, type Palette, type Strands } from './colors';
 import { ticks, tickLabel, tickStep } from './axis';
 import type { ContigTable, Records } from './model';
@@ -14,8 +14,6 @@ type Cols = Records | LodLevel;
 export const BATCH_ABOVE = 2000;
 export const CHUNK = 16;
 const ALPHAS = 16, BAR = 6, BAND = 20, LANE = 7, LBL = 14, MONO = 'system-ui, sans-serif';
-// query features keep their file coordinates: queryX already mirrors a flipped row, so only the strand arrow turns
-const turn = (f: BedFeature, flip: boolean): BedFeature => flip ? { ...f, strand: (f.strand ? -f.strand : 0) as 1 | -1 | 0 } : f;
 const LEG = ['>=99.9', '99-99.9', '95-99', '<95'];
 const nTop = (v: RibbonView) => v.targetBed.length * BAND + LBL;
 export const queryBandsH = (v: Pick<RibbonView, 'queryBed'>) => v.queryBed.length * LANE;
@@ -128,12 +126,12 @@ export class RibbonRenderer {
       ctx.globalAlpha = 1;
     };
     const label = (s: string, x: number, y: number) => { const m = ctx.measureText(s).width; ctx.fillStyle = t.bg; ctx.globalAlpha = 0.85; ctx.fillRect(x - 2, y - 7, m + 4, 14); ctx.globalAlpha = 1; ctx.fillStyle = t.ink; ctx.fillText(s, x, y); };
-    const feats = (fs: BedFeature[], name: string, len: number, flip: boolean, s: number, e: number, x: (p: number) => number, y: number, hh: number) => {
-      const own = fs.filter(f => matchContig(f.contig, [name]) === 0).map(f => turn(f, flip)), sh = visibleFeatures(own, s, e, v.maxBed); this.stats.hiddenFeatures += sh.hidden;
+    const feats = (fs: BedFeature[], name: string, flip: boolean, s: number, e: number, x: (p: number) => number, y: number, hh: number) => {
+      const sh = overlayWindow(fs, name, s, e, v.maxBed); this.stats.hiddenFeatures += sh.hidden;
       for (const f of sh.shown) {
         const a = Math.min(x(f.start), x(f.end)), b = Math.max(x(f.start), x(f.end)), bw = Math.max(1, b - a); ctx.fillStyle = f.color ?? t.accent;
         if (f.blocks?.length) { ctx.fillRect(a, y + hh / 2 - 0.5, bw, 1); for (const [bs, be] of f.blocks) { const p = Math.min(x(bs), x(be)), q = Math.max(x(bs), x(be)); ctx.fillRect(p, y, Math.max(1, q - p), hh); } } else ctx.fillRect(a, y, bw, hh);
-        if (f.strand && bw > 8) { ctx.fillStyle = t.bg; ctx.fillText(f.strand > 0 ? '›' : '‹', a + bw / 2 - 2, y + hh / 2); }
+        if (f.strand && bw > 8) { ctx.fillStyle = t.bg; ctx.fillText((f.strand > 0) !== flip ? '›' : '‹', a + bw / 2 - 2, y + hh / 2); }
       }
     };
     for (const row of v.rows) {
@@ -147,7 +145,7 @@ export class RibbonRenderer {
       }
       const nm = v.query.name[row.contig], sc = Math.abs(row.scale - ts) > 1e-9 * ts ? ` ${Math.round(1 / row.scale * 100) / 100} bp/px` : '';
       const qh = queryBandsH(v); label(nm + (row.flipped ? ' (flipped)' : '') + sc, 4, row.y + qh + Math.max(7, (row.h - BAR - qh) / 2));
-      v.queryBed.forEach((fs, k) => { const yy = row.y + k * LANE; if (yy + LANE <= y) feats(fs, nm, len, row.flipped, 0, len, qx, yy, LANE - 1); });
+      v.queryBed.forEach((fs, k) => { const yy = row.y + k * LANE; if (yy + LANE <= y) feats(fs, nm, row.flipped, 0, len, qx, yy, LANE - 1); });
     }
     const y = yT(v, h), tx = (p: number) => targetX(v.win, w, p), len = v.target.len[contig];
     bar(Math.max(0, tx(0)), Math.min(w, tx(len)), y, ta <= tb ? [ta, tb] : undefined, tx);
@@ -161,7 +159,7 @@ export class RibbonRenderer {
       for (let c = 3; c >= 0; c--) { x -= ctx.measureText(LEG[c]).width; ctx.globalAlpha = 1; ctx.fillStyle = t.muted; ctx.fillText(LEG[c], x, 8); x -= 12; ctx.globalAlpha = idClassOpacity(c); ctx.fillStyle = col.fwd; ctx.fillRect(x, 3, 10, 10); x -= 8; }
       ctx.globalAlpha = 1; ctx.font = `11px ${MONO}`;
     }
-    v.targetBed.forEach((fs, k) => feats(fs, v.target.name[contig] ?? '', len, false, start, end, tx, y + BAR + LBL + k * BAND + 2, BAND - 6));
+    v.targetBed.forEach((fs, k) => feats(fs, v.target.name[contig] ?? '', false, start, end, tx, y + BAR + LBL + k * BAND + 2, BAND - 6));
   }
   idStrip(canvas: HTMLCanvasElement, v: RibbonView, w: number, h: number): void {
     const ctx = prepareCanvas(canvas, w, h), t = chrome(v.dark), vis = collect(v), { r, ids } = vis, col = syntenyColors(v.dark, v.palette, v.colors);
@@ -188,18 +186,18 @@ export class RibbonRenderer {
   /** The annotation feature under a point, as read from the BED file (not mirrored), with its side and track. */
   featureAt(v: RibbonView, x: number, y: number): { f: BedFeature; side: 't' | 'q'; track: number; contig: string } | null {
     const { h } = this.last; if (!h) return null; const { contig, start, end } = v.win, w = this.last.w;
-    const find = (fs: BedFeature[], name: string, len: number, flip: boolean, s: number, e: number, px: (p: number) => number, y0: number, hh: number): BedFeature | null => {
+    const find = (fs: BedFeature[], name: string, s: number, e: number, px: (p: number) => number, y0: number, hh: number): BedFeature | null => {
       if (y < y0 || y > y0 + hh) return null;
-      const src = fs.filter(f => matchContig(f.contig, [name]) === 0), own = src.map(f => turn(f, flip)), sh = visibleFeatures(own, s, e, v.maxBed);
-      for (let k = sh.shown.length - 1; k >= 0; k--) { const f = sh.shown[k], a = Math.min(px(f.start), px(f.end)), b = Math.max(px(f.start), px(f.end), a + 1); if (x >= a - 0.5 && x <= b + 0.5) return src[own.indexOf(f)]; }
+      const sh = overlayWindow(fs, name, s, e, v.maxBed);
+      for (let k = sh.shown.length - 1; k >= 0; k--) { const f = sh.shown[k], a = Math.min(px(f.start), px(f.end)), b = Math.max(px(f.start), px(f.end), a + 1); if (x >= a - 0.5 && x <= b + 0.5) return f; }
       return null;
     };
     for (const row of v.rows) {
       const len = v.query.len[row.contig], by = row.y + row.h - BAR, nm = v.query.name[row.contig];
-      for (let k = 0; k < v.queryBed.length; k++) { const yy = row.y + k * LANE; if (yy + LANE > by) continue; const f = find(v.queryBed[k], nm, len, row.flipped, 0, len, p => queryX(row, p, len), yy, LANE - 1); if (f) return { f, side: 'q', track: k, contig: nm }; }
+      for (let k = 0; k < v.queryBed.length; k++) { const yy = row.y + k * LANE; if (yy + LANE > by) continue; const f = find(v.queryBed[k], nm, 0, len, p => queryX(row, p, len), yy, LANE - 1); if (f) return { f, side: 'q', track: k, contig: nm }; }
     }
-    const nm = v.target.name[contig] ?? '', len = v.target.len[contig], y0 = yT(v, h) + BAR + LBL;
-    for (let k = 0; k < v.targetBed.length; k++) { const f = find(v.targetBed[k], nm, len, false, start, end, p => targetX(v.win, w, p), y0 + k * BAND + 2, BAND - 6); if (f) return { f, side: 't', track: k, contig: nm }; }
+    const nm = v.target.name[contig] ?? '', y0 = yT(v, h) + BAR + LBL;
+    for (let k = 0; k < v.targetBed.length; k++) { const f = find(v.targetBed[k], nm, start, end, p => targetX(v.win, w, p), y0 + k * BAND + 2, BAND - 6); if (f) return { f, side: 't', track: k, contig: nm }; }
     return null;
   }
   hit(v: RibbonView, x: number, y: number): number {
