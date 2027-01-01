@@ -1,11 +1,11 @@
 // Writes the text inputs of the genome browser fixtures. Deterministic: seeded PRNG, no timestamps.
-// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--split|--gt|--cohort|--reads <ref.fa>|--mods <ref.fa>]
+// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--links|--split|--gt|--cohort|--reads <ref.fa>|--mods <ref.fa>]
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 const args=process.argv.slice(2),rv=args.includes('--reads')?args.indexOf('--reads')+1:args.includes('--mods')?args.indexOf('--mods')+1:-1,out=args.find((a,i)=>!a.startsWith('--')&&i!==rv),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
-if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--split|--gt|--cohort|--reads <ref.fa>|--mods <ref.fa>]');process.exit(2)}
+if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--links|--split|--gt|--cohort|--reads <ref.fa>|--mods <ref.fa>]');process.exit(2)}
 const P={test:{len:[40000,12000],cov:20,amp:1000,genes:[8,3],snv:40,bins:100},demo:{len:[200000,60000],cov:8,amp:300,genes:[40,12],snv:400,bins:200},bench:{len:[30000,12000],cov:100,amp:10000,genes:[8,3],snv:200,bins:100}}[mode];
 const names=['chr1','chr2'],L=Object.fromEntries(names.map((n,i)=>[n,P.len[i]]));
 let st=20261205>>>0;
@@ -299,6 +299,36 @@ if(args.includes('--arcs')){
   w('arcs.vcf',hd.concat(vsort(recs)).join('\n')+'\n');w('arcs-dense.vcf',hd.concat(vsort(dense)).join('\n')+'\n');
   w('arcs.bedpe',bp.map(r=>r.join('\t')).join('\n')+'\n');
   w('arcs.json',JSON.stringify({seed:20261217,contig:'chr1',length:CLEN,windows:per,records:recs.length,rows:bp.length,denseRecords:dense.length,denseKeys:2400})+'\n');
+  process.exit(0);
+}
+if(args.includes('--links')){
+  // links bench fixture: seed 20261226, chrA and chrB of 30,000 bp. cross.vcf: 5,000 BND keys, 8 windows of 3 kb alternating chrA and chrB; cross10.vcf: the arcs.vcf layout on chrA shifted 3 kb right with 40 far ends a window; split.vcf: 5,000 keys across the 2 contigs; links.bam and sa.bam: pairs and split reads
+  st=20261226>>>0;const CL=30000,WW=3000,hd=['##fileformat=VCFv4.3',`##contig=<ID=chrA,length=${CL}>`,`##contig=<ID=chrB,length=${CL}>`,'##INFO=<ID=SVTYPE,Number=1,Type=String,Description="Type of structural variant">','##INFO=<ID=END,Number=1,Type=Integer,Description="End position">','##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="Length of the variant">','##INFO=<ID=MATEID,Number=.,Type=String,Description="ID of the mate breakend">','#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO'];
+  const rec=(c,p,id,r,al,q,inf)=>({c,p,s:[c,p,id,r,al,q,'PASS',inf].join('\t')}),bnd=(id,c1,a,c2,b,q)=>[rec(c1,a,`${id}_1`,'A',`A[${c2}:${b}[`,q,`SVTYPE=BND;MATEID=${id}_2`),rec(c2,b,`${id}_2`,'C',`]${c1}:${a}]C`,q,`SVTYPE=BND;MATEID=${id}_1`)],vsort=a=>a.sort((x,y)=>(x.c<y.c?-1:x.c>y.c?1:0)||x.p-y.p).map(x=>x.s);
+  const win=k=>{const lo=10001+WW*(k>>1);return{c:k%2?'chrB':'chrA',lo,hi:lo+WW-1}};
+  const cr=[];for(let i=0;i<5000;i++){const a=win(2*(i%4)),b=win(2*((i+(i>>2))%4)+1);cr.push(...bnd(`x${i}`,a.c,ri(a.lo,a.hi),b.c,ri(b.lo,b.hi),ri(20,99)))}
+  w('cross.vcf',hd.concat(vsort(cr)).join('\n')+'\n');
+  const w10=k=>({lo:3001+WW*k,hi:6000+WW*k}),c10=[];let planted=0;
+  for(let k=0;k<8;k++){const {lo,hi}=w10(k);
+    for(let i=0;i<400;i++){let a=ri(lo,hi-60),b=ri(a+50,Math.min(hi,a+2500)),q=ri(20,99);
+      if(i%10===0){const f=w10((k+1+(i/10|0)%7)%8);b=ri(f.lo,f.hi);planted++}
+      c10.push(...bnd(`b${k}_${i}`,'chrA',a,'chrA',b,q))}
+    for(const ty of['DEL','DUP'])for(let i=0;i<125;i++){const a=ri(lo,hi-60),b=ri(a+50,Math.min(hi,a+2500));c10.push(rec('chrA',a,`${ty.toLowerCase()}${k}_${i}`,'T',`<${ty}>`,ri(20,99),`SVTYPE=${ty};END=${b};SVLEN=${ty==='DEL'?a-b:b-a}`))}}
+  w('cross10.vcf',hd.concat(vsort(c10)).join('\n')+'\n');
+  const sp=[];for(let i=0;i<5000;i++)sp.push(...bnd(`s${i}`,'chrA',ri(1,CL),'chrB',ri(1,CL),ri(20,99)));
+  w('split.vcf',hd.concat(vsort(sp)).join('\n')+'\n');
+  w('links.chrom.sizes',`chrA\t${CL}\nchrB\t${CL}\n`);
+  const seq=Array.from({length:100},()=>B[ri(0,3)]).join(''),ql='I'.repeat(100),t=(...f)=>f.join('\t'),sq=['chrA','chrB'],same=[],crossR=[];let crossPairs=0;
+  const rd=(n,f,c,p,cg,s,mc,mp,tl,...tg)=>t(n,f,c,p,60,cg,mc,mp,tl,s,'I'.repeat(s.length),...tg);
+  for(let i=0;i<11200;i++){const c=sq[i&1],o=sq[1-(i&1)],p=10001+Math.floor((i>>1)*9650/5600);
+    if(i%9===0){crossPairs++;crossR.push(rd(`p${i}`,97,c,p,'100M',seq,o,p,0),rd(`p${i}`,145,o,p,'100M',seq,c,p,0))}
+    else same.push(rd(`p${i}`,99,c,p,'100M',seq,'=',p+250,350),rd(`p${i}`,147,c,p+250,'100M',seq,'=',p,-350))}
+  const sa=[];for(let j=0;j<600;j++){const p=10001+16*j,rv=j%3===0,h=j%2?'H':'S',g=`50${h}50M`,s2=rv?'-':'+',a=seq.slice(0,50),b=seq.slice(50);
+    sa.push(rd(`s${j}`,rv?16:0,'chrA',p,'50M50S',seq,'*',0,0,`SA:Z:chrB,${p},${s2},${g},60,0;`),rd(`s${j}`,rv?2064:2048,'chrB',p,g,h==='H'?b:seq,'*',0,0,`SA:Z:chrA,${p},${s2},50M50S,60,0;`))}
+  const sh=['@HD\tVN:1.6\tSO:unsorted',...sq.map(c=>`@SQ\tSN:${c}\tLN:${CL}`)].join('\n')+'\n';
+  w('links.sam',sh+same.concat(crossR).join('\n')+'\n');w('sa.sam',sh+same.concat(sa).join('\n')+'\n');
+  const wl=f=>Array.from({length:8},(_,k)=>{const x=f(k);return`${x.c}:${x.lo}-${x.hi}`});
+  w('links.meta',JSON.stringify({seed:20261226,crossKeys:5000,cross10Planted:planted,crossPairs,saReads:600,splitRecords:10000,windows:wl(win),windows10:wl(k=>({c:'chrA',...w10(k)}))})+'\n');
   process.exit(0);
 }
 if(args.includes('--split')){

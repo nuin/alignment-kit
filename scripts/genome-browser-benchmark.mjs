@@ -11,7 +11,7 @@ import os from 'node:os';
 const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = +(process.env.AK_PORT || 4191);
 const env = { ...process.env, PATH: `${process.env.HOME}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` };
 const sh = (c, a, o = {}) => execFileSync(c, a, { env, encoding: 'utf8', maxBuffer: 1 << 28, ...o });
-const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1, manyMs: 3000, selMs: 100, filterMs: 50, toggleMs: 16, hiddenReq: 0 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
+const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1, manyMs: 3000, selMs: 100, filterMs: 50, toggleMs: 16, hiddenReq: 0, joinsPaintBaseMs: 6.39 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
 
 // Timing gates need a quiet machine: wait until the 1-minute load average is at most LOAD_MAX, up to 10 minutes, and record it.
 const loads = [];
@@ -32,6 +32,8 @@ async function quiet(label) {
 if (!existsSync(join(data, 'reads.bam'))) sh('bash', ['scripts/browser-fixtures.sh', 'bench', '.bench/browser'], { stdio: 'inherit' });
 // The arcs files of the 3d gates: the generator's arcs mode writes 8 windows of 650 keys, the mirrored BEDPE and a dense contig. Its own guard, since reads.bam says nothing about them.
 if (!existsSync(join(data, 'arcs.vcf.gz'))) sh('bash', ['scripts/browser-fixtures.sh', 'arcs', '.bench/browser'], { stdio: 'inherit' });
+// The split view files of the 3f gates: cross-contig VCFs, 2 BAMs of linked reads and the contig sizes. links.json is the last file the mode writes, so it is the guard.
+if (!existsSync(join(data, 'links.json'))) sh('bash', ['scripts/browser-fixtures.sh', 'links', '.bench/browser'], { stdio: 'inherit' });
 // A 30x copy of the 100x bench BAM: samtools keeps a seeded 30 percent of the read names, so pairs stay whole.
 if (!existsSync(join(data, 'reads30.bam'))) { sh('samtools', ['view', '--no-PG', '-b', '-s', '7.3', '-o', join(data, 'reads30.unsorted.bam'), join(data, 'reads.bam')]); sh('samtools', ['sort', '--no-PG', '-o', join(data, 'reads30.bam'), join(data, 'reads30.unsorted.bam')]); rmSync(join(data, 'reads30.unsorted.bam')); sh('samtools', ['index', join(data, 'reads30.bam')]); }
 if (!existsSync(join(data, 'big.bw'))) {
@@ -309,6 +311,7 @@ async function scenarios(page) {
   for (const [k, f] of [['arcs8', 'arcs.vcf.gz'], ['bedpe8', 'arcs.bedpe.gz']]) {
     cold = await page.evaluate(([c, n]) => window.B.open(c, n), [{ assembly: asm, tracks: [{ url: D + f, name: f, arcs: 'on' }], locus: win(8, 3000) }, 8]);
     const curves = await page.evaluate(() => window.B.curves());
+    if (k === 'arcs8') out.joinsPaint = await page.evaluate(() => window.B.paint(300));
     out[k] = { file: f, cold: { loadMs: cold }, curves, expectedCurves: want, keysPerWindow: ak.windows.map(x => x.keys), pan: await pan(0, 30000) };
     await page.evaluate(() => window.B.destroy());
   }
@@ -418,6 +421,7 @@ const rows = [], row = (name, value, note) => { rows.push({ name, value, note })
 row('ideogram 20,000 bands', H.ideogram20k.paint.meanMs.toFixed(3) + ' ms per head paint', `1 region ${H.ideogram20k.widthPx.toFixed(0)} px wide, band width ${H.ideogram20k.bandWidthPx.toFixed(4)} px`);
 row('ideogram 1,000,000 bands at 8 regions', H.ideogram1m8.pan.p95FrameMs.toFixed(1) + ' ms pan p95', `${H.ideogram1m8.regions} regions ${H.ideogram1m8.widthPx.toFixed(0)} px wide, band width ${H.ideogram1m8.bandWidthPx.toFixed(5)} px`);
 row('arcs dense, 1 region of 30 kb', `${H.arcsDense.cold.firstDrawMs.toFixed(0)} ms first draw, ${H.arcsDense.pan.p95FrameMs.toFixed(1)} ms pan p95`, `${H.arcsDense.curves} of about ${H.arcsDense.keys} arcs drawn`);
+row('joins paint base, arcs 8 regions view', `${H.joinsPaint.meanMs.toFixed(3)} ms mean of ${H.joinsPaint.n}`, 'head paint on master, no joins code yet');
 row('genotypes cold first draw, 1 region of 160 kb', `${H.gt1.cold.firstDrawMs.toFixed(0)} ms`, `${H.gt1.info.records[0]} records fetched, ${H.gt1.info.samples} samples`);
 row('genotypes SVG export, 1 region', `${H.gtSvg.ms.toFixed(0)} ms`, `${H.gtSvg.bytes} bytes, ${H.gtSvg.errors.length} Genotypes errors`);
 row('genotypes cold read, 8 regions of 2,000 variants', `${H.gtWide.cold.firstDrawMs.toFixed(0)} ms first draw, ${H.gtWide.redrawPuts} matrices drawn in a settled redraw`, `records per pane ${H.gtWide.info.records.join(' ')}, ${H.gtWide.errors.length} Genotypes errors`);
