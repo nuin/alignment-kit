@@ -5,6 +5,7 @@ import type {ErrorCode} from '../../formats/errors';
 import type {GtCells} from '../../formats/gt';
 import type {VcfRecord} from '../../formats/vcf';
 import type {JoinsIdx} from './joins-index';
+import type {SaLinks} from './sa';
 /** Reads with 0x4, 0x200 or 0x400 never pass; these three options drop more, and `tag` keeps only the reads whose tag equals one of its values. */
 export interface ReadFilter{hideSecondary:boolean;hideSupplementary:boolean;minMapq:number;tag?:{tag:string;values:string[]}}
 /**
@@ -37,7 +38,7 @@ export interface ModCalls{off:Uint32Array;pos:Int32Array;p:Uint8Array;k:Uint8Arr
   /** Set when the call cap stopped the parse: the start of the first read left out. */ cut?:number}
 export type ModCode='m'|'h'|'a'|'other';
 /** `mods` is present only when the job's colorBy is 'modifications'. */
-export interface AlignmentData extends Span{type:'alignment';tid:number;cov:Coverage;layout:ReadLayout;batch:ReadBatch;junctions:Junctions;zoom?:boolean;noRef?:true;keep?:Uint32Array;mods?:ModCalls}
+export interface AlignmentData extends Span{type:'alignment';tid:number;cov:Coverage;layout:ReadLayout;batch:ReadBatch;junctions:Junctions;zoom?:boolean;noRef?:true;keep?:Uint32Array;mods?:ModCalls;sa?:SaLinks}
 /** `rows` has one row per feature; `density` is always set. Above 5,000 features `features` and `rows` are empty and only `density` is sent. `count` is the number of features the query returned, which `features` no longer tells then. */
 export interface FeatureData extends Span{type:'feature';mode:'expanded'|'collapsed'|'density';count?:number;features:Feature[]|BedRecord[];rows:Int32Array;density?:Float32Array}
 /** `at` holds `variantArrays` of the window's records; `density` is set in density mode (above 5,000 records, or when the track asks for it). Above 5,000 records `records` is empty and only `at` and `density` are sent. */

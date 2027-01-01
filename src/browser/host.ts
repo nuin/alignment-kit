@@ -20,6 +20,7 @@ import {VcfReader,type VcfRecord} from '../formats/vcf';
 import {parseTagFilter} from '../formats/tags';
 import {normContig} from '../genome/contigs';
 import {parseMods,readMods} from './data/mods';
+import {parseSa} from './data/sa';
 import {coverage,downsample,junctions,keepReads,layoutReads,gather,subset} from './data/alignment';
 import {chooseMode,density,DENSITY_ABOVE,featureKey,layoutFeatures} from './data/features';
 import {summarize} from './data/signal';
@@ -68,8 +69,9 @@ function readData(b:ReadBatch,ref:string|undefined,j:FetchJob,c:Ctx,tid=-1):Alig
   const o=j.options,tg=o.groupBy==='tag'?o.groupTag:undefined,f={hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0,tag:o.filterTag?parseTagFilter(o.filterTag):undefined},pr=o.pairs?{tid}:undefined,ds=downsample(b,keepReads(b,f),100,100,pr?.tid);
   const to=new Int32Array(b.n).fill(-1),inn:number[]=[];for(let i=0;i<b.n;i++)if(b.end[i]>j.start&&b.start[i]<j.end)to[i]=inn.push(i)-1;
   const w=inn.length===b.n?b:subset(b,Uint32Array.from(inn)),kp=keepReads(w,f),idx=Uint32Array.from(Array.from(ds,i=>to[i]).filter(i=>i>=0));
-  return {type:'alignment',...span(j,c),tid,cov:coverage(w,kp,j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy&&!tg?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined,tg?{tag:tg}:o.group?{at:o.group-1,kind:o.groupKind??'base'}:undefined,kp,pr),batch:{...w,qual:new Uint8Array(0)},keep:kp,junctions:junctions(w,kp,j.start,j.end),...(ref===undefined?{noRef:true as const}:{}),...((o.colorBy as string|undefined)==='modifications'&&j.end>j.start?{mods:parseMods(w,kp,c.mods,j.start,j.end)}:{})};
+  return {type:'alignment',...span(j,c),tid,cov:coverage(w,kp,j.start,j.end,ref),layout:layoutReads(w,idx,ref,j.start,o.sortBy&&!tg?{by:o.sortBy,at:j.center??Math.floor((j.start+j.end)/2)}:undefined,tg?{tag:tg}:o.group?{at:o.group-1,kind:o.groupKind??'base'}:undefined,kp,pr),batch:{...w,qual:new Uint8Array(0)},keep:kp,junctions:junctions(w,kp,j.start,j.end),...(sa(w,idx,j)),...(ref===undefined?{noRef:true as const}:{}),...((o.colorBy as string|undefined)==='modifications'&&j.end>j.start?{mods:parseMods(w,kp,c.mods,j.start,j.end)}:{})};
 }
+const sa=(w:ReadBatch,idx:Uint32Array,j:FetchJob)=>{const s=(j.share??0)>1&&j.options.mateLinks!==false?parseSa(w,idx):undefined;return s?{sa:s}:{};};
 /** The zoom-in state: the window of the job without reads, coverage or a reference read. */
 const zoomed=(j:FetchJob,c:Ctx):AlignmentData=>({...readData(noReads(),'',{...j,end:j.start},c),end:j.end,zoom:true});
 /** The largest number of 100 bp buckets left of an alignment query that `whole` reads. */

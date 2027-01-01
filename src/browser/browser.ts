@@ -25,7 +25,7 @@ import {needsFetch,padWindow,READS_MAX,readKey,readName,type TrackInfo} from './
 import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
-import {bedpeBad,cytobandRead,err,gtCap,gtNone,gtSvg,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,splitContig,splitFull,splitLong,splitNarrow,splitNone,splitShown,splitSingle,type Msg} from './msg';
+import {bedpeBad,cytobandRead,err,gtCap,gtNone,gtSvg,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,saCut,sourceFailed,sourcesMissing,splitContig,splitFull,splitLong,splitNarrow,splitNone,splitShown,splitSingle,type Msg} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,readout,type DrawOpts,type ViewWindow} from './painter';
 import {GT_CELLS} from '../formats/limits';
@@ -492,7 +492,7 @@ export class GenomeBrowser{
     const dens=d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density,n=this.count(d,p),counted=type==='feature'||type==='variant'||type==='alignment';
     msg(counted&&!dens&&!n?`No ${what} in ${locus}`:undefined);
     const mm=d.type==='alignment'&&tv.options.colorBy==='modifications'?d.mods:undefined;
-    cut(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p),mm?.cut!==undefined?modsCut(`${v.contig}:${num(mm.cut+1)}`):undefined);
+    cut(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p),mm?.cut!==undefined?modsCut(`${v.contig}:${num(mm.cut+1)}`):d.type==='alignment'&&d.sa?.cut?saCut(locus):undefined);
     if(mm?.bad&&!this.mbad.has(tv.id)){this.mbad.add(tv.id);this.emit('error',err('format',modsBad(tv.t?fileOf(tv.t):tv.file??tv.name,mm.bad,mm.why!),tv.id));}
     if(d.type==='variant'&&d.bad&&!this.pbad.has(tv.id)){this.pbad.add(tv.id);this.emit('error',err('format',bedpeBad(tv.t?fileOf(tv.t):tv.file??tv.name,d.bad.n,d.bad.why,d.bad.line),tv.id));}
     c.selected=this.selKey(tv,d,p);c.mate=this.mateKey(d,c.selected);
