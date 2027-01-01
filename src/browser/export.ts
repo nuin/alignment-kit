@@ -68,7 +68,7 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure,skipped:string[]=[],run
           const nt=()=>{if(n&&x.highlights?.length&&!t.err)p.rect(4,7,Math.ceil(p.measure(n,small))+8,15,c.bg);if(n)p.text(n,8,18,{fill:c.muted,font:small});};
           if(n&&f.cols&&!t.err)p.clip(0,0,x.width,t.h,nt);else nt();
         }));
-        if(pl)shift(p,L,0,()=>{crossPass(p,col,t.h,pl,c,f.active??0,t.names);});
+        if(pl||col.some(x=>x.d?.type==='alignment'))shift(p,L,0,()=>{crossPass(p,col,t.h,pl,c,f.active??0,t.names);});
       }));
     },t.name);
   });

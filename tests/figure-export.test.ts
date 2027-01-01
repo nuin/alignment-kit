@@ -8,7 +8,9 @@ import { exportSvg, exportPng, escapeXml } from '../src/export';
 import type { Alignment } from '../src/types';
 import { vi, afterEach, beforeEach } from 'vitest';
 import { figureSvg, figurePng, type Figure } from '../src/browser/export';
-import { CanvasPainter } from '../src/browser/painter';
+import { CanvasPainter, SvgPainter } from '../src/browser/painter';
+import { LINK_MAX } from '../src/browser/draw/alignment';
+import { pairData } from './links-data';
 import { LIGHT } from '../src/browser/colors';
 import { variantRows } from '../src/browser/data/arcs';
 import { gtRuns } from '../src/browser/draw/genotypes';
@@ -206,5 +208,74 @@ describe('joins in a figure',()=>{
     const el=document.createElement('div');document.body.append(el);
     const b=await createBrowser(el,{worker:false,assembly:{sequence:H+'ref.fa'},tracks:[{url:H+'reads.bam',name:'R'}],locus:'chrA:4900-5100'});made.push({b,el});
     const f=(b as unknown as {figure():Figure}).figure();expect(Object.keys(f)).not.toContain('active');expect(f.tracks.some(t=>'names' in t)).toBe(false);
+  });
+});
+
+describe('read links in a figure',()=>{
+  const SPLIT='tests/fixtures/browser/split/',H='https://h.test/',planted=JSON.parse(readFileSync(SPLIT+'planted.json','utf8'));
+  let made:{b:GenomeBrowser;el:HTMLElement}[]=[];
+  const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+  beforeEach(()=>{
+    vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
+    vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+      let b:Uint8Array;try{b=new Uint8Array(readFileSync(SPLIT+String(url).replace(H,'').replace(/\?.*$/,'')));}catch{return new Response('',{status:404});}
+      const m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
+      const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
+      return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
+    });
+    vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
+    vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>ctx() as never);
+    vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>870);
+    vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(function(cb:BlobCallback){cb(new Blob(['x']));});
+  });
+  afterEach(()=>{for(const m of made){m.b.destroy();m.el.remove();}made=[];vi.unstubAllGlobals();vi.restoreAllMocks();document.body.replaceChildren();});
+  const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+  const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();if(!await f())throw new Error('not yet');},{timeout:6000,interval:5});
+  type In={tracks:TrackView[];setOptions(t:TrackView,o:object):void};
+  async function mk(){
+    const el=document.createElement('div');document.body.append(el);
+    const b=await createBrowser(el,{worker:false,assembly:{},tracks:[{url:H+'reads.bam',name:'Reads',pairs:true}],locus:'chrA:1-20,000 chrB:1-20,000'});made.push({b,el});
+    const x=b as unknown as In,t=x.tracks[0];await until(()=>(t.cross?.links??0)>0);
+    return {m:{b},x,t};
+  }
+  const lines=(s:string,k?:'dash')=>(s.match(/<line [^>]*>/g)||[]).filter(l=>k!=='dash'||l.includes('stroke-dasharray')).length;
+  const muted=(s:string,m=LIGHT.muted)=>s.split(`stroke="${m}"`).length-1;
+  const pairFigure=(a:number,b:number,mateLinks?:false):Figure=>{
+    const col=(contig:string,left:number,d:ReturnType<typeof pairData>)=>({contig,length:20000,start:0,end:20000,left,width:431,title:contig,data:[d],notes:[undefined]});
+    return {contig:'chrA',length:20000,start:0,end:20000,label:152,width:870,colors:LIGHT,danger:'#900',cols:[col('chrA',0,pairData(a,0,1,'asc','p')),col('chrB',439,pairData(b,1,0,'desc','q'))],
+      tracks:[{name:'Reads',sub:'',type:'alignment',h:100,opts:mateLinks===false?{mateLinks:false}:{},names:['chrA','chrB']}]};
+  };
+  const noLinks=pairFigure(300,300,false);
+  it('the SVG of 2 regions holds one <line> per read link of tv.cross in --ak-muted, with SA lines dashed',async()=>{
+    const {m,x,t}=await mk();
+    const n=t.cross!.links,s=t.cross!.split,on=m.b.exportSvg();x.setOptions(t,{mateLinks:false});await until(()=>t.cross?.links===0);const off=m.b.exportSvg();
+    expect(n).toBeGreaterThan(0);expect(s).toBeGreaterThan(0);
+    expect(lines(on)-lines(off)).toBe(n);expect(lines(on,'dash')-lines(off,'dash')).toBe(s);
+    expect(muted(on,LIGHT.muted)-muted(off,LIGHT.muted)).toBe(n);
+  });
+  it('the figure keeps the screen cap and order through Figure.active',()=>{
+    const f=(a?:number)=>figureSvg({...pairFigure(300,300),...(a===undefined?{}:{active:a})});
+    expect(lines(f(0))-lines(figureSvg(noLinks))).toBe(LINK_MAX);expect(f(0)).toBe(f());
+    expect(lines(f(1))-lines(figureSvg(noLinks))).toBe(LINK_MAX);expect(f(1)).not.toBe(f(0));
+  });
+  it('mateLinks:false draws no read link in the SVG or the PNG',async()=>{
+    const {m,x,t}=await mk();
+    const linksOn=t.cross!.links,line=vi.spyOn(CanvasPainter.prototype,'line');await m.b.exportPng({ratio:1});const a=line.mock.calls.length;
+    x.setOptions(t,{mateLinks:false});await until(()=>t.cross?.links===0);line.mockClear();await m.b.exportPng({ratio:1});
+    expect(t.cross!.links).toBe(0);expect(a-line.mock.calls.length).toBe(linksOn);
+  });
+  it('the SVG holds no read name and no ZZ_READ_ text',async()=>{
+    const {m}=await mk();
+    const svg=m.b.exportSvg();expect(svg).not.toContain('ZZ_READ_');
+    const words=[...svg.matchAll(/>([^<]+)</g),...svg.matchAll(/data-part="([^"]*)"/g)].map(q=>q[1]);
+    for(const n of [...planted.reads.cross,...planted.reads.split])expect(words.filter((w:string)=>w.includes(n))).toEqual([]);
+  });
+  it('read-link lines do not count against SVG_CELLS',()=>{
+    // A genotype track just under the cell cap beside an alignment track with 500 read links: the links add no cell, so the genotype rows stay.
+    const g=gtFigure(1000,1000,1),base=pairFigure(300,300),gtk=g.tracks[0],h=base.tracks[0];
+    const f:Figure={...base,tracks:[{...gtk,h:gtk.h},h],cols:base.cols!.map((c,i)=>({...c,data:[i?undefined:gtk.data,...c.data],notes:[undefined,...c.notes]}))};
+    const px=vi.spyOn(SvgPainter.prototype,'pixels'),skipped:string[]=[],svg=figureSvg(f,skipped),bare=figureSvg({...f,tracks:[f.tracks[0],{...h,opts:{mateLinks:false}}]});
+    expect(skipped).toEqual([]);expect(svg).not.toContain(MSG);expect(px).toHaveBeenCalled();
+    expect(rects(svg)).toBeGreaterThan(150000);expect(rects(svg)).toBeLessThanOrEqual(200000);expect(rects(svg)).toBe(rects(bare));expect(lines(svg)-lines(bare)).toBe(LINK_MAX);
   });
 });
