@@ -168,6 +168,11 @@ describe('read links',()=>{
     const y=run([A([{s:1000,e:1100,f:0,row:0}],{sa:{read:[0],ctg:[0],pos:[5000],names:['chrB']}}),B(),C2()]);
     expect(y.ls).toEqual([{x1:220,y1:93,x2:608,y2:93,stroke:c.muted,w:1,dash:[3,3]}]);expect(y.r).toEqual({mate:0,split:1,cut:0});
   });
+  it('a link starts inside its source column when the read runs past the view edge (review 2)',()=>{
+    const r=run([A([{s:1900,e:2100,f:65,mref:1,mpos:5000,row:0}]),B()]);expect(r.ls.map(l=>l.x1)).toEqual([400]);
+    const l=run([A(),B([{s:3900,e:4100,f:65,mref:0,mpos:500,row:0}])],1);expect(l.ls.map(x=>x.x1)).toEqual([408]);
+    const far=run([A([{s:1900,e:25000,f:65,mref:1,mpos:5000,row:0}]),B()]);expect(far.ls.map(x=>x.x1)).toEqual([400]);
+  });
   it('a target in the own column draws no link, with pairs on or off',()=>{
     const m={s:1000,e:1100,f:65,mref:0,mpos:1500,row:0};
     expect(run([A([m]),B()]).ls).toHaveLength(0);

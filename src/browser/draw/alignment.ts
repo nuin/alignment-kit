@@ -310,7 +310,7 @@ export function mateLinks(p:Painter,cs:(LinkCol|undefined)[],names:readonly stri
     if(kt>=0)(mk[e.j]??=new Uint8Array(2*t.d.layout.idx.length))[2*kt+e.sa]=1;
     if(out.mate+out.split>=LINK_MAX){out.cut++;return;}
     const y1=a.rg.rt+a.d.layout.row[e.k]*a.rg.pitch+a.rg.px/2,tr=kt>=0?t.d.layout.row[kt]:-1,y2=tr>=0&&tr<t.rg.fit?t.rg.rt+tr*t.rg.pitch+t.rg.px/2:y1;
-    const x1=a.left+((e.j>i?b.end[rd]:b.start[rd])-a.v.start)*sc(a),x2=t.left+(e.pos-t.v.start)*sc(t);
+    const x1=a.left+Math.min(a.v.width,Math.max(0,((e.j>i?b.end[rd]:b.start[rd])-a.v.start)*sc(a))),x2=t.left+(e.pos-t.v.start)*sc(t);
     if(e.sa)p.line(x1,y1,x2,y2,c.muted,1,[3,3]);else p.line(x1,y1,x2,y2,c.muted,1);
     if(e.sa)out.split++;else out.mate++;
   };
