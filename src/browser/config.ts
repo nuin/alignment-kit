@@ -194,6 +194,7 @@ export function checkConfig(c:BrowserConfig,a?:Assembly):BrowserTrackError[]{
     for(const k of ['colorTag','groupTag'] as const)if(t[k]!==undefined&&!okTag(t[k]))no(p+k,t[k],'a tag of 2 characters, a letter and a letter or digit',B+(k==='colorTag'?"colorBy: 'tag', colorTag: 'HP' }]":"groupBy: 'tag', groupTag: 'HP' }]"));
     if(t.filterTag!==undefined&&!okFilter(t.filterTag))no(p+'filterTag',t.filterTag,'a tag and its values, as TAG:value or TAG:value1,value2, in at most 200 characters',B+"filterTag: 'RG:sample1' }]");
     if(t.quality!==undefined&&typeof t.quality!=='boolean')no(p+'quality',t.quality,'true or false',B+'quality: false }]');
+    if(t.mateLinks!==undefined&&typeof t.mateLinks!=='boolean')no(p+'mateLinks',t.mateLinks,'true or false',B+'mateLinks: false }]');
     if(t.pairs!==undefined&&typeof t.pairs!=='boolean')no(p+'pairs',t.pairs,'true or false',B+'pairs: true }]');
     if(t.genotypes!==undefined){
       const f=t.format??formatOf(typeof t.url==='string'?t.url:t.file?.name??t.local??t.name??''),ty=t.type??(f&&TYPE[f]);

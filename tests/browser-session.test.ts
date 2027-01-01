@@ -496,6 +496,15 @@ describe('2b state: locus cap and groupContig',()=>{
     expect(one({groupBy:'tag',groupTag:'HP',group:5,groupContig:'chr2'})).toEqual(tr({groupBy:'tag',groupTag:'HP'}));
     const s:BrowserState={v:1,locus:'chr1:1-5 chr2:1-9',tracks:[tr({group:5,groupContig:'chr2'})]};expect(readHash(writeHash(s,''))).toEqual(s);expect(JSON.parse(stateText(s))).toEqual(s);
   });
+  it('STATE_KEYS holds mateLinks after quality and slice(-3) stays arcs, genotypes, sampleHeight',()=>{
+    expect(STATE_KEYS).toHaveLength(35);expect(STATE_KEYS.indexOf('mateLinks')).toBe(STATE_KEYS.indexOf('quality')+1);expect(STATE_KEYS.slice(-3)).toEqual(['arcs','genotypes','sampleHeight']);
+  });
+  it('cleanState drops a non-boolean mateLinks; mateLinks:false round trips through the hash and stateText',()=>{
+    const t=(o:Record<string,unknown>)=>cleanState({v:1,locus:'chr1',tracks:[{id:'a',visible:true,height:100,...o}]})!.tracks[0];
+    expect(t({mateLinks:false}).mateLinks).toBe(false);expect('mateLinks' in t({mateLinks:'no'})).toBe(false);
+    const s:BrowserState={v:1,locus:'chr1:1-5 chr2:1-9',tracks:[tr({mateLinks:false})]};
+    expect(readHash(writeHash(s,''))).toEqual(s);expect(stateText(s)).toContain('"mateLinks":false');
+  });
   it('every 0.7.0 state deep-equals its cleanState output, with no new key',async()=>{
     const {b}=await mk({tracks:[genes,{...bam,group:120,groupKind:'del',colorBy:'pairs',insertMin:100,insertMax:900,readHeight:4,pairs:true,softClips:true,minMapq:20,filterTag:'HP:1,2'},{...bam,id:'t',groupBy:'tag',groupTag:'HP',colorBy:'tag',colorTag:'RG',junctions:'on'},{...bw,summary:'max',style:'line',min:0,max:9,color:'#c33'},vcf],locus:'chr1:101-600',highlights:['chr1:100-200',{locus:'chr1:300-400',color:'#c33'}]}),s=b.getState();
     const {highlights:_h,...bare}=s,states=[s,bare,{v:1,locus:'a'.repeat(500),tracks:[]},{v:1,locus:'chr1',tracks:[tr({mode:'collapsed',frames:3,sortBy:'base',visibilityWindow:5000,hideSecondary:true,hideSupplementary:false,quality:true})],highlights:[]}];
