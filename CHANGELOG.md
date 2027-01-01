@@ -65,6 +65,11 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ### Changed
 
+- Browser sessions keep the active reference and pending local files. Missing indexes surface at startup. Vue clears the handle when the browser closes.
+- The importer protects its input, and prep stages outputs and accepts `--chrom-sizes`. Check reports missing assembly lengths.
+- Cohort loads reject blank depths and preserve the previous variants on failure. The alignment viewer reuses row lookups and the coverage view reuses proportional offsets.
+- Synteny resolves mixed CIGAR operations and bounds PAF reads. The R binding rejects a second Stockholm alignment.
+
 - `@nuin/genome-browser`: release 3f takes `element.js` from 85,640 to 90,961 gzip bytes (+5,321) and `browser-worker.js` from 37,127 to 37,978 (+851). The rows of the 5 entries, the worker and `host-*.js` in `size-budget.json` rise to the next KiB. No entry passes 94,208 and the worker stays under 40,960.
 - `@nuin/genome-browser`: the ESM files ship with full esbuild minify, as `genome-browser.global.js` did already. Classes, functions and local variables have short names. A stack trace through `node_modules` shows frames like `t.showDetail`. The `/react` component sets `displayName`, so React DevTools shows `GenomeBrowser`. Exports, methods, property keys and `<msa-browser>` keep their names. `element.js` goes from 90,372 to 85,640 gzip bytes (-4,732). `browser-worker.js` goes from 39,032 to 37,127. Ten rows of `size-budget.json` fall to the next KiB above their size.
 - `@nuin/genome-browser`: the 64 MiB cap message reads `byte cap for tables read whole` (it read `for assembly tables`), since `trackMeta` shares the reader with the chromSizes, alias and cytoband tables. Release 3a takes `element.js` from 76,790 to 81,459 gzip bytes (+4,669), and 5 size rows in `size-budget.json` rise.

@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { join, extname, normalize, basename } from 'node:path';
 import os from 'node:os';
 
-const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = +(process.env.AK_PORT || 4191);
+const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = process.env.AK_BENCH_OUTPUT || 'docs/genome-browser-benchmark-results.json', port = +(process.env.AK_PORT || 4191);
 // AK_BENCH_BASE names a worktree with a built dist (for 3f, the commit before it). The headed pass then runs the joins, arcs8 and gt1 scenarios on that dist right after the head, in the same browser, and judges the joins gates against it.
 const BASE = process.env.AK_BENCH_BASE ? normalize(process.env.AK_BENCH_BASE) : undefined, baseDist = BASE && join(BASE, 'packages/genome-browser/dist');
 if (BASE && !existsSync(join(baseDist, 'genome-browser.global.js'))) throw new Error(`AK_BENCH_BASE ${BASE} has no built dist`);
@@ -257,17 +257,34 @@ const depthOf = (bam, region) => {
 };
 const compare = (c, exp) => { let bad = 0, first; for (const [p, d] of exp) { const i = p - 1 - c.start, got = i >= 0 && i < c.n ? c.depth[i] : undefined; if (got !== d) { bad++; first ??= `chr1:${p} got ${got} expected ${d}`; } } return { positions: exp.size, mismatches: bad, first }; };
 
-async function scenarios(page, basePage) {
+async function scenarios(page, pairedRun) {
   const out = {}, errors = [];
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text()); });
   // an index probe or the favicon may 404; any other missing file fails the run
   page.on('response', r => { if (r.status() === 404 && !/\.(bai|csi|tbi|crai|fai|gzi)$|favicon\.ico$/.test(new URL(r.url()).pathname)) errors.push(`404 ${r.url()}`); });
   await page.addInitScript(lib); await page.goto(`http://127.0.0.1:${port}/`); await page.waitForFunction(() => !!window.MsaBrowser);
-  // the same built page from the base dist on a second origin, in a second tab of the browser; each scenario runs on the head tab, then on the base tab (a background tab gets no animation frames, so the tab comes to the front first)
-  if (basePage) { out.base = {}; basePage.on('pageerror', e => errors.push('base: ' + e.message)); await basePage.addInitScript(lib); await basePage.goto(`http://127.0.0.1:${basePort}/`); await basePage.waitForFunction(() => !!window.MsaBrowser); await page.bringToFront(); }
+  // Paired scenarios start with independent contexts and identical page lifetimes.
+  if (pairedRun) out.base = {};
+  async function fresh(originPort, fn) {
+    const pg = await page.context().browser().newPage({ viewport: page.viewportSize() });
+    try {
+      pg.on('pageerror', e => errors.push(e.message));
+      pg.on('response', r => { if (r.status() === 404 && !/\.(bai|csi|tbi|crai|fai|gzi)$|favicon\.ico$/.test(new URL(r.url()).pathname)) errors.push('404 ' + r.url()); });
+      await pg.addInitScript(lib);
+      await pg.goto('http://127.0.0.1:' + originPort + '/');
+      await pg.waitForFunction(() => !!window.MsaBrowser);
+      await pg.bringToFront();
+      return await fn(pg);
+    } finally { await pg.close(); }
+  }
   out.refreshMs = await page.evaluate(() => window.B.rest());
   const panOn = (pg, lo, hi, step = 6) => pg.evaluate(([a, b, c, d]) => window.B.pan(a, b, c, d), [PAN_MS, step, lo, hi]), pan = (lo, hi, step) => panOn(page, lo, hi, step);
-  const both = async (key, fn) => { await page.bringToFront(); out[key] = await fn(page); if (basePage) { await basePage.bringToFront(); out.base[key] = await fn(basePage); await page.bringToFront(); } };
+  const both = async (key, fn) => {
+    if (!pairedRun) { out[key] = await fn(page); return; }
+    out[key] = await fresh(port, fn);
+    out.base[key] = await fresh(basePort, fn);
+    await page.bringToFront();
+  };
   // 100x paired reads over 30 kb: cold load, load from the page cache after a visit to chr2, pan
   let cold = await page.evaluate(c => window.B.open(c), { assembly: asm, tracks: [{ url: D + 'reads.bam', name: 'Reads 100x' }], locus: 'chr1:1-30000' });
   const warm = await page.evaluate(async () => { await window.B.go('chr2:1-12000'); return window.B.go('chr1:1-30000'); });
@@ -351,7 +368,7 @@ async function scenarios(page, basePage) {
       await pg.evaluate(() => window.B.destroy()); return r;
     });
   }
-  out.joinsPaint = out.arcs8.joinsPaint; if (basePage) out.base.joinsPaint = out.base.arcs8.joinsPaint;
+  out.joinsPaint = out.arcs8.joinsPaint; if (pairedRun) out.base.joinsPaint = out.base.arcs8.joinsPaint;
   cold = await page.evaluate(c => window.B.open(c), { assembly: asm, tracks: [{ url: D + 'arcs-dense.vcf.gz', name: 'Dense arcs', arcs: 'on' }], locus: 'chr1:1-30000' });
   out.arcsDense = { cold: { firstDrawMs: cold }, curves: await page.evaluate(() => window.B.curves()), keys: ak.denseKeys, pan: await pan(0, 30000) };
   await page.evaluate(() => window.B.destroy());
@@ -473,7 +490,7 @@ try {
   for (const mode of ['headed', 'headless']) {
     await quiet(mode);
     const browser = await chromium.launch({ headless: mode === 'headless', args });
-    try { report.environment.browser ??= browser.version(); const page = await browser.newPage({ viewport: report.method.viewport }), basePage = mode === 'headed' && BASE ? await browser.newPage({ viewport: report.method.viewport }) : undefined; report[mode] = await scenarios(page, basePage); }
+    try { report.environment.browser ??= browser.version(); const page = await browser.newPage({ viewport: report.method.viewport }), pairedRun = mode === 'headed' && !!BASE; report[mode] = await scenarios(page, pairedRun); }
     finally { await browser.close(); }
     if (mode === 'headed') { await quiet('names'); const b2 = await chromium.launch({ headless: false, args }); try { nameRes = await names(b2); report.split = await splitOpen(b2); } finally { await b2.close(); } }
     console.log(`${mode}: refresh ${report[mode].refreshMs.toFixed(1)} ms`);
@@ -486,8 +503,8 @@ const H = report.headed, lim = Math.max(GATES.panMs, 1.1 * H.refreshMs), gate = 
 const B = H.base, headedLoad = loads.find(l => l.before === 'headed')?.load1;
 if (!B) console.log('paired verdict needs AK_BENCH_BASE: the joins gates use their absolute limits');
 // F32 paired rule: head p95 at most base p95 + 0.1 ms and head frames at least 0.95 of base frames; paint mean at most base + 0.3 ms. It counts at a recorded headed load of 8 or less.
-const panPair = k => { const h = H[k].pan, b = B[k].pan; return { baseP95Ms: b.p95FrameMs, headP95Ms: h.p95FrameMs, p95DeltaMs: +(h.p95FrameMs - b.p95FrameMs).toFixed(3), baseFrames: b.frames, headFrames: h.frames, frameRatio: +(h.frames / b.frames).toFixed(4), headedLoad, loadAtMost8: headedLoad <= 8 }; };
-const pairOk = d => d.p95DeltaMs <= 0.1 + 1e-9 && d.frameRatio >= 0.95;
+const panPair = k => { const h = H[k].pan, b = B[k].pan; return { baseP95Ms: b.p95FrameMs, headP95Ms: h.p95FrameMs, p95DeltaMs: +(h.p95FrameMs - b.p95FrameMs).toFixed(3), baseFrames: b.frames, headFrames: h.frames, frameRatio: +(h.frames / b.frames).toFixed(4), headedLoad, loadAtMost8: Number.isFinite(headedLoad) && headedLoad <= 8 }; };
+const pairOk = d => d.loadAtMost8 && d.p95DeltaMs <= 0.1 + 1e-9 && d.frameRatio >= 0.95;
 const beside = k => B && { base: { p95Ms: B[k].pan.p95FrameMs, frames: B[k].pan.frames, medianMs: B[k].pan.medianFrameMs, frameRatio: +(H[k].pan.frames / B[k].pan.frames).toFixed(4), headedLoad } };
 const joinsArgs = k => {
   const p = H[k].pan.p95FrameMs, valid = H[k].cross[0]?.joins === H[k].expectedJoins;
@@ -502,8 +519,8 @@ const curveArgs = k => {
 const paintArgs = () => {
   const m = H.joinsPaint.meanMs, abs = +(GATES.joinsPaintBaseMs + 0.3).toFixed(2);
   if (!B) return [m, abs, H.joinsPaint.n === 300 && m <= GATES.joinsPaintBaseMs + 0.3];
-  const bm = B.joinsPaint.meanMs, d = { baseMeanMs: bm, headMeanMs: m, deltaMs: +(m - bm).toFixed(3), headedLoad, loadAtMost8: headedLoad <= 8 };
-  return [m, +(bm + 0.3).toFixed(2), H.joinsPaint.n === 300 && m - bm <= 0.3 + 1e-9, { paired: d, absolute: { limit: abs, pass: m <= abs } }];
+  const bm = B.joinsPaint.meanMs, d = { baseMeanMs: bm, headMeanMs: m, deltaMs: +(m - bm).toFixed(3), headedLoad, loadAtMost8: Number.isFinite(headedLoad) && headedLoad <= 8 };
+  return [m, +(bm + 0.3).toFixed(2), d.loadAtMost8 && B.joinsPaint.n === 300 && H.joinsPaint.n === 300 && m - bm <= 0.3 + 1e-9, { paired: d, absolute: { limit: abs, pass: m <= abs } }];
 };
 gate('BAM 100x decode and layout ms', H.reads100x.decodeLayoutMs, GATES.decodeMs);
 gate('BAM 100x pan p95 ms', H.reads100x.pan.p95FrameMs, lim);

@@ -499,6 +499,29 @@ Gzip bytes under Node 22.14.0 after `npm run build` at the head of release 3f, a
 
 Release 3f takes `element.js` from 85,640 to 90,961 gzip bytes (+5,321) against the spec estimate of 88,194 (low) to 90,451 (high): 510 above the high end and 3,247 under the 94,208 report line. `index.js` goes from 84,386 to 89,709, `react.js` from 85,371 to 90,693, `svelte.js` from 85,131 to 90,455 and `vue.js` from 85,454 to 90,775. `browser-worker.js` goes from 37,127 to 37,978 (+851) against the estimate of 37,418 to 37,472: 506 above the high end and 2,982 under the 40,960 report line. `host-*.js` takes the SA parse and the mate and SA link code (+271) and has 19 bytes of room. `genome-browser.global.js` goes from 163,783 to 170,351. `formats.js`, `jbrowse.js` and `style.css` keep their bytes, and `cli.js`, `selector-*.js` and `dialogs-*.js` move by 1 byte.
 
+## Current genome browser sizes
+
+After the project review fixes, measured with Node 22.14.0 and `npm run check:size`. The element includes local session recovery. The CLI stages output and checks whether an assembly can open. The paired benchmark uses fresh pages for each side and requires a recorded headed load of at most 8 for the paired joins verdict. Earlier tables describe their own release builds.
+
+| File | Gzip bytes | Budget | Cap |
+|---|---:|---:|---:|
+| `index.js` | 89988 | 90112 | 95232 |
+| `react.js` | 90970 | 91136 | 95232 |
+| `svelte.js` | 90730 | 91136 | 95232 |
+| `vue.js` | 91068 | 91136 | 95232 |
+| `element.js` | 91238 | 92160 | 95232 |
+| `formats.js` | 22778 | 23552 | none |
+| `jbrowse.js` | 7099 | 7168 | none |
+| `cli.js` | 31730 | 31744 | none |
+| `browser-worker.js` | 38037 | 38912 | 41984 |
+| `genome-browser.global.js` | 170697 | 204800 | 204800 |
+| `style.css` | 6639 | 14336 | 14336 |
+| `selector-*.js` | 5095 | 5120 | none |
+| `menu-*.js` | 5284 | 6144 | none |
+| `dialogs-*.js` | 3866 | 4096 | none |
+| `detail-*.js` | 3800 | 4096 | none |
+| `host-*.js` | 15342 | 15360 | none |
+
 ## Synteny atlas
 
 Recorded 2026-12-02 on an Apple M3 Max, 16 logical CPUs, 64 GiB RAM, arm64 Darwin 27.0.0, Node 26.13.1, headless Chromium 145.0.7632.6, viewport 1440 × 900. Run `npm run benchmark:synteny`; it writes [synteny-benchmark-results.json](synteny-benchmark-results.json). The fixture is 500,000 synthetic PAF records (900 bp every 1,000 bp on one 500 Mb contig pair, 30% on the reverse strand, identity 90 to 100%, one `cg` string of `900M`), 48.2 MiB as PAF and 9.3 MiB as `.syn` (made without `--keep-cigar` by the `prep` command, which was `msa-canvas synteny prep` at the time and is `npx synteny-canvas prep` since 0.8.0). The browser runs had one discarded warm-up and three measured runs; the table gives the range over the three. The page is served by a plain static server with Range support.
