@@ -7,6 +7,7 @@ import {OPTS as PREP} from '../src/browser-cli/prep';
 import {letter} from '../src/browser/draw/alignment';
 import {need,PANES_MAX} from '../src/browser/pane';
 import {MAXTEXT} from '../src/browser/locus';
+import {line,saCut,splitContig,splitFull,splitLong,splitNarrow,splitNone,splitShown,splitSingle} from '../src/browser/msg';
 const read=(p:string)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 /** The first numbered heading after `## Upgrading`; one `## Unreleased` is allowed, only directly above it. */
 const changelogHead=(log:string)=>{
@@ -670,6 +671,82 @@ describe('genome browser release 3e docs',()=>{
   });
 });
 
+describe('genome browser release 3f docs',()=>{
+  const ref=read('docs/reference/genome-browser.md'),ui=read('docs/superpowers/specs/2026-12-06-genome-browser-ui.md'),md=read('CLAUDE.md');
+  const perf=read('docs/performance.md'),i3=perf.indexOf('### Release 3f gates'),sec3=perf.slice(Math.max(i3,0),perf.indexOf('\n## ',Math.max(i3,0))),n=(x:string)=>+x.replace(/,/g,'');
+  const M=[splitNone(),splitFull(8),splitSingle('bnd1'),splitContig('chrZ'),splitShown('bnd1',1,2,'chrA:9,501-10,500'),splitNarrow(3,250),splitLong(8,2500)];
+  const res=JSON.parse(read('docs/genome-browser-benchmark-results-3f.json')),gates=res.gates as {name:string;value:number;limit:number;pass:boolean;base?:{p95Ms:number}}[];
+  it('the reference names Open mate, openMate(), the window, the 7 refusals, joins, mateLinks, the cap and the 2 notes',()=>{
+    const at=M.map(m=>ref.indexOf(line(m)));for(const a of at)expect(a).toBeGreaterThan(0);expect(at).toEqual([...at].sort((a,b)=>a-b));
+    for(const t of ['`Open mate`','`openMate()`','1,000 bp','max(500, u + 100)','Open mate is off at 8 regions, the most the browser shows.','Opened region 2 of 2','`mateLinks`','Link reads across regions','`LINK_MAX`','`SA_MAX`','500 joins','joins not drawn: 500 draw per track','read links not drawn: 500 draw per track',line(saCut('chrA:1-20,000'))])expect(ref,t).toContain(t);
+    const a=ref.indexOf('## Regions side by side');expect(ref.slice(a,ref.indexOf('\n## ',a+4))).toContain('`Open mate`');
+    const b=ref.indexOf('## Session and sharing');expect(ref.slice(b,ref.indexOf('\n## ',b+4))).toContain('`mateLinks`');
+  });
+  it('the options row of mateLinks quotes checkConfig',()=>{
+    const i=ref.indexOf('### Options of release 3f');expect(i).toBeGreaterThan(ref.indexOf('### Options of release 3e'));expect(i).toBeLessThan(ref.indexOf('### Alignment rules'));
+    const sec=ref.slice(i,ref.indexOf('\n### ',i+4)),r=sec.split('\n').filter(l=>l.startsWith('| `mateLinks`'));expect(r.length).toBe(1);expect(r[0].split(' | ').length).toBe(6);
+    const e=checkConfig(T({url:'x.bam',mateLinks:'x'}) as never);expect(e.length).toBeGreaterThan(0);expect(r[0]).toContain('`'+e[0].message+'`');expect(r[0]).toContain('`mateLinks: false`');
+  });
+  it('the UI spec holds the menu row marked at 2 or more regions and the --ak-muted use',()=>{
+    const a=ui.split('\n').find(l=>l.startsWith('| Alignment |'))!,m=ui.split('\n').find(l=>l.startsWith('| `--ak-muted` |'))!;
+    expect(a).toContain('Link reads across regions');expect(a).toContain('at 2 or more regions');expect(m).toContain('read links');
+    for(const t of ['Open mate','Split read links from',', linked to region',...M.map(line)])expect(ui,t).toContain(t);
+  });
+  it('--ak-muted stands at 3:1 or more on bg, panel and the 20 read bodies per theme, from src/browser/style.css',()=>{
+    const css=read('src/browser/style.css'),get=(n:string,dark:boolean)=>{const m=[...css.matchAll(new RegExp('--ak-'+n+':(#[0-9a-f]{3,6})\\b','g'))],v=m[dark?1:0][1];return v.length===4?'#'+[...v.slice(1)].map(c=>c+c).join(''):v;};
+    const rgb=(h:string)=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),lum=(h:string)=>{const [r,g,b]=rgb(h).map(v=>{v/=255;return v<=.03928?v/12.92:((v+.055)/1.055)**2.4;});return .2126*r+.7152*g+.0722*b;};
+    const num=(a:string,b:string)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+    const mix=(a:string,b:string,t:number)=>'#'+rgb(a).map((v,i)=>Math.round(t*v+(1-t)*rgb(b)[i]).toString(16).padStart(2,'0')).join('');
+    const l=ui.split('\n').find(x=>x.startsWith('Read links draw in `--ak-muted`'))!;expect(l).toBeDefined();
+    for(const dark of [false,true]){
+      const bg=get('bg',dark),th=dark?'dark':'light',muted=get('muted',dark),bodies:Record<string,string>={'read-fwd':get('read-fwd',dark),'read-rev':get('read-rev',dark),'strand-fwd':get('strand-fwd',dark),'strand-rev':get('strand-rev',dark)};
+      for(const p of ['short','long','rl','ll','rr','other'])bodies['pair-'+p]=mix(get('pair-'+p,dark),bg,.25);
+      for(let i=1;i<=8;i++)bodies['tag-'+i]=get('tag-'+i,dark);bodies['tag-other']=mix(get('coverage',dark),bg,.25);bodies.bg=bg;
+      expect(Object.keys(bodies)).toHaveLength(20);
+      let least=99,at='';for(const [k,b] of Object.entries(bodies)){const r=num(muted,b);expect(r,k+' '+th).toBeGreaterThanOrEqual(3);if(r<least){least=r;at=k;}}
+      expect(num(muted,get('panel',dark)),'panel '+th).toBeGreaterThanOrEqual(3);
+      for(const v of ['bnd','del','ins','sv'])for(const b of ['bg','panel'])expect(num(get('var-'+v,dark),get(b,dark)),`var-${v} on ${b} ${th}`).toBeGreaterThanOrEqual(3);
+      const T=th[0].toUpperCase()+th.slice(1),f=(k:string)=>num(muted,bodies[k]).toFixed(2);
+      expect(l,th).toContain(`${T}: ${f('read-fwd')} on \`read-fwd\`, ${f('read-rev')} on \`read-rev\`, ${f('strand-rev')} on \`strand-rev\``);
+      expect(l,th).toContain(`least ${least.toFixed(2)} on ${at}`);
+    }
+    expect(l).toContain('4.58');expect(l).toContain('6.47');
+  });
+  it('performance.md gives <pass> of 42 from the frozen file and names each failed gate with its base figure',()=>{
+    const pass=gates.filter(g=>g.pass).length;expect(gates).toHaveLength(42);expect(i3).toBeGreaterThan(perf.indexOf('### Prep for 3f size rows'));expect(i3).toBeLessThan(perf.indexOf('## Synteny atlas'));expect(sec3).toContain(`${pass} of 42`);
+    const cells=(label:string)=>{const l=sec3.split('\n').find(x=>x.startsWith('| '+label));if(!l)throw new Error('no row for '+label);return l.split('|').map(x=>x.trim()).slice(1,5);};
+    const num=(t:string)=>+/[\d.]+/.exec(t)![0],dec=(t:string)=>(/\.(\d+)/.exec(t)?.[1]??'').length;
+    const NEW=['joins 8 regions across contigs, 500 joins, pan p95 ms','joins 8 regions, 1 key in 10 crossing, pan p95 ms','joins paint, arcs 8 regions view, nothing crossing, mean ms','split open, BND pair, call to both columns drawn, cold ms','read links 2 regions, 500 links, pan p95 ms','read links 8 regions of 3 kb, 500 links, pan p95 ms','SA links at the cap, 2 regions, pan p95 ms','read links paint, 8 regions, added mean ms'];
+    for(const name of NEW){
+      const g=gates.find(x=>x.name===name)!,[,limit,measured,result]=cells(name);
+      expect(g,name).toBeDefined();expect(num(limit),name).toBe(g.limit);expect(result,name).toBe(g.pass?'met':'not met');expect(num(measured),name).toBe(+g.value.toFixed(dec(measured)));
+    }
+    for(const g of gates.filter(x=>!x.pass)){expect(g.base,g.name).toBeDefined();expect(sec3,g.name).toContain(`base ${g.base!.p95Ms.toFixed(1)}`);expect(sec3,g.name).toContain(g.value.toFixed(1));}
+    for(const t of ['Rows with no gate','first draw at 2 regions','2 alignment tracks with links','headless pan p95','SVG export of 2 regions with 500 links'])expect(sec3,t).toContain(t);
+    expect(JSON.parse(read('package.json')).files).toContain('docs/genome-browser-benchmark-results-3f.json');
+  });
+  it('each row of size-budget.json holds its measured size and is at most its cap',()=>{
+    const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json'));
+    const p=perf.indexOf('### Prep for 3f size rows'),prep=perf.slice(p,i3),row=(t:string,e:string)=>{const l=t.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);return l.split('|').map(x=>x.trim());};
+    expect(Object.keys(budget)).toHaveLength(16);
+    for(const e of Object.keys(budget)){
+      const c=row(sec3,e),b=row(prep,e),cap=c[2]==='none'?Infinity:n(c[2]);
+      expect(n(c[3]),e).toBe(budget[e]);expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);expect(cap,e).toBe(caps[e]??Infinity);
+      expect(n(c[5]),e).toBe(n(c[3])-n(c[4]));expect(n(c[7]),e).toBe(n(c[4])-n(c[6]));expect(n(c[6]),e).toBe(n(b[4]));
+      if(e!=='style.css'&&e!=='genome-browser.global.js')expect(n(c[3]),e).toBe(n(c[4])>94208?95232:1024*(Math.floor(n(c[4])/1024)+1));
+    }
+    expect(budget['browser-worker.js']).toBeLessThanOrEqual(41984);
+  });
+  it('Unreleased names openMate, mateLinks and the 8 Msgs under one Added heading and passes BAN',()=>{
+    const log=read('CHANGELOG.md'),i=log.indexOf('## Unreleased'),sec=log.slice(i,log.indexOf('\n## 0.',i));
+    for(const k of ['openMate','mateLinks','splitFull','splitSingle','splitContig','splitShown','splitNone','splitNarrow','splitLong','saCut'])expect(sec,k).toContain(k);
+    expect(sec.split('### Added: `@nuin/genome-browser`').length-1).toBe(1);expect(sec).not.toMatch(BAN);
+  });
+  it('CLAUDE.md names draw/links.ts, data/sa.ts and mateLinks',()=>{
+    for(const t of ['`draw/links.ts`','`data/sa.ts`','`mateLinks`'])expect(md,t).toContain(t);
+  });
+});
+
 describe('genome browser prep for 3f docs',()=>{
   const perf=read('docs/performance.md'),i=perf.indexOf('### Prep for 3f size rows'),sec=perf.slice(i,perf.indexOf('\n## ',i)),n=(x:string)=>+x.replace(/,/g,'');
   const e3=perf.slice(perf.indexOf('### Release 3e gates'),i),row=(t:string,e:string)=>{const l=t.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);return l.split('|').map(x=>x.trim());};
@@ -678,7 +755,7 @@ describe('genome browser prep for 3f docs',()=>{
     const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json'));expect(Object.keys(budget)).toHaveLength(16);
     for(const e of Object.keys(budget)){
       const c=row(sec,e),b=row(e3,e),cap=c[2]==='none'?Infinity:n(c[2]);
-      expect(n(c[3]),e).toBe(budget[e]);expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);expect(cap,e).toBe(caps[e]??Infinity);
+      expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);expect(cap,e).toBe(caps[e]??Infinity);
       if(e!=='style.css'&&e!=='genome-browser.global.js')expect(n(c[3])-n(c[4]),e).toBeLessThan(1024+(n(c[4])%1024?0:1));
       expect(n(c[5]),e).toBe(n(c[3])-n(c[4]));expect(n(c[7]),e).toBe(n(c[4])-n(c[6]));expect(n(c[6]),e).toBe(n(b[4]));expect(n(c[8]),e).toBe(n(b[3]));
     }

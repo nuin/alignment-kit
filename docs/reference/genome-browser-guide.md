@@ -492,12 +492,26 @@ Several loci in one field open up to 8 regions in columns. Each column has its o
 }
 ```
 
+A breakend file and a BAM file show the split view. The BAM header gives the contigs, so no assembly is needed:
+
+```json config
+{
+  tracks: [
+    'https://data.example.org/calls/split-reads.bam',
+    'https://data.example.org/calls/split-svs.vcf.gz'
+  ],
+  locus: 'chrA:4,501-5,500 chrB:11,501-12,500'
+}
+```
+
 - Type `BRCA1 BRCA2 chr13:32,315,508-32,400,268` in the locus field, or give the same text to `config.locus` or `goTo`. `setLocus` takes loci and names a loaded track holds and never reads the name index. The `locus` prop of a wrapper is different: its first value goes through `config.locus`, which reads the name index, and later values go through `setLocus`, which does not. A name needs `names` or a loaded track that holds it. Put a name with spaces in double quotes: `"heat shock protein" BRCA2`.
 - A text that is one locus or one name works as before. Only when that fails does the text split into tokens.
 - `browser.getLoci()` returns every region. `browser.setLoci(list)` shows a list of 1 to 8 entries. The `loci` event carries the list on every change, and `onLoci` (React, Svelte), `loci` (Vue) and `browser-loci` (`<msa-browser>`) pass it on. The `locus` event still fires only when the first region changes.
 - Press a header's text to keep only that region. Press its close button to remove it. `,` and `.` move the active region, and the live region says `Region 2 of 3, chr13:32,315,508-32,400,268`.
 - Each region pans and zooms on its own. Drag and wheel act on the region under the pointer. Arrow keys, `+` and `-` act on the active one.
 - In the detail panel of an item, `Open beside` adds a region on the item's extent to the right of its region. It is off at 8 regions.
+- The detail panel of a structural variant or a BEDPE row has `Open mate`. It adds a region on the far end, at least 1,000 bp wide, right of the record's region. `openMate()` does the same from code. The button is off at 8 regions, and a refusal names its cause.
+- With 2 or more regions, one curve joins the 2 ends of a variant that sit in 2 regions. An alignment track draws a line from a read to its mate, or to its `SA` segment, when that target lies in another region. `mateLinks: false` turns the read lines off, and the track menu has the same check, `Link reads across regions`.
 - Each track uses one value range in all its columns, so equal heights mean equal values.
 - A column needs 100 px: 3 regions need 316 px, and the field refuses a list that does not fit. The refusal reads `3 regions need 316 px; the view is 250 px wide. Close a region or widen the view.` A resize never closes a region.
 - The field refuses more than 8 regions with `At most 8 regions; remove 1.`

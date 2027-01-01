@@ -125,6 +125,11 @@ describe('genome browser guide',()=>{
     const s=section(SECTIONS.indexOf('Write the config')),c=fences(s).filter(f=>f.info==='json config').map(f=>f.body).join('\n');
     for(const k of ['svs.vcf.gz','svs.mirror.bedpe.gz','arcs:'])expect(c,k).toContain(k);expect(s).toContain('`arcs`');expect(h2.length).toBe(SECTIONS.length);
   });
+  it('shows a split-view example inside Regions side by side',()=>{
+    const s=section(SECTIONS.indexOf('Regions side by side')),c=fences(s).filter(f=>f.info==='json config').map(f=>f.body).find(b=>b.includes('split-svs.vcf.gz'));
+    expect(c).toBeDefined();expect(c).toContain('split-reads.bam');
+    const loc=/locus:\s*'([^']*)'/.exec(c!)?.[1].split(' ')??[];expect(loc).toHaveLength(2);expect(loc[0]).toMatch(/^chrA:/);expect(loc[1]).toMatch(/^chrB:/);
+  });
   it('shows a genotype track example inside Write the config',()=>{
     const s=section(SECTIONS.indexOf('Write the config')),c=fences(s).filter(f=>f.info==='json config').map(f=>f.body).join('\n');
     for(const k of ['cohort.vcf.gz','genotypes: true','sampleHeight: 4'])expect(c,k).toContain(k);
@@ -137,7 +142,7 @@ describe('genome browser guide',()=>{
     vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
       hits++;let n=decodeURIComponent(String(url).replace(/\?.*$/,'').replace(/^.*\//,''));if(/^(liver|lung|brain)\.bw$/.test(n))n='signal.bw';
       if(!String(url).startsWith('https://data.example.org/'))return new Response('',{status:404});
-      const b=n==='sample-b.bam'?new Uint8Array(readFileSync(FX+'reads/reads.bam')):n==='sample-b.bam.bai'?new Uint8Array(readFileSync(FX+'reads/reads.bam.bai')):bytes(n);
+      const SP:Record<string,string>={'split-reads.bam':'split/reads.bam','split-reads.bam.bai':'split/reads.bam.bai','split-svs.vcf.gz':'split/bnd.vcf.gz','split-svs.vcf.gz.tbi':'split/bnd.vcf.gz.tbi'},b=n==='sample-b.bam'?new Uint8Array(readFileSync(FX+'reads/reads.bam')):n==='sample-b.bam.bai'?new Uint8Array(readFileSync(FX+'reads/reads.bam.bai')):SP[n]?new Uint8Array(readFileSync(FX+SP[n])):bytes(n);
       if(!b)return new Response('',{status:404});
       const m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
       const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
