@@ -12,19 +12,19 @@ export async function applyViewLink(v:Core, input:ViewLink|string):Promise<strin
   if(link.colorScheme){if(colorSchemes(a.alphabet).some(s=>s.id===link.colorScheme))options.colorScheme=link.colorScheme;else skipped.push('scheme');}
   v.setOptions(options);v.setFilter(link.query??'');
   if(link.reverseComplement&&!v.reversed)skipped.push('rc');
-  const wanted=link.reverseStrandRowIds??[],strands=a.alphabet==='protein'?[]:wanted.filter(id=>a.rows.some(r=>r.id===id));if(strands.length<wanted.length)skipped.push('strand');
+  const wanted=link.reverseStrandRowIds??[],strands=a.alphabet==='protein'?[]:wanted.filter(id=>v.rowIndex.has(id));if(strands.length<wanted.length)skipped.push('strand');
   v.rowStrands=new Set(strands);v.labelKey='';
   const hide=link.hiddenColumns??[];
   if(hide.some(([,e])=>e>a.width)||hide.length===1&&hide[0][0]===1&&hide[0][1]===a.width){skipped.push('hide');v.manualHidden=[];}else v.manualHidden=hide;
   const marks=link.marks??[];
   if(marks.some(([,e])=>e>a.width)){skipped.push('marks');v.columnMarks=[];}else v.columnMarks=marksFromRanges(marks,v.columnMarks);
   v.colMap=undefined;v.overviewDirty=true;v.layout();
-  if(link.referenceId){if(a.rows.some(r=>r.id===link.referenceId))v.setReference(link.referenceId);else skipped.push('ref');}
+  if(link.referenceId){if(v.rowIndex.has(link.referenceId))v.setReference(link.referenceId);else skipped.push('ref');}
   let sort=link.sort??'input';if(sort==='tree'&&!v.tree||sort==='residue'&&(!link.sortColumn||link.sortColumn>a.width)){skipped.push('sort');sort='input';}
   await v.setSort(sort,link.sortColumn);
   if(v.disposed||v.a!==a)return skipped;
   const s=link.selection;
-  if(s&&(s.end>a.width||(s.rowId&&!a.rows.some(r=>r.id===s.rowId)))){skipped.push('sel');v.setSelection(null,false);}
+  if(s&&(s.end>a.width||(s.rowId&&!v.rowIndex.has(s.rowId)))){skipped.push('sel');v.setSelection(null,false);}
   else v.setSelection(s??null,link.start===undefined);
   if((link.start??1)<=a.width)v.scroll.scrollLeft=columnPos(v.columns,(link.start??1)-1)*v.options.cellWidth;else skipped.push('x');
   if((link.rowOffset??0)<Math.max(1,v.rows.length))v.scroll.scrollTop=(link.rowOffset??0)*v.options.rowHeight;else skipped.push('y');

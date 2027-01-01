@@ -1,7 +1,7 @@
 import { resolveRegion } from '../export';
 import { columnPos } from '../mask';
 import { type Core } from './core';
-const rowOf=(v:Core,rowId:string):number=>v.a?.rows.findIndex(r=>r.id===rowId)??-1;
+const rowOf=(v:Core,rowId:string):number=>v.rowIndex.get(rowId)??-1;
 const inRange=(v:Core,column:number):boolean=>!!v.a&&Number.isInteger(column)&&column>=1&&column<=v.a.width;
 export function getResidue(v:Core, rowId:string, column:number):string|null {
   v.assertAlive();const r=rowOf(v,rowId);if(r<0||!inRange(v,column))return null;

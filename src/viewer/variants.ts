@@ -18,7 +18,7 @@ export function variantLayout(v:Core):VariantLayout {
   const a=v.a;if(!a)return empty;
   const keys=[a,a.annotations,v.filteredAnnotations.visible,v.filteredRows,v.rows,v.pinned,v.reference],c=v.variantCache;
   if(c&&c.keys.length===keys.length&&c.keys.every((k,i)=>k===keys[i]))return c.value;
-  const rowIndex=new Map(a.rows.map((r,i)=>[r.id,i])),shown=new Map(v.filteredRows.map((r,i)=>[r,i])),headers=new Map<string,number>();
+  const rowIndex=v.rowIndex,shown=new Map(v.filteredRows.map((r,i)=>[r,i])),headers=new Map<string,number>();
   v.rows.forEach((item,p)=>{if(item<0)headers.set(v.groupList[-item-1].name,p);});
   const rank=(id?:string):number=>{
     if(!id)return -2;const r=rowIndex.get(id)!;if(v.pinned&&r===v.reference)return -1;if(v.hidden.has(id))return NaN;
@@ -57,7 +57,7 @@ export function variantAt(v:Core,event:MouseEvent):Annotation|null {
 }
 /** Select a variant's columns and row, expanding its group when collapsed, and scroll it into view. */
 export function selectVariant(v:Core,n:Annotation):void {
-  const a=v.a!,row=n.rowId?a.rows.findIndex(r=>r.id===n.rowId):-1;
+  const row=n.rowId?v.rowIndex.get(n.rowId)??-1:-1;
   if(row>=0&&v.grouped){const g=v.groupName(row);if(g&&v.collapsed.has(g))v.toggleGroup(g,false);}
   v.variantCursor=n.id;v.setSelection({start:n.start!,end:n.end!,...(n.rowId?{rowId:n.rowId}:{})});
 }
@@ -86,7 +86,7 @@ export function nextVariant(v:Core,direction:number=1):Annotation|null {
   }
   const a=list[i].k.a;selectVariant(v,a);return {...a};
 }
-const rowRank=(v:Core,rowId:string,list:NavMark[]):number=>{const hit=list.find(({k})=>k.a.rowId===rowId);if(hit)return hit.k.rank;const r=v.a!.rows.findIndex(x=>x.id===rowId);return v.pinned&&r===v.reference?-1:v.rowPos[r]??-1;};
+const rowRank=(v:Core,rowId:string,list:NavMark[]):number=>{const hit=list.find(({k})=>k.a.rowId===rowId);if(hit)return hit.k.rank;const r=v.rowIndex.get(rowId)??-1;return v.pinned&&r===v.reference?-1:v.rowPos[r]??-1;};
 /** Show the navigation buttons only when the alignment has mapped variants; the counter reads k / n over the variants shown. Recomputed only when the layout, column map, selection or cursor changes. */
 export function syncVariantNav(v:Core):void {
   const l=variantLayout(v),key=[l,v.columns,v.selection,v.variantCursor],old=v.variantNavKey;

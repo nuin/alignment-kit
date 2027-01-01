@@ -168,3 +168,38 @@ it('workerSources resolves relative URLs against the page and clones fetch optio
   expect(s.targets).toBe('chr1\t1\t2\n');expect(s.variants.index).toBe(new URL('./v.tbi',document.baseURI).href);
   expect(s.fetchInit).toEqual({headers:{a:'b'}});expect(()=>structuredClone(s)).not.toThrow();
 });
+
+it('shares proportional offsets across drawing and hits, then updates after resizing or reloading',async()=>{
+  const {v,el}=await make({coverage:'#chrom\tstart\tend\tname\ta\n1\t0\t10\tx\t1\n1\t10\t40\ty\t2\n'});
+  v.setOptions({proportional:true,cellWidth:12});
+  let reads=0;
+  const first=v.getCohort()!.columns[0].interval;
+  Object.defineProperty(first,'end',{get(){reads++;return 10;}});
+  const sc=el.querySelector('.ak-genome-scroll')!,hits:number[]=[];
+  v.on('cellclick',cell=>hits.push(cell.depth));
+  const click=()=>sc.dispatchEvent(new MouseEvent('click',{clientX:8,clientY:2,bubbles:true}));
+  (v as any).draw();click();(v as any).draw();
+  expect(hits).toEqual([2]);expect(reads).toBeLessThanOrEqual(2);
+  v.setOptions({cellWidth:20});click();
+  v.setOptions({cellWidth:12,proportional:false});click();
+  await v.load({coverage:'#chrom\tstart\tend\tname\tb\n1\t0\t10\tx\t3\n2\t10\t40\ty\t4\n'});
+  v.setOptions({cellWidth:8});click();
+  expect(hits).toEqual([2,1,1]);
+});
+
+it('ignores a query started against the old cohort while its replacement loads',async()=>{
+  const {v}=await make({coverage:cov(),genes:gtf,variants:{vcf:blob('small.vcf.gz'),index:blob('small.vcf.gz.tbi')}});
+  await v.showGenes(['BRCA1']);
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const query=GenomeWorker.prototype.variants;
+  const spy=vi.spyOn(GenomeWorker.prototype,'variants').mockImplementation(async function(this:GenomeWorker,...params){
+    const result=await query.apply(this,params);await gate;return result;
+  });
+  try {
+    const replacement=v.load({coverage:wide}),mode=v.setMode('variant');
+    await replacement;release();await mode;
+    expect(v.getState()).toMatchObject({mode:'depth',genes:null});
+    expect(v.exportTsv()).toContain('chr1:1-10');
+  } finally {release();spy.mockRestore();}
+});

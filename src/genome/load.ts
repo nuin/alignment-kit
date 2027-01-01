@@ -47,7 +47,7 @@ async function openVcf(v:{vcf:GenomeInput;index?:GenomeInput},n?:Net):Promise<Vc
   return {header:h,lines:lines.filter(l=>l&&l[0]!=='#')};
 }
 export async function loadCohort(src:GenomeSources,ses:Session=newSession()):Promise<Cohort>{
-  const my=++ses.gen,w:string[]=[],inputs:SampleInput[]=[],c=src.coverage;ses.vcf=undefined;
+  const my=++ses.gen,w:string[]=[],inputs:SampleInput[]=[],c=src.coverage;
   if(Array.isArray(c)&&c.length&&c.every(isBlob)||(typeof FileList!=='undefined'&&c instanceof FileList)){
     const p=pair(Array.from(c as ArrayLike<File>));w.push(...p.warnings);
     return finish(ses,my,src,w,await entries(p.entries,w,src));

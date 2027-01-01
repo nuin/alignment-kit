@@ -15,7 +15,7 @@ export function showWarnings(v:Core):void {
   v.message(`${list.length} parser warning${list.length===1?'':'s'}`);
   const target=$(v.root,'.ak-message'),ul=document.createElement('ul'),close=document.createElement('button');
   for(const w of list){
-    const li=document.createElement('li'),code=document.createElement('code'),name=w.rowId?a.rows.find(r=>r.id===w.rowId)?.name:undefined;
+    const li=document.createElement('li'),code=document.createElement('code'),name=w.rowId?a.rows[v.rowIndex.get(w.rowId)??-1]?.name:undefined;
     code.textContent=w.code;li.append(code,` ${w.message}${w.line?` (line ${w.line})`:''}${name?` [${name}]`:''}`);ul.append(li);
   }
   close.type='button';close.dataset.action='warnings-close';close.textContent='Close';

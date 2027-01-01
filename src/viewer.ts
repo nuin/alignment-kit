@@ -40,7 +40,7 @@ export class AlignmentViewer {
   readonly element:HTMLElement;
   private root:HTMLElement;private scroll:HTMLElement;private labels:HTMLElement;private inspector:HTMLElement;
   private options:ViewerSettings;
-  private a?:Alignment; private stats?:AlignmentStats;private fullStats?:AlignmentStats;
+  private a?:Alignment; private rowIndex=new Map<string,number>(); private stats?:AlignmentStats;private fullStats?:AlignmentStats;
   private reference=0;private filteredRows:number[]=[];private rows:number[]=[];private query='';private sort:SortKey='input';private sortColumn?:number;private identityJob?:{a:Alignment;ref:number;promise:Promise<import('./types').Identity[]>};private identities?:number[];private identityDetails?:import('./types').Identity[];
   private selection:Selection|null=null;private selectedRows=new Set<string>();private annotationFilter:AnnotationFilter={};
   private filteredAnnotations:ReturnType<typeof filterAnnotations>={visible:[],unknown:0,excluded:0};private annotationIndex=new AnnotationIndex([]);
@@ -266,6 +266,6 @@ export class AlignmentViewer {
   private export(kind:string):Promise<void> {return modOutput.exportKind(this.core, kind);}
   private bind():void {modBind.bind(this.core);}
   clear():void {modLoad.clear(this.core);}
-  destroy() {if(this.disposed)return;this.disposed=true;this.loadRevision++;this.statsRevision++;this.request?.abort();this.parser.cancel();this.analysis.cancel();this.comparison.cancel();this.ranking.cancel();this.searcher.cancel();this.treeTask.cancel();modSummary.cancelSummaries(this.core);this.controller.abort();this.menus.destroy();this.resize.disconnect();cancelAnimationFrame(this.frame);clearTimeout(this.linkTimer);this.listeners.clear();this.root.remove();}
+  destroy() {if(this.disposed)return;this.disposed=true;this.loadRevision++;this.statsRevision++;this.request?.abort();this.parser.cancel();this.analysis.cancel();this.comparison.cancel();this.ranking.cancel();this.searcher.cancel();this.treeTask.cancel();modSummary.cancelSummaries(this.core);this.controller.abort();this.menus.destroy();this.resize.disconnect();cancelAnimationFrame(this.frame);clearTimeout(this.linkTimer);this.listeners.clear();this.rowIndex.clear();this.root.remove();}
 }
 export const createViewer=(element:HTMLElement,options:ViewerOptions={})=>new AlignmentViewer(element,options);

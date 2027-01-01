@@ -77,7 +77,7 @@ export async function setSort(v:Core, sort:SortKey, column?:number):Promise<void
 }
 export function rowIndexes(v:Core, ids:string[]):number[] {
   const a=v.a;if(!a)throw new Error('No alignment is loaded.');
-  return ids.map(id=>{const i=a.rows.findIndex(r=>r.id===id);if(i<0)throw new Error(`Unknown sequence ID “${id}”.`);return i;});
+  return ids.map(id=>{const i=v.rowIndex.get(id);if(i===undefined)throw new Error(`Unknown sequence ID “${id}”.`);return i;});
 }
 export function hideRows(v:Core, ids:string[]):void {v.assertAlive();for(const i of v.rowIndexes(ids))v.hidden.add(v.a!.rows[i].id);v.rowsChanged();}
 export function showRows(v:Core, ids?:string[]):void {v.assertAlive();if(ids)for(const id of ids)v.hidden.delete(id);else v.hidden.clear();v.rowsChanged();}

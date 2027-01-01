@@ -8,9 +8,10 @@ function rows(text:string,keep?:(s:string)=>boolean):{n:number;c:string[]}[]{
   for(let i=0;i<ls.length;i++){const s=ls[i].replace(/\r$/,'');if(!s.trim()||(SKIP.test(s)&&!(keep&&keep(s))))continue;o.push({n:i+1,c:s.split('\t')});}
   return o;
 }
+const numeric=(s:string)=>s?.trim()?Number(s):NaN;
 const iv=(c:string[],n:number,w:W,name?:string):Interval|null=>{
-  const s=Number(c[1]),e=Number(c[2]);
-  if(c.length<3||!c[1]||!c[2]||!Number.isInteger(s)||!Number.isInteger(e)||s<0||e<s){w?.push(`line ${n}: bad interval`);return null;}
+  const s=numeric(c[1]),e=numeric(c[2]);
+  if(!Number.isInteger(s)||!Number.isInteger(e)||s<0||e<s){w?.push(`line ${n}: bad interval`);return null;}
   const r:Interval={contig:c[0],start:s,end:e};if(name)r.name=name;return r;
 };
 export function parseBed(text:string,w?:W):Interval[]{
@@ -20,7 +21,7 @@ const dec=(v:string)=>{try{return decodeURIComponent(v);}catch{return v;}};
 export function parseRegions(text:string,w?:W):{intervals:Interval[];depth:Float32Array}{
   const intervals:Interval[]=[],d:number[]=[];
   for(const{n,c}of rows(text)){
-    const m=c[c.length-1]===''?NaN:Number(c[c.length-1]);
+    const m=numeric(c[c.length-1]);
     if(c.length<4||!Number.isFinite(m)){w?.push(`line ${n}: bad regions line`);continue;}
     const r=iv(c,n,w,c.length>4?c[3]:undefined);if(r){intervals.push(r);d.push(m);}
   }
@@ -30,7 +31,7 @@ export function parseThresholds(text:string,w?:W):{thresholds:number[];bases:Uin
   const rs=rows(text,s=>/^#?chrom\t/i.test(s));let th:number[]|undefined;const b:number[]=[],ivs:Interval[]=[];
   for(const{n,c}of rs){
     if(!th){if(/^#?chrom$/i.test(c[0])){th=c.slice(4).map(x=>parseInt(x,10)).filter(x=>x>=0);}else w?.push(`line ${n}: thresholds header missing`);continue;}
-    const v=c.slice(4).map(Number);
+    const v=c.slice(4).map(numeric);
     if(v.length!==th.length||v.some(x=>!Number.isInteger(x)||x<0)){w?.push(`line ${n}: bad thresholds line`);continue;}
     const r=iv(c,n,w);if(!r)continue;
     ivs.push(r);b.push(...v);
@@ -42,7 +43,7 @@ export function parseWide(text:string,w?:W):{samples:string[];intervals:Interval
   if(!h||h.c.length<5){w?.push('wide table: header needs chrom, start, end, name and at least one sample');return {samples:[],intervals:[],depth:new Float32Array(0)};}
   const samples=h.c.slice(4).map(s=>s.trim()),ns=samples.length,intervals:Interval[]=[],vals:number[][]=[];
   for(const{n,c}of rs){
-    const v=c.slice(4).map(Number);
+    const v=c.slice(4).map(numeric);
     if(c.length<4+ns||v.some(x=>!Number.isFinite(x))){w?.push(`line ${n}: bad wide line`);continue;}
     const r=iv(c,n,w,c[3]);if(r){intervals.push(r);vals.push(v);}
   }

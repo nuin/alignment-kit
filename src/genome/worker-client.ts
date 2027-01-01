@@ -42,7 +42,13 @@ export class GenomeWorker {
       try {
         if(!this.worker){
           const w=this.worker=spawnGenomeWorker(this.source);
-          w.onmessage=({data})=>{const p=this.pending.get(data.id);if(!p)return;this.pending.delete(data.id);if(data.error)p.reject(new Error(data.error));else p.resolve(data.result);};
+          w.onmessage=({data})=>{
+            const p=this.pending.get(data.id);
+            // A load can be cancelled after the worker posts its reply.
+            if(data.staged)w.postMessage({kind:'settle',id:data.id,accept:!!p});
+            if(!p)return;
+            this.pending.delete(data.id);if(data.error)p.reject(new Error(data.error));else p.resolve(data.result);
+          };
           w.onerror=()=>{const all=[...this.pending.values()];this.pending.clear();this.worker=undefined;w.terminate?.();for(const p of all)p.reject(new Error('The genome worker could not start. Check the worker URL and your Content Security Policy, or use worker: false.'));};
         }
         this.worker.postMessage({id,kind,...payload});
@@ -51,7 +57,10 @@ export class GenomeWorker {
   }
   load(src:GenomeSources):Promise<Cohort> {
     const c=src.coverage,sources={...src,coverage:typeof FileList!=='undefined'&&c instanceof FileList?Array.from(c):c} as GenomeSources;
-    return this.job<Cohort>('load',{sources:this.enabled?workerSources(sources):sources},()=>loadCohort(sources,this.ses)).then(r=>{this.samples=r.samples;return r;});
+    const next=newSession();
+    return this.job<Cohort>('load',{sources:this.enabled?workerSources(sources):sources,stage:true},()=>loadCohort(sources,next)).then(r=>{
+      this.ses=next;this.samples=r.samples;return r;
+    });
   }
   variants(contig:string,start:number,end:number,limit=5000):Promise<VariantResult> {
     const samples=this.samples;
@@ -59,8 +68,7 @@ export class GenomeWorker {
   }
   /** Rejects pending jobs of `kind` (all when omitted) with an AbortError; their late replies are dropped. */
   cancel(kind?:Kind) {
-    if(!kind||kind==='load')this.ses.gen++;
     for(const [id,p] of [...this.pending])if(!kind||p.kind===kind){this.pending.delete(id);p.reject(abort());}
   }
-  destroy() {this.cancel();this.worker?.terminate();this.worker=undefined;}
+  destroy() {this.cancel();this.ses=newSession();this.samples=[];this.worker?.terminate();this.worker=undefined;}
 }

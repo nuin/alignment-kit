@@ -122,3 +122,12 @@ it('reads the RefSeq MANE Select tag and thresholds intervals',()=>{
   expect(g.get('G')!.id).toBe('T1');
   expect(parseThresholds(THR).intervals.length).toBe(2);
 });
+
+it('skips incomplete coverage rows and keeps literal zeroes in wide, threshold and regions data',()=>{
+  const rows='chr1\t0\t20\ta\t\t17\nchr1\t20\t40\tb\t0\t\r\nchr1\t40\t60\tc\t  \t7\nchr1\t60\t80\td\t0\t17\n';
+  const wide:string[]=[],thresholds:string[]=[],regions:string[]=[];
+  expect([...parseWide('#chrom\tstart\tend\tname\ta\tb\n'+rows,wide).depth]).toEqual([0,17]);
+  expect([...parseThresholds('#chrom\tstart\tend\tregion\t10X\t20X\n'+rows,thresholds).bases]).toEqual([0,17]);
+  expect([...parseRegions('chr1\t0\t20\ta\t \nchr1\t20\t40\tb\t\nchr1\t40\t60\tc\t0\nchr1\t \t20\td\t5\n',regions).depth]).toEqual([0]);
+  for(const w of [wide,thresholds,regions])expect(w).toHaveLength(3);
+});

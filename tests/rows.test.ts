@@ -138,3 +138,19 @@ it('moves a row from the keyboard with Alt and the arrows',async()=>{
   button.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,bubbles:true}));expect(viewer.getRowOrder()).toEqual(['a','b','c','d','e']);
   viewer.setOptions({visibility:{rowReordering:false}});button.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,bubbles:true}));expect(viewer.getRowOrder()).toEqual(['a','b','c','d','e']);
 });
+
+it('looks up bulk IDs without rescanning rows and refreshes the index on removal',async()=>{
+  const viewer=await make(),rows=viewer.getAlignment()!.rows;
+  let reads=0;
+  for(const row of rows){
+    const id=row.id;
+    Object.defineProperty(row,'id',{get(){reads++;return id;}});
+  }
+  const indexes=(ids:string[])=>(viewer as any).rowIndexes(ids);
+  expect(indexes(['e','a','e','d'])).toEqual([4,0,4,3]);
+  expect(reads).toBeLessThanOrEqual(4);
+  await viewer.removeRows(['a','b']);
+  expect(indexes(['e','c'])).toEqual([2,0]);
+  expect(()=>indexes(['c','a'])).toThrow(/Unknown sequence ID/);
+  viewer.clear();expect(()=>indexes(['c'])).toThrow(/No alignment/);
+});

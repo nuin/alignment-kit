@@ -105,7 +105,9 @@ it('runs the worker script: loads, queries, transfers buffers and reports errors
   await self.onmessage({data:{id:3,kind:'nope'}});expect(sent[2][0]).toEqual({id:3,error:'Unknown worker request.'});
   await self.onmessage({data:{id:4,kind:'load',sources:{coverage:cov(),genes:null,variants:{vcf:'x',index:'nope'}}}});
   expect(sent[3][0].id).toBe(4);expect(typeof sent[3][0].error).toBe('string');
-  await self.onmessage({data:{id:5,kind:'load',sources:{coverage:cov()}}});
+  await self.onmessage({data:{id:5,kind:'variants',samples:['s1','s2'],contig:'chr1',start:0,end:3000,limit:3}});
+  expect(sent[4][0].result.total).toBe(5);
+  await self.onmessage({data:{id:6,kind:'load',sources:{coverage:cov()}}});
   await queryVariants(newSession(),['s1'],'chr1',0,1,1).then(()=>{throw new Error('no');},e=>expect(e.message).toMatch(/No variants/));
 });
 it('keeps the open VCF per GenomeWorker and drops a cancelled main-thread load',async()=>{
@@ -113,6 +115,47 @@ it('keeps the open VCF per GenomeWorker and drops a cancelled main-thread load',
   const a=new GenomeWorker(undefined,false),b=new GenomeWorker(undefined,false);
   await a.load({coverage:cov(),variants:{vcf:vf('a',100)}});await b.load({coverage:cov(),variants:{vcf:vf('b',200)}});
   expect(Array.from((await a.variants('chr1',0,1000)).block.pos)).toEqual([100]);expect(Array.from((await b.variants('chr1',0,1000)).block.pos)).toEqual([200]);
-  const p=a.load({coverage:cov(),variants:{vcf:vf('a',100)}});a.cancel('load');await expect(p).rejects.toMatchObject({name:'AbortError'});
-  await new Promise(r=>setTimeout(r,20));await expect(a.variants('chr1',0,1000)).rejects.toThrow(/No variants/);a.destroy();b.destroy();
+  const p=a.load({coverage:cov(),variants:{vcf:vf('a',300)}});a.cancel('load');await expect(p).rejects.toMatchObject({name:'AbortError'});
+  await new Promise(r=>setTimeout(r,20));expect(Array.from((await a.variants('chr1',0,1000)).block.pos)).toEqual([100]);a.destroy();b.destroy();
+});
+
+it('reports and omits an incomplete wide row instead of displaying a zero depth',async()=>{
+  const c=await loadCohort({coverage:'#chrom\tstart\tend\tname\ts1\ts2\n1\t0\t10\tx\t\t17\n1\t10\t20\ty\t0\t9\n'});
+  expect([...c.depth]).toEqual([0,9]);expect(c.warnings).toEqual([expect.stringMatching(/1 line.*line 2/)]);
+});
+it('retains the previous variants if the next index cannot be opened',async()=>{
+  const g=new GenomeWorker(undefined,false);
+  await g.load(vc());
+  const stale=g.load({coverage:cov()});
+  const failed=g.load({coverage:cov(),variants:{vcf:'x',index:'nope'}});
+  await expect(stale).rejects.toMatchObject({name:'AbortError'});
+  await expect(failed).rejects.toThrow(/index/);
+  expect((await g.variants('chr1',0,3000)).total).toBe(5);g.destroy();
+});
+
+it('keeps the committed worker VCF when a finished reply is superseded by a failing load',async()=>{
+  vi.resetModules();
+  let hold=false,ready!:(release:()=>void)=>void;
+  const reply=new Promise<()=>void>(resolve=>{ready=resolve;});
+  const script:any={postMessage:(data:any)=>{
+    const deliver=()=>client.onmessage({data});
+    if(hold)ready(deliver);else deliver();
+  }};
+  const client:any={terminate(){},postMessage:(data:any)=>script.onmessage({data})};
+  vi.stubGlobal('self',script);vi.stubGlobal('Worker',class{});
+  await import('../src/genome-worker.js');
+  const g=new GenomeWorker(()=>client);
+  await g.load(vc());
+  hold=true;
+  const stale=g.load({coverage:cov()});
+  const release=await reply;
+  hold=false;
+  const failed=g.load({coverage:cov(),variants:{vcf:'x',index:'nope'}});
+  release();
+  await expect(stale).rejects.toMatchObject({name:'AbortError'});
+  await expect(failed).rejects.toThrow(/index/);
+  expect((await g.variants('chr1',0,3000)).total).toBe(5);
+  await g.load({coverage:cov()});
+  await expect(g.variants('chr1',0,3000)).rejects.toThrow(/No variants/);
+  g.destroy();
 });

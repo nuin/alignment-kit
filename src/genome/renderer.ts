@@ -28,6 +28,16 @@ function span(v:MatrixView,xs:Float64Array,w:number):[number,number]{
   const a=Math.min(n,first(xs,v.x));let b=a;while(b<n&&xs[b]<v.x+w)b++;return [a,b];
 }
 export class MatrixRenderer {
+  private layout?:{columns:Cohort['columns'];cols:number[];mode:MatrixView['mode'];cw:number;proportional:boolean;xs:Float64Array};
+  clear():void {this.layout=undefined;}
+  /** Groups are assigned at cohort construction. Filtering replaces cols, scrolling changes neither array. */
+  offsets(v:MatrixView):Float64Array {
+    const {cols,mode,cw,proportional}=v,columns=v.cohort.columns,l=this.layout;
+    if(l&&l.columns===columns&&l.cols===cols&&l.mode===mode&&l.cw===cw&&l.proportional===proportional)return l.xs;
+    const xs=columnX(v);
+    this.layout={columns,cols,mode,cw,proportional,xs};
+    return xs;
+  }
   private cellColor(v:MatrixView,r:number,j:number,pal:string[],max:number):string{
     const c=v.cohort,nc=c.columns.length;
     if(v.mode==='variant'){const ns=c.samples.length;return pal[v.variants!.gt[j*ns+r]]??pal[0];}
@@ -36,7 +46,7 @@ export class MatrixRenderer {
   }
   matrix(canvas:HTMLCanvasElement,v:MatrixView,w:number,h:number):void {
     const ctx=prepareCanvas(canvas,w,h);if(!v.rows.length||!v.cols.length)return;
-    const t=th(v),xs=columnX(v),[a,b]=span(v,xs,w),r0=Math.max(0,Math.floor(v.y/v.rh)),r1=Math.min(v.rows.length,Math.ceil((v.y+h)/v.rh));
+    const t=th(v),xs=this.offsets(v),[a,b]=span(v,xs,w),r0=Math.max(0,Math.floor(v.y/v.rh)),r1=Math.min(v.rows.length,Math.ceil((v.y+h)/v.rh));
     const pal=v.mode==='variant'?genotypeColors(v.dark):depthColors(v.dark,v.thresholds.length+1),ch=v.rh>=6?v.rh-(v.rh>=10?1:.6):v.rh;
     let max=0;if(v.mode==='depth'&&v.color==='continuous')max=Math.max(1,...v.thresholds)*2;
     for(let i=r0;i<r1;i++){
@@ -49,7 +59,7 @@ export class MatrixRenderer {
   /** Gene name with a strand arrow, a line with one box per column (the introns join them), and the first and last exon numbers. */
   genes(canvas:HTMLCanvasElement,v:MatrixView,w:number,h:number):void {
     const ctx=prepareCanvas(canvas,w,h);if(!v.cols.length)return;
-    const t=th(v),xs=columnX(v),[a,b]=span(v,xs,w);
+    const t=th(v),xs=this.offsets(v),[a,b]=span(v,xs,w);
     ctx.textBaseline='middle';
     if(v.mode==='variant'){
       if(!v.variants)return;ctx.fillStyle=t.muted;
@@ -101,7 +111,7 @@ export class MatrixRenderer {
   cohort(canvas:HTMLCanvasElement,v:MatrixView,w:number,h:number,stats:Float32Array):void {
     const ctx=prepareCanvas(canvas,w,h);if(v.mode!=='depth'||!v.cols.length)return;
     const nt=v.thresholds.length;if(!nt)return;
-    const t=th(v),xs=columnX(v),[a,b]=span(v,xs,w),pal=depthColors(v.dark,nt+1),bh=(h-6)/nt;
+    const t=th(v),xs=this.offsets(v),[a,b]=span(v,xs,w),pal=depthColors(v.dark,nt+1),bh=(h-6)/nt;
     for(let k=a;k<b;k++){
       const j=v.cols[k],x=xs[k]-v.x,cw=cellW(colW(v,xs,k));
       for(let q=0;q<nt;q++){
@@ -113,7 +123,7 @@ export class MatrixRenderer {
   /** Returns cohort sample and column (or variant) indexes of the cell under a canvas point, null in a gap or outside. */
   hit(v:MatrixView,x:number,y:number):{row:number;col:number}|null {
     const i=Math.floor((y+v.y)/v.rh);if(y<0||x<0||i<0||i>=v.rows.length||!v.cols.length)return null;
-    const xs=columnX(v),px=x+v.x,k=first(xs,px);
+    const xs=this.offsets(v),px=x+v.x,k=first(xs,px);
     if(k>=v.cols.length||px<xs[k]||px>=xs[k]+colW(v,xs,k))return null;
     return {row:v.rows[i],col:v.cols[k]};
   }

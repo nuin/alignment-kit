@@ -12,7 +12,7 @@ export function setReverseComplement(v:Core, on:boolean):void {
 export function setRowStrand(v:Core, rowId:string, strand:'+'|'-'):void {
   v.assertAlive();if(strand!=='+'&&strand!=='-')throw v.error(new Error('Strand must be "+" or "-".'));
   if(!v.a)throw v.error(new Error('Load an alignment before setting a strand.'));
-  if(!v.a.rows.some(r=>r.id===rowId))throw v.error(new Error(`Unknown sequence ID “${rowId}”.`));
+  if(!v.rowIndex.has(rowId))throw v.error(new Error(`Unknown sequence ID “${rowId}”.`));
   if(!nucleotide(v)){v.message(protein);return;}
   if((strand==='-')===v.rowStrands.has(rowId))return;
   if(strand==='-')v.rowStrands.add(rowId);else v.rowStrands.delete(rowId);
