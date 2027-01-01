@@ -13,3 +13,24 @@ h1{font-size:18px;letter-spacing:-.3px;margin:0}
 .files-box summary{cursor:pointer;color:var(--site-muted)}
 .files{position:absolute;right:0;top:calc(100% + 6px);z-index:40;margin:0;padding:8px 14px 8px 30px;background:var(--site-surface);border:1px solid var(--site-line-strong);border-radius:6px;box-shadow:0 8px 28px #17273733;color:var(--site-muted);line-height:1.7}
 @media (max-width:479.98px){.head{flex-wrap:wrap;height:auto;gap:4px 12px;padding:6px 0}.head .synth{margin-right:0}.head p{display:none}}
+.head [hidden],.setup [hidden]{display:none}
+.head button,.setup button,.setup ::file-selector-button{font:inherit;font-size:14px;cursor:pointer;border:1px solid var(--site-line-strong);background:var(--site-surface);color:var(--site-accent);border-radius:5px;padding:7px 12px}
+.head .primary,.setup .primary{background:#225d95;color:white;border-color:#225d95}
+.head button{flex:none}
+.head #example{margin-right:auto}
+.setup{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-height:90dvh;padding:22px;border:1px solid var(--site-line-strong);border-radius:10px;background:var(--site-surface);color:var(--site-ink);box-shadow:0 15px 60px #05182c40}
+.setup::backdrop{background:#08192c80}
+.setup h2{margin:0;font-size:22px;letter-spacing:-.4px}
+.setup nav{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--site-line);margin:12px 0 18px}
+.setup nav button{padding:10px 9px;color:var(--site-muted);border:none;border-radius:0;border-bottom:3px solid transparent}
+.setup nav [aria-pressed=true]{color:var(--site-accent);border-bottom-color:currentColor;font-weight:600}
+.setup label{display:block;font-size:14px;font-weight:600;margin-bottom:12px}
+.setup textarea,.setup input,.setup select{display:block;box-sizing:border-box;font:inherit;font-weight:400;width:100%;margin-top:6px;padding:8px 10px;background:var(--site-bg);color:inherit;border:1px solid var(--site-line-strong);border-radius:5px}
+.setup input[type=file]{padding:12px;border-style:dashed}
+.setup .review{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.setup .review div{padding:9px 0;border-bottom:1px solid var(--site-line)}
+.setup .review strong{display:block;color:var(--site-muted)}
+.setup .review .issue strong{color:light-dark(#993d16,#ffb18e)}
+.setup footer{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
+.setup button:disabled{opacity:.55;cursor:default}
+@media(max-width:660px){.head{flex-wrap:wrap;gap:5px 12px;height:auto;padding:6px 0}.head p{display:none}.head .synth{margin-right:0}.setup{padding:16px}.setup nav button{padding:10px 6px}}

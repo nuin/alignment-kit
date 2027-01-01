@@ -26,6 +26,8 @@ Chromium and WebKit interaction and automated accessibility checks run in CI. Se
 
 Start with the [full user guide](docs/USER_GUIDE.md) for walkthroughs, palette meanings, statistical definitions, annotation workflows, exports, keyboard shortcuts and troubleshooting. The Explorer's **User guide** link opens a browsable version with palette previews at `/guide/index.html`. This README covers installation and a first example; the [developer reference](#developer-reference) covers the rest.
 
+Run `npm run dev` and visit [the genome browser](examples/browser/) at `/examples/browser/`. Choose **Open data** to review local files and indexes, enter URLs, preview a JBrowse 2 configuration or reopen a session.
+
 ## Screenshots
 
 Actual browser captures from the bundled real alignments. Click an image to inspect it at full size.
