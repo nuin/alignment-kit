@@ -2,7 +2,7 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {panelLoaded} from './lazy-helpers';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
 import {createBrowser,type BrowserConfig,type BrowserState,type GenomeBrowser} from '../src/genome-browser';
 import {LIGHT} from '../src/browser/colors';
@@ -48,6 +48,10 @@ const key=(el:Element,k:string,o:KeyboardEventInit={})=>{const e=new KeyboardEve
 const bam={url:H+'reads.bam',name:'Sample A'},genes={url:H+'genes.gff3.gz',name:'Genes'},vcf={url:H+'variants.vcf',name:'Variants'},bw={url:H+'signal.bw',name:'ATAC'};
 /** The 5 tracks of the export figure: 24, 70, 150, 58 and 40 px. */
 const five={tracks:[genes,{...bam,height:150},bw,vcf]};
+/** The split view of release 3f: a read track first, so `assembly: {}` takes the contigs from its header, and a BND track. */
+const SPLIT=JSON.parse(readFileSync(dir+'split/planted.json','utf8')) as {sentinels:string[];bnd:{id:string;mate:string}[];windows:{file:string;locus:string;ids:string[]}[]};
+const SPLIT_IDS=SPLIT.bnd.flatMap(x=>[x.id,x.mate]),SPLIT_WIN=SPLIT.windows.find(w=>w.file==='bnd.vcf.gz'&&w.ids.includes(SPLIT.bnd[0].id))!;
+const splitTracks=()=>{for(const n of readdirSync(dir+'split'))files['split/'+n]='split/'+n;return [{url:H+'split/reads.bam',name:'Reads'},{url:H+'split/bnd.vcf.gz',name:'SV'}];};
 /** Records every object URL, every blob behind it and every download name. */
 function saves(){
   const blobs:Blob[]=[],names:string[]=[];(URL as any).createObjectURL=(b:Blob)=>{blobs.push(b);return 'blob:x';};(URL as any).revokeObjectURL=()=>{};
@@ -220,6 +224,16 @@ describe('several regions in the state, the link and the session',()=>{
     expect(a.b.exportSession().locus).toBe(t);expect(a.b.exportSession().state!.locus).toBe(t);expect(decodeURIComponent(location.hash)).not.toMatch(/GENE/);
     const c=await mk({tracks:[genes],state:a.b.getState()});expect(c.b.getLoci()).toHaveLength(2);
   });
+  it('a split view round trips through getState and setState',async()=>{
+    const tracks=splitTracks(),a=await mk({tracks,assembly:{},locus:SPLIT_WIN.locus});a.b.setLoci([SPLIT_WIN.locus,'chrB:5001-6000']);
+    const st=a.b.getState();a.b.setState({...st,tracks:st.tracks.map((t,i)=>i===0?{...t,mateLinks:false}:t)});
+    const s=a.b.getState();expect(s.locus.split(' ')).toHaveLength(2);expect(JSON.stringify(s).match(/"mateLinks":false/g)).toHaveLength(1);
+    expect(readHash(writeHash(s,''))).toEqual(s);
+    const c=await mk(a.b.exportSession());expect(c.b.getState()).toEqual(s);expect(c.b.getLoci()).toHaveLength(2);
+    a.b.setState({...s,tracks:s.tracks.map(t=>{const {mateLinks,...r}=t as typeof t&{mateLinks?:boolean};void mateLinks;return r;})});
+    expect(JSON.stringify(a.b.getState())).not.toContain('mateLinks');
+    const x=JSON.stringify(a.b.exportSession());for(const n of [...SPLIT.sentinels,...SPLIT_IDS])expect(x,n).not.toContain(n);
+  });
 });
 
 describe('figure',()=>{
@@ -380,6 +394,16 @@ describe('dialogs',()=>{
     const pre=d.querySelector<HTMLElement>('pre[tabindex="0"]')!;expect(pre.getAttribute('aria-label')).toBe('Decoded link');expect(pre.getAttribute('role')).toBe('group');
     const st=b.getState();expect(pre.textContent).toBe(stateText(st));expect(pre.textContent).toBe('{"v":1,"locus":'+JSON.stringify(st.locus)+',"tracks":[\n'+st.tracks.map(t=>' '+JSON.stringify(t)).join(',\n')+'],\n"highlights":[]}');
     expect(JSON.parse(pre.textContent!)).toEqual(st);expect(pre.textContent!.split('\n')).toHaveLength(st.tracks.length+2);expect(JSON.parse(pre.textContent!).tracks.some((t:{visible:boolean})=>!t.visible)).toBe(true);
+  });
+  it('the share link holds the mate locus token and the Never list stays',async()=>{
+    const {b,root,btn}=await mk({hash:true,tracks:splitTracks(),assembly:{},locus:SPLIT_WIN.locus});b.setLoci([SPLIT_WIN.locus,'chrB:5001-6000']);
+    btn('Share').click();await panelLoaded();const d=dialog(root,'Share this view');
+    const link=d.querySelector<HTMLInputElement>('input[aria-label="Link to this view"]')!;
+    expect(readHash(link.value.slice(link.value.indexOf('#')))!.locus.split(' ')).toHaveLength(2);expect(readHash(link.value.slice(link.value.indexOf('#')))!.locus).toContain('chrB:5,001-6,000');expect(d.querySelector('pre')!.textContent).toContain('chrB:5,001-6,000');
+    const lists=[...d.querySelectorAll('ul')];
+    expect([...lists[1].children].map(x=>x.textContent)).toEqual(['Track URLs','File names','Sample columns of VCF files','Sample names, the sample filter, the sort and the row position']);
+    expect([...lists[0].children].map(x=>x.textContent)).toEqual(['The locus','The ID of every track, shown or hidden, in order','Height and display options','Highlights','Read filters and tag values']);
+    for(const n of [...SPLIT.sentinels,...SPLIT_IDS,'split/'])expect(d.textContent,n).not.toContain(n);
   });
   it('Copy link writes the link to the clipboard and reads Copied for 2 s',async()=>{
     const {root,btn}=await mk({hash:true,tracks:[genes]}),writeText=vi.fn(async()=>{});vi.stubGlobal('navigator',{...navigator,clipboard:{writeText}});
