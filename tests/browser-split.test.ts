@@ -10,6 +10,7 @@ import {formatLocus} from '../src/browser/locus';
 import {line,splitContig,splitFull,splitLong,splitNarrow,splitNone,splitShown,splitSingle} from '../src/browser/msg';
 import type {Pane} from '../src/browser/pane';
 import type {TrackView} from '../src/browser/track-view';
+import {DetailPanel} from '../src/browser/detail';
 import {panelLoaded} from './lazy-helpers';
 import {BedpeReader} from '../src/formats/bedpe';
 import {parseVcfLine} from '../src/formats/vcf';
@@ -160,5 +161,49 @@ describe('openMate',()=>{
   });
   it('emits no error event on a refusal',async()=>{
     const m=await openRec('sdel1'),spy=vi.fn();m.b.on('error',spy);expect(()=>m.b.openMate()).toThrow(new Error(line(splitShown('sdel1',1,1,formatLocus(m.b.getLoci()[0])))));expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+/** Opens the detail of `id` in the window that holds it and finds its buttons by text. */
+async function det(id:string){
+  const m=await openRec(id),d=m.el.querySelector('.ak-detail') as HTMLElement;
+  return {...m,d,btn:(n:string)=>[...d.querySelectorAll('button')].find(q=>q.textContent===n) as HTMLButtonElement};
+}
+const OFF='Open mate is off at 8 regions, the most the browser shows.';
+describe('Open mate button',()=>{
+  it('shows Open mate after Open beside for a BND with a mate, a DEL, a DUP, an INV and a BEDPE row',async()=>{
+    const ids=[planted.bnd[0].id,planted.svs.del,planted.svs.dup,planted.svs.inv,planted.bedpe.find((i:string)=>entry(i))];
+    for(const id of ids){const d=await det(id);expect(d.btn('Open mate').hidden,id).toBe(false);expect(d.btn('Open beside').nextElementSibling,id).toBe(d.btn('Open mate'));}
+  });
+  it('hides it for a single breakend, a read, a feature, coverage and a junction',async()=>{
+    expect((await det(planted.svs.single)).btn('Open mate').hidden).toBe(true);
+    for(const what of ['feature','read','coverage','junction']){
+      const d=new DetailPanel({close(){},zoom(){},beside(){},split(){},off:()=>undefined,mateOff:()=>undefined} as never);
+      d.loading({name:'x',what,kind:'k',contig:'c',file:'f',start:0,end:5,canonical:()=>undefined} as never);
+      expect([...d.el.querySelectorAll('button')].find(q=>q.textContent==='Open mate')!.hidden,what).toBe(true);
+    }
+  });
+  it('disables it at 8 regions with the title, and enables it again at 7',async()=>{
+    W=2000;const m=await det(planted.svs.del);
+    for(let i=0;i<7;i++){m.btn('Open beside').click();await frame();if(i===5)expect(m.btn('Open mate').disabled).toBe(false);}
+    expect(m.x.panes).toHaveLength(8);expect(m.btn('Open mate').disabled).toBe(true);expect(m.btn('Open mate').title).toBe(OFF);
+    const hs=m.x.panes[7].head!.querySelectorAll('button');(hs[hs.length-1] as HTMLElement).click();await frame();
+    expect(m.btn('Open mate').disabled).toBe(false);expect(m.btn('Open mate').title).toBe('');
+  });
+  it('a click opens the mate and focus stays on the button',async()=>{
+    const m=await det(planted.bnd[0].id),b=m.btn('Open mate');b.focus();b.click();await frame();
+    expect(m.b.getLoci()).toHaveLength(2);expect(document.activeElement).toBe(b);expect(m.el.querySelector('.ak-detail')).not.toBeNull();
+  });
+  it('a refused click writes the status line and the live region and emits no error event',async()=>{
+    const m=await det(planted.svs.ctg),spy=vi.fn();m.b.on('error',spy);m.btn('Open mate').click();await frame();
+    expect(sr(m)).toContain('the mate lies on');
+    const inp=m.el.querySelector('input[aria-describedby]') as HTMLInputElement;
+    expect(document.getElementById(inp.getAttribute('aria-describedby')!.split(' ').find(i=>document.getElementById(i)?.textContent?.includes('the mate lies on'))!)).not.toBeNull();
+    expect(m.b.getLoci()).toHaveLength(1);expect(spy).not.toHaveBeenCalled();
+  });
+  it('closing the region it opened lets a second click open the mate again with no splitShown',async()=>{
+    const m=await det(planted.bnd[0].id);m.btn('Open mate').click();await frame();expect(m.b.getLoci()).toHaveLength(2);
+    const hs=m.x.panes[1].head!.querySelectorAll('button');(hs[hs.length-1] as HTMLElement).click();await frame();expect(m.b.getLoci()).toHaveLength(1);
+    m.btn('Open mate').click();await frame();expect(m.b.getLoci()).toHaveLength(2);expect(sr(m)).not.toContain('lies in region');
   });
 });

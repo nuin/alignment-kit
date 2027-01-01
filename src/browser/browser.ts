@@ -906,6 +906,7 @@ export class GenomeBrowser{
       close:()=>{this.panels.close('detail');},
       zoom:()=>{const c=this.dctx;if(c)this.setView(fromLocus(this.extent(c.f)),c.p);},
       beside:()=>this.beside(),off:()=>this.panes.length>=PANES_MAX?`Open beside is off at ${PANES_MAX} regions, the most the browser shows.`:undefined,
+      split:()=>{try{this.openMate();}catch(e){this.refuse((e as Error).message);}},mateOff:()=>this.panes.length>=PANES_MAX?`Open mate is off at ${PANES_MAX} regions, the most the browser shows.`:undefined,
       jump:(contig,pos)=>{const q=this.dctx?.p??this.cur,v=q.view,s=v.end-v.start;this.setView({contig,start:pos-0.5-s/2,end:pos-0.5+s/2},q);},
       glyph:(cv,x)=>{
         const w=cv.parentElement?.clientWidth||272,data:FeatureData={type:'feature',start:x.start,end:x.end,truncated:false,mode:'expanded',count:1,features:[x] as Feature[],rows:Int32Array.of(0)};

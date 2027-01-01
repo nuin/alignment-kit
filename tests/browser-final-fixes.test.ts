@@ -170,7 +170,7 @@ describe('final review fixes: region state',()=>{
   });
 
   it('L-W3B-OB: Open beside shows on feature details only, not on coverage or junction details',()=>{
-    const d=new DetailPanel({close(){},zoom(){},beside(){},off:()=>undefined} as never),side=()=>[...d.el.querySelectorAll('button')].find(b=>b.textContent==='Open beside')!;
+    const d=new DetailPanel({close(){},zoom(){},beside(){},split(){},off:()=>undefined,mateOff:()=>undefined} as never),side=()=>[...d.el.querySelectorAll('button')].find(b=>b.textContent==='Open beside')!;
     const f=(what:string)=>({name:'x',what,kind:'k',contig:'c',file:'f',start:0,end:5,canonical:()=>undefined}) as never;
     for(const w of ['coverage','junction'])d.loading(f(w)),expect(side().hidden,w).toBe(true);
     for(const w of ['feature','variant','read'])d.loading(f(w)),expect(side().hidden,w).toBe(false);
@@ -178,7 +178,7 @@ describe('final review fixes: region state',()=>{
   it('L-W3B-OB: the compiled stylesheet hides a button with the hidden attribute under the root',()=>{
     const out=join(mkdtempSync(join(tmpdir(),'gbfix-')),'out.css');execFileSync('npx',['--no-install','@tailwindcss/cli','-i','src/browser/style.css','-o',out,'--minify'],{stdio:'ignore'});
     const st=document.createElement('style');st.textContent=readFileSync(out,'utf8');document.head.append(st);
-    const root=document.createElement('div');root.className='ak-browser';const d=new DetailPanel({close(){},zoom(){},beside(){},off:()=>undefined} as never);root.append(d.el);document.body.append(root);
+    const root=document.createElement('div');root.className='ak-browser';const d=new DetailPanel({close(){},zoom(){},beside(){},split(){},off:()=>undefined,mateOff:()=>undefined} as never);root.append(d.el);document.body.append(root);
     const side=[...d.el.querySelectorAll('button')].find(b=>b.textContent==='Open beside')!;
     side.hidden=true;expect(getComputedStyle(side).display).toBe('none');side.hidden=false;expect(getComputedStyle(side).display).not.toBe('none');st.remove();
   },60000);
