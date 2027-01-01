@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import {describe,expect,it} from 'vitest';
-import {ARC_MAX,endsOf} from '../src/browser/data/arcs';
+import {LIGHT as c} from '../src/browser/colors';
+import {ARC_MAX,endsOf,variantRows} from '../src/browser/data/arcs';
 import type {VariantData} from '../src/browser/data/types';
-import {joins,type Join,type JoinCol} from '../src/browser/draw/arcs';
+import {drawArcs,drawJoins,joins,readArc,type Join,type JoinCol} from '../src/browser/draw/arcs';
+import {lastHit,type Drawn,type Hit,type Painter} from '../src/browser/painter';
 import {variantKey} from '../src/browser/draw/variant';
 import {BedpeReader} from '../src/formats/bedpe';
 import {parseVcfLine,type VcfRecord} from '../src/formats/vcf';
@@ -55,5 +57,61 @@ describe('joins',()=>{
   it('builds the index once per records array',()=>{
     const a=[rec('chr1\t1000\tb1\tA\tA]chr2:5000]\t.\tPASS\tSVTYPE=BND;MATEID=b2;IMPRECISE')],b=[B2()],cs=[C0(a),C1(b)],first=joins(cs,false,0);
     expect(first.js.length).toBe(1);expect(first.js[0].dash).toBe(true);a.length=0;b.length=0;expect(joins(cs,false,0)).toEqual(first);
+  });
+});
+const jn=(x:[number,number],o:Partial<Join>={}):Join=>({key:'k',cls:'bnd',dash:false,c:[0,1],i:[3,-1],k:['a',''],x,...o});
+const rp=()=>{
+  const o={curves:[] as {q:number[];stroke:string;w?:number;dash?:number[]}[],clips:[] as number[][]};
+  const p={curves:(q:number[],stroke:string,w?:number,dash?:number[])=>{o.curves.push({q:[...q],stroke,w,dash});},clip:(x:number,y:number,w:number,h:number,fn:()=>void)=>{o.clips.push([x,y,w,h]);fn();}} as unknown as Painter;
+  return {p,o};
+};
+const bndRec=(id:string,pos:number,mc:string,mp:number):VcfRecord=>({contig:'chr1',pos,id,ref:'A',alt:['N'],qual:60,filter:'PASS',info:{},start:pos-1,end:pos,cls:'bnd',samples:'',mate:{contig:mc,pos:mp,lead:true,right:true}});
+const vdata=(records:VcfRecord[]):VariantData=>({type:'variant',start:0,end:6000,truncated:false,records,at:{start:Int32Array.from(records,x=>x.start),end:Int32Array.from(records,x=>x.end),cls:new Uint8Array(records.length)}});
+describe('drawJoins',()=>{
+  it('draws one quadratic per join on the band floor, apex min(band - 6, 6 + 0.35 dx)',()=>{
+    const {p,o}=rp();drawJoins(p,[jn([100,140]),jn([400,100],{key:'k2'})],70,undefined,c,[[],[]],[0,300]);
+    const q=o.curves.flatMap(z=>z.q);
+    expect(q).toEqual([100,40,120,0,140,40,100,40,250,-28,400,40]); // dx 40: apex 20; dx 300: apex 34, ends sorted
+  });
+  it('colors by class with --ak-var-bnd, -del, -ins for DUP and -sv for INV; 1.5 px, 3 px selected, dash [4, 3] IMPRECISE',()=>{
+    const js=[jn([10,60],{key:'b'}),jn([10,60],{key:'d',cls:'del'}),jn([10,60],{key:'u',cls:'dup'}),jn([10,60],{key:'v',cls:'inv'}),jn([10,60],{key:'i',dash:true}),jn([10,60],{key:'s'})];
+    const {p,o}=rp();drawJoins(p,js,70,'s',c,[[],[]],[0,0]);
+    const g=(s:string,w:number,d?:number[])=>o.curves.some(z=>z.stroke===s&&z.w===w&&String(z.dash)===String(d));
+    expect([g(c.variant.bnd,1.5),g(c.variant.del,1.5),g(c.variant.ins,1.5),g(c.variant.sv,1.5),g(c.variant.bnd,1.5,[4,3]),g(c.variant.bnd,3)]).toEqual(Array(6).fill(true));
+    expect(o.curves.at(-1)!.w).toBe(3); // the selected join draws last
+  });
+  it('clips to the band, y 0 to the band floor',()=>{
+    const {p,o}=rp();drawJoins(p,[jn([100,400])],70,undefined,c,[[],[]],[0,300]);
+    expect(o.clips).toEqual([[0,0,402,40]]);
+  });
+  it('pushes a 12 px box from y 2 to the band floor at each end into that column hits, with key and i',()=>{
+    const h:Hit[][]=[[],[]];drawJoins(rp().p,[jn([100,420],{i:[3,5],k:['a','b']})],70,undefined,c,h,[0,300]);
+    expect(h).toEqual([[{x:94,y:2,w:12,h:38,key:'a',i:3}],[{x:114,y:2,w:12,h:38,key:'b',i:5}]]);
+  });
+  it('pushes the near end box only under source b',()=>{
+    const h:Hit[][]=[[],[]];drawJoins(rp().p,[jn([100,420])],70,undefined,c,h,[0,300]); // i [3,-1], k ['a','']
+    expect(h[0]).toHaveLength(1);expect(h[1]).toEqual([]);
+    expect(()=>drawJoins(rp().p,[jn([100,420],{i:[3,5]})],70,undefined,c,[[],undefined],[0,300])).not.toThrow();
+  });
+  it('readArc reads a source a join from either end',()=>{
+    const r0=bndRec('n1',1000,'chr1',2000),r1=bndRec('n2',2000,'chr2',1000),ds=[vdata([r0]),vdata([r1])],h:Hit[][]=[[],[]];
+    drawJoins(rp().p,[jn([100,420],{i:[0,0],k:['k0','k1']})],70,undefined,c,h,[0,300]);
+    const t=(col:number)=>readArc(ds[col],{},c,lastHit(h[col],h[col][0].x+6,10)).map(z=>z.text)[0];
+    expect([t(0).startsWith('n1:'),t(1).startsWith('n2:')]).toEqual([true,true]);
+  });
+  it('drawArcs skips a key in o.links and keeps its class in r.arcs.cls',()=>{
+    const a=bndRec('n1',1000,'chr1',2000),b=bndRec('n2',3000,'chr1',4000),k=endsOf(a)!.key,r={hidden:0,hits:[],legend:[]} as Drawn;
+    const {p,o}=rp();drawArcs(p,vdata([a,b]),{contig:'chr1',start:0,end:6000,width:600},70,{band:true,arcs:'on',links:new Set([k])},c,r);
+    expect(o.curves.flatMap(z=>z.q)).toHaveLength(6); // only the second key draws
+    expect(r.hits.every(z=>z.key===variantKey(b))).toBe(true);
+    const only=bndRec('d1',1000,'chr1',2000),r2={hidden:0,hits:[],legend:[]} as Drawn;
+    drawArcs(rp().p,vdata([only]),{contig:'chr1',start:0,end:6000,width:600},70,{band:true,arcs:'on',links:new Set([endsOf(only)!.key])},c,r2);
+    expect(r2.arcs).toEqual({cls:['bnd'],drawn:0,omitted:0});
+  });
+  it('the arc note count leaves joined keys out',()=>{
+    const rs=Array.from({length:501},(_,i)=>bndRec(`s${i}`,100+i,'chr1',3000+3*i)),w={contig:'chr1',start:0,end:6000,width:600};
+    const run=(l?:Set<string>)=>{const r={hidden:0,hits:[],legend:[]} as Drawn;drawArcs(rp().p,vdata(rs),w,70,{band:true,arcs:'on',links:l},c,r);return r.arcs!;};
+    expect(run()).toMatchObject({drawn:500,omitted:1});
+    expect(run(new Set([endsOf(rs[0])!.key]))).toMatchObject({drawn:500,omitted:0});
   });
 });

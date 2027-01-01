@@ -50,7 +50,7 @@ export const lastHit=(l:Hit[],px:number,py:number):Hit|undefined=>{for(let i=l.l
 export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[];arcs?:{cls:ArcClass[];drawn:number;omitted:number};gt?:GtCols;gtSkip?:true;gtRuns?:number}
 /** `highlights` are the highlighted regions on the contig of the window, in its 0-based half-open positions. `range`, `depthMax`, `densityMax`, `featureMax` and `arcMax` are the y range shared by the columns of a track; the draw functions read them in place of their own. Of an alignment track: `mate` is the key of the mate of the selected read, and `insert` the expected insert range in bp that `colorBy: 'pairs'` colors sizes by; without it no size is colored. */
 export interface SeriesInfo{name:string;color:string;bad?:boolean}
-export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number};range?:{min:number;max:number};depthMax?:number;densityMax?:number;featureMax?:number;arcMax?:number;series?:SeriesInfo[];ranges?:{min:number;max:number}[];band?:true;gtv?:GtView};
+export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number};range?:{min:number;max:number};depthMax?:number;densityMax?:number;featureMax?:number;arcMax?:number;series?:SeriesInfo[];ranges?:{min:number;max:number}[];band?:true;gtv?:GtView;/** The `Ends.key` values that join in this frame: `drawArcs` draws no arc for them. */links?:Set<string>};
 export class CanvasPainter implements Painter{
   constructor(readonly ctx:CanvasRenderingContext2D){}
   private a(alpha:number|undefined,fn:()=>void){const c=this.ctx,o=c.globalAlpha;if(alpha!==undefined&&alpha!==1)c.globalAlpha=o*alpha;fn();c.globalAlpha=o;}
