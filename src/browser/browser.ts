@@ -461,7 +461,7 @@ export class GenomeBrowser{
       const v=p.view,b=this.box(p),len=this.length(p);tv.cells[i].bands=this.bands(p);
       return {d:tv.opening?undefined:this.col(tv,p,i,b,len),v:{...v,width:b.width,len},left:b.left};
     }),o0=cs.length>1||tv.t?.sources?trackScale(tv,cs):tv.type==='variant'&&arcBand(tv,cs)?{band:true as const}:undefined,gtv=this.gtView(tv,!!o0?.band),o=gtv?{...o0,gtv}:o0;
-    tv.draw(cs.map(x=>({...x,o})),this.colors);
+    tv.draw(cs.map(x=>({...x,o})),this.colors,this.active);
     if(gtv){const free=variantRows(tv.height,!!o0?.band,true).free,g=this.gtGeom(tv,!!o0?.band),on=this.gtDrawn(tv);tv.gtShow(on,on?{top:free,area:tv.height-free,rows:g.rows,listed:tv.gtOrder!.length,first:g.first}:undefined);}
   }
   /** One column of a track: its fetch when the data no longer covers the view, its message and its truncation line. Returns the data to draw, if any. The sub line follows the active pane. */
@@ -696,9 +696,9 @@ export class GenomeBrowser{
     const v=p.view,c=tv.cells[this.panes.indexOf(p)];if(c.held?.contig!==v.contig)return [];const drawn=new Set(c.hits.map(x=>x.key));
     return itemsOf(c.data,v.start,v.end,this.asm.fileName(tv.id,v.contig)).filter(x=>drawn.has(x.key));
   }
-  private say(it:Item,i:number,n:number,p:Pane):void{this.sr.textContent=`${it.name}, ${it.kind}, ${p.view.contig}:${num(it.start+1)}-${num(it.end)}${it.mate?`, mate ${it.mate}`:it.single?', single breakend':''}, item ${i+1} of ${n}`;}
+  private say(it:Item,i:number,n:number,p:Pane,tv:TrackView):void{const k=tv.cross?.joined.get(`${this.panes.indexOf(p)}:${it.key}`);this.sr.textContent=`${it.name}, ${it.kind}, ${p.view.contig}:${num(it.start+1)}-${num(it.end)}${it.mate?`, mate ${it.mate}`:it.single?', single breakend':''}${k!==undefined&&k<this.panes.length?`, linked to region ${k+1}`:''}, item ${i+1} of ${n}`;}
   private same=(a:Item,b:Item)=>a.di.key===b.di.key&&a.start===b.start;
-  private pick(tv:TrackView,it:Item,i:number,n:number,p:Pane):void{this.sel={tv,it,pane:p,contig:p.view.contig};this.say(it,i,n,p);this.refresh();}
+  private pick(tv:TrackView,it:Item,i:number,n:number,p:Pane):void{this.sel={tv,it,pane:p,contig:p.view.contig};this.say(it,i,n,p,tv);this.refresh();}
   /** The region a step or Enter on `tv` works in: that of its selection, else the active one. */
   private selAt(tv:TrackView):Pane{return this.sel?.tv===tv?this.sel.pane:this.cur;}
   /** `]` and `[`: the next or previous item in view becomes the current one; the first press takes the item nearest the center line. The view stays. */
@@ -847,8 +847,8 @@ export class GenomeBrowser{
   /** The notes of the arcs of a variant track: the count left out, the density cut and a track too short for the band. */
   private arcNotes(t:TrackView):string[]{
     if(t.type!=='variant')return [];
-    const a=t.options.arcs,ds=t.cells.flatMap(c=>c.data?.type==='variant'?[c.data]:[]),be=ds.some(d=>(d.breakends??0)>0),om=t.cells.reduce((s,c)=>s+(c.arcs?.omitted??0),0);
-    return [om>0?`${num(om)} ${om===1?'arc':'arcs'} not drawn: 500 draw per region, longest first`:'',ds.some(d=>d.density&&((d.breakends??0)>0||a==='on'))?'Arcs show at 5,000 records or fewer in the window':'',a!=='off'&&t.height<BAND_H_MIN&&(a==='on'||t.band||be)?'Arcs need a track 34 px or taller':''];
+    const a=t.options.arcs,ds=t.cells.flatMap(c=>c.data?.type==='variant'?[c.data]:[]),be=ds.some(d=>(d.breakends??0)>0),om=t.cells.reduce((s,c)=>s+(c.arcs?.omitted??0),0),jn=t.cross?.joinsCut??0;
+    return [om>0?`${num(om)} ${om===1?'arc':'arcs'} not drawn: 500 draw per region, longest first`:'',jn>0?`${num(jn)} ${jn===1?'join':'joins'} not drawn: 500 draw per track`:'',ds.some(d=>d.density&&((d.breakends??0)>0||a==='on'))?'Arcs show at 5,000 records or fewer in the window':'',a!=='off'&&t.height<BAND_H_MIN&&(a==='on'||t.band||be)?'Arcs need a track 34 px or taller':''];
   }
   /** Decides which panes of a genotype track keep their cells: the active pane first, then left to right, while the running sum stays within `GT_CELLS`. A pane that does not fit drops its bytes and keeps `rows` and `n`; a pane that fits again is taken in and fetches again. A pane counts its held cells, 0 while reset, and the cells it would need while its bytes are dropped. Runs on an arrival and on a layout change, not on a change of the active pane. */
   private gtFit(tv:TrackView):void{

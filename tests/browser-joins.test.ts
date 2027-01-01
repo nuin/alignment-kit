@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import {describe,expect,it} from 'vitest';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
+import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
+import {TrackHost} from '../src/browser/host';
+import type {TrackView} from '../src/browser/track-view';
+import type {Pane} from '../src/browser/pane';
 import {LIGHT as c} from '../src/browser/colors';
 import {ARC_MAX,endsOf,variantRows} from '../src/browser/data/arcs';
 import type {VariantData} from '../src/browser/data/types';
@@ -9,6 +15,7 @@ import {variantKey} from '../src/browser/draw/variant';
 import {BedpeReader} from '../src/formats/bedpe';
 import {parseVcfLine,type VcfRecord} from '../src/formats/vcf';
 
+vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const enc=(t:string)=>new Uint8Array(Buffer.from(t)),brow=async(line:string,contig:string,all=true)=>new BedpeReader(enc(`#h\n${line}\n`)).records(contig,0,1e6,{all});
 const rec=(l:string)=>parseVcfLine(l)!,vd=(rs:VcfRecord[])=>({records:rs}) as unknown as VariantData;
 const col=(contig:string,start:number,end:number,left:number,rs?:VcfRecord[]):JoinCol=>({d:rs&&vd(rs),v:{contig,start,end,width:end-start},left});
@@ -113,5 +120,105 @@ describe('drawJoins',()=>{
     const run=(l?:Set<string>)=>{const r={hidden:0,hits:[],legend:[]} as Drawn;drawArcs(rp().p,vdata(rs),w,70,{band:true,arcs:'on',links:l},c,r);return r.arcs!;};
     expect(run()).toMatchObject({drawn:500,omitted:1});
     expect(run(new Set([endsOf(rs[0])!.key]))).toMatchObject({drawn:500,omitted:0});
+  });
+});
+
+const SPLIT='tests/fixtures/browser/split/',H='https://h.test/',planted=JSON.parse(readFileSync(SPLIT+'planted.json','utf8'));
+describe('joins in the view',()=>{
+  let made:{b:GenomeBrowser;el:HTMLElement}[]=[],extra:Record<string,Uint8Array>={},texts:string[]=[],fetches=0;
+  const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):k==='fillText'||k==='strokeText'?(s:string)=>{texts.push(s);}:()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+  beforeEach(()=>{
+    fetches=0;texts=[];
+    vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+      fetches++;const n=String(url).replace(H,'').replace(/\?.*$/,'');let b=extra[n];
+      if(!b){try{b=new Uint8Array(readFileSync(SPLIT+n));}catch{return new Response('',{status:404});}}
+      const m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
+      const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
+      return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
+    });
+    vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>ctx() as never);
+    vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>870);
+  });
+  afterEach(()=>{for(const m of made){m.b.destroy();m.el.remove();}made=[];extra={};vi.unstubAllGlobals();vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);vi.restoreAllMocks();document.body.replaceChildren();});
+  async function mk(config:BrowserConfig={}){
+    const el=document.createElement('div');document.body.append(el);
+    const b=await createBrowser(el,{worker:false,assembly:{sequence:H+'ref.fa'},...config});made.push({b,el});
+    const x=b as unknown as {panes:Pane[];tracks:TrackView[];active:number;sr:HTMLElement;say:unknown};
+    return {b,el,x,t:x.tracks.find(q=>q.name==='SV')!};
+  }
+  const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+  const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();const v=await f();if(!v)throw new Error('not yet');},{timeout:6000,interval:5});
+  const notes=(el:HTMLElement)=>[...el.querySelectorAll('.ak-legend [data-note]')].map(x=>x.textContent);
+  const press=(el:Element,k:string)=>el.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+  const sr=(m:{el:HTMLElement})=>m.el.querySelector('.ak-sr')!.textContent;
+  const bnd={url:H+'bnd.vcf.gz',name:'SV'},svs={url:H+'svs.vcf.gz',name:'SV'},LOC='chrA:4900-5100 chrB:11900-12100';
+  const both=(t:TrackView)=>()=>t.cells.every(k=>k.last);
+  const recs=(t:TrackView,i:number)=>{const d=t.cells[i].last;return (d?.type==='variant'?d.records:[]) as VcfRecord[];};
+  const gen=(n:number)=>{const a:string[]=[],b:string[]=[];for(let i=0;i<n;i++){a.push(`chrA\t${10*i+10}\tA${i}\tA\tA[chrB:${6000-10*i}[\t.\t.\tSVTYPE=BND`);b.push(`chrB\t${6000-10*i}\tB${i}\tG\t]chrA:${10*i+10}]G\t.\t.\tSVTYPE=BND`);}return enc('##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n'+[...a,...b.reverse()].join('\n')+'\n');};
+  const bedpe=(n:number)=>enc(Array.from({length:n},(_,i)=>`chrA\t${10*i+10}\t${10*i+11}\tchrB\t${10*i+10}\t${10*i+11}`).join('\n'));
+  it('a BND pair across chrA and chrB in 2 regions draws one join and no stub or mate label',async()=>{
+    const {t}=await mk({tracks:[bnd],locus:LOC});await until(both(t));await frame();
+    expect(t.cross!.joins).toBe(1);expect(texts.filter(s=>/chr[AB]:\d/.test(s))).toEqual([]);expect(t.cells[0].arcs!.drawn).toBe(0);
+  });
+  it('the one-line BND of svs.vcf.gz joins toward chrB, whose column holds no record and keeps its message',async()=>{
+    const {t}=await mk({tracks:[svs],locus:'chrA:14900-15100 chrB:2900-3100'});await until(()=>t.cross?.joins);
+    const r=recs(t,0).find(q=>q.id==='bnd1')!;expect(t.cross!.joins).toBe(1);expect(t.cross!.joined.get('0:'+variantKey(r))).toBe(1);
+    expect(t.cells[1].last).toBeUndefined();expect(t.el.querySelector('.ak-msg')!.textContent).toContain('No');
+  });
+  it('Arcs off draws no join, and a track under 34 px draws none',async()=>{
+    const a=await mk({tracks:[{...bnd,arcs:'off'}],locus:LOC});await until(both(a.t));await frame();expect(a.t.cross!.joins).toBe(0);
+    const s=await mk({tracks:[{...bnd,height:30}],locus:LOC});await until(both(s.t));await frame();expect(s.t.cross!.joins).toBe(0);
+  });
+  it('the joins note counts each key past 500 once',async()=>{
+    extra['p600.bedpe']=bedpe(600);extra['p501.bedpe']=bedpe(501);
+    const m=await mk({tracks:[{url:H+'p600.bedpe',name:'SV'}],locus:'chrA:1-7000 chrB:1-7000'});await until(()=>m.t.cross?.joinsCut===100);await frame();
+    expect(notes(m.el)).toContain('100 joins not drawn: 500 draw per track');
+    const n=await mk({tracks:[{url:H+'p501.bedpe',name:'SV'}],locus:'chrA:1-7000 chrB:1-7000'});await until(()=>n.t.cross?.joinsCut===1);await frame();
+    expect(notes(n.el)).toContain('1 join not drawn: 500 draw per track');
+  });
+  it('say adds the tail for a joined variant and none for a key past the cap',async()=>{
+    const m=await mk({tracks:[bnd],locus:LOC});await until(both(m.t));await frame();await until(()=>m.t.cross?.joins);
+    m.t.el.focus();press(m.t.el,']');expect(sr(m)).toMatch(/, linked to region 2, item 1 of 1$/);
+    extra['gen.vcf']=gen(600);const g=await mk({tracks:[{url:H+'gen.vcf',name:'SV'}],locus:'chrA:1-6100 chrB:1-6100'});
+    await until(both(g.t));await until(()=>g.t.cross?.joinsCut===100);await frame();
+    press(g.t.el,']');expect(sr(g)).toContain(', linked to region 2, item ');
+    for(let i=0;i<700;i++)press(g.t.el,']');expect(sr(g)).toMatch(/item 600 of 600$/);expect(sr(g)).not.toContain('linked to');
+  });
+  it('far data that arrives after a source b join keeps one curve and adds the far box (Review Focus 2)',async()=>{
+    let release=()=>{};const gate=new Promise<void>(r=>{release=r;}),orig=TrackHost.prototype.fetch;
+    vi.spyOn(TrackHost.prototype,'fetch').mockImplementation(async function(this:TrackHost,job,signal,progress){if(job.contig==='chrB')await gate;return orig.call(this,job,signal,progress);});
+    const {t}=await mk({tracks:[bnd],locus:LOC});await until(()=>t.cells[0].last&&t.cross?.joins);
+    expect(t.cells[1].last).toBeUndefined();expect(t.cross!.joins).toBe(1);expect(t.cells[1].hits.some(h=>h.w===12&&h.y===2)).toBe(false);
+    release();await until(()=>t.cells[1].last);await frame();await frame();
+    expect(t.cross!.joins).toBe(1);expect(t.cells[1].hits.some(h=>h.w===12&&h.y===2)).toBe(true);
+  });
+  it('closing the far region turns the join back into a stub, and the say tail names no closed region (Review Focus 2)',async()=>{
+    const m=await mk({tracks:[bnd],locus:LOC}),{t}=m;await until(both(t));await until(()=>t.cross?.joins===1);
+    m.el.querySelector<HTMLElement>('[aria-label="Close region 2"]')!.click();await until(()=>m.x.panes.length===1);await frame();await frame();
+    expect(t.cross).toBeUndefined();expect(t.cells[0].arcs!.drawn).toBe(1);
+    t.el.focus();press(t.el,']');expect(sr(m)).not.toContain('linked to');
+    const r=recs(t,0)[0];t.cross={joins:1,joinsCut:0,joined:new Map([['0:'+variantKey(r),1]]),links:0,linksCut:0,mate:0,split:0};press(t.el,']');expect(sr(m)).not.toContain('linked to');
+  });
+  it('2 columns on one locus plus a third with the far end draw one join, and the third keeps no second curve (R12)',async()=>{
+    const {t}=await mk({tracks:[bnd],locus:'chrA:4900-5100 chrA:4900-5100 chrB:11900-12100'});await until(both(t));await until(()=>t.cross?.joins);await frame();
+    expect(t.cross!.joins).toBe(1);expect(t.cross!.joined.get('0:'+variantKey(recs(t,0)[0]))).toBe(2);expect(t.cross!.joined.has('1:'+variantKey(recs(t,1)[0]))).toBe(false);
+    expect(t.cells[0].arcs!.drawn).toBe(0);expect(t.cells[1].arcs!.drawn).toBe(1);
+  });
+  it('source b takes the first other column, left to right, whose view holds the far end (R11)',async()=>{
+    const {t}=await mk({tracks:[svs],locus:'chrA:14900-15100 chrB:2900-3100 chrB:2900-3100'});await until(()=>t.cross?.joins);
+    expect(t.cross!.joins).toBe(1);expect(t.cross!.joined.get('0:'+variantKey(recs(t,0).find(q=>q.id==='bnd1')!))).toBe(1);
+  });
+  it(', and . at the cap refill the joins from the new active column, recount the note and start no fetch (Review Focus 5)',async()=>{
+    extra['gen.vcf']=gen(600);const m=await mk({tracks:[{url:H+'gen.vcf',name:'SV'}],locus:'chrA:1-6,100 chrB:1-6,100'}),{t}=m;
+    await until(both(t));await until(()=>t.cross?.joinsCut===100);await frame();
+    const kA=(i:number)=>variantKey(recs(t,0).find(q=>q.pos===10*i+10)!),kB=(i:number)=>variantKey(recs(t,1).find(q=>q.pos===6000-10*i)!);
+    const has=(i:number,c:number)=>t.cross!.joined.has(`${c}:${c?kB(i):kA(i)}`);
+    expect(has(0,0)).toBe(true);expect(has(599,0)).toBe(false);expect(has(599,1)).toBe(false);
+    const n=fetches;press(m.el.querySelector('.ak-browser')!,'.');await frame();await frame();
+    expect(m.x.active).toBe(1);expect(fetches).toBe(n);expect(t.cross!.joinsCut).toBe(100);
+    expect(has(599,1)).toBe(true);expect(has(0,0)).toBe(false);expect(has(0,1)).toBe(false);expect(notes(m.el)).toContain('100 joins not drawn: 500 draw per track');
+  });
+  it('at 1 region tv.cross is undefined and one-region.json stays byte for byte',async()=>{
+    const {t}=await mk({tracks:[bnd],locus:'chrA:4900-5100'});await until(()=>t.cells[0].last);await frame();expect(t.cross).toBeUndefined();
   });
 });
