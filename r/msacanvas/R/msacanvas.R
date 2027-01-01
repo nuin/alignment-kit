@@ -14,7 +14,12 @@ fasta_rows <- function(lines) {
 
 stockholm_rows <- function(lines) {
   body <- trimws(lines[-1])
-  if (!any(body == "//")) stop("Stockholm alignment is missing its // terminator.", call. = FALSE)
+  end <- match("//", body)
+  if (is.na(end)) stop("Stockholm alignment is missing its // terminator.", call. = FALSE)
+  trailing <- body[-seq_len(end)]
+  if (any(nzchar(trailing) & trailing != "//")) {
+    stop("Multiple Stockholm alignments in one file are not supported.", call. = FALSE)
+  }
   body <- body[nzchar(body) & !startsWith(body, "#") & body != "//"]
   parts <- strsplit(body, "\\s+")
   if (any(lengths(parts) != 2)) stop("Malformed Stockholm sequence line.", call. = FALSE)

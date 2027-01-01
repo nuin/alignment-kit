@@ -23,6 +23,13 @@ jobs:
           path: coverage/lcov.info
           retention-days: 14
       - run: npm run release:check
+      - run: npm run sync:bindings
+      - name: Test the Python binding
+        working-directory: python
+        run: |
+          python3 -m venv "$RUNNER_TEMP/msa-env"
+          "$RUNNER_TEMP/msa-env/bin/python" -m pip install pytest anywidget
+          "$RUNNER_TEMP/msa-env/bin/python" -m pytest -q
       - run: npm run check:quality
       - run: npm pack --dry-run
       - name: npm pack --dry-run for each new package
@@ -31,6 +38,11 @@ jobs:
       - name: Use Ubuntu HTTPS archives for browser dependencies
         run: |
           printf 'https://archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://security.ubuntu.com/ubuntu/\tpriority:2\n' | sudo tee /etc/apt/apt-mirrors.txt
+      - name: Check Stockholm parsing in R
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y r-base-core
+          Rscript r/tests/stockholm.R
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:browser
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
