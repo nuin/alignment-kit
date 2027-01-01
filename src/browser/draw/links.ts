@@ -8,7 +8,7 @@ import {variantKey} from './variant';
 export interface Col{d?:TrackData;v:ViewWindow;left:number}
 /** The joins planned for a frame and, per column, the `Ends.key` values that join there. @public */
 export interface Plan{js:Join[];cut:number;links:Set<string>[]}
-/** The counts of the last frame of a track at 2 or more columns. `joined` maps `<column>:<variantKey>` to the column at the other end of its join. The read-link fields stay 0 until read links draw. */
+/** The counts of the last frame of a track at 2 or more columns. `joined` maps `<column>:<variantKey>` to the column at the other end of its join; `crossPass` makes it on its first read, since only the live text reads it. The read-link fields stay 0 until read links draw. */
 export interface Cross{joins:number;joinsCut:number;joined:Map<string,number>;links:number;linksCut:number;mate:number;split:number}
 /** The joins of a frame, planned before the columns draw so that `drawArcs` can skip the keys that join. Undefined below 2 columns or without the arc band. */
 export function crossPlan(cs:Col[],o:DrawOpts,active:number):Plan|undefined{
@@ -19,11 +19,9 @@ export function crossPlan(cs:Col[],o:DrawOpts,active:number):Plan|undefined{
 }
 /** Draws the planned joins over the columns on the unshifted painter and counts them. Each column's `q` holds its draw options and `r` what it drew. */
 export function crossPass(p:Painter,cs:(Col&{q?:DrawOpts;r?:Drawn})[],h:number,plan:Plan|undefined,c:Colors,_active:number,_names?:readonly string[]):Cross{
-  const joined=new Map<string,number>(),out:Cross={joins:0,joinsCut:0,joined,links:0,linksCut:0,mate:0,split:0};
-  if(!plan)return out;
+  if(!plan)return {joins:0,joinsCut:0,joined:new Map(),links:0,linksCut:0,mate:0,split:0};
   let sel:string|undefined;
   for(const x of cs){const s=x.q?.selected,d=x.d;if(s&&d?.type==='variant'){const r=d.records.find(q=>variantKey(q)===s);if(r){sel=endsOf(r)?.key;break;}}}
-  drawJoins(p,plan.js,h,sel,c,cs.map(x=>x.r?.hits),cs.map(x=>x.left));
-  for(const j of plan.js){joined.set(`${j.c[0]}:${j.k[0]}`,j.c[1]);if(j.k[1]!=='')joined.set(`${j.c[1]}:${j.k[1]}`,j.c[0]);}
-  out.joins=plan.js.length;out.joinsCut=plan.cut;return out;
+  const js=plan.js;let m:Map<string,number>|undefined;drawJoins(p,js,h,sel,c,cs.map(x=>x.r?.hits),cs.map(x=>x.left));
+  return {joins:js.length,joinsCut:plan.cut,get joined(){if(!m){m=new Map();for(const j of js){m.set(`${j.c[0]}:${j.k[0]}`,j.c[1]);if(j.k[1]!=='')m.set(`${j.c[1]}:${j.k[1]}`,j.c[0]);}}return m;},links:0,linksCut:0,mate:0,split:0};
 }

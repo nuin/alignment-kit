@@ -72,6 +72,14 @@ describe('joins',()=>{
     const a=[rec('chr1\t1000\tb1\tA\tA]chr2:5000]\t.\tPASS\tSVTYPE=BND;MATEID=b2;IMPRECISE')],b=[B2()],cs=[C0(a),C1(b)],first=joins(cs,false,0);
     expect(first.js.length).toBe(1);expect(first.js[0].dash).toBe(true);a.length=0;b.length=0;expect(joins(cs,false,0)).toEqual(first);
   });
+  it('a column whose view moves reads its halves again; one whose view holds keeps them',()=>{
+    const cs=[C0([B1()]),C1([B2()])],away=[col('chr1',2000,2500,0,cs[0].d!.records),cs[1]];
+    expect(joins(cs,false,0).js.length).toBe(1);expect(joins(away,false,0)).toEqual({js:[],cut:0});expect(joins(cs,false,0).js.length).toBe(1);
+  });
+  it('new fetches of a column keep their joins, past a restart of the key ids',()=>{
+    const b1=B1(),a=[b1];
+    for(let f=0;f<30;f++){const rs=[B2(),...Array.from({length:100},(_,j)=>bnd('chr2',6000+100*f+j,`f${f}_${j}`,`G]chr3:${j+1}]`))];expect(joins([C0(a),C1(rs)],false,0).js.map(j=>j.k)).toEqual([[variantKey(b1),variantKey(rs[0])]]);}
+  });
 });
 const jn=(x:[number,number],o:Partial<Join>={}):Join=>({key:'k',cls:'bnd',dash:false,c:[0,1],i:[3,-1],k:['a',''],x,...o});
 const rp=()=>{

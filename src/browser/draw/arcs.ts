@@ -15,6 +15,9 @@ const pre=(rs:VcfRecord[]):Pre[]=>{
   for(let i=0;i<rs.length;i++){const e=endsOf(rs[i]);if(e&&!s.has(e.key)){s.add(e.key);l.push({e,i,k:variantKey(rs[i]),na:normContig(e.a.contig),nb:e.b&&normContig(e.b.contig)});}}
   PRE.set(rs,l);return l;
 };
+/** The `pre` entry of each key of a records array, made on the first frame whose `DrawOpts.links` is not empty: the joined keys of a frame mark their entries, so the arc loop tests no key string. */
+const PK=new WeakMap<VcfRecord[],Map<string,number>>();
+const pk=(rs:VcfRecord[],P:Pre[]):Map<string,number>=>{let m=PK.get(rs);if(!m){m=new Map();for(let j=0;j<P.length;j++)m.set(P[j].e.key,j);PK.set(rs,m);}return m;};
 /** The joins index of a column: the one the worker built and sent with the data, else one built from the records on first use (a records array is one fetch of one contig). */
 const JX=new WeakMap<VcfRecord[],JoinsIdx>();
 const jx=(d:VariantData,contig:string):JoinsIdx=>{
@@ -31,9 +34,11 @@ export function drawArcs(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawOpt
   const band=variantRows(h,true).band;if(!band)return;
   const on=o.arcs==='on',cn=normContig(v.contig),s=v.width/(v.end-v.start),cs:Cand[]=[],lc=new Set<ArcClass>();
   const xe=(at:number)=>(Math.max(0,v.len===undefined?at:Math.min(at,v.len))-v.start)*s,x=(e:End)=>xe(e.at),inv=(e:End)=>v.start<=e.at&&e.at<=v.end;
-  for(const {e,i,k,na,nb} of pre(d.records)){
-    if(!on&&e.c!=='bnd')continue;
-    if(o.links?.has(e.key)){lc.add(e.c);continue;}
+  const P=pre(d.records),lk=o.links,mk=lk?.size?new Uint8Array(P.length):undefined;
+  if(mk){const m=pk(d.records,P);for(const y of lk!){const j=m.get(y);if(j!==undefined)mk[j]=1;}}
+  for(let j=0;j<P.length;j++){
+    const {e,i,k,na,nb}=P[j];if(!on&&e.c!=='bnd')continue;
+    if(mk?.[j]){lc.add(e.c);continue;}
     const ha=na===cn,hb=nb===cn,ia=ha&&inv(e.a),ib=!!e.b&&hb&&inv(e.b);if(!ia&&!ib)continue;
     const xa=x(e.a),xb=e.b&&hb?x(e.b):undefined,far=ia?xb:xa,fo=ia?e.a:e.b!,mine=ia?e.b:e.a;
     if(e.b&&xb!==undefined&&ha&&far!==undefined&&far>=-v.width&&far<=2*v.width)cs.push({e,i,k,d:Math.abs(xb-xa),a:Math.min(xa,xb),b:Math.max(xa,xb),ia,sd:1});
@@ -77,30 +82,47 @@ export function drawArcs(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawOpt
 export interface JoinCol{d?:VariantData;v:ViewWindow;left:number}
 /** One curve between the 2 ends of a key. `c` holds ascending column indexes, `i` the record index per end (-1 for a source b far end), `k` the `variantKey` per end ('' there), `x` the end x in track px. */
 export interface Join{key:string;cls:ArcClass;dash:boolean;c:[number,number];i:[number,number];k:[string,string];x:[number,number]}
+/** Key ids of the joins indexes of a track: an index keeps the ids of its slots with the map `m` that numbered its `Ends.key` values, and a call numbers a new index into the map of its first index that has one, so a fetch numbers its own keys once. A map past 4 times the keys in hand plus 1,024 starts over. */
+const IDS=new WeakMap<JoinsIdx,{m:Map<string,number>;a:Int32Array}>();
+const ids=(x:JoinsIdx,m:Map<string,number>):Int32Array=>{
+  const e=IDS.get(x);if(e?.m===m)return e.a;const a=new Int32Array(x.key.length);
+  for(let s=0;s<a.length;s++){const k=x.key[s];let v=m.get(k);if(v===undefined)m.set(k,v=m.size);a[s]=v;}
+  IDS.set(x,{m,a});return a;
+};
+/** The halves of an index in a view: 2 times the slot, plus 1 when end b is the end in view. A column whose data and view did not change since its last call reads them again, as a pan of one region leaves the others. */
+const HIT=new WeakMap<JoinsIdx,{lo:number;hi:number;on:boolean;h:Int32Array}>();
+const halves=(x:JoinsIdx,lo:number,hi:number,on:boolean):Int32Array=>{
+  const e=HIT.get(x);if(e&&e.lo===lo&&e.hi===hi&&e.on===on)return e.h;const {a,b,f}=x,t:number[]=[];
+  for(let s=0;s<f.length;s++){const g=f[s];if(!on&&!(g&4))continue;const ia=(g&1)!==0&&lo<=a[s]&&a[s]<=hi,ib=(g&2)!==0&&lo<=b[s]&&b[s]<=hi;if(ia!==ib)t.push(ia?2*s:2*s+1);}
+  const h=Int32Array.from(t);HIT.set(x,{lo,hi,on,h});return h;
+};
+/** Buffers of a call, grown as needed. Per half: its column `HC`, its half code `HS`, its key id `HK` and the next half of the key `NX`. Per key id: `EP` and `DN` hold the call number of its half list (`HD` first half, `TL` last) and of its join, so a frame reads key strings only for the joins it returns. */
+let run=0,EP=new Int32Array(0),DN=EP,HD=EP,TL=EP,HC=EP,HS=EP,HK=EP,NX=EP;
 /** The joins of a track: a key with one end in view in 2 columns (source a), else a key with one end in view whose far end lies in the view of another column (source b). `on` true joins every class, false BND and BEDPE only. At most ARC_MAX, halves of column `active` first, then columns left to right, then record order; `cut` counts the keys left out, once each. */
 export function joins(cs:JoinCol[],on:boolean,active:number):{js:Join[];cut:number}{
   const js:Join[]=[],n=cs.length,ord:number[]=[active];for(let c=0;c<n;c++)if(c!==active)ord.push(c);
-  const X:(JoinsIdx|undefined)[]=[],hc:number[]=[],hs:number[]=[],hd:number[]=[];
-  for(const c of ord){
-    const {d,v}=cs[c],x=d&&jx(d,v.contig);X[c]=x;if(!x)continue;const {a,b,f}=x,lo=v.start,hi=v.end;
-    for(let s=0;s<f.length;s++){const g=f[s];if(!on&&!(g&4))continue;const ia=(g&1)!==0&&lo<=a[s]&&a[s]<=hi,ib=(g&2)!==0&&lo<=b[s]&&b[s]<=hi;if(ia!==ib){hc.push(c);hs.push(s);hd.push(ia?0:1);}}
-  }
-  if(!hc.length)return {js,cut:0};
-  const by=new Map<string,number>(),nx=new Int32Array(hc.length).fill(-1),tl=new Int32Array(hc.length),done=new Set<string>(),cn=cs.map(x=>normContig(x.v.contig));let cut=0;
-  for(let h=0;h<hc.length;h++){const key=X[hc[h]]!.key[hs[h]],f=by.get(key);if(f===undefined){by.set(key,h);tl[h]=h;}else{nx[tl[f]]=h;tl[f]=h;}}
+  const X=cs.map(({d,v})=>d&&jx(d,v.contig)),Hs=X.map((x,c)=>x&&halves(x,cs[c].v.start,cs[c].v.end,on));let N=0;for(const h of Hs)if(h)N+=h.length;
+  if(!N)return {js,cut:0};
+  let m:Map<string,number>|undefined,t=0;for(const x of X)if(x){t+=x.key.length;m??=IDS.get(x)?.m;}
+  if(!m||m.size>4*t+1024)m=new Map();
+  const M=m,I=X.map(x=>x&&ids(x,M)),e=++run,cn=cs.map(x=>normContig(x.v.contig));let cut=0,N2=0;
+  if(EP.length<M.size){const z=Math.max(M.size,2*EP.length);EP=new Int32Array(z);DN=new Int32Array(z);HD=new Int32Array(z);TL=new Int32Array(z);}
+  if(HC.length<N){const z=Math.max(N,2*HC.length);HC=new Int32Array(z);HS=new Int32Array(z);HK=new Int32Array(z);NX=new Int32Array(z);}
+  for(const c of ord){const h=Hs[c],ic=I[c];if(!h||!ic)continue;for(let j=0;j<h.length;j++){const w=h[j],k=ic[w>>1];HC[N2]=c;HS[N2]=w;HK[N2]=k;NX[N2]=-1;if(EP[k]!==e){EP[k]=e;HD[k]=N2;}else NX[TL[k]]=N2;TL[k]=N2;N2++;}}
   const xe=(c:number,at:number)=>{const {v,left}=cs[c];return (Math.max(0,v.len===undefined?at:Math.min(at,v.len))-v.start)*v.width/(v.end-v.start)+left;};
-  for(let h=0;h<hc.length;h++){
-    const c=hc[h],s=hs[h],q=X[c]!,key=q.key[s];if(done.has(key))continue;
-    const nat=hd[h]?q.b[s]:q.a[s],fat=hd[h]?q.a[s]:q.b[s],fc=hd[h]?q.na[s]:q.nb[s],nn=hd[h]?q.nb[s]:q.na[s];let o=-1,oi=-1,ok='',ox=0;
-    for(let g=by.get(key)!;g>=0;g=nx[g]){
-      const c2=hc[g];if(c2===c)continue;const q2=X[c2]!,s2=hs[g],en=hd[g]?q2.b[s2]:q2.a[s2];
-      if(en===nat&&(hd[g]?q2.nb[s2]:q2.na[s2])===nn)continue;o=c2;oi=q2.i[s2];ok=q2.k[s2];ox=xe(c2,en);break;
+  for(let h=0;h<N;h++){
+    const id=HK[h];if(DN[id]===e)continue;
+    const c=HC[h],w=HS[h],s=w>>1,dh=w&1,q=X[c]!,nat=dh?q.b[s]:q.a[s],nn=dh?q.nb[s]:q.na[s];let o=-1,g=HD[id],pe=0;
+    for(;g>=0;g=NX[g]){
+      const c2=HC[g];if(c2===c)continue;const q2=X[c2]!,w2=HS[g],s2=w2>>1,en=w2&1?q2.b[s2]:q2.a[s2];
+      if(en===nat&&(w2&1?q2.nb[s2]:q2.na[s2])===nn)continue;o=c2;pe=en;break;
     }
-    if(o<0)for(let c2=0;c2<n;c2++){const w=cs[c2].v;if(c2!==c&&cn[c2]===fc&&w.start<=fat&&fat<=w.end){o=c2;ox=xe(c2,fat);break;}}
-    if(o<0)continue;done.add(key);
+    if(o<0){const fat=dh?q.a[s]:q.b[s],fc=dh?q.na[s]:q.nb[s];for(let c2=0;c2<n;c2++){const v=cs[c2].v;if(c2!==c&&cn[c2]===fc&&v.start<=fat&&fat<=v.end){o=c2;pe=fat;break;}}}
+    if(o<0)continue;DN[id]=e;
     if(js.length>=ARC_MAX){cut++;continue;}
-    const fl=q.f[s],mine=xe(c,nat),r=c<o;
-    js.push({key,cls:ORDER[q.cl[s]],dash:(fl&8)!==0,c:r?[c,o]:[o,c],i:r?[q.i[s],oi]:[oi,q.i[s]],k:r?[q.k[s],ok]:[ok,q.k[s]],x:r?[mine,ox]:[ox,mine]});
+    let oi=-1,ok='';if(g>=0){const q2=X[o]!,s2=HS[g]>>1;oi=q2.i[s2];ok=q2.k[s2];}
+    const ox=xe(o,pe),mine=xe(c,nat),r=c<o;
+    js.push({key:q.key[s],cls:ORDER[q.cl[s]],dash:(q.f[s]&8)!==0,c:r?[c,o]:[o,c],i:r?[q.i[s],oi]:[oi,q.i[s]],k:r?[q.k[s],ok]:[ok,q.k[s]],x:r?[mine,ox]:[ox,mine]});
   }
   return {js,cut};
 }
