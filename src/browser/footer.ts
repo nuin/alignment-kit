@@ -36,8 +36,8 @@ export function footer():Footer{
         if(!k)return h('span','',{'data-note':true},...(name?[h('b','',undefined,name)]:[]),label);
         const cv=h('canvas','',{'aria-hidden':'true'}) as HTMLCanvasElement,ctx=prepareCanvas(cv,16,16),p=new CanvasPainter(ctx);
         if(k==='tag'){
-          const m=col!.mark==='line'||col!.mark==='ramp'?col!.mark:'box',z=col!.color;
-          if(m==='line')p.rect(0,7,16,2,z);else if(m==='ramp')for(let j=0;j<8;j++)p.rect(j*2,4,2,8,z,(j+1)/8);
+          const m=col!.mark==='line'||col!.mark==='ramp'||col!.mark==='dash'?col!.mark:'box',z=col!.color;
+          if(m==='line')p.rect(0,7,16,2,z);else if(m==='dash')p.line(0,8.5,16,8.5,z,1,[3,3]);else if(m==='ramp')for(let j=0;j<8;j++)p.rect(j*2,4,2,8,z,(j+1)/8);
           else if(z===c.bg)for(const [a,b,x,y] of [[0.5,4.5,15.5,4.5],[0.5,11.5,15.5,11.5],[0.5,4.5,0.5,11.5],[15.5,4.5,15.5,11.5]])p.line(a,b,x,y,c.softclip,1,[2,2]);else p.rect(0,4,16,8,z);
           return h('span','',{'data-tag':true,'data-mark':m},...(name?[h('b','',undefined,name)]:[]),cv,label);
         }

@@ -1,0 +1,8 @@
+chrA	5000	bndA1	A	A[chrB:12000[	BND	.	.	bndB1	ev1	-10,10	-5,5
+chrA	6000	bndA2	A	A]chrB:13000]	BND	.	.	bndB2	ev2	-20,20	-8,8
+chrA	7000	bndA3	T	[chrB:14000[T	BND	.	.	bndB3	ev3	-30,30	-12,12
+chrA	8000	bndA4	T	]chrB:15000]T	BND	.	.	bndB4	ev4	-15,15	-6,6
+chrB	12000	bndB1	G	]chrA:5000]G	BND	.	.	bndA1	ev1	-10,10	-5,5
+chrB	13000	bndB2	A	A]chrA:6000]	BND	.	.	bndA2	ev2	-20,20	-8,8
+chrB	14000	bndB3	C	[chrA:7000[C	BND	.	.	bndA3	ev3	-30,30	-12,12
+chrB	15000	bndB4	A	A[chrA:8000[	BND	.	.	bndA4	ev4	-15,15	-6,6

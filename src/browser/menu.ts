@@ -68,9 +68,10 @@ const COLOR={strand:'Strand',firstOfPair:'First-of-pair strand',mapq:'MAPQ',pair
 /**
  * The menu of a track (UI spec section 4): a `dialog` that is not modal, with segmented controls, checkbox buttons, fields and plain buttons. `file` is the name of the track's file.
  * Every change goes to `hk`, and the controls show the state they set. `contig` is the contig in view, which the line of an allele grouping names.
+ * `regions` is the number of regions when the menu opens; at 2 or more the alignment menu gains the read-link check.
  * `renote` of the result draws the insert note again, for a fetch that sets `tv.insert` while the menu is open. `refresh` shows the height and the sources of the track again.
  */
-export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors:Colors=LIGHT):HTMLElement&{renote?:()=>void;refresh():void}{
+export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors:Colors=LIGHT,regions=1):HTMLElement&{renote?:()=>void;refresh():void}{
   const o=tv.options,type=tv.type,kids:HTMLElement[]=[];let renote:(()=>void)|undefined,again:(()=>void)|undefined,rb:HTMLElement|undefined;
   kids.push(h('div','gb:flex gb:items-baseline gb:gap-2 gb:px-2 gb:pt-1.5 gb:pb-1.5',undefined,h('div','gb:semibold gb:text-md',{role:'heading','aria-level':2},tv.name),h('span','gb:text-xs gb:text-muted gb:truncate',undefined,tv.info?.index?`${file}, ${tv.info.index}`:file)));
   // Height: minus, field, plus.
@@ -94,7 +95,7 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors
       if(focus)grp.querySelector<HTMLElement>(`[data-value=${focus}]`)?.focus();
     };
     group();sort();
-    kids.push(grp,srt,check('View as pairs',!!o.pairs,v=>hk.set({pairs:v||undefined})),check('Shade by base quality',o.quality!==false,v=>hk.set({quality:v?undefined:false})),S('Show junctions',[['auto','Auto'],...ALLOWED.junctions.map(v=>[v,v==='on'?'On':'Off'] as [string,string])],o.junctions??'auto','junctions','auto'),S('Read height',[['auto','Auto'],['10','10 px'],['4','4 px'],['1','1 px']],String(o.readHeight??'auto'),'readHeight','auto',undefined,v=>Number(v)),rule(),
+    kids.push(grp,srt,check('View as pairs',!!o.pairs,v=>hk.set({pairs:v||undefined})),check('Shade by base quality',o.quality!==false,v=>hk.set({quality:v?undefined:false})),...(regions>1?[check('Link reads across regions',o.mateLinks!==false,v=>hk.set({mateLinks:v?undefined:false}))]:[]),S('Show junctions',[['auto','Auto'],...ALLOWED.junctions.map(v=>[v,v==='on'?'On':'Off'] as [string,string])],o.junctions??'auto','junctions','auto'),S('Read height',[['auto','Auto'],['10','10 px'],['4','4 px'],['1','1 px']],String(o.readHeight??'auto'),'readHeight','auto',undefined,v=>Number(v)),rule(),
       h('p','gb:px-2 gb:py-1 gb:text-muted',undefined,'Filters'),
       check('Hide secondary reads',!!o.hideSecondary,v=>hk.set({hideSecondary:v||undefined})),check('Hide supplementary reads',!!o.hideSupplementary,v=>hk.set({hideSupplementary:v||undefined})),check('Show soft clips',!!o.softClips,v=>hk.set({softClips:v||undefined})));
     const [,mq]=field('Minimum MAPQ',String(o.minMapq??0),'52px',n=>{if(n!==undefined)hk.set({minMapq:n>0?Math.min(255,Math.round(n)):undefined});},()=>String(tv.options.minMapq??0));

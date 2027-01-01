@@ -1,0 +1,9 @@
+chrA	3000	del1	A	<DEL>	DEL	3500	-500	.	.	.	-40,60
+chrA	7000	dup1	T	<DUP>	DUP	.	400	.	.	.	.
+chrA	8000	inv1	T	<INV>	INV	8400	.	.	.	.	.
+chrA	12000	sdel1	G	<DEL>	DEL	12600	.	.	.	.	.
+chrA	15000	bnd1	A	A[chrB:3000[	BND	.	.	.	.	.	.
+chrA	16000	.	C	C[chrB:5000[	BND	.	.	.	.	.	.
+chrA	17000	ctg1	A	A[<ctg1>:1[	BND	.	.	.	.	.	.
+chrA	18000	telo1	C	C[chrB:0[	BND	.	.	.	.	.	.
+chrA	19000	sgl1	C	C.	BND	.	.	.	.	.	.

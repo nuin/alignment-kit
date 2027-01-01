@@ -38,7 +38,7 @@ let scratch:Surf|undefined;const kept=new WeakMap<object,{c:Surf;rgba:Uint8Clamp
 const surf=(w:number,h:number):Surf=>{const c:Surf=typeof OffscreenCanvas==='undefined'?document.createElement('canvas'):new OffscreenCanvas(w,h);c.width=w;c.height=h;return c;};
 const up=(c:Surf,cols:number,rows:number,rgba:Uint8ClampedArray)=>{const g=c.getContext('2d') as CanvasRenderingContext2D|null;if(!g)return false;g.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>,cols,rows),0,0);return true;};
 /** A legend entry that draws a color: a resolved color, never `var()`. `mark` is `box` (the default, also for an unknown value), `line` or `ramp`. A color key never dedupes in the footer, and a `box` in the background color draws as a dashed outline. */
-export interface ColorKey{label:string;color:string;mark?:'box'|'line'|'ramp'}
+export interface ColorKey{label:string;color:string;mark?:'box'|'line'|'ramp'|'dash'}
 export type LegendItem=LegendKey|ColorKey;
 /** A window in CSS pixels: `start` and `end` are 0-based half-open positions on `contig`, `width` the pixels they span. `len` is the contig length, which the reverse frames of a translation need. */
 export interface ViewWindow{contig:string;start:number;end:number;width:number;len?:number}
@@ -47,10 +47,11 @@ export interface Hit{x:number;y:number;w:number;h:number;key:string;i?:number}
 export type LegendKey='cds'|'utr'|'density'|'fwd'|'rev'|'quiet-fwd'|'quiet-rev'|'pair-short'|'pair-long'|'pair-rl'|'pair-ll'|'pair-rr'|'pair-other'|'mod-m'|'mod-h'|'mod-a'|'mod-other'|'mod-low'|'junction-fwd'|'junction-rev'|'junction-none'|'shared'|'single'|'seq'|'bases'|'insertion'|'deletion'|'softclip'|'signal-pos'|'signal-neg'|'start'|'stop'|'snv'|'mnv'|'ins'|'del'|'sv'|'bnd';
 /** The last hit (the one drawn on top) that holds the point, without copying the list. */
 export const lastHit=(l:Hit[],px:number,py:number):Hit|undefined=>{for(let i=l.length-1;i>=0;i--){const b=l[i];if(px>=b.x&&px<=b.x+b.w&&py>=b.y&&py<=b.y+b.h)return b;}return undefined;};
-export interface Drawn{hidden:number;hits:Hit[];legend:LegendKey[];arcs?:{cls:ArcClass[];drawn:number;omitted:number};gt?:GtCols;gtSkip?:true;gtRuns?:number}
+/** `rg` is the row geometry of the drawn reads: the top of the rows, the row pitch and read height in px, and the rows that fit. */
+export interface Drawn{hidden:number;rg?:{rt:number;pitch:number;px:number;fit:number};hits:Hit[];legend:LegendKey[];arcs?:{cls:ArcClass[];drawn:number;omitted:number};gt?:GtCols;gtSkip?:true;gtRuns?:number}
 /** `highlights` are the highlighted regions on the contig of the window, in its 0-based half-open positions. `range`, `depthMax`, `densityMax`, `featureMax` and `arcMax` are the y range shared by the columns of a track; the draw functions read them in place of their own. Of an alignment track: `mate` is the key of the mate of the selected read, and `insert` the expected insert range in bp that `colorBy: 'pairs'` colors sizes by; without it no size is colored. */
 export interface SeriesInfo{name:string;color:string;bad?:boolean}
-export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number};range?:{min:number;max:number};depthMax?:number;densityMax?:number;featureMax?:number;arcMax?:number;series?:SeriesInfo[];ranges?:{min:number;max:number}[];band?:true;gtv?:GtView};
+export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number};range?:{min:number;max:number};depthMax?:number;densityMax?:number;featureMax?:number;arcMax?:number;series?:SeriesInfo[];ranges?:{min:number;max:number}[];band?:true;gtv?:GtView;/** The `Ends.key` values that join in this frame: `drawArcs` draws no arc for them. */links?:Set<string>};
 export class CanvasPainter implements Painter{
   constructor(readonly ctx:CanvasRenderingContext2D){}
   private a(alpha:number|undefined,fn:()=>void){const c=this.ctx,o=c.globalAlpha;if(alpha!==undefined&&alpha!==1)c.globalAlpha=o*alpha;fn();c.globalAlpha=o;}

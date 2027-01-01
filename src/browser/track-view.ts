@@ -7,11 +7,12 @@ import type {TrackInfo} from './host-util';
 import {bytesText} from './nav';
 import {bands} from './draw/util';
 import {cell,type Cell} from './pane';
-import {CanvasPainter,drawTrack,shift,type DrawOpts,type Hit,type LegendItem,type LegendKey,type SeriesInfo,type ViewWindow} from './painter';
+import {CanvasPainter,drawTrack,shift,type DrawOpts,type Drawn,type Hit,type LegendItem,type LegendKey,type SeriesInfo,type ViewWindow} from './painter';
 import {layoutOf,styleOf} from './draw/signal';
 import {GT_KEYS,GT_WORDS} from './draw/genotypes';
 import {gtThumb} from './data/gtorder';
 import {bandOn,JKEYS} from './draw/alignment';
+import {crossPass,crossPlan,type Col,type Cross} from './draw/links';
 import type {ArcClass} from './data/arcs';
 import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H,SAMPLE_H} from './config';
 import {line,type Msg} from './msg';
@@ -70,6 +71,8 @@ export class TrackView{
   /** The insert range that `colorBy: 'pairs'` colors sizes by: `insertMin` and `insertMax`, each alone bounding one side, else `insert`. */
   get range():{min:number;max:number}|undefined{const o=this.options;return o.insertMin!==undefined||o.insertMax!==undefined?{min:o.insertMin??0,max:o.insertMax??Infinity}:this.insert;}
   info?:TrackInfo;err?:BrowserTrackError;
+  /** The joins and read links of the last frame at 2 or more columns; undefined at 1. */
+  cross?:Cross;
   /** The sources of a multi-signal track that failed, by 0-based index, and the indexes whose `error` event fired. Both clear when the track opens. */
   bad=new Map<number,SourceFail>();said=new Set<number>();
   /** The number of the newest open; a result of an older one is dropped. A fetch counts in its cell. */
@@ -104,7 +107,7 @@ export class TrackView{
   legend(c:Colors):LegendItem[]{
     const o=this.options,n=this.t?.sources?.length;
     if(n){const l=layoutOf(n,o.layout);return l==='heatmap'?[{label:'above zero',color:c.signal.pos,mark:'ramp'},{label:'below zero',color:c.signal.neg,mark:'ramp'}]:this.series(c)!.map(s=>({label:s.name+(s.bad?', not loaded':''),color:s.color,mark:styleOf(l,o.style)==='line'?'line':'box'}));}
-    const k=this.keys_();if(this.type!=='variant')return k;
+    const k=this.keys_(),x=this.cross;if(this.type!=='variant')return this.type==='alignment'&&x?[...k,...(x.mate>0?[{label:'mate link',color:c.muted,mark:'line' as const}]:[]),...(x.split>0?[{label:'split read link',color:c.muted,mark:'dash' as const}]:[])]:k;
     const cs=new Set(this.cells.flatMap(x=>x.arcs?.cls??[])),V=c.variant,A:[ArcClass,string,string][]=[['del','DEL arc',V.del],['dup','DUP arc',V.ins],['inv','INV arc',V.sv],['bnd',this.t?.format==='bedpe'?'BEDPE pair':'BND arc',V.bnd]];
     const seen=o.genotypes?this.cells.reduce((m,x)=>m|(x.last?.type==='variant'?x.last.gt?.seen??0:0),0):0,G:LegendItem[]=[];
     for(let i=1;i<6;i++)if(seen>>i&1)G.push({label:GT_WORDS[i],color:c.gt[GT_KEYS[i-1]],mark:'box'});
@@ -123,7 +126,7 @@ export class TrackView{
   constructor(readonly id:string,readonly name:string,readonly t:ResolvedTrack|undefined,options:TrackConfig,private hk:TrackHooks,large=false){
     const o=this.options={...options};if(![0,3,6].includes(options.frames as number))delete o.frames;
     // A value that `checkConfig` reports is not applied; a grouping takes the place of a sort, and a tag grouping of an allele grouping.
-    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(!ALLOWED.arcs.includes(o.arcs!))delete o.arcs;if(!okCut(o.modThreshold))delete o.modThreshold;if(!ALLOWED.modCode.includes(o.modCode!))delete o.modCode;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;if(typeof o.genotypes!=='boolean')delete o.genotypes;if(o.sampleHeight!=='auto'&&!SAMPLE_H.includes(o.sampleHeight as number))delete o.sampleHeight;
+    if(!okGroup(o.group))delete o.group;if(o.group===undefined||!ALLOWED.groupKind.includes(o.groupKind!))delete o.groupKind;if(!ALLOWED.colorBy.includes(o.colorBy!))delete o.colorBy;if(!ALLOWED.junctions.includes(o.junctions!))delete o.junctions;if(!ALLOWED.arcs.includes(o.arcs!))delete o.arcs;if(!okCut(o.modThreshold))delete o.modThreshold;if(!ALLOWED.modCode.includes(o.modCode!))delete o.modCode;if(o.readHeight==='auto'||!READ_H.includes(o.readHeight as number))delete o.readHeight;if(!okTag(o.colorTag))delete o.colorTag;if(!okTag(o.groupTag)||o.groupBy!=='tag')delete o.groupTag;if(o.groupBy!=='tag')delete o.groupBy;if(!okFilter(o.filterTag))delete o.filterTag;if(typeof o.quality!=='boolean')delete o.quality;if(typeof o.pairs!=='boolean')delete o.pairs;if(typeof o.mateLinks!=='boolean')delete o.mateLinks;if(typeof o.genotypes!=='boolean')delete o.genotypes;if(o.sampleHeight!=='auto'&&!SAMPLE_H.includes(o.sampleHeight as number))delete o.sampleHeight;
     if(!okInsert(o.insertMin))delete o.insertMin;if(!okInsert(o.insertMax))delete o.insertMax;if(o.insertMin!>o.insertMax!){delete o.insertMin;delete o.insertMax;}
     if(o.groupBy==='tag'){delete o.group;delete o.groupKind;delete o.sortBy;}else if(o.group!==undefined)delete o.sortBy;
     if(o.group===undefined||!okContig(o.groupContig))delete o.groupContig;
@@ -268,13 +271,16 @@ export class TrackView{
   /** The series of a multi-signal track: each source's name and its color, else the token `series[k mod 8]`. */
   series(c:Colors):SeriesInfo[]|undefined{return this.t?.sources?.map((s,k)=>({name:s.name,color:s.color??c.series[k%8],...(this.bad.has(k)?{bad:true}:{})}));}
   /** Draws the columns on the one canvas, each from its left edge `left` and inside the width of its window `v`: its data `d`, or its highlights alone without data. `o` adds draw options of the column. Each cell keeps the hits of its drawing, in column coordinates; the pill shows the largest hidden row count. */
-  draw(cs:{d?:TrackData;v:ViewWindow;left:number;o?:Partial<DrawOpts>}[],c:Colors):void{
+  draw(cs:{d?:TrackData;v:ViewWindow;left:number;o?:Partial<DrawOpts>}[],c:Colors,active=0):void{
     const z=cs[cs.length-1],H=this.height,ser=this.series(c),p=new CanvasPainter(prepareCanvas(this.canvas,z.left+z.v.width,H));let n=0;
+    const plan=cs.length>1?crossPlan(cs.map((x):Col=>({d:x.d,v:x.v,left:x.left})),{...this.options,...cs[0].o} as DrawOpts,active):undefined,qs:(DrawOpts|undefined)[]=[],rs:(Drawn|undefined)[]=[];
     cs.forEach((x,i)=>shift(p,x.left,0,()=>{
       const k=this.cells[i],d=k.last=x.d;
       if(!d){k.hits=[];k.hidden=0;k.arcs=undefined;k.gt=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
-      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o},r=drawTrack(p,d,x.v,H,q,c);k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;k.gt=r.gt;n=Math.max(n,k.hidden=r.hidden);
+      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o,...plan&&plan.links[i].size>0&&{links:plan.links[i]}},r=drawTrack(p,d,x.v,H,q,c);
+      k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;k.gt=r.gt;n=Math.max(n,k.hidden=r.hidden);qs[i]=q;rs[i]=r;
     }));
+    this.cross=cs.length>1?crossPass(p,cs.map((x,i)=>({d:x.d,v:x.v,left:x.left,q:qs[i],r:rs[i]})),H,plan,c,active,this.info?.contigs):undefined;
     this.setHidden(n,typeof this.options.readHeight==='number'?this.options.readHeight:1);
   }
 }

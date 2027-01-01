@@ -213,6 +213,10 @@ describe('release 3a config',()=>{
     expect(checkConfig({tracks:[{url:'a.vcf.gz',arcs:'on'},{url:'b.vcf.gz',arcs:'off'},{url:'a.bw',arcs:'on'}]})).toEqual([]);
     expect(resolveTrack({url:'https://h/a.bw',arcs:'on'}).options.arcs).toBe('on');
   });
+  it('checkConfig rejects mateLinks: 1 with the badKey text, as for quality',()=>{
+    const e=checkConfig({tracks:[{url:'a.bam',mateLinks:1 as never}]});expect(e).toHaveLength(1);expect(e[0].message).toBe('tracks[0].mateLinks: 1 is not true or false');expect(e[0].fix).toContain('mateLinks: false');
+    expect(checkConfig({tracks:[{url:'a.bam',mateLinks:false}]})).toEqual([]);
+  });
   it('checks genotypes and sampleHeight',()=>{
     const V={url:'a.vcf.gz'};
     expect(checkConfig({tracks:[{...V,genotypes:'yes' as never}]})[0].message).toContain('tracks[0].genotypes');

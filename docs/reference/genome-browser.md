@@ -167,6 +167,10 @@ A variant track draws a band of arcs above its marks when the fetched window hol
 - One arc draws per join. The 2 lines of a breakend pair, and the 2 views of a BEDPE row, share one key and draw once. Equal feet of one class share a key too, so 2 events with the same feet draw 1 arc; each keeps its own mark, keyboard item and detail panel.
 - At most 500 arcs draw per region, the longest first by pixels. A note counts the rest. The band draws at 5,000 records or fewer in the fetched window; above that the track switches to density and draws no arc.
 - An arc is a quadratic curve from one foot to the other on the baseline of the band, 1.5 px wide, 3 px for the selected record, dashed for `IMPRECISE`. Its height is `min(band - 6, 6 + 0.35 x distance)`. `CIPOS` and `CIEND` draw as a 2 px bar on the baseline. An end whose mate lies more than one region width away, or on another contig, draws a stub, 14 px wide, with the label `<contig>:<pos>` of the mate. A single breakend draws its stub toward its open side and no label.
+- Joins: with 2 or more regions, one curve joins the 2 ends of a key that sit in 2 columns, in place of 2 stubs and 2 labels. A join is a quadratic curve on the band floor from one end to the other across the gap, in the class color, 1.5 px wide, 3 px for the selected record, dashed for `IMPRECISE`. Its height is `min(band - 6, 6 + 0.35 x dx)`. Each end takes a 12 px hit box, so a click on either end opens the detail of the record.
+- Joins follow the Arcs setting. `'off'` draws no band and so no join. Unset (Auto) joins breakend pairs and BEDPE rows. `'on'` joins deletions, duplications and inversions too. A track under 34 px draws no band and no join.
+- A join forms when both columns hold a line of the key. It also forms when the far column holds no copy of the record, as for an indexed BEDPE read from anchor 1, a breakend file with one line per event, or a column above 5,000 records. The join then draws from the near end, and only that end takes a hit box.
+- A key with both ends in the view of one column draws its arc there and no join. At most 500 joins draw per track: the active column first, then the columns left to right, then record order. The footer counts the rest once per key: `<n> joins not drawn: 500 draw per track`. Joins need no fetch of their own, and at 1 region nothing changes.
 - Colors: the 4 variant tokens by class, `--ak-var-del` (DEL), `--ak-var-ins` (DUP), `--ak-var-sv` (INV) and `--ak-var-bnd` (breakend pairs and BEDPE rows). No token is new. Each is 3:1 or more on `--ak-bg` in both themes, 3.42 the least.
 
 VCF fields read as given from the first ALT: the 4 bracket forms and single breakends (`A.`, `.A`), `SVTYPE` (or the tag of a symbolic ALT), `END`, `SVLEN`, `CIPOS`, `CIEND`, `MATEID`, `EVENT` and `IMPRECISE`. A record whose fields do not parse draws as a plain variant and shows its INFO table as given.
@@ -185,7 +189,7 @@ Which route finds which row:
 | File | Finds a row by |
 |---|---|
 | `.bedpe`, or `.bedpe.gz` with no index, up to 64 MiB inflated | either anchor, from memory |
-| `.bedpe.gz` with a `.tbi` or `.csi` from `tabix -p bed` | anchor 1 only, since the index reads columns 1 to 3. A contig that holds anchor 2 only is not in the index and the track draws nothing there |
+| `.bedpe.gz` with a `.tbi` or `.csi` from `tabix -p bed` | anchor 1 only, since the index reads columns 1 to 3. A contig that holds anchor 2 only is not in the index and the track draws nothing there. A region on anchor 2 still receives the join from the column that shows anchor 1, with no hit box at its end |
 | a mirrored `.bedpe.gz` with its index | either anchor |
 
 Large BEDPE files should be mirrored: each row is written twice, as given and with the anchors and strands swapped, then sorted and indexed. Replace `<f>` with the file name:
@@ -283,6 +287,23 @@ Two options, with the shape of the rows of release 3b. A wrong value is reported
 
 A change of `genotypes` refetches the track, since the cells come with the records, and a change of `sampleHeight` redraws only. Both are state keys. The track menu sets both, and a `genotypes` change on a track with no `height`, at the default height of the old value, sets the default height of the new value.
 
+### Options of release 3f
+
+One option, with the shape of the rows of release 3b. A wrong value is reported once, as a `format` error with `trackId` `config`.
+
+| Option | Applies to | Type | Default | Example | Error when wrong |
+|---|---|---|---|---|---|
+| `mateLinks` | alignment | `true` or `false` | unset (on) | `mateLinks: false` | `tracks[0].mateLinks: "x" is not true or false` |
+
+With 2 or more regions, an alignment track draws read links: one 1 px line in `--ak-muted` from a read to its mate, or to an `SA:Z` segment of the same read, when that target lies in another open region. A mate link is solid and an SA link is dashed with [3, 3]. `mateLinks: false` turns both off, and the track menu check `Link reads across regions` sets it. The check shows only with 2 or more regions. The key is written to the state as `false` and never as `true`. A change refetches the track, since the SA segments are parsed only while links are on.
+
+- Mate link: a read with flag 0x1 and none of 0x8, 0x100, 0x400 and 0x800 whose `RNEXT` names a contig, linked to `PNEXT` there. SA link: each segment of a read without 0x100, from the `SA:Z` tag (`rname`, `pos`). The target counts when its contig and position lie in the view of another region. The column finds its contig by the name in the BAM header, so a header that lists `chrB` before `chrA` links the same way. A target in the source column's own view draws no link, and `View as pairs` keeps that job.
+- A line ends on the target read when it is drawn, matched by read name at the target start, and at the target position otherwise. Each pair draws once: a drawn link marks its target read, and a marked read draws no link of its own.
+- At most 500 read links draw per track per frame (`LINK_MAX`). The order is: links whose source sits in the active region, then cross-contig mate links and SA links, then same-contig pairs without 0x2, then the rest. Inside an order, regions go left to right, then layout order. The footer counts the rest, one per pair: `<n> read links not drawn: 500 draw per track`.
+- `SA_MAX` is 4,096 SA segments per window. Past it, later segments draw no link and the column's truncation chip shows `saCut`. The chip text for the view `chrA:1-20,000` is `Split read links from chrA:1-20,000: the window holds more than 4,096 SA segments, so later segments draw no link`, with the fix `visibilityWindow: 20000`. When `modsCut` also cuts the column, that one shows.
+- Read links have no hit box, readout or key. The legend adds `mate link` and `split read link`, each only when one of its kind drew. Read names stay in memory for the match and reach no state, link, event, message or console.
+- The PNG and SVG figure draw the same links in the same order, and links add nothing to the 200,000 cells of `SVG_CELLS`.
+
 ### Alignment rules
 
 - The default filter drops unmapped (0x4), QC-fail (0x200) and duplicate (0x400) reads.
@@ -314,6 +335,8 @@ A change of `genotypes` refetches the track, since the cells come with the recor
 Each reader checks counts against the file size before it allocates. Caps: page 64 KiB, page cache 64 MiB, BGZF block cache 32 MiB, plain file 64 MiB decompressed, text line 16 MiB, BAM record 16 MiB, CIGAR 1,000,000 operations, per query 256 MiB decompressed and 1,000,000 records (the track then says it truncated), 4,000,000 base modification calls per alignment fetch under `colorBy: 'modifications'`, divided among the regions in view (reads from the first one left out draw without calls), BAM header and index references 1,000,000, tree depth 64, tree nodes 1,000,000, and 6 HTTP requests in flight per origin for tracks with sources. A host that ignores Range and answers 200 with the whole file is read once when the file is under 64 MiB, and every later read comes from memory. A signal track holds at most 64 sources. Each source of a track gets its own share of a query: bytes `256 MiB / n` and records `1,000,000 / n` for n sources, 4 MiB and 15,625 records at 64, with no lending between sources. One source past its share truncates the track. The bedGraph files of one track that load whole, without an index, share 256 MiB in all; the source that would pass it fails with `too-large` and the others draw. A source that shares its file with another track shares its reader, and the track that opened it first sets whether it waits for the 6-request gate.
 
 Variant arcs: 500 arcs per region, longest first; arcs only at 5,000 records or fewer in the fetched window; a band needs a track of 34 px or more; the band is at most 40 px and the marks strip 22 px; a true arc's far foot lies within one region width of the view, else the end draws a stub; one mate per record, from the first ALT; 1 hit box per arc under 16 px wide and 8 above; a BEDPE file read whole is at most 64 MiB inflated and a BEDPE line at most 16 MiB.
+
+Split view: a mate window of 1,000 bp, widened to `max(500, u + 100)` on each side of the end; 500 joins per track and 500 read links per track per frame (`LINK_MAX`); 4,096 SA segments per window (`SA_MAX`); joins through a column above 5,000 records come from the far column only; `Open mate` needs `100 n + 8 (n - 1)` px for n regions and at most 2,400 characters of locus text.
 
 ## Locus box and API
 
@@ -365,13 +388,26 @@ Up to 8 regions show in columns. Each column has its own header, overview row, r
 - Active region: the last one pressed, touched or moved to. Its header has a 2 px accent line and `aria-current="true"`. Arrow keys, `+`, `-`, `h` with no selection and `g` act on it. `,` and `.` make the previous or next region active from anywhere in the browser, and the live region says `Region 2 of 3, chr13:32,315,508-32,400,268`. `[` and `]` keep their meaning on a focused track. Drag and wheel act on the region under the pointer and make it active. The span chip, the footer scale and the contig cell follow the active region. The locus field shows every region's locus, separated by spaces.
 - Typeahead: the name list completes the token at the caret. Picking a row replaces the token the list was asked for, also when the caret has moved to another token since, and applies the whole field. A picked name with a space goes in double quotes when the field holds other tokens.
 - Open beside: the detail panel of a feature, variant or read has `Open beside`, which adds a region on the item's extent to the right of the region the item sits in. At 8 regions the button is disabled and its title gives the reason.
+- Open mate: the detail panel of a breakend with a mate, a deletion, duplication or inversion with 2 ends, or a BEDPE row has `Open mate` after `Open beside`. It opens the far end as a new region right of the detail's region, and `openMate()` does the same from code. The active region and the detail stay, and the focus stays on the button. The live region says `Opened region 2 of 2, chrB:4,948-5,947, the mate of bnd1.` The button is hidden for a single breakend, a read, a feature, coverage and a junction. At 8 regions it is disabled, and its title is `Open mate is off at 8 regions, the most the browser shows.`
+- The far end: the mate of a breakend, the other anchor of a BEDPE row, and for a deletion, duplication or inversion the end outside the detail's region (END when both are outside). The window is 1,000 bp centered on the end, clamped at position 1, and widened to `max(500, u + 100)` on each side, where `u` is the larger absolute value of the confidence interval (`CIPOS` for a breakend and the start, `CIEND` for the end) and, for a BEDPE row, half the anchor length. The end of the window stops at the contig length.
+- Open mate refusals: `openMate()` throws an `Error` with the text, the button writes it to the status line and the live region, and regions stay as they were. The checks run in this order:
+
+1. `Open mate: no variant detail is open`
+2. `Open mate: 8 regions are open, the most the browser shows`
+3. `Open mate: bnd1 is a single breakend, which has no mate to open`
+4. `Open mate: the mate lies on chrZ, which the assembly does not have`
+5. `Open mate: the mate of bnd1 lies in region 1 of 2, chrA:9,501-10,500`
+6. `Open mate: 3 regions need 316 px and the view is 250 px wide`
+7. `Open mate: 8 regions need 2,500 characters of locus text, and a link holds 2,400`
+
 - Each column draws its own center line, its own messages and its own highlights. Shift+drag on a column's ruler adds a highlight there. A track has one height, shared by its columns. The `rows hidden` note shows the largest hidden count of its columns.
 - Y range: each track uses one range across its columns. A signal track's automatic range spans the lowest and highest value in view in all columns, an alignment track's coverage scale the deepest column and variant density the densest bin. `min` and `max` still fix the range. A multi-signal track uses one range over all its sources and columns when its scale is `shared`, one range per source over all columns when `each`, and the `min` and `max` for every source when set.
 - Fetches: each track fetches once per column, and a pan or zoom refetches the column that moved. The query budget of an alignment track (256 MiB and 1,000,000 records) splits evenly across columns, so 8 regions hold no more reads than 1. A column at its share shows the truncation line. The worker keeps the feature rows of at most 8 contigs per feature track, and reads pack on every fetch as in 0.7.0.
 - Selection: a click selects in the column clicked. `[`, `]` and Enter step through the items of the focused track in the column of the selection, else in the active column. The detail panel uses the selection's column. The selected item's extent bar draws on the ruler of every column on its contig.
 - Allele grouping: `g` groups at the active region's center line. The grouping keeps its contig as the track option `groupContig` (a contig name of 1 to 200 characters), so a position cannot match the same number on another contig. A state without `groupContig` means the first region's contig. The grouping ends when no region shows that contig.
+- Across regions: variant tracks join the 2 ends of a key with one curve, and alignment tracks draw read links (see Structural variants and BEDPE and Options of release 3f). Open mate adds one locus token, about 30 characters, to the state.
 - State: `BrowserState` keeps `v: 1`. `locus` holds the regions as coordinates, separated by spaces, never as names, so a link opens without the name index. At 1 region the text is what 0.7.0 writes, and `groupContig` is not written. `cleanState` takes up to 2,400 characters of `locus`. A 0.7.0 build that opens a link with several regions keeps the tracks and highlights and opens at its configured locus. It ignores the whole link above 500 characters of `locus`, which takes 8 regions with contig names of about 38 characters or more.
-- Not included: regions joined into one strip, lines or arcs between regions, dragging to reorder, more than 8 regions, locking zoom between regions, and a gene-list panel. The order of the loci in the field sets the order of the columns.
+- Not included: regions joined into one strip, a stacked split view with synced scroll, dragging to reorder, more than 8 regions, locking zoom between regions, and a gene-list panel. The order of the loci in the field sets the order of the columns.
 
 ## Name search
 
@@ -557,6 +593,7 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; worker-src 'self
 - `exportSession()` returns JSON that includes URLs. A user saves it on purpose, so it must be treated as a file that holds the same access as the URLs it lists, including any signature in a query. `File` tracks appear as `{ local: name }` and must be opened again.
 - Folder open state, the filter text, facet picks and the rows of a `trackMeta` table are never saved in the state, the address or the session. `exportSession()` keeps `trackMeta` when it is a URL and leaves out a `File`.
 - `genotypes` and `sampleHeight` in the state: written only when set. Sample names, the sample filter, the sort, the row offset and the row cursor are in no state, hash, link, session file, event or message. A saved or shared view opens at the first row in file order.
+- `mateLinks` in the state: the 35th key, written only as `false`. Read names, SA text, sample names and variant IDs are in no state, hash, link, session file or console call. Release 3f adds no read name, SA text or variant ID to any event or message. The one exception is older: the `select` event carries the clicked read's name or the clicked variant record with its ID, as it has since release 1. The live region and the status line may name a variant ID or a locus, and never a read.
 - `arcs` in the state: `'on'` or `'off'` for a variant track, written only when set. The hash holds no BEDPE file name, anchor or record value. `setState` with `arcs: 'on'` on a BEDPE track keeps it.
 - `layout` and `scale` of a multi-signal track are state keys, written only when set. Source URLs, file names and colors stay out of the hash and the share link.
 - A session file turns the `File` sources of a track into `{ local: name }` and drops a `File` index. URL and text sources stay. The track waits as one row in the track list, which names up to 3 files and then `and N more`. One `Choose file` pick must hold every named file. A missing name shows a note under the row and opens nothing.

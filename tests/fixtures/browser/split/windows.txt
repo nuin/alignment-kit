@@ -1,0 +1,26 @@
+## bnd.vcf.gz chrA:4900-5100
+chrA	5000	bndA1	A	A[chrB:12000[	60	PASS	SVTYPE=BND;MATEID=bndB1;EVENT=ev1;CIPOS=-10,10;CIEND=-5,5
+## bnd.vcf.gz chrB:11900-12100
+chrB	12000	bndB1	G	]chrA:5000]G	60	PASS	SVTYPE=BND;MATEID=bndA1;EVENT=ev1;CIPOS=-10,10;CIEND=-5,5
+## svs.vcf.gz chrA:2900-3600
+chrA	3000	del1	A	<DEL>	60	PASS	SVTYPE=DEL;END=3500;SVLEN=-500;CIEND=-40,60
+## svs.vcf.gz chrA:6900-7100
+chrA	7000	dup1	T	<DUP>	60	PASS	SVTYPE=DUP;SVLEN=400
+## svs.vcf.gz chrA:7900-8500
+chrA	8000	inv1	T	<INV>	60	PASS	SVTYPE=INV;END=8400
+## svs.vcf.gz chrA:11900-12700
+chrA	12000	sdel1	G	<DEL>	60	PASS	SVTYPE=DEL;END=12600
+## svs.vcf.gz chrA:14900-15100
+chrA	15000	bnd1	A	A[chrB:3000[	60	PASS	SVTYPE=BND
+## svs.vcf.gz chrA:15900-16100
+chrA	16000	.	C	C[chrB:5000[	60	PASS	SVTYPE=BND
+## svs.vcf.gz chrA:16900-17100
+chrA	17000	ctg1	A	A[<ctg1>:1[	60	PASS	SVTYPE=BND
+## svs.vcf.gz chrA:17900-18100
+chrA	18000	telo1	C	C[chrB:0[	60	PASS	SVTYPE=BND
+## svs.vcf.gz chrA:18900-19100
+chrA	19000	sgl1	C	C.	60	PASS	SVTYPE=BND
+## pairs.bedpe.gz chrA:4900-5100
+chrA	4990	5010	chrB	11990	12010	pe1	.	+	-
+## pairs.bedpe.gz chrB:2900-3100
+chrB	3000	3050	chrB	16000	16050	pe6	.	.	.

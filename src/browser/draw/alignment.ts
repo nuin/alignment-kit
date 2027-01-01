@@ -1,6 +1,8 @@
 import type {ReadBatch} from '../../formats/bam';
 import {tagText} from '../../formats/tags';
+import {normContig} from '../../genome/contigs';
 import {rgb,type Colors} from '../colors';
+import {readName} from '../host-util';
 import {pairClass} from '../data/pairs';
 import type {AlignmentData,Coverage,GroupKind,ReadGroup,TrackData} from '../data/types';
 import type {Drawn,DrawOpts,Hit,LegendKey,Painter,ViewWindow} from '../painter';
@@ -34,6 +36,27 @@ const ranked=(d:AlignmentData,tag:string):string[]=>{
   let m=RANKS.get(d);if(!m)RANKS.set(d,m=new Map());let r=m.get(tag);
   if(!r)m.set(tag,r=rankTags(d.batch,d.keep??Uint32Array.from({length:d.batch.n},(_,i)=>i),tag));return r;
 };
+/** The most read links one track draws per frame. */
+export const LINK_MAX=500;
+/** The link candidates of one rank, sorted by `(ctg, pos, k)`: `k` is the index into `layout.idx`, `ctg` indexes `LinkIdx.cn`, `pos` is the 0-based target position and `sa` is 1 for an SA segment, 0 for a mate. */
+interface Cand{k:Uint32Array;ctg:Uint16Array;pos:Int32Array;sa:Uint8Array}
+/** `rank[0]` to `rank[2]` hold the cross-contig mates and SA segments, the same-contig mates without 0x2, and the other mates. `cn` lists the distinct normalized target names in string order; `nm` is the names the index was built with. */
+interface LinkIdx{cn:string[];rank:[Cand,Cand,Cand];nm:readonly string[]|undefined}
+const LX=new WeakMap<AlignmentData,LinkIdx>();
+/** The read-link candidates of the laid-out reads of `d`, built once per data and per `names` (the BAM contig names, which index `mateRef`). Without `names` no mate is a candidate. */
+export function linkIndex(d:AlignmentData,names:readonly string[]|undefined):LinkIdx{
+  const h=LX.get(d);if(h&&h.nm===names)return h;
+  const L=d.layout,b=d.batch,at=new Int32Array(b.n).fill(-1),tn=names&&d.tid>=0?names[d.tid]:undefined,rs:{k:number;c:string;p:number;sa:number}[][]=[[],[],[]];
+  for(let k=0;k<L.idx.length;k++)if(L.row[k]>=0&&L.row[k]<L.rows)at[L.idx[k]]=k;
+  for(let k=0;k<L.idx.length;k++){
+    const i=L.idx[k];if(at[i]!==k)continue;const f=b.flag[i],mn=names?.[b.mateRef[i]];
+    if(f&1&&!(f&0xd08)&&b.mateRef[i]>=0&&mn!==undefined)rs[tn!==undefined&&normContig(mn)===normContig(tn)?f&2?2:1:0].push({k,c:normContig(mn),p:b.matePos[i],sa:0});
+  }
+  const s=d.sa;if(s)for(let j=0;j<s.read.length;j++){const i=s.read[j],k=at[i];if(k>=0&&!(b.flag[i]&0x100))rs[0].push({k,c:normContig(s.names[s.ctg[j]]),p:s.pos[j],sa:1});}
+  const cn=[...new Set(rs.flat().map(x=>x.c))].sort(),ix=new Map(cn.map((c,i)=>[c,i]));
+  const pack=(a:typeof rs[0]):Cand=>{const o=a.map(x=>({...x,g:ix.get(x.c)!})).sort((x,y)=>x.g-y.g||x.p-y.p||x.k-y.k);return {k:Uint32Array.from(o,x=>x.k),ctg:Uint16Array.from(o,x=>x.g),pos:Int32Array.from(o,x=>x.p),sa:Uint8Array.from(o,x=>x.sa)};};
+  const r:LinkIdx={cn,rank:[pack(rs[0]),pack(rs[1]),pack(rs[2])],nm:names};LX.set(d,r);return r;
+}
 /** The legend of Color by Tag: the 8 top values with their tints, `other values` when there are more, and `no <tag>`, which draws as a dashed outline. */
 export function tagKey(d:AlignmentData,tag:string,c:Colors):{label:string;color:string}[]{
   const r=ranked(d,tag);return [...r.slice(0,8).map((v,i)=>({label:cut(v),color:c.tag[i]})),...(r.length>8?[{label:'other values',color:c.tagOther}]:[]),{label:`no ${tag}`,color:c.bg}];
@@ -127,7 +150,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
   }
   if(!dens){
     const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-rt-6),{px,pitch,fit,hidden}=rowFit(rows,avail,o.readHeight),gap=(pitch-px)/2;
-    r.hidden=hidden;
+    r.hidden=hidden;r.rg={rt,pitch,px,fit};
     const y=(row:number)=>rt+row*pitch,show=(k:number)=>L.row[k]>=0&&L.row[k]<fit&&L.row[k]<rows;
     const tg=o.colorBy==='tag'&&o.colorTag?o.colorTag:undefined,rk=tg?new Map(ranked(d,tg).map((v,i)=>[v,i])):undefined,mq=o.colorBy==='mapq',fp=o.colorBy==='firstOfPair',st=o.colorBy==='strand'||fp,sc=o.softClips===true,qs=o.quality!==false,M=L.mate,S=L.stub,bod:string[]=[];let sel:number[]|undefined,mt:number[]|undefined;
     // The pair class of each read under Color by insert size and orientation.
@@ -247,4 +270,51 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
   }
   for(const k of ['fwd','rev','quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','mod-m','mod-h','mod-a','mod-other','mod-low','shared','single','insertion','deletion','softclip'] as const)if(used.has(k))r.legend.push(k);
   if(jb)r.legend.push(...JKEYS);
+}
+/** One alignment column for the read links: its data, its view, its left edge in track px and the row geometry it drew. */
+export interface LinkCol{d:AlignmentData;v:ViewWindow;left:number;rg:NonNullable<Drawn['rg']>}
+const SX=new WeakMap<AlignmentData,Map<number,number[]>>();
+/** The layout indexes of the laid-out reads of `d` by their batch start. */
+const startsOf=(d:AlignmentData):Map<number,number[]>=>{
+  let m=SX.get(d);if(m)return m;m=new Map();const L=d.layout;
+  for(let k=0;k<L.idx.length;k++){if(L.row[k]<0||L.row[k]>=L.rows)continue;const s=d.batch.start[L.idx[k]],a=m.get(s);a?a.push(k):m.set(s,[k]);}
+  SX.set(d,m);return m;
+};
+const lb=(q:Cand,ci:number,x:number)=>{let a=0,z=q.k.length;while(a<z){const m=a+z>>1;if(q.ctg[m]<ci||q.ctg[m]===ci&&q.pos[m]<x)a=m+1;else z=m;}return a;};
+const PM=new WeakMap<LinkIdx,WeakMap<AlignmentData,Int32Array>[]>();
+/** The target of each candidate of rank `r` of `x` in the data `t`, as a layout index of `t`, filled as `mateLinks` looks it up: -2 before, -1 when no laid-out read of `t` is the target. It holds for the life of the index and of `t`. */
+const memo=(x:LinkIdx,r:number,t:AlignmentData):Int32Array=>{let a=PM.get(x);if(!a)PM.set(x,a=[new WeakMap(),new WeakMap(),new WeakMap()]);let m=a[r].get(t);if(!m)a[r].set(t,m=new Int32Array(x.rank[r].k.length).fill(-2));return m;};
+/** Draws up to LINK_MAX lines, one 1 px `muted` line each, from a read to its mate (solid) or its SA segment (dash [3, 3]) in another column, on the unshifted painter. `names` are the BAM contig names, which index `mateRef`. Rank 1 is every source of column `active`, then the cross-contig mates and SA, the same-contig pairs without 0x2 and the rest, each left to right with `active` skipped. A link past the cap still marks its target, so `cut` counts each pair once. */
+export function mateLinks(p:Painter,cs:(LinkCol|undefined)[],names:readonly string[]|undefined,c:Colors,active:number):{mate:number;split:number;cut:number}{
+  const out={mate:0,split:0,cut:0},nc=cs.map(x=>x&&normContig(x.v.contig)),ix=cs.map(x=>x&&linkIndex(x.d,names)),mk:(Uint8Array|undefined)[]=[],sc=(x:LinkCol)=>x.v.width/(x.v.end-x.v.start);
+  const low=(n:string,pos:number)=>nc.findIndex((m,j)=>m===n&&pos>=cs[j]!.v.start&&pos<cs[j]!.v.end);
+  const own=(i:number,pos:number,n:string)=>nc[i]===n&&pos>=cs[i]!.v.start&&pos<cs[i]!.v.end;
+  type E={k:number;sa:number;j:number;pos:number;m:number;pm:Int32Array};
+  const cand=(i:number,r:number):E[]=>{
+    const a=cs[i]!,L=a.d.layout,b=a.d.batch,q=ix[i]!.rank[r],e:E[]=[];
+    for(let j=0;j<cs.length;j++){
+      const t=cs[j],ci=t&&j!==i?ix[i]!.cn.indexOf(nc[j]!):-1;if(ci<0)continue;const pm=memo(ix[i]!,r,t!.d);
+      for(let m=lb(q,ci,t!.v.start),z=lb(q,ci,t!.v.end);m<z;m++){
+        const k=q.k[m],rd=L.idx[k],pos=q.pos[m];
+        if(L.row[k]>=a.rg.fit||b.end[rd]<=a.v.start||b.start[rd]>=a.v.end||low(nc[j]!,pos)!==j||own(i,pos,nc[j]!))continue;
+        e.push({k,sa:q.sa[m],j,pos,m,pm});
+      }
+    }
+    return e.sort((x,y)=>x.k-y.k);
+  };
+  const go=(i:number,e:E)=>{
+    const a=cs[i]!,t=cs[e.j]!,b=a.d.batch,rd=a.d.layout.idx[e.k];
+    if(mk[i]?.[2*e.k+e.sa])return;
+    let kt=e.pm[e.m];
+    if(kt===-2){const nm=readName(b,rd),tb=t.d.batch;kt=-1;for(const k of startsOf(t.d).get(e.pos)??[]){const x=t.d.layout.idx[k];if(readName(tb,x)===nm&&(e.sa===1||tb.matePos[x]===b.start[rd])){kt=k;break;}}e.pm[e.m]=kt;}
+    if(kt>=0)(mk[e.j]??=new Uint8Array(2*t.d.layout.idx.length))[2*kt+e.sa]=1;
+    if(out.mate+out.split>=LINK_MAX){out.cut++;return;}
+    const y1=a.rg.rt+a.d.layout.row[e.k]*a.rg.pitch+a.rg.px/2,tr=kt>=0?t.d.layout.row[kt]:-1,y2=tr>=0&&tr<t.rg.fit?t.rg.rt+tr*t.rg.pitch+t.rg.px/2:y1;
+    const x1=a.left+Math.min(a.v.width,Math.max(0,((e.j>i?b.end[rd]:b.start[rd])-a.v.start)*sc(a))),x2=t.left+(e.pos-t.v.start)*sc(t);
+    if(e.sa)p.line(x1,y1,x2,y2,c.muted,1,[3,3]);else p.line(x1,y1,x2,y2,c.muted,1);
+    if(e.sa)out.split++;else out.mate++;
+  };
+  if(cs[active])for(const e of [0,1,2].flatMap(r=>cand(active,r)).sort((x,y)=>x.k-y.k))go(active,e);
+  for(let r=0;r<3;r++)for(let i=0;i<cs.length;i++)if(i!==active&&cs[i])for(const e of cand(i,r))go(i,e);
+  return out;
 }

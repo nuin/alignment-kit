@@ -5,13 +5,16 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { closeSync, createReadStream, existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { join, extname, normalize } from 'node:path';
+import { join, extname, normalize, basename } from 'node:path';
 import os from 'node:os';
 
 const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = +(process.env.AK_PORT || 4191);
+// AK_BENCH_BASE names a worktree with a built dist (for 3f, the commit before it). The headed pass then runs the joins, arcs8 and gt1 scenarios on that dist right after the head, in the same browser, and judges the joins gates against it.
+const BASE = process.env.AK_BENCH_BASE ? normalize(process.env.AK_BENCH_BASE) : undefined, baseDist = BASE && join(BASE, 'packages/genome-browser/dist');
+if (BASE && !existsSync(join(baseDist, 'genome-browser.global.js'))) throw new Error(`AK_BENCH_BASE ${BASE} has no built dist`);
 const env = { ...process.env, PATH: `${process.env.HOME}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` };
 const sh = (c, a, o = {}) => execFileSync(c, a, { env, encoding: 'utf8', maxBuffer: 1 << 28, ...o });
-const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1, manyMs: 3000, selMs: 100, filterMs: 50, toggleMs: 16, hiddenReq: 0 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
+const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1, manyMs: 3000, selMs: 100, filterMs: 50, toggleMs: 16, hiddenReq: 0, joinsPaintBaseMs: 6.06 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
 
 // Timing gates need a quiet machine: wait until the 1-minute load average is at most LOAD_MAX, up to 10 minutes, and record it.
 const loads = [];
@@ -32,6 +35,8 @@ async function quiet(label) {
 if (!existsSync(join(data, 'reads.bam'))) sh('bash', ['scripts/browser-fixtures.sh', 'bench', '.bench/browser'], { stdio: 'inherit' });
 // The arcs files of the 3d gates: the generator's arcs mode writes 8 windows of 650 keys, the mirrored BEDPE and a dense contig. Its own guard, since reads.bam says nothing about them.
 if (!existsSync(join(data, 'arcs.vcf.gz'))) sh('bash', ['scripts/browser-fixtures.sh', 'arcs', '.bench/browser'], { stdio: 'inherit' });
+// The split view files of the 3f gates: cross-contig VCFs, 2 BAMs of linked reads and the contig sizes. links.json is the last file the mode writes, so it is the guard.
+if (!existsSync(join(data, 'links.json'))) sh('bash', ['scripts/browser-fixtures.sh', 'links', '.bench/browser'], { stdio: 'inherit' });
 // A 30x copy of the 100x bench BAM: samtools keeps a seeded 30 percent of the read names, so pairs stay whole.
 if (!existsSync(join(data, 'reads30.bam'))) { sh('samtools', ['view', '--no-PG', '-b', '-s', '7.3', '-o', join(data, 'reads30.unsorted.bam'), join(data, 'reads.bam')]); sh('samtools', ['sort', '--no-PG', '-o', join(data, 'reads30.bam'), join(data, 'reads30.unsorted.bam')]); rmSync(join(data, 'reads30.unsorted.bam')); sh('samtools', ['index', join(data, 'reads30.bam')]); }
 if (!existsSync(join(data, 'big.bw'))) {
@@ -107,7 +112,7 @@ const served = []; // one entry per request for the names files: path, range, by
 
 // Server with Range support, one origin for the page, the built package and the data.
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' };
-const server = createServer((q, r) => {
+const mkServer = dist => createServer((q, r) => {
   const u = decodeURIComponent(q.url.split('?')[0]);
   if (u === '/') { r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/dist/style.css"></head><body style="margin:0"><div id="host" style="width:1440px"></div><script src="/dist/genome-browser.global.js"></script></body></html>'); }
   const hid = u.startsWith('/hidden/'); if (hid) hiddenHits++;
@@ -122,7 +127,10 @@ const server = createServer((q, r) => {
   if (a > b || a >= size) { r.writeHead(416, { 'content-range': `bytes */${size}` }); return r.end(); }
   note(b - a + 1); r.writeHead(206, { ...h, 'content-range': `bytes ${a}-${b}/${size}`, 'content-length': b - a + 1 }); createReadStream(f, { start: a, end: b }).pipe(r);
 });
+const server = mkServer(dist), baseServer = baseDist ? mkServer(baseDist) : undefined;
 await new Promise((res, rej) => server.once('error', rej).listen(port, '127.0.0.1', res));
+if (baseServer) await new Promise((res, rej) => baseServer.once('error', rej).listen(0, '127.0.0.1', res));
+const basePort = baseServer?.address().port, baseCommit = BASE ? sh('git', ['-C', BASE, 'rev-parse', 'HEAD']).trim() : undefined;
 
 // In-page helpers, serialized into every page. `b.tracks` and the track fields are read straight off the built class.
 function lib() {
@@ -185,8 +193,33 @@ function lib() {
       return { frames: dts.length, p95FrameMs: p95(dts), medianFrameMs: med, maxFrameMs: Math.max(...dts), rowsMoved: t.gtRow - row0 };
     },
     svg() { const t0 = performance.now(), s = window.b.exportSvg(); return { ms: performance.now() - t0, bytes: s.length }; },
+    // Open mate of the open detail: the time until every shown track holds 2 cells that drew their data, the loci then, and the drawn cells of each shown track
+    async openMate() {
+      const t0 = performance.now(); window.b.openMate();
+      for (;;) {
+        const e = window.b.tracks.find(t => t.err); if (e) throw new Error(e.err.message);
+        const sh = window.b.tracks.filter(t => t.shown);
+        if (sh.every(t => ready(t) && t.cells.length === 2)) return { ms: performance.now() - t0, loci: window.b.getLoci().map(l => `${l.contig}:${l.start}-${l.end}`), cells: sh.map(t => t.cells.filter(c => !!c.data && c.last === c.data).length) };
+        if (performance.now() - t0 > 120000) throw new Error('timeout');
+        await frame();
+      }
+    },
+    // the click point (page px) and record ID of the first arc hit with a record index in column 1 (its left edge is the ruler's) of the track called name
+    pick(name) {
+      const t = window.b.tracks.find(x => x.name === name), c = t?.cells[0], h = c?.hits.find(x => x.i !== undefined);
+      if (!h) throw new Error(`no arc hit in ${name}`);
+      const r = window.b.ruler.getBoundingClientRect(), b = t.body.getBoundingClientRect();
+      return { x: r.left + h.x + h.w / 2, y: b.top + h.y + h.h / 2, id: c.data?.records?.[h.i]?.id ?? h.key };
+    },
+    // waits up to 600 frames for a visible button named Open mate in the detail panel
+    async detailReady() {
+      for (let i = 0; i < 600; i++) { const b = [...document.querySelectorAll('.ak-detail button')].find(x => x.textContent.trim() === 'Open mate' && x.getClientRects().length); if (b) return true; await frame(); }
+      throw new Error('no Open mate button');
+    },
     cov(i) { const d = window.b.tracks[i].data.cov; return { start: d.start, n: d.depth.length, depth: Array.from(d.depth) }; },
     info() { return window.b.tracks.map(t => ({ id: t.id, type: t.type, n: t.data?.batch?.n ?? t.data?.features?.length ?? t.data?.at?.start.length ?? t.data?.values?.length ?? null })); },
+    // the last frame's cross counts of each track as plain numbers (a Map does not cross page.evaluate); null below 2 columns
+    async cross() { await frame(); await frame(); return window.b.tracks.map(t => t.cross ? { joins: t.cross.joins, joinsCut: t.cross.joinsCut, links: t.cross.links, linksCut: t.cross.linksCut, mate: t.cross.mate, split: t.cross.split } : null); },
     // mean wall time of n head canvas paints (rulers, and the ideogram when cytobands are set); performance.now has 0.1 ms steps, so the batch is timed as one
     paint(n) { const t = performance.now(); for (let i = 0; i < n; i++) window.b.paint(); return { n, meanMs: (performance.now() - t) / n }; },
     // 5,000 hidden tracks: boot, open the selector, type a filter, then toggle one track of a folder of 200 rows; each time runs from the event to a forced layout
@@ -224,14 +257,17 @@ const depthOf = (bam, region) => {
 };
 const compare = (c, exp) => { let bad = 0, first; for (const [p, d] of exp) { const i = p - 1 - c.start, got = i >= 0 && i < c.n ? c.depth[i] : undefined; if (got !== d) { bad++; first ??= `chr1:${p} got ${got} expected ${d}`; } } return { positions: exp.size, mismatches: bad, first }; };
 
-async function scenarios(page) {
+async function scenarios(page, basePage) {
   const out = {}, errors = [];
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text()); });
   // an index probe or the favicon may 404; any other missing file fails the run
   page.on('response', r => { if (r.status() === 404 && !/\.(bai|csi|tbi|crai|fai|gzi)$|favicon\.ico$/.test(new URL(r.url()).pathname)) errors.push(`404 ${r.url()}`); });
   await page.addInitScript(lib); await page.goto(`http://127.0.0.1:${port}/`); await page.waitForFunction(() => !!window.MsaBrowser);
+  // the same built page from the base dist on a second origin, in a second tab of the browser; each scenario runs on the head tab, then on the base tab (a background tab gets no animation frames, so the tab comes to the front first)
+  if (basePage) { out.base = {}; basePage.on('pageerror', e => errors.push('base: ' + e.message)); await basePage.addInitScript(lib); await basePage.goto(`http://127.0.0.1:${basePort}/`); await basePage.waitForFunction(() => !!window.MsaBrowser); await page.bringToFront(); }
   out.refreshMs = await page.evaluate(() => window.B.rest());
-  const pan = (lo, hi, step = 6) => page.evaluate(([a, b, c, d]) => window.B.pan(a, b, c, d), [PAN_MS, step, lo, hi]);
+  const panOn = (pg, lo, hi, step = 6) => pg.evaluate(([a, b, c, d]) => window.B.pan(a, b, c, d), [PAN_MS, step, lo, hi]), pan = (lo, hi, step) => panOn(page, lo, hi, step);
+  const both = async (key, fn) => { await page.bringToFront(); out[key] = await fn(page); if (basePage) { await basePage.bringToFront(); out.base[key] = await fn(basePage); await page.bringToFront(); } };
   // 100x paired reads over 30 kb: cold load, load from the page cache after a visit to chr2, pan
   let cold = await page.evaluate(c => window.B.open(c), { assembly: asm, tracks: [{ url: D + 'reads.bam', name: 'Reads 100x' }], locus: 'chr1:1-30000' });
   const warm = await page.evaluate(async () => { await window.B.go('chr2:1-12000'); return window.B.go('chr1:1-30000'); });
@@ -306,20 +342,58 @@ async function scenarios(page) {
   await page.evaluate(() => window.B.destroy());
   // arcs: 8 regions of 3 kb on the VCF and on the mirrored BEDPE, 1 region of 30 kb on the dense VCF
   const ak = JSON.parse(readFileSync(join(data, 'arcs.json'), 'utf8')), want = ak.windows.slice(0, 8).reduce((n, x) => n + Math.min(500, x.keys), 0);
+  // curves: each column keeps its 500 arcs; the joins count is read from the page and reported
   for (const [k, f] of [['arcs8', 'arcs.vcf.gz'], ['bedpe8', 'arcs.bedpe.gz']]) {
-    cold = await page.evaluate(([c, n]) => window.B.open(c, n), [{ assembly: asm, tracks: [{ url: D + f, name: f, arcs: 'on' }], locus: win(8, 3000) }, 8]);
-    const curves = await page.evaluate(() => window.B.curves());
-    out[k] = { file: f, cold: { loadMs: cold }, curves, expectedCurves: want, keysPerWindow: ak.windows.map(x => x.keys), pan: await pan(0, 30000) };
-    await page.evaluate(() => window.B.destroy());
+    await both(k, async pg => {
+      const cold = await pg.evaluate(([c, n]) => window.B.open(c, n), [{ assembly: asm, tracks: [{ url: D + f, name: f, arcs: 'on' }], locus: win(8, 3000) }, 8]);
+      const curves = await pg.evaluate(() => window.B.curves()), joins = (await pg.evaluate(() => window.B.cross()))[0]?.joins ?? 0, joinsPaint = k === 'arcs8' ? await pg.evaluate(() => window.B.paint(300)) : undefined;
+      const r = { file: f, cold: { loadMs: cold }, curves, joins, expectedCurves: want, keysPerWindow: ak.windows.map(x => x.keys), joinsPaint, pan: await panOn(pg, 0, 30000) };
+      await pg.evaluate(() => window.B.destroy()); return r;
+    });
   }
+  out.joinsPaint = out.arcs8.joinsPaint; if (basePage) out.base.joinsPaint = out.base.arcs8.joinsPaint;
   cold = await page.evaluate(c => window.B.open(c), { assembly: asm, tracks: [{ url: D + 'arcs-dense.vcf.gz', name: 'Dense arcs', arcs: 'on' }], locus: 'chr1:1-30000' });
   out.arcsDense = { cold: { firstDrawMs: cold }, curves: await page.evaluate(() => window.B.curves()), keys: ak.denseKeys, pan: await pan(0, 30000) };
   await page.evaluate(() => window.B.destroy());
+  // joins: 8 regions of 3 kb over 2 contigs, 500 keys crossing in the first file and 1 key in 10 crossing in the second (320 planted); the count is read once after the open, since a pan moves the windows
+  const lk = JSON.parse(readFileSync(join(data, 'links.json'), 'utf8')), lhi = Math.min(...readFileSync(join(data, 'links.chrom.sizes'), 'utf8').trim().split('\n').map(l => +l.split('\t')[1]));
+  for (const [k, f, ws, expectedJoins] of [['cross8', 'cross.vcf.gz', lk.windows, 500], ['cross10', 'cross10.vcf.gz', lk.windows10, Math.min(500, lk.cross10Planted)]]) {
+    await both(k, async pg => {
+      const cold = await pg.evaluate(([c, n]) => window.B.open(c, n), [{ assembly: { name: 'links', chromSizes: D + 'links.chrom.sizes' }, tracks: [{ url: D + f, name: f, arcs: 'on' }], locus: ws.join(' ') }, 8]);
+      const cross = await pg.evaluate(() => window.B.cross()), panR = await panOn(pg, 0, Math.min(30000, lhi)), r = { file: f, cold: { loadMs: cold }, cross, expectedJoins, pan: panR, crossAfterPan: await pg.evaluate(() => window.B.cross()) };
+      await pg.evaluate(() => window.B.destroy()); return r;
+    });
+  }
+  // split view: read links and SA links across 2 and 8 regions, and the VCF of cross-contig breakends panned beside 2 regions; the contigs are the first 2 lines of links.chrom.sizes, the windows sit 10,001 bp or more from a contig start; counts are read once after the open has settled
+  const [CA, CB] = readFileSync(join(data, 'links.chrom.sizes'), 'utf8').trim().split('\n').map(l => l.split('\t')[0]), LA = { name: 'links', chromSizes: D + 'links.chrom.sizes' };
+  const two = `${CA}:10001-20000 ${CB}:10001-20000`, eight = Array.from({ length: 8 }, (_, k) => `${k & 1 ? CB : CA}:${10001 + (k >> 1) * 3000}-${13000 + (k >> 1) * 3000}`).join(' '), split3 = `${CA}:10001-13000 ${CB}:10001-13000`;
+  const bamT = (f, id, extra = {}) => ({ url: D + f, name: id, id, ...extra });
+  const counts = c => ({ links: c?.links ?? 0, linksCut: c?.linksCut ?? 0, mate: c?.mate ?? 0, split: c?.split ?? 0, joins: c?.joins ?? 0 });
+  const lrun = async (tracks, locus, n, lo, hi) => {
+    const cold = await page.evaluate(([c, k]) => window.B.open(c, k), [{ assembly: LA, tracks, locus }, n]), cross = await page.evaluate(() => window.B.cross());
+    return { cold: { loadMs: cold }, ...counts(cross[0]), perTrackLinks: cross.map(c => c?.links ?? 0), pan: await pan(lo, hi) };
+  };
+  out.links2 = await lrun([bamT('links.bam', 'a')], two, 2, 5000, 25000); await page.evaluate(() => window.B.destroy());
+  out.links2off = await lrun([bamT('links.bam', 'a', { mateLinks: false })], two, 2, 5000, 25000); await page.evaluate(() => window.B.destroy());
+  out.links8 = await lrun([bamT('links.bam', 'a')], eight, 8, 8000, 24000); await page.evaluate(() => window.B.destroy());
+  out.sa2 = await lrun([bamT('sa.bam', 'a')], two, 2, 5000, 25000); await page.evaluate(() => window.B.destroy());
+  out.links2x = await lrun([bamT('links.bam', 'a'), bamT('links.bam', 'b')], two, 2, 5000, 25000); await page.evaluate(() => window.B.destroy());
+  out.splitPan = await lrun([{ url: D + 'split.vcf.gz', name: 'split', id: 's', arcs: 'on' }], split3, 2, 8000, 24000); await page.evaluate(() => window.B.destroy());
+  {
+    const cold = await page.evaluate(([c, k]) => window.B.open(c, k), [{ assembly: LA, tracks: [bamT('links.bam', 'a')], locus: two }, 2]), cross = await page.evaluate(() => window.B.cross());
+    out.linksSvg = { cold: { loadMs: cold }, ...counts(cross[0]), svg: await page.evaluate(() => window.B.svg()) }; await page.evaluate(() => window.B.destroy());
+  }
+  // read links paint: 50 paints unmeasured, then the mean of 300 head paints (the figure holds the track draw) at 8 regions, links on and then mateLinks: false
+  const lpaint = async extra => {
+    await page.evaluate(([c, k]) => window.B.open(c, k), [{ assembly: LA, tracks: [bamT('links.bam', 'a', extra)], locus: eight }, 8]);
+    const cross = await page.evaluate(() => window.B.cross()); await page.evaluate(() => window.B.paint(50)); const r = await page.evaluate(() => window.B.paint(300)); await page.evaluate(() => window.B.destroy());
+    return { ...r, links: cross[0]?.links ?? 0 };
+  };
+  out.linksPaint = { on: await lpaint({}), off: await lpaint({ mateLinks: false }) }; out.linksPaint.addedMeanMs = out.linksPaint.on.meanMs - out.linksPaint.off.meanMs;
   // genotypes: 2,504 samples at 1 px rows in a track of 1,000 px; each gate pans or scrolls the matrix, 1 pane or 8
   const GT = locus => ({ assembly: { name: 'cohort', chromSizes: D + 'cohort.chrom.sizes' }, tracks: [{ url: D + 'cohort.vcf.gz', name: 'Cohort', genotypes: true, height: 1000, sampleHeight: 1 }], locus });
-  const gtWin = k => `chr1:${200001 + k * 150000}-${225000 + k * 150000}`, gt8 = Array.from({ length: 8 }, (_, k) => gtWin(k)).join(' '), gtRun = async (cfg, n) => ({ cold: { firstDrawMs: await page.evaluate(([c, k]) => window.B.open(c, k), [cfg, n]) }, panes: n, puts: await page.evaluate(() => window.B.puts()), redrawPuts: await page.evaluate(() => window.B.puts(true)), info: await page.evaluate(() => window.B.gtInfo()) });
-  out.gt1 = await gtRun({ ...GT('chr1:920001-1080000') }, 1); out.gt1.pan = await page.evaluate(() => window.B.panN(600, 6)); out.gt1.errors = await page.evaluate(() => window.B.gterr());
-  await page.evaluate(() => window.B.destroy());
+  const gtWin = k => `chr1:${200001 + k * 150000}-${225000 + k * 150000}`, gt8 = Array.from({ length: 8 }, (_, k) => gtWin(k)).join(' '), gtRun = async (cfg, n, pg = page) => ({ cold: { firstDrawMs: await pg.evaluate(([c, k]) => window.B.open(c, k), [cfg, n]) }, panes: n, puts: await pg.evaluate(() => window.B.puts()), redrawPuts: await pg.evaluate(() => window.B.puts(true)), info: await pg.evaluate(() => window.B.gtInfo()) });
+  await both('gt1', async pg => { const g = await gtRun({ ...GT('chr1:920001-1080000') }, 1, pg); g.pan = await pg.evaluate(() => window.B.panN(600, 6)); g.errors = await pg.evaluate(() => window.B.gterr()); await pg.evaluate(() => window.B.destroy()); return g; });
   await page.evaluate(c => window.B.open(c), GT('chr1:920001-1080000')); out.gtSvg = { ...(await page.evaluate(() => window.B.svg())), errors: await page.evaluate(() => window.B.gterr()) };
   await page.evaluate(() => window.B.destroy());
   out.gt8 = await gtRun(GT(gt8), 8); out.gt8.pan = await page.evaluate(() => window.B.panN(600, 6));
@@ -369,12 +443,29 @@ async function names(browser) {
   return out;
 }
 
+// Open mate: 3 fresh contexts, so each run starts with a cold page cache. The VCF of breakend pairs and a BAM open on a contig window, the first arc is clicked for its detail, and the time runs from the Open mate call until both columns of every shown track drew.
+async function splitOpen(browser) {
+  const runs = [];
+  for (let i = 0; i < 3; i++) {
+    const cx = await browser.newContext({ viewport: { width: 1440, height: 900 } }), page = await cx.newPage();
+    try {
+      const [CA] = readFileSync(join(data, 'links.chrom.sizes'), 'utf8').trim().split('\n').map(l => l.split('\t')[0]);
+      await page.addInitScript(lib); await page.goto(`http://127.0.0.1:${port}/`); await page.waitForFunction(() => !!window.MsaBrowser);
+      await page.evaluate(c => window.B.open(c, 1), { assembly: { name: 'links', chromSizes: D + 'links.chrom.sizes' }, tracks: [{ url: D + 'split.vcf.gz', name: 'split', id: 's', arcs: 'on' }, { url: D + 'links.bam', name: 'links', id: 'a' }], locus: `${CA}:10001-13000` });
+      const at = await page.evaluate(() => window.B.pick('split')); await page.mouse.click(at.x, at.y); await page.evaluate(() => window.B.detailReady());
+      runs.push({ ...(await page.evaluate(() => window.B.openMate())), id: at.id });
+    } finally { await cx.close(); }
+  }
+  const ms = runs.map(r => r.ms).sort((a, b) => a - b);
+  return { runs, medianMs: ms[1], ok: runs.every(r => r.loci.length === 2 && r.cells.length === 2 && r.cells.every(n => n === 2)) };
+}
+
 const global = readFileSync(join(dist, 'genome-browser.global.js')), gz = gzipSync(global, { level: 9 }).length;
 const report = {
   date: new Date().toISOString(),
   environment: { model: sh('sysctl', ['-n', 'hw.model']).trim(), cpu: os.cpus()[0].model, logicalCpus: os.cpus().length, ramGiB: os.totalmem() / 2 ** 30, os: `${os.platform()} ${os.release()} ${os.arch()}`, node: process.version, samtools: sh('samtools', ['--version']).split('\n')[0] },
   method: { viewport: { width: 1440, height: 900 }, panMs: PAN_MS, gates: GATES, pan: 'wheel events (deltaX) on the track lane, one per animation frame, view bounces inside the contig; p95 of requestAnimationFrame intervals', decode: 'time from setLocus to the track holding and having drawn its data, with the bytes already in the worker page cache (a visit to another contig and back); cold load beside it includes the network', flags: 'headed and headless Chromium with background throttling off' },
-  size: { globalBytes: global.length, globalGzipBytes: gz }, headed: undefined, headless: undefined, gates: []
+  size: { globalBytes: global.length, globalGzipBytes: gz }, base: BASE ? { path: basename(BASE), commit: baseCommit, dist: 'packages/genome-browser/dist', note: 'the headed pass ran cross8, cross10, the joins paint, arcs8, bedpe8 and gt1 on this dist right after the head, in the same browser; the joins gates are judged against it (paired rule)' } : undefined, headed: undefined, headless: undefined, gates: []
 };
 let nameRes;
 const args = ['--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling'];
@@ -382,16 +473,38 @@ try {
   for (const mode of ['headed', 'headless']) {
     await quiet(mode);
     const browser = await chromium.launch({ headless: mode === 'headless', args });
-    try { report.environment.browser ??= browser.version(); const page = await browser.newPage({ viewport: report.method.viewport }); report[mode] = await scenarios(page); }
+    try { report.environment.browser ??= browser.version(); const page = await browser.newPage({ viewport: report.method.viewport }), basePage = mode === 'headed' && BASE ? await browser.newPage({ viewport: report.method.viewport }) : undefined; report[mode] = await scenarios(page, basePage); }
     finally { await browser.close(); }
-    if (mode === 'headed') { await quiet('names'); const b2 = await chromium.launch({ headless: false, args }); try { nameRes = await names(b2); } finally { await b2.close(); } }
+    if (mode === 'headed') { await quiet('names'); const b2 = await chromium.launch({ headless: false, args }); try { nameRes = await names(b2); report.split = await splitOpen(b2); } finally { await b2.close(); } }
     console.log(`${mode}: refresh ${report[mode].refreshMs.toFixed(1)} ms`);
   }
-} finally { await new Promise(r => server.close(r)); }
+} finally { await new Promise(r => server.close(r)); if (baseServer) await new Promise(r => baseServer.close(r)); }
 
 // A display that refreshes at 60 Hz cannot show intervals under 16.7 ms, so the pan limit is the larger of 16 ms and 1.1 refresh intervals.
 report.loadAverages = loads; for (const l of loads) console.log(`load before ${l.before}: ${l.load1} (waited ${l.waitedS} s${l.over ? ', OVER ' + LOAD_MAX : ''})`); report.names = { generator: `seeded, ${GENES.toLocaleString('en-US')} gene lines on ${CONTIGS.length} contigs`, prep: prepOut, ...nameRes };
-const H = report.headed, lim = Math.max(GATES.panMs, 1.1 * H.refreshMs), gate = (name, value, limit, ok = value <= limit) => { report.gates.push({ name, value, limit, pass: ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${typeof value === 'number' ? value.toFixed(1) : value} (limit ${limit})`); };
+const H = report.headed, lim = Math.max(GATES.panMs, 1.1 * H.refreshMs), gate = (name, value, limit, ok = value <= limit, extra) => { report.gates.push({ name, value, limit, pass: ok, ...extra }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${typeof value === 'number' ? value.toFixed(1) : value} (limit ${limit})`); if (extra?.paired) console.log(`     paired against the base: ${JSON.stringify(extra.paired)}; absolute limit ${extra.absolute.limit.toFixed(2)} ${extra.absolute.pass ? 'met' : 'missed'}`); if (extra?.base) console.log(`     base: ${JSON.stringify(extra.base)}`); };
+const B = H.base, headedLoad = loads.find(l => l.before === 'headed')?.load1;
+if (!B) console.log('paired verdict needs AK_BENCH_BASE: the joins gates use their absolute limits');
+// F32 paired rule: head p95 at most base p95 + 0.1 ms and head frames at least 0.95 of base frames; paint mean at most base + 0.3 ms. It counts at a recorded headed load of 8 or less.
+const panPair = k => { const h = H[k].pan, b = B[k].pan; return { baseP95Ms: b.p95FrameMs, headP95Ms: h.p95FrameMs, p95DeltaMs: +(h.p95FrameMs - b.p95FrameMs).toFixed(3), baseFrames: b.frames, headFrames: h.frames, frameRatio: +(h.frames / b.frames).toFixed(4), headedLoad, loadAtMost8: headedLoad <= 8 }; };
+const pairOk = d => d.p95DeltaMs <= 0.1 + 1e-9 && d.frameRatio >= 0.95;
+const beside = k => B && { base: { p95Ms: B[k].pan.p95FrameMs, frames: B[k].pan.frames, medianMs: B[k].pan.medianFrameMs, frameRatio: +(H[k].pan.frames / B[k].pan.frames).toFixed(4), headedLoad } };
+const joinsArgs = k => {
+  const p = H[k].pan.p95FrameMs, valid = H[k].cross[0]?.joins === H[k].expectedJoins;
+  if (!B) return [p, lim, valid && p <= lim];
+  const d = panPair(k); return [p, +(d.baseP95Ms + 0.1).toFixed(2), valid && pairOk(d), { paired: d, absolute: { limit: lim, pass: p <= lim } }];
+};
+// arcs8 and bedpe8: 500 arcs per column, so curves equal the planted total; a join drawn beside an arc that its own column draws would show as a count above it (review 1)
+const curveArgs = k => {
+  const h = H[k];
+  return [h.pan.p95FrameMs, lim, h.curves === h.expectedCurves && h.pan.p95FrameMs <= lim, { curves: { drawn: h.curves, arcs: h.expectedCurves, joins: h.joins }, ...beside(k) }];
+};
+const paintArgs = () => {
+  const m = H.joinsPaint.meanMs, abs = +(GATES.joinsPaintBaseMs + 0.3).toFixed(2);
+  if (!B) return [m, abs, H.joinsPaint.n === 300 && m <= GATES.joinsPaintBaseMs + 0.3];
+  const bm = B.joinsPaint.meanMs, d = { baseMeanMs: bm, headMeanMs: m, deltaMs: +(m - bm).toFixed(3), headedLoad, loadAtMost8: headedLoad <= 8 };
+  return [m, +(bm + 0.3).toFixed(2), H.joinsPaint.n === 300 && m - bm <= 0.3 + 1e-9, { paired: d, absolute: { limit: abs, pass: m <= abs } }];
+};
 gate('BAM 100x decode and layout ms', H.reads100x.decodeLayoutMs, GATES.decodeMs);
 gate('BAM 100x pan p95 ms', H.reads100x.pan.p95FrameMs, lim);
 gate('BAM 100x coverage mismatches vs samtools depth', H.reads100x.coverage.mismatches, 0);
@@ -418,9 +531,14 @@ const rows = [], row = (name, value, note) => { rows.push({ name, value, note })
 row('ideogram 20,000 bands', H.ideogram20k.paint.meanMs.toFixed(3) + ' ms per head paint', `1 region ${H.ideogram20k.widthPx.toFixed(0)} px wide, band width ${H.ideogram20k.bandWidthPx.toFixed(4)} px`);
 row('ideogram 1,000,000 bands at 8 regions', H.ideogram1m8.pan.p95FrameMs.toFixed(1) + ' ms pan p95', `${H.ideogram1m8.regions} regions ${H.ideogram1m8.widthPx.toFixed(0)} px wide, band width ${H.ideogram1m8.bandWidthPx.toFixed(5)} px`);
 row('arcs dense, 1 region of 30 kb', `${H.arcsDense.cold.firstDrawMs.toFixed(0)} ms first draw, ${H.arcsDense.pan.p95FrameMs.toFixed(1)} ms pan p95`, `${H.arcsDense.curves} of about ${H.arcsDense.keys} arcs drawn`);
+row('joins paint, arcs 8 regions view', `${H.joinsPaint.meanMs.toFixed(3)} ms mean of ${H.joinsPaint.n}`, 'head paint of the build under test; its gate follows');
 row('genotypes cold first draw, 1 region of 160 kb', `${H.gt1.cold.firstDrawMs.toFixed(0)} ms`, `${H.gt1.info.records[0]} records fetched, ${H.gt1.info.samples} samples`);
 row('genotypes SVG export, 1 region', `${H.gtSvg.ms.toFixed(0)} ms`, `${H.gtSvg.bytes} bytes, ${H.gtSvg.errors.length} Genotypes errors`);
 row('genotypes cold read, 8 regions of 2,000 variants', `${H.gtWide.cold.firstDrawMs.toFixed(0)} ms first draw, ${H.gtWide.redrawPuts} matrices drawn in a settled redraw`, `records per pane ${H.gtWide.info.records.join(' ')}, ${H.gtWide.errors.length} Genotypes errors`);
+row('first draw 2 regions, links on / off', `${H.links2.cold.loadMs.toFixed(0)} ms / ${H.links2off.cold.loadMs.toFixed(0)} ms`, `links.bam at ${H.links2.links} links on, ${H.links2off.links} with mateLinks: false`);
+row('2 alignment tracks with links', `${H.links2x.perTrackLinks.join(' and ')} links`, `2 tracks of links.bam, ${H.links2x.cold.loadMs.toFixed(0)} ms first draw, pan p95 ${H.links2x.pan.p95FrameMs.toFixed(1)} ms`);
+row('SVG export 2 regions, 500 links', `${H.linksSvg.svg.ms.toFixed(0)} ms`, `${H.linksSvg.svg.bytes} bytes, ${H.linksSvg.links} links`);
+for (const [k, f] of [['links2', 'links.bam, 2 regions'], ['links8', 'links.bam, 8 regions of 3 kb'], ['sa2', 'sa.bam, 2 regions'], ['links2x', '2 tracks of links.bam'], ['splitPan', 'split.vcf.gz, 2 regions'], ['cross8', 'cross.vcf.gz, 8 regions'], ['cross10', 'cross10.vcf.gz, 8 regions']]) row(`headless pan p95, ${f}`, `${report.headless[k].pan.p95FrameMs.toFixed(1)} ms`, `${report.headless[k].pan.frames} frames, median ${report.headless[k].pan.medianFrameMs.toFixed(1)} ms`);
 report.rows = rows;
 gate('5,000 hidden tracks: createBrowser ms', H.many.bootMs, GATES.manyMs);
 gate('5,000 hidden tracks: selector open ms', H.many.selMs, GATES.selMs);
@@ -429,12 +547,20 @@ gate('5,000 hidden tracks: toggle in a folder of 200 rows ms', H.many.toggleMs, 
 gate('5,000 hidden tracks: requests to hidden track URLs', H.many.hiddenReq, GATES.hiddenReq);
 gate('multi-signal 50 sources heatmap 8 regions pan p95 ms', H.multi50.pan.p95FrameMs, lim, H.multi50.layout === 'heatmap' && H.multi50.pan.p95FrameMs <= lim);
 gate('multi-signal 12 sources stacked pan p95 ms', H.multi12.pan.p95FrameMs, lim, H.multi12.layout === 'stacked' && H.multi12.pan.p95FrameMs <= lim);
-gate('arcs 8 regions of 3 kb, VCF, 500 arcs each, pan p95 ms', H.arcs8.pan.p95FrameMs, lim, H.arcs8.curves === H.arcs8.expectedCurves && H.arcs8.pan.p95FrameMs <= lim);
-gate('arcs 8 regions of 3 kb, BEDPE, 500 arcs each, pan p95 ms', H.bedpe8.pan.p95FrameMs, lim, H.bedpe8.curves === H.bedpe8.expectedCurves && H.bedpe8.pan.p95FrameMs <= lim);
+gate('arcs 8 regions of 3 kb, VCF, 500 arcs each, pan p95 ms', ...curveArgs('arcs8'));
+gate('arcs 8 regions of 3 kb, BEDPE, 500 arcs each, pan p95 ms', ...curveArgs('bedpe8'));
+gate('joins 8 regions across contigs, 500 joins, pan p95 ms', ...joinsArgs('cross8'));
+gate('joins 8 regions, 1 key in 10 crossing, pan p95 ms', ...joinsArgs('cross10'));
+gate('joins paint, arcs 8 regions view, nothing crossing, mean ms', ...paintArgs());
 const gtOk = (g, run) => run.p95FrameMs <= lim && g.redrawPuts === g.panes && g.errors.length === 0 && g.info.matrix.filter(m => m > 0).length === g.panes;
-gate('genotypes 1 region, 1,600 variants, 2,504 samples at 1 px, pan p95 ms', H.gt1.pan.p95FrameMs, lim, gtOk(H.gt1, H.gt1.pan));
+gate('genotypes 1 region, 1,600 variants, 2,504 samples at 1 px, pan p95 ms', H.gt1.pan.p95FrameMs, lim, gtOk(H.gt1, H.gt1.pan), beside('gt1'));
 gate('genotypes 8 regions, 6,000 records, 15,024,000 cells, pan p95 ms', H.gt8.pan.p95FrameMs, lim, gtOk(H.gt8, H.gt8.pan));
 gate('genotypes 8 regions, 240 one-row wheel events, scroll p95 ms', H.gtScroll.scroll.p95FrameMs, lim, H.gtScroll.puts === 8 && H.gt8.errors.length === 0 && H.gtScroll.scroll.rowsMoved === 240 && H.gtScroll.scroll.p95FrameMs <= lim);
+gate('split open, BND pair, call to both columns drawn, cold ms', report.split.medianMs, 300, report.split.ok && report.split.medianMs <= 300, { runsMs: report.split.runs.map(r => r.ms) });
+gate('read links 2 regions, 500 links, pan p95 ms', H.links2.pan.p95FrameMs, lim, H.links2.links === 500 && H.links2.pan.p95FrameMs <= lim, { links: H.links2.links });
+gate('read links 8 regions of 3 kb, 500 links, pan p95 ms', H.links8.pan.p95FrameMs, lim, H.links8.links === 500 && H.links8.pan.p95FrameMs <= lim, { links: H.links8.links });
+gate('SA links at the cap, 2 regions, pan p95 ms', H.sa2.pan.p95FrameMs, lim, H.sa2.split === 500 && H.sa2.pan.p95FrameMs <= lim, { split: H.sa2.split });
+gate('read links paint, 8 regions, added mean ms', H.linksPaint.addedMeanMs, 1.5, H.linksPaint.addedMeanMs <= 1.5, { links: H.linksPaint.on.links, onMeanMs: H.linksPaint.on.meanMs, offMeanMs: H.linksPaint.off.meanMs });
 gate('genome-browser.global.js gzip KB', gz / 1024, GATES.globalGzipKB);
 report.panLimitMs = lim;
 writeFileSync(output, JSON.stringify(report, null, 2) + '\n'); console.log(`Report: ${output}`);
