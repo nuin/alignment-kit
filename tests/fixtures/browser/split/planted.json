@@ -1,0 +1,221 @@
+{
+ "seed": 20261226,
+ "contigs": {
+  "chrA": 20000,
+  "chrB": 20000
+ },
+ "sentinels": [
+  "ZZ_READ_A",
+  "ZZ_READ_B"
+ ],
+ "reads": {
+  "cross": [
+   "ZZ_READ_A",
+   "x2",
+   "x3",
+   "x4",
+   "x5",
+   "x6"
+  ],
+  "split": [
+   "ZZ_READ_B",
+   "s2",
+   "s3",
+   "s4",
+   "s5",
+   "s6"
+  ],
+  "far": [
+   "f1",
+   "f2",
+   "f3",
+   "f4"
+  ],
+  "shared": [
+   "f1",
+   "sh1"
+  ]
+ },
+ "bnd": [
+  {
+   "id": "bndA1",
+   "mate": "bndB1",
+   "form": "t[p[",
+   "imprecise": false
+  },
+  {
+   "id": "bndA2",
+   "mate": "bndB2",
+   "form": "t]p]",
+   "imprecise": true
+  },
+  {
+   "id": "bndA3",
+   "mate": "bndB3",
+   "form": "[p[t",
+   "imprecise": false
+  },
+  {
+   "id": "bndA4",
+   "mate": "bndB4",
+   "form": "]p]t",
+   "imprecise": false
+  },
+  {
+   "id": "bndB1",
+   "mate": "bndA1",
+   "form": "]p]t",
+   "imprecise": false
+  },
+  {
+   "id": "bndB2",
+   "mate": "bndA2",
+   "form": "t]p]",
+   "imprecise": true
+  },
+  {
+   "id": "bndB3",
+   "mate": "bndA3",
+   "form": "[p[t",
+   "imprecise": false
+  },
+  {
+   "id": "bndB4",
+   "mate": "bndA4",
+   "form": "t[p[",
+   "imprecise": false
+  }
+ ],
+ "svs": {
+  "del": "del1",
+  "dup": "dup1",
+  "inv": "inv1",
+  "oneLine": "bnd1",
+  "ctg": "ctg1",
+  "telo": "telo1",
+  "single": "sgl1",
+  "short": "sdel1",
+  "dot": "."
+ },
+ "bedpe": [
+  "pe5",
+  "pe1",
+  "pe2",
+  "pe3",
+  "pe4",
+  "pe6"
+ ],
+ "windows": [
+  {
+   "file": "bnd.vcf.gz",
+   "locus": "chrA:4900-5100",
+   "ids": [
+    "bndA1"
+   ]
+  },
+  {
+   "file": "bnd.vcf.gz",
+   "locus": "chrB:11900-12100",
+   "ids": [
+    "bndB1"
+   ]
+  },
+  {
+   "file": "svs.vcf.gz",
+   "locus": "chrA:2900-3600",
+   "ids": [
+    "del1"
+   ]
+  },
+  {
+   "file": "svs.vcf.gz",
+   "locus": "chrA:6900-7100",
+   "ids": [
+    "dup1"
+   ]
+  },
+  {
+   "file": "svs.vcf.gz",
+   "locus": "chrA:7900-8500",
+   "ids": [
+    "inv1"
+   ]
+  },
+  {
+   "file": "svs.vcf.gz",
+   "locus": "chrA:11900-12700",
+   "ids": [
+    "sdel1"
+   ]
+  },
+  {
+   "file": "svs.vcf.gz",
+   "locus": "chrA:14900-15100",
+   "ids": [
+    "bnd1"
+   ]
+  },
+  {
+   "file": "svs.vcf.gz",
+   "locus": "chrA:15900-16100",
+   "ids": [
+    "."
+   ]
+  },
+  {
+   "file": "svs.vcf.gz",
+   "locus": "chrA:16900-17100",
+   "ids": [
+    "ctg1"
+   ]
+  },
+  {
+   "file": "svs.vcf.gz",
+   "locus": "chrA:17900-18100",
+   "ids": [
+    "telo1"
+   ]
+  },
+  {
+   "file": "svs.vcf.gz",
+   "locus": "chrA:18900-19100",
+   "ids": [
+    "sgl1"
+   ]
+  },
+  {
+   "file": "pairs.bedpe.gz",
+   "locus": "chrA:4900-5100",
+   "ids": [
+    "pe1"
+   ]
+  },
+  {
+   "file": "pairs.bedpe.gz",
+   "locus": "chrB:2900-3100",
+   "ids": [
+    "pe6"
+   ]
+  }
+ ],
+ "mates": {
+  "bndA1": "chrB:11,501-12,500",
+  "bndA2": "chrB:12,501-13,500",
+  "bndA3": "chrB:13,501-14,500",
+  "bndA4": "chrB:14,501-15,500",
+  "bndB1": "chrA:4,501-5,500",
+  "bndB2": "chrA:5,501-6,500",
+  "bndB3": "chrA:6,501-7,500",
+  "bndB4": "chrA:7,501-8,500",
+  "bnd1": "chrB:2,501-3,500",
+  "chrA:16,000": "chrB:4,501-5,500"
+ },
+ "sha256": {
+  "bnd.vcf": "eb5e1e5860c69cd31b3c3aceac4246f0631428ed7d475ea1b52bdc657dd03129",
+  "pairs.bedpe": "1daa3f211cbc25340d6470f31e04f03039762880afbe8248ac237b87abe4a6a6",
+  "reads.sam": "df7d1077ad4dcf80ab000938e8c555427ce11d52861c27233a73b9af044a9e4e",
+  "ref.fa": "9614c017882ef3cbf4b85e3193f58b68df2e2fcaa510e54d89a7584e19efe404",
+  "rev.sam": "cde8dcfc01c15271768e31050bcd8212a87c87742f94f3b7c3a037b0cad3e780",
+  "svs.vcf": "688ad852ab889b3af80a1ba32cd15bbc186216478ff94297481eb64ef7714ef4"
+ }
+}

@@ -1,11 +1,11 @@
 // Writes the text inputs of the genome browser fixtures. Deterministic: seeded PRNG, no timestamps.
-// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--gt|--cohort|--reads <ref.fa>|--mods <ref.fa>]
+// usage: node scripts/browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--split|--gt|--cohort|--reads <ref.fa>|--mods <ref.fa>]
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 const args=process.argv.slice(2),rv=args.includes('--reads')?args.indexOf('--reads')+1:args.includes('--mods')?args.indexOf('--mods')+1:-1,out=args.find((a,i)=>!a.startsWith('--')&&i!==rv),mode=args.includes('--bench')?'bench':args.includes('--demo')?'demo':'test';
-if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--gt|--cohort|--reads <ref.fa>|--mods <ref.fa>]');process.exit(2)}
+if(!out){console.error('usage: browser-fixtures.mjs <outdir> [--demo|--bench|--r2a|--svs|--arcs|--split|--gt|--cohort|--reads <ref.fa>|--mods <ref.fa>]');process.exit(2)}
 const P={test:{len:[40000,12000],cov:20,amp:1000,genes:[8,3],snv:40,bins:100},demo:{len:[200000,60000],cov:8,amp:300,genes:[40,12],snv:400,bins:200},bench:{len:[30000,12000],cov:100,amp:10000,genes:[8,3],snv:200,bins:100}}[mode];
 const names=['chr1','chr2'],L=Object.fromEntries(names.map((n,i)=>[n,P.len[i]]));
 let st=20261205>>>0;
@@ -299,6 +299,60 @@ if(args.includes('--arcs')){
   w('arcs.vcf',hd.concat(vsort(recs)).join('\n')+'\n');w('arcs-dense.vcf',hd.concat(vsort(dense)).join('\n')+'\n');
   w('arcs.bedpe',bp.map(r=>r.join('\t')).join('\n')+'\n');
   w('arcs.json',JSON.stringify({seed:20261217,contig:'chr1',length:CLEN,windows:per,records:recs.length,rows:bp.length,denseRecords:dense.length,denseKeys:2400})+'\n');
+  process.exit(0);
+}
+if(args.includes('--split')){
+  // split view fixture: 2 contigs from seed 20261226; every record below is fixed text. Outputs the 6 text inputs and planted.json.
+  st=20261226>>>0;
+  const CL={chrA:20000,chrB:20000},U={};
+  for(const c of Object.keys(CL))U[c]=Array.from({length:CL[c]},()=>B[ri(0,3)]).join('');
+  w('ref.fa',Object.keys(CL).map(c=>`>${c}\n`+U[c].match(/.{1,60}/g).join('\n')+'\n').join(''));
+  const R=(c,a,b)=>U[c].slice(a-1,b),rc=s=>[...s].reverse().map(x=>({A:'T',C:'G',G:'C',T:'A'})[x]).join(''),t=(...f)=>f.join('\t');
+  // reads: [name, flag, contig, pos, cigar, seq, mate contig, mate pos, tlen, tags]
+  const rd=(n,f,c,p,cg,sq,mc,mp,tl,...tg)=>t(n,f,c,p,60,cg,mc,mp,tl,sq,'I'.repeat(sq.length),...tg);
+  const rows=[],cross=['ZZ_READ_A','x2','x3','x4','x5','x6'],split=['ZZ_READ_B','s2','s3','s4','s5','s6'],far=['f1','f2','f3','f4'],shared=['f1','sh1'];
+  const CF=[[97,145],[97,145],[97,145],[65,129],[81,161],[113,177]],CA=[4900,4920,4940,5100,5120,5140],CB=[12000,12030,12060,12100,12130,12160];
+  cross.forEach((n,k)=>{const mc=k<3?['MC:Z:50M']:[];
+    rows.push(rd(n,CF[k][0],'chrA',CA[k],'50M',R('chrA',CA[k],CA[k]+49),'chrB',CB[k],0,...mc),rd(n,CF[k][1],'chrB',CB[k],'50M',R('chrB',CB[k],CB[k]+49),'chrA',CA[k],0,...mc))});
+  const SA=[4951,4961,4971,4981,5200,5210],SB=[12000,12010,12020,12030,12200,12210],SS=['+','+','+','+','-','-'],SC=['S','H','S','H','S','H'];
+  split.forEach((n,k)=>{const a=R('chrA',SA[k],SA[k]+49),b=R('chrB',SB[k],SB[k]+49),fw=SS[k]==='+',cg=fw?`50${SC[k]}50M`:`50M50${SC[k]}`,clip=fw?a:rc(a);
+    const seq=SC[k]==='H'?b:fw?clip+b:b+clip;
+    rows.push(rd(n,0,'chrA',SA[k],'50M50S',a+b,'*',0,0,`SA:Z:chrB,${SB[k]},${SS[k]},${cg},60,0;`),rd(n,fw?2048:2064,'chrB',SB[k],cg,seq,'*',0,0,`SA:Z:chrA,${SA[k]},+,50M50S,60,0;`))});
+  const FP=[['chrA',2000,14000],['chrA',2100,14100],['chrB',3000,16000],['chrB',3100,16100],['chrA',2000,14000]];
+  [...far,'sh1'].forEach((n,k)=>{const [c,a,b]=FP[k],tl=b-a+50;rows.push(rd(n,97,c,a,'50M',R(c,a,a+49),'=',b,tl),rd(n,145,c,b,'50M',R(c,b,b+49),'=',a,-tl))});
+  const hdr=o=>['@HD\tVN:1.6\tSO:unsorted',...o.map(c=>`@SQ\tSN:${c}\tLN:${CL[c]}`)].join('\n')+'\n',sam=o=>hdr(o)+rows.join('\n')+'\n';
+  w('reads.sam',sam(['chrA','chrB']));w('rev.sam',sam(['chrB','chrA']));
+  const inf=[['SVTYPE','1','String','Type of structural variant'],['END','1','Integer','End position'],['SVLEN','.','Integer','Length of the variant'],['CIPOS','2','Integer','Confidence interval around POS'],['CIEND','2','Integer','Confidence interval around END'],['MATEID','.','String','ID of the mate breakend'],['EVENT','1','String','ID of the event']].map(([i,n,ty,d])=>`##INFO=<ID=${i},Number=${n},Type=${ty},Description="${d}">`);
+  const hd=['##fileformat=VCFv4.3',...Object.entries(CL).map(([c,n])=>`##contig=<ID=${c},length=${n}>`),...inf,'##INFO=<ID=IMPRECISE,Number=0,Type=Flag,Description="Imprecise structural variation">',...['DEL','DUP','INV'].map(i=>`##ALT=<ID=${i},Description="${i}">`),'#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO'];
+  const vt=V=>hd.join('\n')+'\n'+V.map(([c,p,id,al,i])=>[c,p,id,R(c,p,p),al.replace('@',R(c,p,p)),60,'PASS',i].join('\t')).join('\n')+'\n';
+  // breakend pairs: A on chrA, B on chrB; forms t[p[ + ]p]t, t]p] + t]p], [p[t + [p[t, ]p]t + t[p[
+  const PA=[5000,6000,7000,8000],PB=[12000,13000,14000,15000],CI=['-10,10','-20,20','-30,30','-15,15'],CE=['-5,5','-8,8','-12,12','-6,6'];
+  const rb=(c,p)=>R(c,p,p),AA=k=>{const r=rb('chrA',PA[k]),m=`chrB:${PB[k]}`;return[`${r}[${m}[`,`${r}]${m}]`,`[${m}[${r}`,`]${m}]${r}`][k]},AB=k=>{const r=rb('chrB',PB[k]),m=`chrA:${PA[k]}`;return[`]${m}]${r}`,`${r}]${m}]`,`[${m}[${r}`,`${r}[${m}[`][k]};
+  const bi=(k,m)=>`${k===1?'IMPRECISE;':''}SVTYPE=BND;MATEID=${m};EVENT=ev${k+1};CIPOS=${CI[k]};CIEND=${CE[k]}`;
+  const BA=[0,1,2,3].map(k=>['chrA',PA[k],`bndA${k+1}`,AA(k),bi(k,`bndB${k+1}`)]),BB=[0,1,2,3].map(k=>['chrB',PB[k],`bndB${k+1}`,AB(k),bi(k,`bndA${k+1}`)]);
+  const BN=[...BA,...BB];
+  const SV=[['chrA',3000,'del1','<DEL>','SVTYPE=DEL;END=3500;SVLEN=-500;CIEND=-40,60'],['chrA',7000,'dup1','<DUP>','SVTYPE=DUP;SVLEN=400'],['chrA',8000,'inv1','<INV>','SVTYPE=INV;END=8400'],['chrA',12000,'sdel1','<DEL>','SVTYPE=DEL;END=12600'],
+    ['chrA',15000,'bnd1','@[chrB:3000[','SVTYPE=BND'],['chrA',16000,'.','@[chrB:5000[','SVTYPE=BND'],['chrA',17000,'ctg1','@[<ctg1>:1[','SVTYPE=BND'],['chrA',18000,'telo1','@[chrB:0[','SVTYPE=BND'],['chrA',19000,'sgl1','@.','SVTYPE=BND']];
+  w('bnd.vcf',vt(BN));w('svs.vcf',vt(SV));
+  const BE=[['pe5','chrA',2000,2050,'chrA',14000,14050,'+','-'],['pe1','chrA',4990,5010,'chrB',11990,12010,'+','-'],['pe2','chrA',5990,6010,'chrB',12990,13010,'+','+'],['pe3','chrA',6990,7010,'chrB',13990,14010,'-','-'],['pe4','chrA',7990,8010,'chrB',14990,15010,'-','+'],['pe6','chrB',3000,3050,'chrB',16000,16050,'.','.']];
+  w('pairs.bedpe',BE.map(([id,c1,s1,e1,c2,s2,e2,a,b])=>t(c1,s1,e1,c2,s2,e2,id,'.',a,b)).join('\n')+'\n');
+  // mate windows: answer 5 rule over the VCF text (centre on the mate position, half width from this record's CIPOS)
+  const num=n=>n.toLocaleString('en-US'),mates={};
+  for(const [c,p,id,al,i] of [...BN,...SV]){
+    const m=/[[\]]([^:[\]]+):(\d+)[[\]]/.exec(al);if(!m||m[1][0]==='<')continue;
+    const kv=Object.fromEntries(i.split(';').map(x=>x.split('='))),[a,b]=(kv.CIPOS??'0,0').split(',').map(Number),half=Math.max(500,Math.max(Math.abs(a),Math.abs(b))+100),at=Math.max(1,+m[2]);
+    if(id==='telo1')continue;
+    mates[id==='.'?c+':'+num(p):id]=m[1]+':'+num(Math.max(1,at-half+1))+'-'+num(at+half);
+  }
+  const form=a=>/^[^[\]]/.test(a)?(a.includes('[')?'t[p[':'t]p]'):a[0]==='['?'[p[t':']p]t';
+  const kvOf=i=>Object.fromEntries(i.split(';').map(x=>x.split('=')));
+  const W=[['bnd.vcf.gz','chrA:4900-5100',['bndA1']],['bnd.vcf.gz','chrB:11900-12100',['bndB1']],['svs.vcf.gz','chrA:2900-3600',['del1']],['svs.vcf.gz','chrA:6900-7100',['dup1']],['svs.vcf.gz','chrA:7900-8500',['inv1']],['svs.vcf.gz','chrA:11900-12700',['sdel1']],['svs.vcf.gz','chrA:14900-15100',['bnd1']],['svs.vcf.gz','chrA:15900-16100',['.']],['svs.vcf.gz','chrA:16900-17100',['ctg1']],['svs.vcf.gz','chrA:17900-18100',['telo1']],['svs.vcf.gz','chrA:18900-19100',['sgl1']],['pairs.bedpe.gz','chrA:4900-5100',['pe1']],['pairs.bedpe.gz','chrB:2900-3100',['pe6']]];
+  const sh=f=>createHash('sha256').update(readFileSync(join(out,f))).digest('hex');
+  w('planted.json',JSON.stringify({seed:20261226,contigs:CL,sentinels:['ZZ_READ_A','ZZ_READ_B'],reads:{cross,split,far,shared},
+    bnd:BN.map(([c,p,id,al,i])=>({id,mate:kvOf(i).MATEID,form:form(al),imprecise:'IMPRECISE' in kvOf(i)})),
+    svs:{del:'del1',dup:'dup1',inv:'inv1',oneLine:'bnd1',ctg:'ctg1',telo:'telo1',single:'sgl1',short:'sdel1',dot:'.'},
+    bedpe:BE.map(r=>r[0]),windows:W.map(([file,locus,ids])=>({file,locus,ids})),mates,
+    sha256:Object.fromEntries(['bnd.vcf','pairs.bedpe','reads.sam','ref.fa','rev.sam','svs.vcf'].map(f=>[f,sh(f)]))},null,1)+'\n');
   process.exit(0);
 }
 const ci=n=>names.indexOf(n);

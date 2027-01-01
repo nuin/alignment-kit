@@ -229,3 +229,101 @@ describe('gt fixtures',()=>{
     expect(L[0].startsWith('## ')).toBe(true);
   });
 });
+describe('split fixtures',()=>{
+  const D=join(fx,'split'),P=()=>JSON.parse(readFileSync(join(D,'planted.json'),'utf8')),txt=(f:string)=>readFileSync(join(D,f),'utf8'),sha=(b:Buffer|string)=>createHash('sha256').update(b).digest('hex');
+  const bam=async(f:string)=>{const b=new BamFile(new Uint8Array(readFileSync(join(D,f))),new Uint8Array(readFileSync(join(D,f+'.bai')))),cs=await b.contigs(),td=new TextDecoder(),rs:{name:string;flag:number;mate:string;pos:number;tags:string[]}[]=[];
+    for(const c of cs){const r=await b.read(c.name,0,c.length);for(let i=0;i<r.n;i++)rs.push({name:td.decode(r.names.subarray(r.nameOff[i],r.nameOff[i+1])).replace(/\0$/,''),flag:r.flag[i],mate:r.mateRef[i]<0?'*':cs[r.mateRef[i]].name,pos:r.matePos[i]+1,tags:b.tagsText(r,i)})}
+    return {names:cs.map(c=>c.name),rs}};
+  const vcf=(f:string)=>gunzipSync(readFileSync(join(D,f))).toString('utf8'),data=(t:string)=>t.split('\n').filter(l=>l&&l[0]!=='#').map(l=>l.split('\t'));
+  const info=(s:string)=>Object.fromEntries(s.split(';').map(x=>{const i=x.indexOf('=');return i<0?[x,'']:[x.slice(0,i),x.slice(i+1)]}));
+  const view=()=>txt('reads.view.txt').trim().split('\n').map(l=>l.split('\t')),by=(n:string)=>view().filter(v=>v[0]===n),num=(n:number)=>n.toLocaleString('en-US');
+  it('holds the 17 files with the planted sha256 values',()=>{
+    const p=P(),names=readdirSync(D).sort(),t=mkdtempSync(join(tmpdir(),'bfs-'));
+    expect(names).toEqual(['bnd.query.txt','bnd.vcf.gz','bnd.vcf.gz.tbi','pairs.bedpe.gz','pairs.bedpe.gz.tbi','planted.json','reads.bam','reads.bam.bai','reads.view.txt','ref.fa','ref.fa.fai','rev.bam','rev.bam.bai','svs.query.txt','svs.vcf.gz','svs.vcf.gz.tbi','windows.txt']);
+    expect(names.reduce((a,f)=>a+statSync(join(D,f)).size,0)).toBeLessThan(100*1024);
+    try{
+      execFileSync('node',['scripts/browser-fixtures.mjs',t,'--split'],{stdio:'pipe'});
+      expect(Object.keys(p.sha256).sort()).toEqual(['bnd.vcf','pairs.bedpe','reads.sam','ref.fa','rev.sam','svs.vcf']);
+      for(const k of Object.keys(p.sha256))expect(p.sha256[k],k).toBe(sha(readFileSync(join(t,k))));
+      expect(readFileSync(join(D,'ref.fa')).equals(readFileSync(join(t,'ref.fa')))).toBe(true);
+      for(const [g,f] of [['bnd.vcf.gz','bnd.vcf'],['svs.vcf.gz','svs.vcf'],['pairs.bedpe.gz','pairs.bedpe']])expect(gunzipSync(readFileSync(join(D,g))).toString('utf8'),g).toBe(readFileSync(join(t,f),'utf8'));
+    }finally{rmSync(t,{recursive:true,force:true})}
+  });
+  it('ties each planted read to its samtools view line: FLAG, RNEXT, PNEXT and SA:Z',async()=>{
+    const p=P(),v=view(),{rs}=await bam('reads.bam');
+    expect(v.length).toBe(34);expect(rs.length).toBe(34);
+    v.forEach((l,i)=>{expect(rs[i].name).toBe(l[0]);expect(rs[i].flag).toBe(+l[1]);expect(rs[i].mate).toBe(l[6]==='='?l[2]:l[6]);expect(rs[i].pos).toBe(+l[7])});
+    const F=[[97,145],[97,145],[97,145],[65,129],[81,161],[113,177]],tg=(n:string)=>rs.filter(r=>r.name===n);
+    expect(p.reads.cross.length).toBe(6);
+    p.reads.cross.forEach((n:string,k:number)=>{
+      const a=by(n),t=tg(n);expect(a.length,n).toBe(2);expect(a[0][2]).not.toBe(a[1][2]);
+      expect(a.map(l=>+l[1]),n).toEqual(F[k]);
+      expect((F[k][0]&32),n).toBe((F[k][1]&16)*2);expect(F[k][1]&32).toBe((F[k][0]&16)*2);
+      for(const r of t)expect(r.tags.some(x=>x.startsWith('MC:Z:')),n).toBe(k<3);
+    });
+    expect(p.reads.split.length).toBe(6);
+    for(const n of p.reads.split){
+      const a=by(n),t=tg(n);expect(a.length,n).toBe(2);
+      expect(a.filter(l=>+l[1]&2048).length,n).toBe(1);
+      const sa=t.map(r=>r.tags.find(x=>x.startsWith('SA:Z:')));
+      for(let i=0;i<2;i++){const f=sa[i]!.slice(5).split(',');expect(f[0]).toBe(a[1-i][2]);expect(+f[1]).toBe(+a[1-i][3])}
+    }
+    expect(p.reads.far.length).toBe(4);
+    for(const n of p.reads.far){const a=by(n);expect(a.length,n).toBe(2);for(const l of a){expect(l[6]).toBe('=');expect(Math.abs(+l[8])).toBeGreaterThan(11000)}}
+    const [x,y]=p.reads.shared.map((n:string)=>by(n).map(l=>l[2]+':'+l[3]).join(' '));
+    expect(p.reads.shared.length).toBe(2);expect(x).toBe(y);
+  });
+  it('ties each planted record to its bcftools query line: SVTYPE, END, SVLEN, CIPOS, CIEND, MATEID, EVENT',()=>{
+    const p=P(),K=['SVTYPE','END','SVLEN','MATEID','EVENT','CIPOS','CIEND'],mates:Record<string,string>={};
+    for(const [f,q,n] of [['bnd.vcf.gz','bnd.query.txt',8],['svs.vcf.gz','svs.query.txt',9]] as [string,string,number][]){
+      const d=data(vcf(f)),Q=txt(q).trim().split('\n').map(l=>l.split('\t'));
+      expect(d.length).toBe(n);expect(Q.length).toBe(n);
+      d.forEach((r,i)=>{
+        expect(Q[i].slice(0,3)).toEqual(r.slice(0,3));const kv=info(r[7]);
+        K.forEach((k,j)=>expect(Q[i][5+j],r[2]+k).toBe(kv[k]??'.'));
+        const m=/[[\]]([^:[\]]+):(\d+)[[\]]/.exec(r[4]);
+        if(m&&!m[1].startsWith('<')){
+          const [a,b]=(kv.CIPOS??'0,0').split(',').map(Number),half=Math.max(500,Math.max(Math.abs(a),Math.abs(b))+100),at=Math.max(1,+m[2]);
+          mates[r[2]==='.'?r[0]+':'+num(+r[1]):r[2]]=m[1]+':'+num(Math.max(1,at-half+1))+'-'+num(at+half);
+        }
+      });
+    }
+    const b=data(vcf('bnd.vcf.gz')),kv=b.map(r=>info(r[7]));
+    expect(p.bnd.length).toBe(8);
+    expect(p.bnd.map((e:{id:string})=>e.id)).toEqual(b.map(r=>r[2]));
+    p.bnd.forEach((e:{id:string;mate:string;form:string;imprecise:boolean},i:number)=>{
+      const a=b[i][4],form=/^[^[\]]/.test(a)?(a.includes('[')?'t[p[':'t]p]'):(a[0]==='['?'[p[t':']p]t');
+      expect(e.form,e.id).toBe(form);expect(e.mate).toBe(kv[i].MATEID);expect(e.imprecise).toBe('IMPRECISE' in kv[i]);
+    });
+    expect(p.bnd.filter((e:{imprecise:boolean})=>e.imprecise).length).toBe(2);
+    const ev=new Map<string,string[]>();b.forEach((r,i)=>ev.set(kv[i].EVENT,[...(ev.get(kv[i].EVENT)??[]),r[2]]));
+    expect(ev.size).toBe(4);for(const ids of ev.values())expect(ids.length).toBe(2);
+    expect(Object.keys(p.mates).length).toBe(10);expect(Object.keys(p.mates).sort()).toEqual(['bndA1','bndA2','bndA3','bndA4','bndB1','bndB2','bndB3','bndB4','bnd1','chrA:16,000'].sort());
+    for(const k of Object.keys(p.mates))expect(p.mates[k],k).toBe(mates[k]);
+    expect(p.mates.bndA1).toBe('chrB:11,501-12,500');expect(p.mates.bnd1).toBe('chrB:2,501-3,500');expect(p.mates['chrA:16,000']).toBe('chrB:4,501-5,500');
+  });
+  it('lists in windows.txt the rows tabix returns for each planted window',()=>{
+    const p=P(),L=txt('windows.txt').split('\n').filter(Boolean),secs:{h:string;ids:string[]}[]=[];
+    for(const l of L){if(l.startsWith('## '))secs.push({h:l.slice(3),ids:[]});else secs[secs.length-1].ids.push(l.split('\t')[secs[secs.length-1].h.startsWith('pairs')?6:2])}
+    expect(p.windows.length).toBe(13);expect(secs.length).toBe(13);
+    p.windows.forEach((w:{file:string;locus:string;ids:string[]},i:number)=>{expect(secs[i].h).toBe(w.file+' '+w.locus);expect(secs[i].ids,w.locus).toEqual(w.ids)});
+  });
+  it('orders the @SQ lines of rev.bam chrB then chrA and keeps the read names of reads.bam',async()=>{
+    const a=await bam('reads.bam'),b=await bam('rev.bam');
+    expect(a.names).toEqual(['chrA','chrB']);expect(b.names).toEqual(['chrB','chrA']);
+    expect(b.rs.map(r=>r.name).sort()).toEqual(a.rs.map(r=>r.name).sort());
+  });
+  it('puts every record of svs.vcf.gz on chrA',()=>{
+    const d=data(vcf('svs.vcf.gz')),t=gunzipSync(readFileSync(join(D,'svs.vcf.gz.tbi')));
+    expect(d.length).toBe(9);for(const r of d)expect(r[0]).toBe('chrA');
+    expect(t.readInt32LE(4)).toBe(1);expect(t.readInt32LE(32)).toBe(5);expect(t.subarray(36,41).toString('latin1')).toBe('chrA\0');
+    expect(d.find(r=>r[2]==='bnd1')![4]).toContain('chrB');
+  });
+  it('names both sentinels as reads of reads.bam',async()=>{
+    const p=P(),{rs}=await bam('reads.bam');
+    expect(p.sentinels).toEqual(['ZZ_READ_A','ZZ_READ_B']);
+    expect(p.reads.cross).toContain('ZZ_READ_A');expect(p.reads.split).toContain('ZZ_READ_B');
+    expect(rs.filter(r=>r.name==='ZZ_READ_A').length).toBe(2);expect(rs.filter(r=>r.name==='ZZ_READ_B').length).toBe(2);
+    expect(by('ZZ_READ_A').map(l=>l[2]).sort()).toEqual(['chrA','chrB']);
+  });
+});

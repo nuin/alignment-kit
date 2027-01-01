@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs|gt|cohort] <outdir>
+# Rebuilds the genome browser fixtures: scripts/browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs|split|gt|cohort] <outdir>
 # Needs node, samtools, bcftools, bgzip, tabix and the UCSC tools faToTwoBit, twoBitToFa, bedGraphToBigWig, bigWigToBedGraph, bedToBigBed, bigBedToBed.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH" LC_ALL=C
-mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs|gt|cohort] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs|gt|cohort] <outdir>}
-need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"; { [ "$mode" = reads ] || [ "$mode" = mods ]; } && need="node samtools"; [ "$mode" = svs ] && need="node bgzip tabix bcftools"; [ "$mode" = arcs ] && need="node bgzip tabix"; [ "$mode" = gt ] && need="node bgzip tabix bcftools"; [ "$mode" = cohort ] && need="node bgzip tabix"
+mode=${1:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs|split|gt|cohort] <outdir>}; out=${2:?usage: browser-fixtures.sh [test|demo|bench|r2a|reads|mods|svs|arcs|split|gt|cohort] <outdir>}
+need="node samtools bcftools bgzip tabix faToTwoBit twoBitToFa bedGraphToBigWig bigWigToBedGraph bedToBigBed bigBedToBed"; [ "$mode" = r2a ] && need="node bgzip tabix"; { [ "$mode" = reads ] || [ "$mode" = mods ]; } && need="node samtools"; [ "$mode" = svs ] && need="node bgzip tabix bcftools"; [ "$mode" = arcs ] && need="node bgzip tabix"; [ "$mode" = gt ] && need="node bgzip tabix bcftools"; [ "$mode" = cohort ] && need="node bgzip tabix"; [ "$mode" = split ] && need="node samtools bgzip tabix bcftools"
 for t in $need; do command -v "$t" >/dev/null || { echo "missing tool: $t" >&2; exit 1; }; done
 root=$(cd "$(dirname "$0")/.." && pwd); flag=; [ "$mode" = test ] || flag=--$mode
 mkdir -p "$out"; out=$(cd "$out" && pwd)
@@ -40,6 +40,24 @@ if [ "$mode" = arcs ]; then
   cd "$out"
   for f in arcs arcs-dense; do bgzip -c "$f.vcf" > "$f.vcf.gz" && tabix -f -p vcf "$f.vcf.gz"; done
   awk -F'\t' -v OFS='\t' '/^(#|track|browser)/{next} $1!="."&&$2>=0{print} $4!="."&&$5>=0{t=$1;$1=$4;$4=t;t=$2;$2=$5;$5=t;t=$3;$3=$6;$6=t;if(NF>=10){t=$9;$9=$10;$10=t}print}' arcs.bedpe | sort -k1,1 -k2,2n | bgzip > arcs.bedpe.gz && tabix -f -p bed arcs.bedpe.gz
+  exit 0
+fi
+if [ "$mode" = split ]; then
+  # split view fixture: BAMs without @PG (sorted by samtools in the @SQ order of each SAM), VCFs and BEDPE with tabix, and the samtools, bcftools and tabix texts the tests compare with
+  node "$root/scripts/browser-fixtures.mjs" "$out" --split
+  cd "$out"
+  samtools faidx ref.fa
+  for b in reads rev; do
+    samtools view --no-PG -b -o "$b.unsorted.bam" "$b.sam"; samtools sort --no-PG -o "$b.bam" "$b.unsorted.bam"; rm "$b.unsorted.bam"
+    samtools index "$b.bam"
+  done
+  for f in bnd svs; do bgzip -c "$f.vcf" > "$f.vcf.gz" && tabix -f -p vcf "$f.vcf.gz"; done
+  bgzip -c pairs.bedpe > pairs.bedpe.gz && tabix -f -p bed pairs.bedpe.gz
+  samtools view reads.bam > reads.view.txt
+  for f in bnd svs; do bcftools query -f '%CHROM\t%POS\t%ID\t%REF\t%ALT\t%INFO/SVTYPE\t%INFO/END\t%INFO/SVLEN\t%INFO/MATEID\t%INFO/EVENT\t%INFO/CIPOS\t%INFO/CIEND\n' "$f.vcf.gz" > "$f.query.txt"; done
+  : > windows.txt
+  node -e "for(const w of JSON.parse(require('fs').readFileSync('planted.json','utf8')).windows)console.log(w.file+' '+w.locus)" | while read -r f x; do echo "## $f $x" >> windows.txt; tabix "$f" "$x" >> windows.txt; done
+  rm -f *.sam *.vcf *.bedpe
   exit 0
 fi
 if [ "$mode" = cohort ]; then
