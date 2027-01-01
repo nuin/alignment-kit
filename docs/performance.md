@@ -445,7 +445,18 @@ The 2 gates that failed, with their base figures:
   | 17c | 16.6 | 9.3 | 6.13 |
   | 17d (frozen) | 16.7 | 16.6 | 5.55 |
 
-  Three of the 4 pairings read the head 6.1 to 7.3 ms above the base. The fourth reads the base at 16.6 ms. `panN` runs a fixed 600 frames, so the frame ratio is 1 in every run and cannot show a slowdown. The head tab also runs the read-link and split scenarios before this one, and the base tab does not, so the tab histories differ. A run with matching tab histories has not been made. Until it is, this gate is a possible 3f slowdown of 0 to 7 ms at p95, not a failure that the base shares. Earlier base readings at `c94c538` were 16.4 ms at a load of 3.8 to 6.4, and 15.3 ms in the 3e run. `git diff c94c538 HEAD` over `src/browser/draw/genotypes.ts`, `draw/variant.ts`, `data/gtorder.ts`, `src/formats/gt.ts` and `src/formats/vcf.ts` is empty. 7 files on the path of this gate changed in 3f: `browser.ts`, `track-view.ts`, `painter.ts`, `draw/arcs.ts`, `data/arcs.ts`, `host.ts` and `data/types.ts`. The maintainer rules on this gate after a run with matching tab histories.
+  Three of the 4 pairings read the head 6.1 to 7.3 ms above the base. The fourth reads the base at 16.6 ms. `panN` runs a fixed 600 frames, so the frame ratio is 1 in every run and cannot show a slowdown. The head tab also runs the read-link and split scenarios before this one, and the base tab does not, so the tab histories differ.
+
+  Two matched pairs remove that difference. Each ran the same script, with the same scenarios in the same order, once with the working directory set to the base worktree (`92ffd4b`) and once with it set to the head, back to back, without `AK_BENCH_BASE`, so each browser runs the links and split scenarios before `gt1` and `arcs8`. The base run stops at the split-open step, which needs the `Open mate` button that the base lacks, after the headed pass, so both runs dump the headed `arcs8`, `gt1` and `genotypes 8 regions` figures at that point.
+
+  | Pair | Run | gt1 frames | gt1 median ms | gt1 p95 ms | arcs8 frames | arcs8 median ms | arcs8 p95 ms | Headed load |
+  |---|---|---|---|---|---|---|---|---|
+  | 1 | base | 599 | 8.3 | 10.0 | 560 | 8.3 | 16.6 | 4.23 |
+  | 1 | head | 599 | 8.3 | 10.3 | 554 | 8.3 | 16.7 | 4.91 |
+  | 2 | base | 599 | 8.3 | 15.8 | 558 | 8.3 | 16.7 | 5.12 |
+  | 2 | head | 599 | 8.3 | 16.3 | 564 | 8.3 | 16.6 | 5.87 |
+
+  The head reads 0.3 and 0.5 ms above the base at the gt1 p95, with 599 frames, a median of 8.3 ms and a load of 6 or less in all four runs. The base alone moves from 10.0 to 15.8 ms between the pairs, 5.8 ms, and it read 16.6 to 16.7 ms in other runs, so the base reaches the 16 ms region with no 3f code and the gap between head and base is a tenth of that swing. A 3f slowdown of 0.3 to 0.5 ms at p95 is possible and not shown, since 2 pairs cannot separate it from run to run spread. The matched pairs do not support a slowdown of 6 to 7 ms: the 3 paired-mode readings of that size probably came from a base tab that ran fewer scenarios before `gt1` (opinion). arcs8 reads 16.6 to 16.7 ms on both sides of both pairs (frames 560 against 554 and 558 against 564, ratios 0.9893 and 1.0108), so it shows the base state of F29 and no difference between head and base. Earlier base readings at `c94c538` were 16.4 ms at a load of 3.8 to 6.4, and 15.3 ms in the 3e run. `git diff c94c538 HEAD` over `src/browser/draw/genotypes.ts`, `draw/variant.ts`, `data/gtorder.ts`, `src/formats/gt.ts` and `src/formats/vcf.ts` is empty. 7 files on the path of this gate changed in 3f: `browser.ts`, `track-view.ts`, `painter.ts`, `draw/arcs.ts`, `data/arcs.ts`, `host.ts` and `data/types.ts`. The maintainer rules on this gate with the matched pairs above.
 
 Rows with no gate, from the same run (headed unless named):
 
