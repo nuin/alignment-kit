@@ -72,14 +72,48 @@ describe('SyntenyWorker, main thread', () => {
   });
   it('warns over the record limit with the prep command and the hidden count', async () => {
     const ses = newSession(), o = await openSynteny({ alignments: text(paf(100)) }, ses, undefined, undefined, { records: 40, bytes: 1e9 });
-    expect(o.records).toBe(40); expect(o.warnings).toHaveLength(1); expect(o.warnings[0]).toContain('60 of 100 PAF records not loaded'); expect(o.warnings[0]).toContain('msa-canvas synteny prep');
+    expect(o.records).toBe(40); expect(o.warnings).toHaveLength(1); expect(o.warnings[0]).toContain('60 of 100 PAF records not loaded'); expect(o.warnings[0]).toContain('synteny-canvas prep');
     expect((await windowOf(ses, 't', 0, 0, 1e6)).rec!.n).toBe(40);
   });
-  it('warns over the byte limit', async () => {
-    const o = await openSynteny({ alignments: text(paf(100)) }, newSession(), undefined, undefined, { records: 1e6, bytes: 10 });
-    expect(o.records).toBe(100); expect(o.warnings[0]).toContain('0 of 100 PAF records not loaded'); expect(o.warnings[0]).toContain('msa-canvas synteny prep');
-    const big = paf(30000, '', 1e8), s = newSession(), p = await openSynteny({ alignments: text(big) }, s, undefined, undefined, { records: 1e6, bytes: 1 << 20 });
-    expect(p.records).toBeLessThan(30000); expect(p.warnings[0]).toMatch(/\d+ of 30000 PAF records not loaded/);
+  it.each([false, true])('caps uncompressed bytes, discarding partial rows only on truncation (gzip %s)', async gz => {
+    const line = paf(1).replace('q1', 'qα'), size = Buffer.byteLength(line);
+    const load = (input: string, bytes: number) => {
+      const alignments = gz ? new Blob([gzipSync(input)]) : text(input);
+      return openSynteny({ alignments }, newSession(), undefined, progress => expect(progress).toBeLessThanOrEqual(bytes), { records: 100, bytes });
+    };
+    for (const bytes of [0, 10, size - 1, size, 2 * size - 1]) {
+      const o = await load(line.repeat(4), bytes);
+      expect(o.records).toBe(Math.floor(bytes / size));
+      expect(o.warnings).toHaveLength(1);
+      expect(o.warnings[0]).toMatch(/total unknown.*synteny-canvas prep/);
+    }
+    for (const input of [line, line.trimEnd()]) {
+      expect(await load(input, Buffer.byteLength(input))).toMatchObject({ records: 1, warnings: [] });
+    }
+  });
+  it('uses bounded range reads and stops at the plain PAF byte cap', async () => {
+    const line = paf(1), got: string[] = [];
+    vi.stubGlobal('fetch', async (_u: string, init: RequestInit) => {
+      const range = new Headers(init.headers).get('Range')!;
+      got.push(range);
+      const [s, e] = range.slice(6).split('-').map(Number);
+      return new Response(line.repeat(4).slice(s, e + 1), { status: 206, headers: { 'content-range': `bytes ${s}-${e}/${line.length * 4}` } });
+    });
+    const result = await openSynteny({ alignments: { url: 'https://x.test/a.paf' } }, newSession(), undefined, undefined, { records: 100, bytes: line.length });
+    expect(result.records).toBe(1);
+    expect(got.every(range => Number(range.split('-')[1]) < line.length)).toBe(true);
+  });
+  it('distinguishes a final row without a newline from a truncated row when the source length is unknown', async () => {
+    const line = paf(1).trimEnd();
+    for (const body of [line, line + '\tcs:Z::80']) {
+      vi.stubGlobal('fetch', async (_u: string, init: RequestInit) => {
+        const [start, end] = new Headers(init.headers).get('Range')!.slice(6).split('-').map(Number);
+        return new Response(body.slice(start, end + 1), { status: start < body.length ? 206 : 416 });
+      });
+      const o = await openSynteny({ alignments: { url: 'https://x.test/a.paf' } }, newSession(), undefined, undefined, { records: 100, bytes: line.length });
+      expect(o.records).toBe(body === line ? 1 : 0);
+      expect(o.warnings).toHaveLength(body === line ? 0 : 1);
+    }
   });
   it('cancel rejects with AbortError and a superseded open installs nothing', async () => {
     const w = new SyntenyWorker(undefined, false), a = w.open({ alignments: text(paf(10)) }), b = w.open({ alignments: text(paf(20)) });

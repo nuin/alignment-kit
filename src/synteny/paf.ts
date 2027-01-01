@@ -5,27 +5,34 @@ type Id = { gap: number; blast: number };
 const f = Math.fround;
 const CG = /(\d+)([MIDNSHP=X])/g;
 const CS = /:(\d+)|\*[A-Za-z]{2}|\+([A-Za-z]+)|-([A-Za-z]+)|=([A-Za-z]+)|~[A-Za-z]{2}\d+[A-Za-z]{2}/g;
-const ratio = (m: number, d: number): Id | null => d > 0 ? { gap: f(m / d), blast: f(m / d) } : null;
 export function identityFromCigar(cg: string, matches?: number, nm?: number): { gap: number; blast: number; exact: boolean } | null {
-  let eq = 0, x = 0, mm = 0, ie = 0, de = 0, ib = 0, db = 0, hasEq = false;
+  let eq = 0, x = 0, mm = 0, ie = 0, de = 0, ib = 0, db = 0, end = 0;
   for (const m of cg.matchAll(CG)) {
+    if (m.index !== end) return null;
+    end += m[0].length;
     const n = +m[1], o = m[2];
-    if (o === '=') { eq += n; hasEq = true; } else if (o === 'X') { x += n; hasEq = true; } else if (o === 'M') mm += n;
+    if (o === '=') eq += n; else if (o === 'X') x += n; else if (o === 'M') mm += n;
     else if (o === 'I') { ie++; ib += n; } else if (o === 'D') { de++; db += n; }
   }
-  let ma: number, mx: number;
-  if (hasEq) { ma = eq; mx = x; } else if (matches !== undefined && matches >= 0 && matches <= mm) { ma = matches; mx = mm - matches; }
-  else if (nm !== undefined && nm - ib - db >= 0 && nm - ib - db <= mm) { mx = nm - ib - db; ma = mm - mx; } else return null;
-  const g = ma + mx + ie + de, b = ma + mx + ib + db;
-  return g > 0 ? { gap: f(ma / g), blast: f(ma / b), exact: hasEq } : null;
+  if (end !== cg.length) return null;
+  // Both column 10 and NM describe the whole alignment, including explicit = and X.
+  const aligned = eq + x + mm, exact = !mm && aligned > 0;
+  let ma = exact ? eq : matches;
+  if (ma === undefined || ma < eq || ma > eq + mm) ma = nm === undefined ? NaN : aligned + ib + db - nm;
+  if (!Number.isInteger(ma) || ma < eq || ma > eq + mm) return null;
+  const g = aligned + ie + de, b = aligned + ib + db;
+  return g > 0 ? { gap: f(ma / g), blast: f(ma / b), exact } : null;
 }
-export function identityFromCs(cs: string): Id | null {
-  let ma = 0, x = 0, ie = 0, de = 0, ib = 0, db = 0;
+export function identityFromCs(cs: string, blockLen?: number): Id | null {
+  let ma = 0, x = 0, ie = 0, de = 0, ib = 0, db = 0, end = 0;
   for (const m of cs.matchAll(CS)) {
+    if (m.index !== end) return null;
+    end += m[0].length;
     if (m[1]) ma += +m[1]; else if (m[4]) ma += m[4].length; else if (m[2]) { ie++; ib += m[2].length; } else if (m[3]) { de++; db += m[3].length; } else if (m[0][0] === '*') x++;
   }
-  const g = ma + x + ie + de;
-  return g > 0 ? { gap: f(ma / g), blast: f(ma / (ma + x + ib + db)) } : null;
+  const g = ma + x + ie + de, b = ma + x + ib + db;
+  if (end !== cs.length || (blockLen !== undefined && b !== blockLen)) return null;
+  return g > 0 ? { gap: f(ma / g), blast: f(ma / b) } : null;
 }
 export function splitPanSN(name: string): { genome: string | null; contig: string } {
   const p = name.split('#');
@@ -82,7 +89,7 @@ export class PafLineParser {
     let cr: Id | null = null;
     const k = cg ? identityFromCigar(cg, matches, nm) : null;
     if (k?.exact) set(k.gap, k.blast, 0);
-    else if (cs && /^[:*+\-=~]/.test(cs) && (cr = identityFromCs(cs))) set(cr.gap, cr.blast, 1);
+    else if (cs && (cr = identityFromCs(cs, cg?.includes('M') ? blockLen : undefined))) set(cr.gap, cr.blast, 1);
     else if (gi !== undefined && gi >= 0 && gi <= 1) set(gi, gi, 2);
     else if (k) set(k.gap, k.blast, 3);
     else if (de !== undefined && de >= 0 && de <= 1) set(1 - de, 1 - de, 4);

@@ -48,7 +48,7 @@ Formulas and denominators: [statistics.md](statistics.md#synteny-identity).
 
 Identity comes from the first source in this list that a record carries:
 
-1. `cg` with `=` and `X`: exact.
+1. Exact `cg` using only `=` and `X` for aligned bases. A mixed CIGAR such as `9M1X` falls through to `cs` or the remaining sources.
 2. `cs`: exact.
 3. wfmash `gi`: exact, gap-compressed.
 4. `cg` with `M` and column 10 (matches), or `NM` when column 10 is not usable: exact only for `-c` output.
@@ -128,7 +128,7 @@ A `.syn` file opens its first view from a header read (256 KiB) and then range r
 
 | Limit | Value |
 |---|---|
-| Records held for a PAF | 500,000, or 200 MB uncompressed. Records past the limit are not loaded, and a warning gives the count and points to `prep`. |
+| Records held for a PAF | 500,000 or 200 MiB uncompressed. A warning reports the loaded count when reading stops early and points to `prep` for a full index. |
 | `.syn` records | not limited by the viewer; prep stops above 50,000,000 |
 | Ribbons drawn per frame | `ribbonsPerPx` (default 2) entries per pixel of track width, at most 20,000. A 1,440 px track draws up to 2,880 ribbons, then level-of-detail bins, and the readout says `N records in M bins; zoom in for detail`. N counts a record once per bin it overlaps. `detail: 'full'` keeps the 20,000 cap, and the viewer then draws ribbons until a window holds more than 20,000. |
 | Query rows | 30 shown, the rest counted. |

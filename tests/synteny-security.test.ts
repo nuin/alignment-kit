@@ -40,13 +40,13 @@ describe('PAF reading limits', () => {
     expect(out).toHaveLength(1); expect(p.skipped.invalid).toBe(1);
     const q = new PafLineParser(); q.push(['q', 100, 0, 101, '+', 't', 500, 0, 50, 5, 50, 60].join('\t') + '\n'); expect(q.skipped.invalid).toBe(1);
   });
-  it('stops decoding once the record limit is reached and still counts the rest', async () => {
+  it('stops decoding at the record limit and leaves the unread count unknown', async () => {
     const text = paf(60000), spy = vi.spyOn(PafLineParser.prototype, 'push'), o = await openSynteny({ alignments: { text } }, newSession(), undefined, undefined, { records: 10, bytes: 1e9 });
-    expect(o.records).toBe(10); expect(spy.mock.calls.length).toBeLessThanOrEqual(2); expect(o.warnings[0]).toContain('59990 of 60000 PAF records not loaded'); spy.mockRestore();
+    expect(o.records).toBe(10); expect(spy.mock.calls.length).toBeLessThanOrEqual(2); expect(o.warnings[0]).toContain('total unknown'); spy.mockRestore();
   });
-  it('reports a lower bound when a gzip PAF stops early', async () => {
+  it('leaves the total unknown when a gzip PAF stops early', async () => {
     const gz = (() => { const b = gzipSync(paf(60000)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer; })(), o = await openSynteny({ alignments: gz }, newSession(), undefined, undefined, { records: 1e6, bytes: 1 << 20 });
-    expect(o.records).toBeLessThan(60000); expect(o.warnings[0]).toMatch(/^at least \d+ of at least \d+ PAF records not loaded/);
+    expect(o.records).toBeLessThan(60000); expect(o.warnings[0]).toContain('total unknown');
   });
 });
 describe('record ends past the contig', () => {

@@ -1,9 +1,39 @@
 import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { newSession, openSynteny, windowOf } from '../src/synteny/load';
+import { prep } from '../src/synteny/prep';
 import { ESTIMATE, identityFromCigar, identityFromCs, PafLineParser, splitPanSN } from '../src/synteny/paf';
 const row = (tags: string[], m = 22, b = 30) => ['q', 1000, 0, 30, '+', 't', 5000, 100, 130, m, b, 60, ...tags].join('\t');
 const one = (l: string) => { const p = new PafLineParser(); return [...p.push(l + '\n'), ...p.end()][0]; };
 describe('identity', () => {
+  it('resolves mixed CIGARs across all aligned bases, including known matches and mismatches', () => {
+    const cg = '3=6M2I1X3D', expected = { exact: false, gap: Math.fround(8 / 12), blast: Math.fround(8 / 15) };
+    expect(identityFromCigar(cg, 8)).toEqual(expected);
+    expect(identityFromCigar(cg, 1, 7)).toEqual(expected);
+    expect(identityFromCigar(cg, 10, 5)).toBeNull();
+    expect(identityFromCigar(cg)).toBeNull();
+    expect(one(row(['cg:Z:9M1X', 'cs:Z::9*ag'], 9, 10))).toMatchObject({ identity: Math.fround(0.9), source: 1 });
+    expect(one(row(['cg:Z:9M1X', 'cs:Z::9'], 9, 10))).toMatchObject({ identity: Math.fround(0.9), source: 3 });
+  });
+  it('reads the same mixed, gapped identities and sources from PAF and prepared .syn', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mixed-cigar-')), input = join(dir, 'a.paf'), out = join(dir, 'a.syn');
+    const record = 'q\t100\t0\t12\t+\tt\t100\t0\t13\t8\t15\t60\tcg:Z:3=6M2I1X3D';
+    const text = record + '\tcs:Z::8*ag+ac*ag-ttt\n' + record;
+    try {
+      await writeFile(input, text);
+      await prep([input, '-o', out]);
+      for (const alignments of [{ text }, new Blob([await readFile(out)])]) {
+        const session = newSession();
+        await openSynteny({ alignments }, session);
+        const { rec } = await windowOf(session, 't', 0, 0, 100);
+        expect([...rec!.id]).toEqual([Math.fround(8 / 12), Math.fround(8 / 12)]);
+        expect([...rec!.src]).toEqual([1, 3]);
+      }
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
   it('cg with = and X is exact', () => {
     const r = one(row(['cg:Z:10=1X3=2I5=1D4=']));
     expect(r.identity).toBe(Math.fround(22 / 25)); expect(r.blast).toBe(Math.fround(22 / 26)); expect(r.blast).toBeCloseTo(0.846153, 5); expect(r.source).toBe(0);
