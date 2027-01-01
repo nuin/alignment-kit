@@ -21,6 +21,21 @@ export function endsOf(r:VcfRecord):Ends|undefined{
   const c=BY[s?.type?.split(':',1)[0]??''];
   return c&&r.end-r.start-1>1?mk(c,{contig:r.contig,at:r.start+1},{contig:r.contig,at:r.end}):undefined;
 }
+const MATE_HALF=500,MATE_PAD=100;
+/** The window of the far end: `end` is the far `End`, `contig` its file contig, `from` and `to` the 1-based inclusive window. @public */
+export interface MateWin{end:End;contig:string;from:number;to:number}
+/** True when the end lies in the view: equal `normContig` and `v.start<=e.at<=v.end`, the arc test of `drawArcs`. */
+export const seen=(e:End,v:{contig:string;start:number;end:number}):boolean=>normContig(e.contig)===normContig(v.contig)&&v.start<=e.at&&e.at<=v.end;
+/** The far end of a record and its window, centered on the mate POS of a breakend, on the midpoint of the other BEDPE anchor, else on POS or END of a DEL, DUP or INV (the one not in view `v`, END when both or neither). Undefined without a far end. */
+export function mateOf(r:VcfRecord,v:{contig:string;start:number;end:number}):MateWin|undefined{
+  const e=endsOf(r);if(!e?.b)return;
+  const s=r.sv,an=s?.anchors;let end=e.b,at:number,u:[number,number];
+  if(an){const o=an[an[0].contig===r.contig&&an[0].start===r.start?1:0],h=Math.ceil((o.end-o.start)/2);at=Math.floor((o.start+o.end)/2);u=[h,h];}
+  else if(r.mate){at=r.mate.pos;u=s?.ci??[0,0];}
+  else{const a=seen(e.b,v)&&!seen(e.a,v);if(a)end=e.a;at=end.at;u=(a?s?.ci:s?.ce)??[0,0];}
+  at=Math.max(1,at);const half=Math.max(MATE_HALF,Math.max(Math.abs(u[0]),Math.abs(u[1]))+MATE_PAD);
+  return {end,contig:end.contig,from:Math.max(1,at-half+1),to:at+half};
+}
 /** `+ -` for this side and the mate side, `.` for an unset side: this is `+` when `lead`, the mate `-` when `right`. Undefined when both are unset. */
 export function strands(m:Mate):string|undefined{
   if(m.lead===undefined&&m.right===undefined)return undefined;
