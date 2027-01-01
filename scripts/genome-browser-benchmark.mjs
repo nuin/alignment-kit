@@ -11,7 +11,7 @@ import os from 'node:os';
 const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = +(process.env.AK_PORT || 4191);
 const env = { ...process.env, PATH: `${process.env.HOME}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` };
 const sh = (c, a, o = {}) => execFileSync(c, a, { env, encoding: 'utf8', maxBuffer: 1 << 28, ...o });
-const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1, manyMs: 3000, selMs: 100, filterMs: 50, toggleMs: 16, hiddenReq: 0, joinsPaintBaseMs: 6.39 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
+const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, prepS: 20, exactReq: 2, exactKB: 200, prefixReq: 2, prefixKB: 256, againReq: 1, typeMs: 300, framesMs: 16, regionsReads: 3, ideogramMs: 1, manyMs: 3000, selMs: 100, filterMs: 50, toggleMs: 16, hiddenReq: 0, joinsPaintBaseMs: 6.06 }, PAN_MS = 5000, GENES = 1_000_000, LOAD_MAX = 16, LOAD_WAIT_MS = 600_000;
 
 // Timing gates need a quiet machine: wait until the 1-minute load average is at most LOAD_MAX, up to 10 minutes, and record it.
 const loads = [];
@@ -189,6 +189,8 @@ function lib() {
     svg() { const t0 = performance.now(), s = window.b.exportSvg(); return { ms: performance.now() - t0, bytes: s.length }; },
     cov(i) { const d = window.b.tracks[i].data.cov; return { start: d.start, n: d.depth.length, depth: Array.from(d.depth) }; },
     info() { return window.b.tracks.map(t => ({ id: t.id, type: t.type, n: t.data?.batch?.n ?? t.data?.features?.length ?? t.data?.at?.start.length ?? t.data?.values?.length ?? null })); },
+    // the last frame's cross counts of each track as plain numbers (a Map does not cross page.evaluate); null below 2 columns
+    async cross() { await frame(); await frame(); return window.b.tracks.map(t => t.cross ? { joins: t.cross.joins, joinsCut: t.cross.joinsCut, links: t.cross.links, linksCut: t.cross.linksCut, mate: t.cross.mate, split: t.cross.split } : null); },
     // mean wall time of n head canvas paints (rulers, and the ideogram when cytobands are set); performance.now has 0.1 ms steps, so the batch is timed as one
     paint(n) { const t = performance.now(); for (let i = 0; i < n; i++) window.b.paint(); return { n, meanMs: (performance.now() - t) / n }; },
     // 5,000 hidden tracks: boot, open the selector, type a filter, then toggle one track of a folder of 200 rows; each time runs from the event to a forced layout
@@ -318,6 +320,14 @@ async function scenarios(page) {
   cold = await page.evaluate(c => window.B.open(c), { assembly: asm, tracks: [{ url: D + 'arcs-dense.vcf.gz', name: 'Dense arcs', arcs: 'on' }], locus: 'chr1:1-30000' });
   out.arcsDense = { cold: { firstDrawMs: cold }, curves: await page.evaluate(() => window.B.curves()), keys: ak.denseKeys, pan: await pan(0, 30000) };
   await page.evaluate(() => window.B.destroy());
+  // joins: 8 regions of 3 kb over 2 contigs, 500 keys crossing in the first file and 1 key in 10 crossing in the second (320 planted); the count is read once after the open, since a pan moves the windows
+  const lk = JSON.parse(readFileSync(join(data, 'links.json'), 'utf8')), lhi = Math.min(...readFileSync(join(data, 'links.chrom.sizes'), 'utf8').trim().split('\n').map(l => +l.split('\t')[1]));
+  for (const [k, f, ws, expectedJoins] of [['cross8', 'cross.vcf.gz', lk.windows, 500], ['cross10', 'cross10.vcf.gz', lk.windows10, Math.min(500, lk.cross10Planted)]]) {
+    cold = await page.evaluate(([c, n]) => window.B.open(c, n), [{ assembly: { name: 'links', chromSizes: D + 'links.chrom.sizes' }, tracks: [{ url: D + f, name: f, arcs: 'on' }], locus: ws.join(' ') }, 8]);
+    const cross = await page.evaluate(() => window.B.cross()), panR = await pan(0, Math.min(30000, lhi));
+    out[k] = { file: f, cold: { loadMs: cold }, cross, expectedJoins, pan: panR, crossAfterPan: await page.evaluate(() => window.B.cross()) };
+    await page.evaluate(() => window.B.destroy());
+  }
   // genotypes: 2,504 samples at 1 px rows in a track of 1,000 px; each gate pans or scrolls the matrix, 1 pane or 8
   const GT = locus => ({ assembly: { name: 'cohort', chromSizes: D + 'cohort.chrom.sizes' }, tracks: [{ url: D + 'cohort.vcf.gz', name: 'Cohort', genotypes: true, height: 1000, sampleHeight: 1 }], locus });
   const gtWin = k => `chr1:${200001 + k * 150000}-${225000 + k * 150000}`, gt8 = Array.from({ length: 8 }, (_, k) => gtWin(k)).join(' '), gtRun = async (cfg, n) => ({ cold: { firstDrawMs: await page.evaluate(([c, k]) => window.B.open(c, k), [cfg, n]) }, panes: n, puts: await page.evaluate(() => window.B.puts()), redrawPuts: await page.evaluate(() => window.B.puts(true)), info: await page.evaluate(() => window.B.gtInfo()) });
@@ -435,6 +445,9 @@ gate('multi-signal 50 sources heatmap 8 regions pan p95 ms', H.multi50.pan.p95Fr
 gate('multi-signal 12 sources stacked pan p95 ms', H.multi12.pan.p95FrameMs, lim, H.multi12.layout === 'stacked' && H.multi12.pan.p95FrameMs <= lim);
 gate('arcs 8 regions of 3 kb, VCF, 500 arcs each, pan p95 ms', H.arcs8.pan.p95FrameMs, lim, H.arcs8.curves === H.arcs8.expectedCurves && H.arcs8.pan.p95FrameMs <= lim);
 gate('arcs 8 regions of 3 kb, BEDPE, 500 arcs each, pan p95 ms', H.bedpe8.pan.p95FrameMs, lim, H.bedpe8.curves === H.bedpe8.expectedCurves && H.bedpe8.pan.p95FrameMs <= lim);
+gate('joins 8 regions across contigs, 500 joins, pan p95 ms', H.cross8.pan.p95FrameMs, lim, H.cross8.cross[0]?.joins === H.cross8.expectedJoins && H.cross8.pan.p95FrameMs <= lim);
+gate('joins 8 regions, 1 key in 10 crossing, pan p95 ms', H.cross10.pan.p95FrameMs, lim, H.cross10.cross[0]?.joins === H.cross10.expectedJoins && H.cross10.pan.p95FrameMs <= lim);
+gate('joins paint, arcs 8 regions view, nothing crossing, mean ms', H.joinsPaint.meanMs, +(GATES.joinsPaintBaseMs + 0.3).toFixed(2), H.joinsPaint.n === 300 && H.joinsPaint.meanMs <= GATES.joinsPaintBaseMs + 0.3);
 const gtOk = (g, run) => run.p95FrameMs <= lim && g.redrawPuts === g.panes && g.errors.length === 0 && g.info.matrix.filter(m => m > 0).length === g.panes;
 gate('genotypes 1 region, 1,600 variants, 2,504 samples at 1 px, pan p95 ms', H.gt1.pan.p95FrameMs, lim, gtOk(H.gt1, H.gt1.pan));
 gate('genotypes 8 regions, 6,000 records, 15,024,000 cells, pan p95 ms', H.gt8.pan.p95FrameMs, lim, gtOk(H.gt8, H.gt8.pan));

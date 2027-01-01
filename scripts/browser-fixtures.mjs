@@ -302,7 +302,7 @@ if(args.includes('--arcs')){
   process.exit(0);
 }
 if(args.includes('--links')){
-  // links bench fixture: seed 20261226, chrA and chrB of 30,000 bp. cross.vcf: 5,000 BND keys, 8 windows of 3 kb alternating chrA and chrB; cross10.vcf: the arcs.vcf layout on chrA shifted 3 kb right with 40 far ends a window; split.vcf: 5,000 keys across the 2 contigs; links.bam and sa.bam: pairs and split reads
+  // links bench fixture: seed 20261226, chrA and chrB of 30,000 bp. cross.vcf: 5,000 BND keys, 8 windows of 3 kb alternating chrA and chrB; cross10.vcf: the arcs.vcf layout on chrA shifted 3 kb right with 40 far ends a window and no end on the last base of a window, since that end also sits on the start edge of the next view; split.vcf: 5,000 keys across the 2 contigs; links.bam and sa.bam: pairs and split reads
   st=20261226>>>0;const CL=30000,WW=3000,hd=['##fileformat=VCFv4.3',`##contig=<ID=chrA,length=${CL}>`,`##contig=<ID=chrB,length=${CL}>`,'##INFO=<ID=SVTYPE,Number=1,Type=String,Description="Type of structural variant">','##INFO=<ID=END,Number=1,Type=Integer,Description="End position">','##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="Length of the variant">','##INFO=<ID=MATEID,Number=.,Type=String,Description="ID of the mate breakend">','#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO'];
   const rec=(c,p,id,r,al,q,inf)=>({c,p,s:[c,p,id,r,al,q,'PASS',inf].join('\t')}),bnd=(id,c1,a,c2,b,q)=>[rec(c1,a,`${id}_1`,'A',`A[${c2}:${b}[`,q,`SVTYPE=BND;MATEID=${id}_2`),rec(c2,b,`${id}_2`,'C',`]${c1}:${a}]C`,q,`SVTYPE=BND;MATEID=${id}_1`)],vsort=a=>a.sort((x,y)=>(x.c<y.c?-1:x.c>y.c?1:0)||x.p-y.p).map(x=>x.s);
   const win=k=>{const lo=10001+WW*(k>>1);return{c:k%2?'chrB':'chrA',lo,hi:lo+WW-1}};
@@ -310,10 +310,10 @@ if(args.includes('--links')){
   w('cross.vcf',hd.concat(vsort(cr)).join('\n')+'\n');
   const w10=k=>({lo:3001+WW*k,hi:6000+WW*k}),c10=[];let planted=0;
   for(let k=0;k<8;k++){const {lo,hi}=w10(k);
-    for(let i=0;i<400;i++){let a=ri(lo,hi-60),b=ri(a+50,Math.min(hi,a+2500)),q=ri(20,99);
+    for(let i=0;i<400;i++){let a=ri(lo,hi-60),b=Math.min(hi-1,ri(a+50,Math.min(hi,a+2500))),q=ri(20,99);
       if(i%10===0){const f=w10((k+1+(i/10|0)%7)%8);b=ri(f.lo,f.hi);planted++}
       c10.push(...bnd(`b${k}_${i}`,'chrA',a,'chrA',b,q))}
-    for(const ty of['DEL','DUP'])for(let i=0;i<125;i++){const a=ri(lo,hi-60),b=ri(a+50,Math.min(hi,a+2500));c10.push(rec('chrA',a,`${ty.toLowerCase()}${k}_${i}`,'T',`<${ty}>`,ri(20,99),`SVTYPE=${ty};END=${b};SVLEN=${ty==='DEL'?a-b:b-a}`))}}
+    for(const ty of['DEL','DUP'])for(let i=0;i<125;i++){const a=ri(lo,hi-60),b=Math.min(hi-1,ri(a+50,Math.min(hi,a+2500)));c10.push(rec('chrA',a,`${ty.toLowerCase()}${k}_${i}`,'T',`<${ty}>`,ri(20,99),`SVTYPE=${ty};END=${b};SVLEN=${ty==='DEL'?a-b:b-a}`))}}
   w('cross10.vcf',hd.concat(vsort(c10)).join('\n')+'\n');
   const sp=[];for(let i=0;i<5000;i++)sp.push(...bnd(`s${i}`,'chrA',ri(1,CL),'chrB',ri(1,CL),ri(20,99)));
   w('split.vcf',hd.concat(vsort(sp)).join('\n')+'\n');

@@ -8,8 +8,9 @@ import type {TrackView} from '../src/browser/track-view';
 import type {Pane} from '../src/browser/pane';
 import {LIGHT as c} from '../src/browser/colors';
 import {ARC_MAX,endsOf,variantRows} from '../src/browser/data/arcs';
+import {joinsIndex,type JoinsIdx} from '../src/browser/data/joins-index';
 import type {VariantData} from '../src/browser/data/types';
-import {drawArcs,drawJoins,joins,readArc,type Join,type JoinCol} from '../src/browser/draw/arcs';
+import {drawArcs,drawJoins,joins as joinsOf,readArc,type Join,type JoinCol} from '../src/browser/draw/arcs';
 import {lastHit,type Drawn,type Hit,type Painter} from '../src/browser/painter';
 import {variantKey} from '../src/browser/draw/variant';
 import {BedpeReader} from '../src/formats/bedpe';
@@ -22,6 +23,12 @@ const col=(contig:string,start:number,end:number,left:number,rs?:VcfRecord[]):Jo
 const bnd=(c:string,pos:number,id:string,alt:string,mate='',extra='')=>rec(`${c}\t${pos}\t${id}\tN\t${alt}\t.\tPASS\tSVTYPE=BND${mate&&`;MATEID=${mate}`}${extra}`);
 const B1=()=>rec('chr1\t1000\tb1\tA\tA]chr2:5000]\t.\tPASS\tSVTYPE=BND;MATEID=b2'),B2=()=>rec('chr2\t5000\tb2\tG\tG]chr1:1000]\t.\tPASS\tSVTYPE=BND;MATEID=b1');
 const ONE1=()=>rec('chr1\t1100\tone1\tA\tA]chr2:5100]\t.\tPASS\tSVTYPE=BND');
+// Every call of the joins tests runs twice: on the records, and on the index the worker builds (`joinsIndex`, F6); the 2 results must be equal.
+const IX=new WeakMap<VcfRecord[],JoinsIdx>();
+const joins=(cs:JoinCol[],on:boolean,active:number)=>{
+  const r=joinsOf(cs,on,active),w=joinsOf(cs.map(c=>{if(!c.d)return c;let x=IX.get(c.d.records);if(!x)IX.set(c.d.records,x=joinsIndex(c.d.records,c.v.contig));return {...c,d:{...c.d,jx:x}};}),on,active);
+  expect(w).toEqual(r);return r;
+};
 const C0=(rs?:VcfRecord[])=>col('chr1',800,1300,0,rs),C1=(rs?:VcfRecord[])=>col('chr2',4800,5300,508,rs);
 describe('joins',()=>{
   it('source a: halves of one key in 2 columns give one join with a record index at each end',()=>{

@@ -1,11 +1,11 @@
 import {normContig} from '../../genome/contigs';
 import type {Colors} from '../colors';
-import {ARC_MAX,endsOf,joinText,seen,variantRows,type ArcClass,type End,type Ends} from '../data/arcs';
+import {ARC_MAX,endsOf,joinText,variantRows,type ArcClass,type End,type Ends} from '../data/arcs';
+import {joinsIndex,ORDER,type JoinsIdx} from '../data/joins-index';
 import type {VariantData} from '../data/types';
 import type {VcfRecord} from '../../formats/vcf';
 import type {Drawn,DrawOpts,Hit,Painter,ReadLine,ViewWindow} from '../painter';
 import {variantKey} from './variant';
-const ORDER:ArcClass[]=['del','dup','inv','bnd'];
 interface Cand{e:Ends;i:number;k:string;d:number;a:number;b?:number;ia:boolean;sd:1|-1}
 /** One entry per `endsOf` key, from its first record: the ends, their normalized contigs and the record key. Records of one key have equal ends, so they are in view together, and a pan redraws the same records array. */
 interface Pre{e:Ends;i:number;k:string;na:string;nb?:string}
@@ -15,13 +15,10 @@ const pre=(rs:VcfRecord[]):Pre[]=>{
   for(let i=0;i<rs.length;i++){const e=endsOf(rs[i]);if(e&&!s.has(e.key)){s.add(e.key);l.push({e,i,k:variantKey(rs[i]),na:normContig(e.a.contig),nb:e.b&&normContig(e.b.contig)});}}
   PRE.set(rs,l);return l;
 };
-/** Per records array: one slot per `pre()` entry with a far end, its ends in 2 arrays and flag bits: 1 end a on the column contig, 2 end b on it, 4 a breakend, 8 IMPRECISE. A records array is one fetch of one contig, so the bits stay. Joins read no record after the build. */
-interface Jx{p:Pre[];a:Float64Array;b:Float64Array;f:Uint8Array;m:number}
-const JX=new WeakMap<VcfRecord[],Jx>();
-const jx=(rs:VcfRecord[],contig:string):Jx=>{
-  let x=JX.get(rs);if(x)return x;const cn=normContig(contig),p=pre(rs).filter(q=>q.e.b),m=p.length;x={p,a:new Float64Array(m),b:new Float64Array(m),f:new Uint8Array(m),m};
-  for(let s=0;s<m;s++){const q=p[s];x.a[s]=q.e.a.at;x.b[s]=q.e.b!.at;x.f[s]=(q.na===cn?1:0)|(q.nb===cn?2:0)|(q.e.c==='bnd'?4:0)|(rs[q.i].sv?.imprecise?8:0);}
-  JX.set(rs,x);return x;
+/** The joins index of a column: the one the worker built and sent with the data, else one built from the records on first use (a records array is one fetch of one contig). */
+const JX=new WeakMap<VcfRecord[],JoinsIdx>();
+const jx=(d:VariantData,contig:string):JoinsIdx=>{
+  if(d.jx)return d.jx;let x=JX.get(d.records);if(!x){x=joinsIndex(d.records,contig);JX.set(d.records,x);}return x;
 };
 interface Grp{s:string;w:number;dash?:number[];q:number[]}
 const vcol=(c:Colors,k:ArcClass)=>c.variant[k==='dup'?'ins':k==='inv'?'sv':k];
@@ -83,27 +80,27 @@ export interface Join{key:string;cls:ArcClass;dash:boolean;c:[number,number];i:[
 /** The joins of a track: a key with one end in view in 2 columns (source a), else a key with one end in view whose far end lies in the view of another column (source b). `on` true joins every class, false BND and BEDPE only. At most ARC_MAX, halves of column `active` first, then columns left to right, then record order; `cut` counts the keys left out, once each. */
 export function joins(cs:JoinCol[],on:boolean,active:number):{js:Join[];cut:number}{
   const js:Join[]=[],n=cs.length,ord:number[]=[active];for(let c=0;c<n;c++)if(c!==active)ord.push(c);
-  const X:(Jx|undefined)[]=[],hc:number[]=[],hs:number[]=[],hd:number[]=[];
+  const X:(JoinsIdx|undefined)[]=[],hc:number[]=[],hs:number[]=[],hd:number[]=[];
   for(const c of ord){
-    const {d,v}=cs[c],x=d&&jx(d.records,v.contig);X[c]=x;if(!x)continue;const {a,b,f,m}=x,lo=v.start,hi=v.end;
-    for(let s=0;s<m;s++){const g=f[s];if(!on&&!(g&4))continue;const ia=(g&1)!==0&&lo<=a[s]&&a[s]<=hi,ib=(g&2)!==0&&lo<=b[s]&&b[s]<=hi;if(ia!==ib){hc.push(c);hs.push(s);hd.push(ia?0:1);}}
+    const {d,v}=cs[c],x=d&&jx(d,v.contig);X[c]=x;if(!x)continue;const {a,b,f}=x,lo=v.start,hi=v.end;
+    for(let s=0;s<f.length;s++){const g=f[s];if(!on&&!(g&4))continue;const ia=(g&1)!==0&&lo<=a[s]&&a[s]<=hi,ib=(g&2)!==0&&lo<=b[s]&&b[s]<=hi;if(ia!==ib){hc.push(c);hs.push(s);hd.push(ia?0:1);}}
   }
   if(!hc.length)return {js,cut:0};
-  const by=new Map<string,number[]>(),done=new Set<string>();let cut=0;
-  for(let h=0;h<hc.length;h++){const key=X[hc[h]]!.p[hs[h]].e.key,l=by.get(key);if(l)l.push(h);else by.set(key,[h]);}
+  const by=new Map<string,number>(),nx=new Int32Array(hc.length).fill(-1),tl=new Int32Array(hc.length),done=new Set<string>(),cn=cs.map(x=>normContig(x.v.contig));let cut=0;
+  for(let h=0;h<hc.length;h++){const key=X[hc[h]]!.key[hs[h]],f=by.get(key);if(f===undefined){by.set(key,h);tl[h]=h;}else{nx[tl[f]]=h;tl[f]=h;}}
   const xe=(c:number,at:number)=>{const {v,left}=cs[c];return (Math.max(0,v.len===undefined?at:Math.min(at,v.len))-v.start)*v.width/(v.end-v.start)+left;};
   for(let h=0;h<hc.length;h++){
-    const c=hc[h],q=X[c]!.p[hs[h]],e=q.e,key=e.key;if(done.has(key))continue;
-    const near=hd[h]?e.b!:e.a,far=hd[h]?e.a:e.b!,nn=hd[h]?q.nb:q.na;let o=-1,oi=-1,ok='',ox=0;
-    for(const g of by.get(key)!){
-      const c2=hc[g];if(c2===c)continue;const q2=X[c2]!.p[hs[g]],en=hd[g]?q2.e.b!:q2.e.a;
-      if(en.at===near.at&&(hd[g]?q2.nb:q2.na)===nn)continue;o=c2;oi=q2.i;ok=q2.k;ox=xe(c2,en.at);break;
+    const c=hc[h],s=hs[h],q=X[c]!,key=q.key[s];if(done.has(key))continue;
+    const nat=hd[h]?q.b[s]:q.a[s],fat=hd[h]?q.a[s]:q.b[s],fc=hd[h]?q.na[s]:q.nb[s],nn=hd[h]?q.nb[s]:q.na[s];let o=-1,oi=-1,ok='',ox=0;
+    for(let g=by.get(key)!;g>=0;g=nx[g]){
+      const c2=hc[g];if(c2===c)continue;const q2=X[c2]!,s2=hs[g],en=hd[g]?q2.b[s2]:q2.a[s2];
+      if(en===nat&&(hd[g]?q2.nb[s2]:q2.na[s2])===nn)continue;o=c2;oi=q2.i[s2];ok=q2.k[s2];ox=xe(c2,en);break;
     }
-    if(o<0)for(let c2=0;c2<n;c2++)if(c2!==c&&seen(far,cs[c2].v)){o=c2;ox=xe(c2,far.at);break;}
+    if(o<0)for(let c2=0;c2<n;c2++){const w=cs[c2].v;if(c2!==c&&cn[c2]===fc&&w.start<=fat&&fat<=w.end){o=c2;ox=xe(c2,fat);break;}}
     if(o<0)continue;done.add(key);
     if(js.length>=ARC_MAX){cut++;continue;}
-    const fl=X[c]!.f[hs[h]],mine=xe(c,near.at),r=c<o;
-    js.push({key,cls:e.c,dash:(fl&8)!==0,c:r?[c,o]:[o,c],i:r?[q.i,oi]:[oi,q.i],k:r?[q.k,ok]:[ok,q.k],x:r?[mine,ox]:[ox,mine]});
+    const fl=q.f[s],mine=xe(c,nat),r=c<o;
+    js.push({key,cls:ORDER[q.cl[s]],dash:(fl&8)!==0,c:r?[c,o]:[o,c],i:r?[q.i[s],oi]:[oi,q.i[s]],k:r?[q.k[s],ok]:[ok,q.k[s]],x:r?[mine,ox]:[ox,mine]});
   }
   return {js,cut};
 }

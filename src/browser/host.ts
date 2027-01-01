@@ -26,6 +26,7 @@ import {summarize} from './data/signal';
 import type {GtCells} from '../formats/gt';
 import type {AlignmentData,FeatureData,SignalData,SourceFail,TrackData,VariantData} from './data/types';
 import {variantArrays} from './data/variants';
+import {joinsIndex} from './data/joins-index';
 import {fileOf,isGzi,leaf} from './config';
 import {sourceFormat} from './msg';
 import {NameIndex} from './names-index';
@@ -54,8 +55,8 @@ function featureData(list:Feature[]|BedRecord[],j:FetchJob,c:Ctx):FeatureData{
   return {type:'feature',...span(j,c),mode,count:f.length,features:list,rows:layoutFeatures(list,c.rows!,mode==='collapsed'?'collapsed':'expanded'),density:d};
 }
 function variantData(r:VcfRecord[],j:FetchJob,c:Ctx,bad?:VariantData['bad'],gt?:GtCells):VariantData{
-  const at=variantArrays(r);for(const x of r)x.samples='';
-  return {type:'variant',...span(j,c),...(gt?{gt}:{}),records:r.length>DENSITY_ABOVE?[]:r,at,breakends:r.filter(x=>x.mate||x.sv?.single).length,...(bad?{bad}:{}),...(chooseMode(r.length,0,Infinity,j.options.mode??'expanded')==='density'?{density:density(at.start,at.end,j.start,j.end,px(j))}:{})};
+  const at=variantArrays(r);for(const x of r)x.samples='';const rs=r.length>DENSITY_ABOVE?[]:r;
+  return {type:'variant',...span(j,c),...(gt?{gt}:{}),records:rs,...(rs.length&&j.options.arcs!=='off'?{jx:joinsIndex(rs,j.contig)}:{}),at,breakends:r.filter(x=>x.mate||x.sv?.single).length,...(bad?{bad}:{}),...(chooseMode(r.length,0,Infinity,j.options.mode??'expanded')==='density'?{density:density(at.start,at.end,j.start,j.end,px(j))}:{})};
 }
 function signalData(s:SignalBins,j:FetchJob,c:Ctx):SignalData{const how=j.options.summary??'mean';return {type:'signal',...span(j,c),how,values:summarize(s,j.start,j.end,px(j),how)};}
 const noReads=():ReadBatch=>{

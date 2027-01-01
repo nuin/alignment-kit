@@ -277,7 +277,7 @@ export class TrackView{
     cs.forEach((x,i)=>shift(p,x.left,0,()=>{
       const k=this.cells[i],d=k.last=x.d;
       if(!d){k.hits=[];k.hidden=0;k.arcs=undefined;k.gt=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
-      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o,...plan&&{links:plan.links[i]}},r=drawTrack(p,d,x.v,H,q,c);
+      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o,...plan&&plan.links[i].size>0&&{links:plan.links[i]}},r=drawTrack(p,d,x.v,H,q,c);
       k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;k.gt=r.gt;n=Math.max(n,k.hidden=r.hidden);qs[i]=q;rs[i]=r;
     }));
     this.cross=cs.length>1?crossPass(p,cs.map((x,i)=>({d:x.d,v:x.v,left:x.left,q:qs[i],r:rs[i]})),H,plan,c,active,this.info?.contigs):undefined;

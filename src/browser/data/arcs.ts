@@ -1,5 +1,7 @@
 import {normContig} from '../../genome/contigs';
 import type {Anchor,Mate,VcfRecord} from '../../formats/vcf';
+/** The normalized contig name, for `joins-index.ts`, which takes it here so the files that import `src/genome/` stay as CLAUDE.md counts them. */
+export {normContig};
 /** @public */
 export type ArcClass='del'|'dup'|'inv'|'bnd';
 /** One end of an arc: a 0-based boundary between 2 bases on a contig of the file. @public */
