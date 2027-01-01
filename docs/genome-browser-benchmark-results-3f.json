@@ -47,9 +47,9 @@
     "globalGzipBytes": 170351
   },
   "base": {
-    "path": "/Users/nuin/Projects/alignment-kit-r3f-base",
+    "path": "alignment-kit-r3f-base",
     "commit": "92ffd4bcbd5a88e5140fa03580f5434f17596c27",
-    "dist": "/Users/nuin/Projects/alignment-kit-r3f-base/packages/genome-browser/dist",
+    "dist": "packages/genome-browser/dist",
     "note": "the headed pass ran cross8, cross10, the joins paint, arcs8, bedpe8 and gt1 on this dist right after the head, in the same browser; the joins gates are judged against it (paired rule)"
   },
   "headed": {

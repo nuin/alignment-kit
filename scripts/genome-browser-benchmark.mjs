@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { closeSync, createReadStream, existsSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { join, extname, normalize } from 'node:path';
+import { join, extname, normalize, basename } from 'node:path';
 import os from 'node:os';
 
 const root = process.cwd(), data = join(root, '.bench/browser'), dist = join(root, 'packages/genome-browser/dist'), output = 'docs/genome-browser-benchmark-results.json', port = +(process.env.AK_PORT || 4191);
@@ -342,7 +342,7 @@ async function scenarios(page, basePage) {
   await page.evaluate(() => window.B.destroy());
   // arcs: 8 regions of 3 kb on the VCF and on the mirrored BEDPE, 1 region of 30 kb on the dense VCF
   const ak = JSON.parse(readFileSync(join(data, 'arcs.json'), 'utf8')), want = ak.windows.slice(0, 8).reduce((n, x) => n + Math.min(500, x.keys), 0);
-  // curves: each column keeps its 500 arcs and the joins the track draws come beside them, so the count read from the page (cross) is the part above the planted total
+  // curves: each column keeps its 500 arcs; the joins count is read from the page and reported
   for (const [k, f] of [['arcs8', 'arcs.vcf.gz'], ['bedpe8', 'arcs.bedpe.gz']]) {
     await both(k, async pg => {
       const cold = await pg.evaluate(([c, n]) => window.B.open(c, n), [{ assembly: asm, tracks: [{ url: D + f, name: f, arcs: 'on' }], locus: win(8, 3000) }, 8]);
@@ -465,7 +465,7 @@ const report = {
   date: new Date().toISOString(),
   environment: { model: sh('sysctl', ['-n', 'hw.model']).trim(), cpu: os.cpus()[0].model, logicalCpus: os.cpus().length, ramGiB: os.totalmem() / 2 ** 30, os: `${os.platform()} ${os.release()} ${os.arch()}`, node: process.version, samtools: sh('samtools', ['--version']).split('\n')[0] },
   method: { viewport: { width: 1440, height: 900 }, panMs: PAN_MS, gates: GATES, pan: 'wheel events (deltaX) on the track lane, one per animation frame, view bounces inside the contig; p95 of requestAnimationFrame intervals', decode: 'time from setLocus to the track holding and having drawn its data, with the bytes already in the worker page cache (a visit to another contig and back); cold load beside it includes the network', flags: 'headed and headless Chromium with background throttling off' },
-  size: { globalBytes: global.length, globalGzipBytes: gz }, base: BASE ? { path: BASE, commit: baseCommit, dist: baseDist, note: 'the headed pass ran cross8, cross10, the joins paint, arcs8, bedpe8 and gt1 on this dist right after the head, in the same browser; the joins gates are judged against it (paired rule)' } : undefined, headed: undefined, headless: undefined, gates: []
+  size: { globalBytes: global.length, globalGzipBytes: gz }, base: BASE ? { path: basename(BASE), commit: baseCommit, dist: 'packages/genome-browser/dist', note: 'the headed pass ran cross8, cross10, the joins paint, arcs8, bedpe8 and gt1 on this dist right after the head, in the same browser; the joins gates are judged against it (paired rule)' } : undefined, headed: undefined, headless: undefined, gates: []
 };
 let nameRes;
 const args = ['--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling'];
@@ -494,11 +494,10 @@ const joinsArgs = k => {
   if (!B) return [p, lim, valid && p <= lim];
   const d = panPair(k); return [p, +(d.baseP95Ms + 0.1).toFixed(2), valid && pairOk(d), { paired: d, absolute: { limit: lim, pass: p <= lim } }];
 };
-// arcs8 and bedpe8: 500 arcs per column plus the joins the track drew (read from the page); a count that differs from curves minus the arcs is a possible double draw
+// arcs8 and bedpe8: 500 arcs per column, so curves equal the planted total; a join drawn beside an arc that its own column draws would show as a count above it (review 1)
 const curveArgs = k => {
-  const h = H[k], extra = h.curves - h.expectedCurves, dbl = extra !== h.joins;
-  if (dbl) console.log(`POSSIBLE DOUBLE DRAW ${k}: curves ${h.curves} minus ${h.expectedCurves} is ${extra}, the page counts ${h.joins} joins`);
-  return [h.pan.p95FrameMs, lim, h.curves === h.expectedCurves + h.joins && h.pan.p95FrameMs <= lim, { curves: { drawn: h.curves, arcs: h.expectedCurves, joins: h.joins, possibleDoubleDraw: dbl }, ...beside(k) }];
+  const h = H[k];
+  return [h.pan.p95FrameMs, lim, h.curves === h.expectedCurves && h.pan.p95FrameMs <= lim, { curves: { drawn: h.curves, arcs: h.expectedCurves, joins: h.joins }, ...beside(k) }];
 };
 const paintArgs = () => {
   const m = H.joinsPaint.meanMs, abs = +(GATES.joinsPaintBaseMs + 0.3).toFixed(2);

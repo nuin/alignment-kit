@@ -112,13 +112,13 @@ export function joins(cs:JoinCol[],on:boolean,active:number):{js:Join[];cut:numb
   // The first half of each key, and its first later half with the other end: the end position, else the contig of the end in view, differs. np counts the keys that have both.
   for(const c of ord){const h=Hs[c],ic=I[c];if(!h||!ic)continue;const {a,b}=X[c]!;for(let j=0;j<h.length;j++){const w=h[j],s=w>>1,k=ic[s],at=w&1?b[s]:a[s],u=w<<4|c;if(ep[k]!==e){ep[k]=e;fh[k]=u;fe[k]=at;ph[k]=-1;}else if(ph[k]<0&&(at!==fe[k]||nc(u)!==nc(fh[k]))){ph[k]=u;pe[k]=at;np++;}}}
   const xe=(c:number,at:number)=>{const {v,left}=cs[c];return (Math.max(0,v.len===undefined?at:Math.min(at,v.len))-v.start)*v.width/(v.end-v.start)+left;};
-  // A key joins at its first half (source a), else (source b) at the first of its halves whose far end lies in the view of another column. Past the cap, a key with both halves counts as cut at once, and the loop goes on for the others.
+  // A key joins at its first half (source a), else (source b) at the first of its halves whose far end lies in the view of another column that does not also hold the near end, since that column draws the key as its own arc. Past the cap, a key with both halves counts as cut at once, and the loop goes on for the others.
   let full=false;
   for(const c of ord){const h=Hs[c],ic=I[c];if(!h||!ic)continue;const q=X[c]!;for(let j=0;j<h.length;j++){
     const w=h[j],s=w>>1,k=ic[s],p=ph[k];if(full&&p>=0||dn[k]===e)continue;
     let o=-1,at=0;
     if(p>=0){o=p&15;at=pe[k];np--;}
-    else{const fat=w&1?q.a[s]:q.b[s],f=w&1?q.na[s]:q.nb[s];for(let c2=0;c2<n;c2++){const v=cs[c2].v;if(c2!==c&&cn[c2]===f&&v.start<=fat&&fat<=v.end){o=c2;at=fat;break;}}}
+    else{const fat=w&1?q.a[s]:q.b[s],f=w&1?q.na[s]:q.nb[s],nat=w&1?q.b[s]:q.a[s];for(let c2=0;c2<n;c2++){const v=cs[c2].v;if(c2!==c&&cn[c2]===f&&v.start<=fat&&fat<=v.end&&!(cn[c2]===cn[c]&&v.start<=nat&&nat<=v.end)){o=c2;at=fat;break;}}}
     if(o<0)continue;dn[k]=e;
     if(full){cut++;continue;}
     let oi=-1,ok='';if(p>=0){const q2=X[o]!,s2=p>>5;oi=q2.i[s2];ok=q2.k[s2];}

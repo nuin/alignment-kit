@@ -13,6 +13,7 @@ import type {VariantData} from '../src/browser/data/types';
 import {drawArcs,drawJoins,joins as joinsOf,readArc,type Join,type JoinCol} from '../src/browser/draw/arcs';
 import {lastHit,type Drawn,type Hit,type Painter} from '../src/browser/painter';
 import {variantKey} from '../src/browser/draw/variant';
+import {crossPlan} from '../src/browser/draw/links';
 import {BedpeReader} from '../src/formats/bedpe';
 import {parseVcfLine,type VcfRecord} from '../src/formats/vcf';
 
@@ -43,6 +44,13 @@ describe('joins',()=>{
   it('source b joins toward a far column with no data in hand (R11)',()=>{
     const one=ONE1(),a=joins([C0([one]),C1()],false,0);expect(a.js.length).toBe(1);expect(a.js[0].i).toEqual([0,-1]);
     expect(joins([C0([one]),col('chr3',4800,5300,508)],false,0).js).toEqual([]);
+  });
+  it('source b skips a far column whose view also holds the near end: the key stays an arc of that column (review 1)',()=>{
+    const del=rec('chr1\t1000\tdel1\tN\t<DEL>\t.\tPASS\tSVTYPE=DEL;END=3000'),t0=col('chr1',0,3000,0,[del]),t1=col('chr1',3000,6000,508,[del]);
+    expect(joins([t0,t1],true,0)).toEqual({js:[],cut:0});expect(joins([t1,t0],true,1)).toEqual({js:[],cut:0});
+    expect(crossPlan([{d:vd([del]) as never,v:t0.v,left:0},{d:vd([del]) as never,v:t1.v,left:508}],{band:true,arcs:'on'} as never,0)?.links.map(x=>x.size)).toEqual([0,0]);
+    const far=joins([t0,col('chr1',2000,2500,508,[del])],true,0);expect(far.js.length).toBe(0);
+    expect(joins([col('chr1',0,2000,0,[del]),col('chr1',2500,3500,508,[del])],true,0).js.map(j=>j.c)).toEqual([[0,1]]);
   });
   it('a key with both ends in the view of one column gives no join',async()=>{
     const [row]=await brow('chr1\t999\t1000\tchr1\t1049\t1050\tsame\t0\t+\t-','chr1',false),r=joins([C0([row]),C1([])],false,0);
