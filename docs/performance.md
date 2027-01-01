@@ -501,26 +501,43 @@ Release 3f takes `element.js` from 85,640 to 90,961 gzip bytes (+5,321) against 
 
 ## Current genome browser sizes
 
-After the project review fixes, measured with Node 22.14.0 and `npm run check:size`. The element includes local session recovery. The CLI stages output and checks whether an assembly can open. The paired benchmark uses fresh pages for each side and requires a recorded headed load of at most 8 for the paired joins verdict. Earlier tables describe their own release builds.
+The table records gzip bytes after the project review fixes and CRAM integration. Measurements used Node 22.14.0 and `npm run check:size`. The element includes local session recovery. The CLI stages output and checks whether an assembly can open. The paired benchmark uses fresh pages for each side and requires a recorded headed load of at most 8 for the paired joins verdict. Earlier tables describe their own release builds.
 
 | File | Gzip bytes | Budget | Cap |
 |---|---:|---:|---:|
-| `index.js` | 89988 | 90112 | 95232 |
-| `react.js` | 90970 | 91136 | 95232 |
-| `svelte.js` | 90730 | 91136 | 95232 |
-| `vue.js` | 91068 | 91136 | 95232 |
-| `element.js` | 91238 | 92160 | 95232 |
-| `formats.js` | 22778 | 23552 | none |
-| `jbrowse.js` | 7099 | 7168 | none |
-| `cli.js` | 31730 | 31744 | none |
-| `browser-worker.js` | 38037 | 38912 | 41984 |
-| `genome-browser.global.js` | 170697 | 204800 | 204800 |
+| `index.js` | 90729 | 91136 | 95232 |
+| `react.js` | 91715 | 92160 | 95232 |
+| `svelte.js` | 91476 | 92160 | 95232 |
+| `vue.js` | 91815 | 92160 | 95232 |
+| `element.js` | 91985 | 92160 | 95232 |
+| `formats.js` | 22780 | 23552 | none |
+| `jbrowse.js` | 7069 | 7168 | none |
+| `cli.js` | 32229 | 32768 | none |
+| `browser-worker.js` | 39069 | 39936 | 41984 |
+| `genome-browser.global.js` | 182237 | 204800 | 204800 |
 | `style.css` | 6639 | 14336 | 14336 |
-| `selector-*.js` | 5095 | 5120 | none |
-| `menu-*.js` | 5284 | 6144 | none |
+| `selector-*.js` | 5094 | 5120 | none |
+| `menu-*.js` | 5286 | 6144 | none |
 | `dialogs-*.js` | 3866 | 4096 | none |
-| `detail-*.js` | 3800 | 4096 | none |
-| `host-*.js` | 15342 | 15360 | none |
+| `detail-*.js` | 3801 | 4096 | none |
+| `host-*.js` | 15796 | 16384 | none |
+| `cram.js` | 9568 | 10240 | none |
+
+### Browser timings after 3g
+
+**Performance remains open.** The [first run](genome-browser-benchmark-results-3g.json) passed 41 of 42 gates at a headed load of 7.20. The [one repeat](genome-browser-benchmark-results-3g-rerun.json) passed 39 of 42 at 7.49. Both compared the browser code at `7aeba0c` with the 3f build at `5d74e3f`. Each paired test opened a fresh page and context on both sides.
+
+The table shows p95 frame intervals and limits in milliseconds. VCF arcs have a fixed 16 ms limit on this display. The two joins limits follow the paired base plus 0.1 ms. Both runs met the frame count requirements. VCF drew all 4,000 arcs each time. The base also exceeded 16 ms for VCF arcs at 16.6 and 16.9 ms.
+
+| Eight-region pan | First | First limit | Repeat | Repeat limit |
+|---|---:|---:|---:|---:|
+| VCF, 500 arcs per 3 kb region | 16.7 | 16 | 16.7 | 16 |
+| 500 joins across contigs | 10.3 | 14.9 | 16.7 | 15.7 |
+| One key in ten crossing | 16.8 | 16.8 | 17.0 | 16.9 |
+
+Single-region genotype panning passed twice at 9.9 and 10.2 ms, against 10.0 and 10.2 ms on the base. The next profiling target is the cost of drawing unchanged columns during a single-region pan. The 42 gates cover existing workloads. CRAM decoding is measured separately below.
+
+For synthetic CRAM 3.1 reads, reusing one verified slice for downsampling buckets reduced the median warm query from 113.9 to 41.3 ms. This was a Node 22.14.0 CPU check on 20 successive chr1 windows of 1,200 bp starting at 4,500 and advancing by 100 bp. The first three windows were excluded from the median. The host used the indexed FASTA and in-memory reads, with no canvas or network time. Cache lifetime is one fetch.
 
 ## Synteny atlas
 

@@ -650,8 +650,8 @@ describe('genome browser release 3e docs',()=>{
   });
   it('records the release 3e size rows: size <= recorded row <= cap, every row of size-budget.json',()=>{
     const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json')),n=(x:string)=>+x.replace(/,/g,'');
-    expect(Object.keys(budget)).toHaveLength(16);
-    for(const e of Object.keys(budget)){
+    expect(Object.keys(budget).filter(e=>e!=='cram.js')).toHaveLength(16);
+    for(const e of Object.keys(budget).filter(e=>e!=='cram.js')){
       const l=sec3.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);
       const c=l.split('|').map(x=>x.trim()),cap=c[2]==='none'?Infinity:n(c[2]);
       expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);if(caps[e])expect(cap,e).toBe(caps[e]);
@@ -728,8 +728,8 @@ describe('genome browser release 3f docs',()=>{
   it('each historical 3f row holds its measured size and is at most its cap',()=>{
     const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json'));
     const p=perf.indexOf('### Prep for 3f size rows'),prep=perf.slice(p,i3),row=(t:string,e:string)=>{const l=t.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);return l.split('|').map(x=>x.trim());};
-    expect(Object.keys(budget)).toHaveLength(16);
-    for(const e of Object.keys(budget)){
+    expect(Object.keys(budget).filter(e=>e!=='cram.js')).toHaveLength(16);
+    for(const e of Object.keys(budget).filter(e=>e!=='cram.js')){
       const c=row(sec3,e),b=row(prep,e),cap=c[2]==='none'?Infinity:n(c[2]);
       expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);expect(cap,e).toBe(caps[e]??Infinity);
       expect(n(c[5]),e).toBe(n(c[3])-n(c[4]));expect(n(c[7]),e).toBe(n(c[4])-n(c[6]));expect(n(c[6]),e).toBe(n(b[4]));
@@ -752,8 +752,8 @@ describe('genome browser prep for 3f docs',()=>{
   const e3=perf.slice(perf.indexOf('### Release 3e gates'),i),row=(t:string,e:string)=>{const l=t.split('\n').find(x=>x.startsWith('| `'+e+'` |'));if(!l)throw new Error('no size row for '+e);return l.split('|').map(x=>x.trim());};
   it('records the prep for 3f size rows: each historical row holds its size within 1 KiB and is at most its cap',()=>{
     expect(i).toBeGreaterThan(perf.indexOf('### Release 3e gates'));expect(i).toBeLessThan(perf.indexOf('## Synteny atlas'));
-    const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json'));expect(Object.keys(budget)).toHaveLength(16);
-    for(const e of Object.keys(budget)){
+    const caps=JSON.parse(read('packages/genome-browser/size-caps.json')),budget=JSON.parse(read('packages/genome-browser/size-budget.json'));expect(Object.keys(budget).filter(e=>e!=='cram.js')).toHaveLength(16);
+    for(const e of Object.keys(budget).filter(e=>e!=='cram.js')){
       const c=row(sec,e),b=row(e3,e),cap=c[2]==='none'?Infinity:n(c[2]);
       expect(n(c[4]),e).toBeLessThanOrEqual(n(c[3]));expect(n(c[3]),e).toBeLessThanOrEqual(cap);expect(cap,e).toBe(caps[e]??Infinity);
       if(e!=='style.css'&&e!=='genome-browser.global.js')expect(n(c[3])-n(c[4]),e).toBeLessThan(1024+(n(c[4])%1024?0:1));
@@ -779,4 +779,19 @@ it('records each live browser budget and the corresponding cap in the current si
     expect(row[4]).toBe(String(caps[file]??'none'));
     if(!['style.css','genome-browser.global.js'].includes(file))expect(limit - +row[2]).toBeLessThanOrEqual(1024);
   }
+});
+
+it('screens all CRAM sources against the ten 3f revisions and records only local spans',()=>{
+  const report=JSON.parse(read('docs/source-similarity-results-browser-3g.json'));
+  const previous=JSON.parse(read('docs/source-similarity-results-browser-3f.json'));
+  expect(report.method).toMatchObject({exactMinimumTokens:20,normalizedMinimumTokens:40});
+  expect(report.method.files3g).toEqual(['blocks','codecs','cursor','digest','reader','records','series'].map(f=>'src/formats/cram/'+f+'.ts').concat('src/formats/read-batch.ts'));
+  expect(report.corpora).toHaveLength(10);
+  for(const c of report.corpora){
+    expect(c.revision).toBe(previous.corpora.find((p:{name:string})=>p.name===c.name).revision);
+    expect(c.byteIdenticalFiles).toBe(0);
+    expect(c.exact.in3gFiles).toEqual([]);
+    for(const span of c.normalized.in3gFiles)expect(span).toMatchObject({path:'src/formats/read-batch.ts',startLine:4,endLine:4});
+  }
+  expect(JSON.parse(read('package.json')).files).toContain('docs/source-similarity-results-browser-3g.json');
 });

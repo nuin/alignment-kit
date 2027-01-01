@@ -19,12 +19,13 @@ const GATES = { decodeMs: 1000, panMs: 16, bigwigMs: 200, globalGzipKB: 200, pre
 // Timing gates need a quiet machine: wait until the 1-minute load average is at most LOAD_MAX, up to 10 minutes, and record it.
 const loads = [];
 async function quiet(label) {
-  const t0 = Date.now();
+  const t0 = Date.now(), paired = label === 'headed' && BASE;
+  const target = paired ? 8 : LOAD_MAX;
   for (;;) {
     const l = os.loadavg()[0];
-    if (l <= LOAD_MAX || Date.now() - t0 > LOAD_WAIT_MS) {
-      loads.push({ before: label, load1: +l.toFixed(2), waitedS: Math.round((Date.now() - t0) / 1000), over: l > LOAD_MAX });
-      if (l > LOAD_MAX) console.warn(`WARNING: load average ${l.toFixed(2)} is above ${LOAD_MAX} before ${label} after ${Math.round((Date.now() - t0) / 1000)} s; its timing gates ran on a loaded machine`);
+    if (l <= target || Date.now() - t0 > LOAD_WAIT_MS) {
+      loads.push({ before: label, load1: +l.toFixed(2), waitedS: Math.round((Date.now() - t0) / 1000), target, over: l > target });
+      if (l > target) console.warn(`WARNING: load average ${l.toFixed(2)} is above ${target} before ${label} after ${Math.round((Date.now() - t0) / 1000)} s; its timing gates ran on a loaded machine`);
       return;
     }
     await new Promise(r => setTimeout(r, 15000));
@@ -498,7 +499,7 @@ try {
 } finally { await new Promise(r => server.close(r)); if (baseServer) await new Promise(r => baseServer.close(r)); }
 
 // A display that refreshes at 60 Hz cannot show intervals under 16.7 ms, so the pan limit is the larger of 16 ms and 1.1 refresh intervals.
-report.loadAverages = loads; for (const l of loads) console.log(`load before ${l.before}: ${l.load1} (waited ${l.waitedS} s${l.over ? ', OVER ' + LOAD_MAX : ''})`); report.names = { generator: `seeded, ${GENES.toLocaleString('en-US')} gene lines on ${CONTIGS.length} contigs`, prep: prepOut, ...nameRes };
+report.loadAverages = loads; for (const l of loads) console.log(`load before ${l.before}: ${l.load1} (waited ${l.waitedS} s${l.over ? ', OVER ' + l.target : ''})`); report.names = { generator: `seeded, ${GENES.toLocaleString('en-US')} gene lines on ${CONTIGS.length} contigs`, prep: prepOut, ...nameRes };
 const H = report.headed, lim = Math.max(GATES.panMs, 1.1 * H.refreshMs), gate = (name, value, limit, ok = value <= limit, extra) => { report.gates.push({ name, value, limit, pass: ok, ...extra }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${typeof value === 'number' ? value.toFixed(1) : value} (limit ${limit})`); if (extra?.paired) console.log(`     paired against the base: ${JSON.stringify(extra.paired)}; absolute limit ${extra.absolute.limit.toFixed(2)} ${extra.absolute.pass ? 'met' : 'missed'}`); if (extra?.base) console.log(`     base: ${JSON.stringify(extra.base)}`); };
 const B = H.base, headedLoad = loads.find(l => l.before === 'headed')?.load1;
 if (!B) console.log('paired verdict needs AK_BENCH_BASE: the joins gates use their absolute limits');
