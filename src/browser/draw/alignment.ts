@@ -1,5 +1,6 @@
 import type {ReadBatch} from '../../formats/bam';
 import {tagText} from '../../formats/tags';
+import {normContig} from '../../genome/contigs';
 import {rgb,type Colors} from '../colors';
 import {pairClass} from '../data/pairs';
 import type {AlignmentData,Coverage,GroupKind,ReadGroup,TrackData} from '../data/types';
@@ -34,6 +35,27 @@ const ranked=(d:AlignmentData,tag:string):string[]=>{
   let m=RANKS.get(d);if(!m)RANKS.set(d,m=new Map());let r=m.get(tag);
   if(!r)m.set(tag,r=rankTags(d.batch,d.keep??Uint32Array.from({length:d.batch.n},(_,i)=>i),tag));return r;
 };
+/** The most read links one track draws per frame. */
+export const LINK_MAX=500;
+/** The link candidates of one rank, sorted by `(ctg, pos, k)`: `k` is the index into `layout.idx`, `ctg` indexes `LinkIdx.cn`, `pos` is the 0-based target position and `sa` is 1 for an SA segment, 0 for a mate. */
+interface Cand{k:Uint32Array;ctg:Uint16Array;pos:Int32Array;sa:Uint8Array}
+/** `rank[0]` to `rank[2]` hold the cross-contig mates and SA segments, the same-contig mates without 0x2, and the other mates. `cn` lists the distinct normalized target names in string order; `nm` is the names the index was built with. */
+interface LinkIdx{cn:string[];rank:[Cand,Cand,Cand];nm:readonly string[]|undefined}
+const LX=new WeakMap<AlignmentData,LinkIdx>();
+/** The read-link candidates of the laid-out reads of `d`, built once per data and per `names` (the BAM contig names, which index `mateRef`). Without `names` no mate is a candidate. */
+export function linkIndex(d:AlignmentData,names:readonly string[]|undefined):LinkIdx{
+  const h=LX.get(d);if(h&&h.nm===names)return h;
+  const L=d.layout,b=d.batch,at=new Int32Array(b.n).fill(-1),tn=names&&d.tid>=0?names[d.tid]:undefined,rs:{k:number;c:string;p:number;sa:number}[][]=[[],[],[]];
+  for(let k=0;k<L.idx.length;k++)if(L.row[k]>=0&&L.row[k]<L.rows)at[L.idx[k]]=k;
+  for(let k=0;k<L.idx.length;k++){
+    const i=L.idx[k];if(at[i]!==k)continue;const f=b.flag[i],mn=names?.[b.mateRef[i]];
+    if(f&1&&!(f&0xd08)&&b.mateRef[i]>=0&&mn!==undefined)rs[tn!==undefined&&normContig(mn)===normContig(tn)?f&2?2:1:0].push({k,c:normContig(mn),p:b.matePos[i],sa:0});
+  }
+  const s=d.sa;if(s)for(let j=0;j<s.read.length;j++){const i=s.read[j],k=at[i];if(k>=0&&!(b.flag[i]&0x100))rs[0].push({k,c:normContig(s.names[s.ctg[j]]),p:s.pos[j],sa:1});}
+  const cn=[...new Set(rs.flat().map(x=>x.c))].sort(),ix=new Map(cn.map((c,i)=>[c,i]));
+  const pack=(a:typeof rs[0]):Cand=>{const o=a.map(x=>({...x,g:ix.get(x.c)!})).sort((x,y)=>x.g-y.g||x.p-y.p||x.k-y.k);return {k:Uint32Array.from(o,x=>x.k),ctg:Uint16Array.from(o,x=>x.g),pos:Int32Array.from(o,x=>x.p),sa:Uint8Array.from(o,x=>x.sa)};};
+  const r:LinkIdx={cn,rank:[pack(rs[0]),pack(rs[1]),pack(rs[2])],nm:names};LX.set(d,r);return r;
+}
 /** The legend of Color by Tag: the 8 top values with their tints, `other values` when there are more, and `no <tag>`, which draws as a dashed outline. */
 export function tagKey(d:AlignmentData,tag:string,c:Colors):{label:string;color:string}[]{
   const r=ranked(d,tag);return [...r.slice(0,8).map((v,i)=>({label:cut(v),color:c.tag[i]})),...(r.length>8?[{label:'other values',color:c.tagOther}]:[]),{label:`no ${tag}`,color:c.bg}];
@@ -127,7 +149,7 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
   }
   if(!dens){
     const L=d.layout,b=d.batch,rows=L.rows,avail=Math.max(0,h-rt-6),{px,pitch,fit,hidden}=rowFit(rows,avail,o.readHeight),gap=(pitch-px)/2;
-    r.hidden=hidden;
+    r.hidden=hidden;r.rg={rt,pitch,px,fit};
     const y=(row:number)=>rt+row*pitch,show=(k:number)=>L.row[k]>=0&&L.row[k]<fit&&L.row[k]<rows;
     const tg=o.colorBy==='tag'&&o.colorTag?o.colorTag:undefined,rk=tg?new Map(ranked(d,tg).map((v,i)=>[v,i])):undefined,mq=o.colorBy==='mapq',fp=o.colorBy==='firstOfPair',st=o.colorBy==='strand'||fp,sc=o.softClips===true,qs=o.quality!==false,M=L.mate,S=L.stub,bod:string[]=[];let sel:number[]|undefined,mt:number[]|undefined;
     // The pair class of each read under Color by insert size and orientation.
