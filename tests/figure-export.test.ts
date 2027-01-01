@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { parseAlignment } from '../src/parsers';
 import { calculateStats } from '../src/analysis';
 import { exportSvg, exportPng, escapeXml } from '../src/export';
@@ -11,6 +13,12 @@ import { LIGHT } from '../src/browser/colors';
 import { variantRows } from '../src/browser/data/arcs';
 import { gtRuns } from '../src/browser/draw/genotypes';
 import type { VariantData } from '../src/browser/data/types';
+import type { VcfRecord } from '../src/formats/vcf';
+import { createBrowser, type GenomeBrowser } from '../src/genome-browser';
+import type { TrackView } from '../src/browser/track-view';
+import type { Pane } from '../src/browser/pane';
+import { crossPlan } from '../src/browser/draw/links';
+import { variantKey } from '../src/browser/draw/variant';
 const dna=()=>parseAlignment('>r\nACGT\n>s\nACGA\n>t\nA-GT',{alphabet:'dna'});
 /** Letters of the 12 residue cells, without the legend swatches. */
 const letters=(svg:string)=>[...svg.matchAll(/text-anchor="middle" fill="[^"]+">([^<]+)<\/text><\/g>/g)].map(m=>m[1]).slice(0,12).join('');
@@ -126,5 +134,77 @@ describe('genotype rows in a figure',()=>{
     const px=vi.spyOn(CanvasPainter.prototype,'pixels'),f=gtFigure(2000,2504,1);
     vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(function(cb:BlobCallback){cb(new Blob(['x']));});
     await figurePng(f,1);expect(px).toHaveBeenCalledTimes(1);const [,,,,cols,rows,rgba]=px.mock.calls[0];expect(cols*rows*4).toBe(rgba.length);expect(rows).toBe(2504);
+  });
+});
+
+describe('joins in a figure',()=>{
+  const SPLIT='tests/fixtures/browser/split/',H='https://h.test/',planted=JSON.parse(readFileSync(SPLIT+'planted.json','utf8'));
+  const win=(f:string,k=0)=>planted.windows.filter((x:{file:string})=>x.file===f)[k].locus as string;
+  let made:{b:GenomeBrowser;el:HTMLElement}[]=[];
+  const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+  beforeEach(()=>{
+    vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
+    vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+      let b:Uint8Array;try{b=new Uint8Array(readFileSync(SPLIT+String(url).replace(H,'').replace(/\?.*$/,'')));}catch{return new Response('',{status:404});}
+      const m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
+      const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
+      return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
+    });
+    vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>ctx() as never);
+    vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>870);
+    vi.spyOn(HTMLCanvasElement.prototype,'toBlob').mockImplementation(function(cb:BlobCallback){cb(new Blob(['x']));});
+  });
+  afterEach(()=>{for(const m of made){m.b.destroy();m.el.remove();}made=[];vi.unstubAllGlobals();vi.restoreAllMocks();document.body.replaceChildren();});
+  const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+  const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();if(!await f())throw new Error('not yet');},{timeout:6000,interval:5});
+  async function mk(){
+    const el=document.createElement('div');document.body.append(el);
+    const b=await createBrowser(el,{worker:false,assembly:{sequence:H+'ref.fa'},tracks:[{url:H+'bnd.vcf.gz',name:'SV'}],locus:`${win('bnd.vcf.gz',0)} ${win('bnd.vcf.gz',1)}`});made.push({b,el});
+    const x=b as unknown as {panes:Pane[];tracks:TrackView[];update(t:TrackView):void;box(p:Pane):{left:number};figure():Figure};
+    return {b,x,t:x.tracks.find(q=>q.name==='SV')!};
+  }
+  const rec=(id:string,pos:number,contig:string,mate:VcfRecord['mate']):VcfRecord=>({contig,pos,id,ref:'N',alt:['N'],qual:60,filter:'PASS',info:{},start:pos-1,end:pos,cls:'bnd',samples:'',mate});
+  const vd=(records:VcfRecord[]):VariantData=>({type:'variant',start:0,end:3000,truncated:false,records,at:{start:Int32Array.from(records,x=>x.start),end:Int32Array.from(records,x=>x.end),cls:new Uint8Array(records.length)}});
+  function crossFig(n:number,active:number):Figure{
+    const a:VcfRecord[]=[],b:VcfRecord[]=[];
+    for(let i=0;i<n;i++){const P=1+4*i;a.push(rec(`k${i}a`,P,'chrA',{contig:'chrB',pos:P+1,lead:true,right:true}));b.push(rec(`k${i}b`,P+1,'chrB',{contig:'chrA',pos:P,lead:false,right:false}));}
+    b.reverse();
+    const col=(contig:string,left:number,r:VcfRecord[])=>({contig,length:3000,start:0,end:3000,left,width:431,title:contig,data:[vd(r)],notes:[undefined]});
+    return {contig:'chrA',length:3000,start:0,end:3000,label:152,width:870,colors:LIGHT,danger:'#900',cols:[col('chrA',0,a),col('chrB',439,b)],active,
+      tracks:[{name:'SV',sub:'',type:'variant',h:120,opts:{arcs:'on',band:true}}]};
+  }
+  const qs=(s:string)=>s.split(' Q ').length-1;
+  it('the SVG of 2 regions holds one curve per join of tv.cross, with the same keys',async()=>{
+    const {b,t}=await mk();await until(()=>(t.cross?.joins??0)>0);await frame();
+    expect(qs(b.exportSvg())).toBe(t.cells[0].arcs!.drawn+t.cells[1].arcs!.drawn+t.cross!.joins);expect(t.cross!.joined.size).toBe(2*t.cross!.joins);
+  });
+  it('the figure keeps the screen cap and the active-first order through Figure.active',()=>{
+    const fx=(n:number)=>String(+n.toFixed(2)),firsts:string[][]=[];
+    for(const active of [0,1]){
+      const f=crossFig(600,active),cols=f.cols!.map(x=>({d:x.data[0],v:{...x,len:x.length},left:x.left})),plan=crossPlan(cols,{arcs:'on',band:true},active)!;
+      expect(plan.js.length).toBe(500);expect(plan.cut).toBe(100);
+      const svg=figureSvg(f),tail=svg.slice(svg.lastIndexOf('<g transform="translate(152 0)">')),ms=plan.js.slice(0,20).map(j=>`M ${fx(Math.min(...j.x))} `);
+      plan.js.slice(0,20).forEach((j,q)=>expect(tail).toMatch(new RegExp(`<path d="${ms[q]}\\S+ Q \\S+ \\S+ ${fx(Math.max(...j.x))} `)));
+      firsts.push(ms);
+    }
+    expect(firsts[0]).not.toEqual(firsts[1]);
+  });
+  it('the figure draws no selected width',async()=>{
+    const {b,x,t}=await mk();await until(()=>(t.cross?.joins??0)>0);await frame();
+    t.el.focus();t.el.dispatchEvent(new KeyboardEvent('keydown',{key:']',bubbles:true,cancelable:true}));await frame();expect(t.cells[0].selected).toBeDefined();
+    const sp=vi.spyOn(CanvasPainter.prototype,'curves');x.update(t);
+    const w3=sp.mock.calls.filter(c=>c[2]===3);expect(w3).toHaveLength(1);const q=w3[0][0],left=x.box(x.panes[1]).left;expect(q[0]).toBeLessThan(left);expect(q[4]).toBeGreaterThanOrEqual(left);
+    const svg=b.exportSvg(),g=(n:number)=>String(+n.toFixed(2));expect(svg).not.toContain('stroke-width="3"');
+    expect(svg).toContain(`<path d="M ${g(q[0])} ${g(q[1])} Q ${g(q[2])} ${g(q[3])} ${g(q[4])} ${g(q[5])}" fill="none" stroke="${w3[0][1]}" stroke-width="1.5"/>`);
+  });
+  it('the PNG of the same view draws the joins',async()=>{
+    const f=crossFig(600,0),sp=vi.spyOn(CanvasPainter.prototype,'curves'),n=qs(figureSvg(f));
+    await figurePng(f,1);expect(sp.mock.calls.reduce((a,c)=>a+c[0].length/6,0)).toBe(n);expect(n).toBe(700);
+  });
+  it('a 1-region figure is unchanged',async()=>{
+    expect(figureSvg({...gtFigure(200,200,1),active:1})).toBe(figureSvg(gtFigure(200,200,1)));
+    const el=document.createElement('div');document.body.append(el);
+    const b=await createBrowser(el,{worker:false,assembly:{sequence:H+'ref.fa'},tracks:[{url:H+'reads.bam',name:'R'}],locus:'chrA:4900-5100'});made.push({b,el});
+    const f=(b as unknown as {figure():Figure}).figure();expect(Object.keys(f)).not.toContain('active');expect(f.tracks.some(t=>'names' in t)).toBe(false);
   });
 });
