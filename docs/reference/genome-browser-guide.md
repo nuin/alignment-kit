@@ -75,6 +75,10 @@ genome-browser check --config out/browser.json --base https://<your-host>/<folde
 
 The run wrote 7 files into `out/`: a `.gz` file and an index for each input, `names.tsv.bgz` with its `.idx`, and `browser.json`. The last 2 lines of the report are the next steps: upload the folder, then run `check` against the host.
 
+The example VCF lists contig lengths in its `##contig` header. With annotations alone, run `genome-browser prep --chrom-sizes ref.sizes -o out genes.gff3`. Use a plain table up to 64 MiB with one contig name and positive integer length per line, separated by a tab. The first two columns of a FASTA index work.
+
+Without lengths, `prep` still writes the files and explains how to add `assembly.chromSizes` or `assembly.sequence`. A gene's last coordinate does not tell you the length of its chromosome.
+
 ### Inputs
 
 - Local paths only. Plain text, gzip and BGZF all work. Gzip files made of several members, such as `cat a.gz b.gz`, give every line.
@@ -87,7 +91,8 @@ The run wrote 7 files into `out/`: a `.gz` file and an index for each input, `na
 | Option | Meaning |
 |---|---|
 | `--out <folder>`, `-o` | Output folder. Required. It is created when it is missing |
-| `--force` | Replace output files that exist. Without it an existing output stops the run before anything is written |
+| `--force` | Replace existing regular output files. Without it an existing output stops the run before installation |
+| `--chrom-sizes <file>` | Copy a plain contig length table to `chrom.sizes` and set `assembly.chromSizes` in `browser.json` |
 | `--csi` | Write CSI indexes in place of TBI. A record that ends past 536,870,911 gets CSI by itself |
 | `--bgz` | Name the outputs `.bgz` in place of `.gz`. Use it for a host that adds `Content-Encoding` to `.gz` files, such as the Vite dev server |
 | `--format <format>` | `gff3`, `gtf`, `bed`, `bedgraph` or `vcf`. Sets the format of every input |
@@ -115,7 +120,7 @@ genome-browser: out/genes.gff3.gz: the file exists
 - It keeps header lines first. It drops GFF3 `###` lines, a GFF3 `##FASTA` section and BED `track` lines, and warns with the line count.
 - It writes BGZF blocks of at most 65,280 bytes and a TBI index. A file gets CSI when a record ends past 536,870,911 or with `--csi`.
 - A record with a coordinate that is not a whole number stops the run with the file name and line number, for example `genes.gff3 line 1,204`.
-- It writes each output to a temporary file and renames all of them at the end, `browser.json` last. A failed run leaves no partial output.
+- It stages all files and checks destinations before installing any output. It installs `browser.json` last. On an installation error it removes new files and restores previous files, including obsolete indexes. If recovery fails, the error gives the backup folder. A crash or concurrent writer can still leave a mixed folder.
 
 ## Host the files
 
@@ -137,6 +142,7 @@ const base = 'https://data.example.org/hg38/';
 const abs = (u) => new URL(u, base).href;
 const place = (t) => (typeof t === 'string' ? abs(t) : { ...t, ...(t.url && { url: abs(t.url) }), ...(t.index && { index: abs(t.index) }) });
 const cfg = await (await fetch(abs('browser.json'))).json();
+if (cfg.assembly?.chromSizes) cfg.assembly.chromSizes = abs(cfg.assembly.chromSizes);
 await createBrowser(el, { ...cfg, ...(cfg.names && { names: abs(cfg.names) }), tracks: cfg.tracks.map(place) });
 ```
 
@@ -619,6 +625,7 @@ The JSON has 2-space indent and one key order, so a diff of 2 imports is readabl
 |---|---|
 | `--assembly <name>` | A name or alias. Default: the first assembly. Each other assembly is skipped |
 | `--base <url>` | The folder URL that relative paths resolve against. End it with `/`: without it the last part is dropped and a note says so. Default: the config URL |
+| `--force` | Replace an existing regular output file. The input, its aliases and symbolic link destinations are always refused |
 | `--out <file>`, `-o` | Write the JSON to this file. Default: print it |
 
 What maps:
@@ -683,12 +690,15 @@ An error reaches `on('error')` and shows in the track with its fix. `code` is on
 | `format` | Cannot read `<file>` or a config key path | A line has the wrong number of columns, the file is cut short, or a config value has the wrong type | Run the `sed -n '<n>p' '<file>'` command from the message to see the line. For a config value, copy the config line from the message |
 | `http` | Request failed | The host answered 404 or 500 for a data file | Check that the URL is public and that its signature has not expired. `curl -s -o /dev/null -w '%{http_code}\n' -r 0-99 '<url>'` must print 206 |
 
+With `--config`, a separate `assembly` failure means that no source supplies contig lengths, even if all file checks pass. A size table, sequence, visible BAM, BigWig, BigBed or VCF with lengths can supply them. A VCF header that extends beyond the probe without a length gets a warning. This check looks for a source. It does not validate every row or mount the page.
+
 ### Results of check
 
 `check` prints one line for each of these, with `ok`, `warn` or `fail`.
 
 | Check | What you see | Cause | Fix |
 |---|---|---|---|
+| `assembly` | No contig lengths | The config has no reference, size table or visible track that gives lengths | Add `assembly.chromSizes` or `assembly.sequence` |
 | `ranges` | 200 in place of 206, a redirect, a 4xx or 5xx, or a network error | The host ignores `Range`, redirects, or does not serve the URL | Turn on byte ranges and use the final URL. A 200 with a file of 64 MiB or less is only a warning |
 | `origin` | `Access-Control-Allow-Origin` missing or another origin | The host sends no CORS header, or lists other origins | Send `Access-Control-Allow-Origin: *`, or the origin that `--origin` names |
 | `expose` | `Access-Control-Expose-Headers` missing | The page cannot read `Content-Range` | Send `Access-Control-Expose-Headers: Content-Range, Content-Length` |

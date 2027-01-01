@@ -98,7 +98,7 @@ describe('genome browser guide',()=>{
     expect(at).toBeGreaterThan(-1);expect(mid).toBeGreaterThan(at);
     const pages=s.slice(at,mid),checks=s.slice(mid);
     const codes=/export type ErrorCode=([^;]+);/.exec(read('src/formats/errors.ts'))![1].split('|').map(x=>x.trim().replace(/'/g,'')),names=/export type CheckName=([^;]+);/.exec(read('src/browser-cli/check.ts'))![1].split('|').map(x=>x.trim().replace(/'/g,''));
-    expect(codes.length).toBe(8);expect(names.length).toBe(7);
+    expect(codes.length).toBe(8);expect(names.length).toBe(8);
     const row=(t:string,c:string)=>t.split('\n').find(l=>l.startsWith('| `'+c+'` |'));
     for(const [t,l] of [[pages,codes],[checks,names]] as [string,string[]][])for(const c of l){
       const r=row(t,c);expect(r,c).toBeDefined();const cells=r!.split('|').slice(1,-1).map(x=>x.trim());
@@ -142,7 +142,7 @@ describe('genome browser guide',()=>{
     vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
       hits++;let n=decodeURIComponent(String(url).replace(/\?.*$/,'').replace(/^.*\//,''));if(/^(liver|lung|brain)\.bw$/.test(n))n='signal.bw';
       if(!String(url).startsWith('https://data.example.org/'))return new Response('',{status:404});
-      const SP:Record<string,string>={'split-reads.bam':'split/reads.bam','split-reads.bam.bai':'split/reads.bam.bai','split-svs.vcf.gz':'split/bnd.vcf.gz','split-svs.vcf.gz.tbi':'split/bnd.vcf.gz.tbi'},b=n==='sample-b.bam'?new Uint8Array(readFileSync(FX+'reads/reads.bam')):n==='sample-b.bam.bai'?new Uint8Array(readFileSync(FX+'reads/reads.bam.bai')):SP[n]?new Uint8Array(readFileSync(FX+SP[n])):bytes(n);
+      const SP:Record<string,string>={'split-reads.bam':'split/reads.bam','split-reads.bam.bai':'split/reads.bam.bai','split-svs.vcf.gz':'split/bnd.vcf.gz','split-svs.vcf.gz.tbi':'split/bnd.vcf.gz.tbi'},b=String(url).startsWith('https://data.example.org/table/')?new Uint8Array(readFileSync(join(dir,'table',n))):n==='sample-b.bam'?new Uint8Array(readFileSync(FX+'reads/reads.bam')):n==='sample-b.bam.bai'?new Uint8Array(readFileSync(FX+'reads/reads.bam.bai')):SP[n]?new Uint8Array(readFileSync(FX+SP[n])):bytes(n);
       if(!b)return new Response('',{status:404});
       const m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
       const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
@@ -150,6 +150,16 @@ describe('genome browser guide',()=>{
     });
     vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}}) as never);
     vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>870);
+    // Mount a generated config with no VCF, BAM or sequence to supply fallback lengths.
+    copyFileSync(FX+'chrom.sizes',join(dir,'ref.sizes'));
+    const cwd=dir,err:string[]=[];
+    expect(await run(['prep','--chrom-sizes','ref.sizes','-o','table','genes.gff3'],{cwd,out:()=>{},err:s=>err.push(s)}),err.join('')).toBe(0);
+    const generated=JSON.parse(readFileSync(join(dir,'table/browser.json'),'utf8'));
+    const base='https://data.example.org/table/';
+    generated.assembly.chromSizes=base+generated.assembly.chromSizes;
+    generated.names=base+generated.names;
+    generated.tracks=generated.tracks.map((t:string)=>base+t);
+    cfgs.push({info:'json config',at:0,end:0,body:JSON.stringify(generated)});
     for(const f of cfgs){
       const cfg=new Function('return ('+f.body+')')() as BrowserConfig,el=document.createElement('div');document.body.append(el);
       const errs:string[]=[];hits=0;

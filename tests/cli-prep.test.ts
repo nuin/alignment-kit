@@ -13,7 +13,7 @@ const go=async(cwd:string,a:string[])=>{const o:string[]=[],e:string[]=[],c=awai
 const cp=(d:string,n:string,as=n)=>{copyFileSync(FX+n,join(d,as));return as;};
 const ls=(d:string)=>readdirSync(d).sort();
 describe('prep',()=>{
-  it('registers prep and exports its options',()=>{expect(CMDS.prep).toBeTypeOf('function');expect(Object.keys(OPTS).sort()).toEqual(['bgz','csi','force','format','max-bytes','name-attrs','no-names','out']);});
+  it('registers prep and exports its options',()=>{expect(CMDS.prep).toBeTypeOf('function');expect(Object.keys(OPTS).sort()).toEqual(['bgz','chrom-sizes','csi','force','format','max-bytes','name-attrs','no-names','out']);});
   it('writes data, index and names with no flags',async()=>{
     const d=dir();cp(d,'unsorted.gff3');cp(d,'unsorted.vcf');const r=await go(d,['-o','out','unsorted.gff3','unsorted.vcf']);
     expect(r.c).toBe(0);expect(ls(join(d,'out'))).toEqual(['browser.json','names.tsv.bgz','names.tsv.bgz.idx','unsorted.gff3.gz','unsorted.gff3.gz.tbi','unsorted.vcf.gz','unsorted.vcf.gz.tbi']);

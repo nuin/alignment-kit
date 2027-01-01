@@ -30,7 +30,8 @@ genome-browser prep -o <folder> [options] <file>...
 | Option | Value | Meaning |
 |---|---|---|
 | `--out <folder>`, `-o` | folder | Output folder for the files and `browser.json`. Required. It is created when it is missing |
-| `--force` | none | Replace output files that exist. Without it an existing output stops the run before anything is written |
+| `--force` | none | Replace existing regular output files. Without it an existing output stops the run before installation |
+| `--chrom-sizes <file>` | local path | Copy a plain contig length table to `chrom.sizes` and set `assembly.chromSizes` in `browser.json` |
 | `--csi` | none | Write CSI indexes in place of TBI |
 | `--bgz` | none | Name the outputs `.bgz` in place of `.gz`. Use it for a host, such as the Vite dev server, that adds `Content-Encoding` to `.gz` files |
 | `--format <format>` | `gff3`, `gtf`, `bed`, `bedgraph` or `vcf` | Set the format of every input. It skips the detection by suffix and first line |
@@ -38,6 +39,10 @@ genome-browser prep -o <folder> [options] <file>...
 | `--name-attrs <list>` | attribute names, split at commas | The attributes that name a GFF3 feature. Replaces the default list |
 | `--max-bytes <bytes>` | whole number above 0 | Stop above this many bytes of text per file. Default 2,147,483,648 (2 GiB) |
 | `--help`, `-h` | none | Print the options and examples |
+
+The example VCF lists contig lengths in its `##contig` header. With annotations alone, run `genome-browser prep --chrom-sizes ref.sizes -o out genes.gff3`. Use a plain table up to 64 MiB with one contig name and positive integer length per line, separated by a tab. The first two columns of a FASTA index work.
+
+Without lengths, `prep` still writes the files and explains how to add `assembly.chromSizes` or `assembly.sequence`. A gene's last coordinate does not tell you the length of its chromosome.
 
 ### Inputs
 
@@ -55,7 +60,7 @@ genome-browser prep -o <folder> [options] <file>...
 - It writes BGZF blocks of at most 65,280 uncompressed bytes, each raw deflate at level 6 with the header and `BC` field of SAMv1 section 4.1, then the 28-byte EOF block. One Node version writes the same bytes on every run.
 - It writes a TBI index. It writes a CSI index when any record ends past 536,870,911, or with `--csi`. A record that ends at or before its start spans one base, the rule the browser's reader applies.
 - Memory is about the decompressed input plus 40 bytes per line. Measured peak RSS on a 67 MB, 1,050,000-line GFF3 under Node 22 is 329 MB with `--no-names` and 534 MB with 500,000 names. `--max-bytes` stops a larger file before it is read further, and the message prints the `sort`, `bgzip` and `tabix` pipeline for that format.
-- Each output goes to a temporary file and is renamed when all are complete, `browser.json` last. A failed run, or an interrupt with Ctrl-C or SIGTERM (exit code 130), removes its temporary files. A name with `#`, `?` or `%` is written percent-encoded in `browser.json` and in column 7 of the names file. When the output suffix reads as another format than the one `prep` used (`--format bedgraph` on `coverage.bed`), `browser.json` lists `{"url": "coverage.bed.gz", "format": "bedgraph"}` for that track. A file name with a tab or a line break stops `prep` with an `mv` command.
+- It stages all files and checks destinations before installing any output. It installs `browser.json` last. On an installation error it removes new files and restores previous files, including obsolete indexes. If recovery fails, the error gives the backup folder. A crash or concurrent writer can still leave a mixed folder. A name with `#`, `?` or `%` is written percent-encoded in `browser.json` and in column 7 of the names file. When the output suffix reads as another format than the one `prep` used (`--format bedgraph` on `coverage.bed`), `browser.json` lists `{"url": "coverage.bed.gz", "format": "bedgraph"}` for that track. A file name with a tab or a line break stops `prep` with an `mv` command.
 
 ### Outputs
 
@@ -64,7 +69,8 @@ genome-browser prep -o <folder> [options] <file>...
 | `<name>.gz` or `<name>.bgz` | The sorted BGZF file, named for the input without `.gz` or `.bgz` |
 | `<name>.gz.tbi` or `.csi` | The index |
 | `names.tsv.bgz` and `names.tsv.bgz.idx` | The gene-name index, when an input is GFF3, GTF or BED and holds names |
-| `browser.json` | A config with `names` and `tracks`, with URLs relative to the folder you upload. Also printed on stdout |
+| `chrom.sizes` | The supplied contig lengths when using `--chrom-sizes` |
+| `browser.json` | A config with `tracks` and optional `assembly` and `names`, with URLs relative to the folder you upload. Also printed on stdout |
 
 A run on 2 small files:
 
@@ -134,6 +140,7 @@ genome-browser check [options] [<url|path>...]
 
 | Check | Request | ok | warn | fail |
 |---|---|---|---|---|
+| `assembly` | Config and VCF headers | No extra row when a source is present | VCF header exceeds the probe | No source for contig lengths |
 | `ranges` | GET with `Range: bytes=0-65535` and the `Origin` | 206 with a `Content-Range` that starts at 0 | 200 with a length of 64 MiB or less: the browser reads the whole file | 200 above 64 MiB, a redirect (the `Location` is shown), a 4xx or 5xx, or a network error |
 | `origin` | the same | `Access-Control-Allow-Origin` is `*` or the origin, or the URL has the same origin as `--origin` (a same-origin fetch needs no CORS headers) | | missing, or another origin |
 | `expose` | the same | `Access-Control-Expose-Headers` lists `Content-Range` | `*` while `-H` sends credentials | missing |
@@ -141,6 +148,8 @@ genome-browser check [options] [<url|path>...]
 | `format` | the first bytes; for a VCF track with `genotypes: true` also the header, which gives the sample count and the `##FORMAT=<ID=GT` line (below) | BGZF for `.gz`, `.bgz` and `.bam`, the BigWig or BigBed signature, the 2bit signature, text for plain suffixes | plain gzip of 64 MiB or less, or a suffix that names no format | plain gzip above 64 MiB, plain text above 64 MiB (a BED, bedGraph, BEDPE, GFF3, GTF or VCF file, or a chromSizes or alias table), or a BAM that is not BGZF |
 | `preflight` | OPTIONS asking to send `Range` and any `-H` names | allowed with `Access-Control-Allow-Origin` of `*` or the origin on the answer, or a same-origin URL | refused with no `-H`: only browsers older than Chrome 99, Firefox 117 and Safari 16.0 send it for one range | refused with `-H`, or an answer with no `Access-Control-Allow-Origin` (browsers block the request) |
 | `index` | the same checks on each candidate URL, in order; a `.tsv.bgz` URL checks `<url>.idx` | the first candidate passes, or the format needs none | none found for a file of 64 MiB or less (not a BAM) | none found above 64 MiB, or a missing `.bai`, `.csi`, `.fai`, `.gzi` or `.idx`: the browser cannot open a BAM without its index. A signed URL whose index answers 401 or 403 says the signature covers one file and shows the config line for a signed index URL |
+
+With `--config`, a separate `assembly` failure means that no source supplies contig lengths, even if all file checks pass. A size table, sequence, visible BAM, BigWig, BigBed or VCF with lengths can supply them. A VCF header that extends beyond the probe without a length gets a warning. This check looks for a source. It does not validate every row or mount the page.
 
 For a VCF track of a `--config` file with `genotypes: true`, the `format` row also reads the header from the first 64 KiB of the body (it inflates the BGZF blocks there up to the end of the `#CHROM` line, at most about 1 MiB of text, and stops at a block that inflates past 64 KiB) and adds the sample count and whether a `##FORMAT=<ID=GT` line exists, as `BGZF, 2,504 samples, GT`. It warns when the `#CHROM` line has no sample columns (`no sample columns`, so the track has no rows) and when the header has no `##FORMAT=<ID=GT` line. When the header passes 64 KiB it says `samples not counted`. For duplicate sample IDs the row prints the count and the sample column of the first repeat, never an ID. No sample ID reaches the output, text or `--json`.
 
@@ -167,6 +176,7 @@ genome-browser import [options] <config.json|url>
 |---|---|---|
 | `--assembly <name>` | a name or alias | The assembly to import. Default: the first. Each other assembly is skipped |
 | `--base <url>` | an http or https URL | The folder URL that relative paths of the config resolve against. End it with `/`: `https://cdn.example.org/jb` drops `jb`, and `import` prints a note. Default: the config URL |
+| `--force` | none | Replace an existing regular output file. The input, its aliases and symbolic link destinations are always refused |
 | `--out <file>`, `-o` | a file | Write the JSON here. Default: print it on stdout |
 | `--help`, `-h` | none | Print the options and examples |
 

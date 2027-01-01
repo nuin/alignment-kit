@@ -50,7 +50,7 @@ beforeAll(async()=>{
   add('/bad.bw',TXT);
   add('/h/genome.fa',TXT,{},['.fai']);add('/h/sizes.txt',TXT);add('/h/aliases.txt',TXT);add('/h/cyto.txt',TXT);add('/h/names.tsv.bgz',BG,{},['.idx']);add('/h/t.bed.gz',BG,{},['.tbi']);
   R.set('/h/browser.json',file(new TextEncoder().encode(JSON.stringify({assembly:{sequence:'genome.fa',chromSizes:'sizes.txt',aliases:'aliases.txt',cytobands:'cyto.txt'},names:'names.tsv.bgz',tracks:['t.bed.gz']})),{}));
-  add('/h/tracks.tsv',TXT);R.set('/h/meta.json',file(new TextEncoder().encode(JSON.stringify({trackMeta:'tracks.tsv',tracks:['t.bed.gz']})),{}));
+  add('/h/tracks.tsv',TXT);R.set('/h/meta.json',file(new TextEncoder().encode(JSON.stringify({trackMeta:'tracks.tsv',tracks:['s1.bw']})),{}));
   add('/h/s1.bw',Uint8Array.of(0x26,0xfc,0x8f,0x88,0,0,0,0));add('/h/s2.bw',Uint8Array.of(0x26,0xfc,0x8f,0x88,0,0,0,0));
   R.set('/h/multi.json',file(new TextEncoder().encode(JSON.stringify({tracks:[{sources:[{url:'s1.bw'},{url:'s2.bw'}]}]})),{}));
   add('/err500.bed.gz',BG,{status:500});
@@ -64,7 +64,7 @@ beforeAll(async()=>{
   add('/sg/m.bed.gz',BG);for(const x of ['.tbi','.csi','.idx'])R.set('/sg/m.bed.gz'+x,file(BG,{status:403}));add('/sg/names.tsv.bgz',BG);R.set('/sg/names.tsv.bgz.idx',file(BG,{status:403}));
   add('/big.bed',TXT,{total:MB70});add('/sv.bedpe.gz',BG,{},['.tbi']);add('/big.bedpe',TXT,{total:MB70});add('/nb.bam',BG);add('/ok.bam',BG,{},['.bai']);add('/nc.bed.gz',BG,{cors:{}},['.tbi']);
   R.set('/pre2.bed.gz',(q,s)=>{if(q.method==='OPTIONS'){s.writeHead(204,{'Access-Control-Allow-Headers':'Range, Authorization'});s.end();return;}file(BG,{})(q,s);});
-  add('/h/abs.json',new TextEncoder().encode(JSON.stringify({tracks:[`${base}/good.bed.gz`]})));
+  add('/h/abs.json',new TextEncoder().encode(JSON.stringify({tracks:[`${base}/good.bed.gz`,`${base}/a.bw`]})));
 });
 afterAll(async()=>{srv.closeAllConnections();await new Promise(r=>srv.close(r));rmSync(dir,{recursive:true,force:true});});
 describe('check',()=>{
@@ -139,9 +139,19 @@ describe('check',()=>{
     r=await checkUrl(join(dir,'b.bed.gz'),{origin:'https://example.com',headers:{}});expect(row(r,'index').status).toBe('warn');
     r=await checkUrl(join(dir,'none.bed.gz'),{origin:'https://example.com',headers:{}});expect(row(r,'format').status).toBe('fail');
   });
+  it('separates successful file probes from missing assembly lengths',async()=>{
+    for(const tracks of [[],['t.bed.gz'],['no-length.vcf']]){
+      add('/h/no-length.vcf',Buffer.from('##contig=<ID=chr1>\n#CHROM\tPOS\n'));
+      writeFileSync(join(dir,'missing-lengths.json'),JSON.stringify({tracks}));
+      const t=io();expect(await check(['--config','missing-lengths.json','--base',base+'/h/','--json'],t.io)).toBe(1);
+      const r=JSON.parse(t.o.join('')) as CheckResult[];
+      expect(r.at(-1)?.checks[0]).toMatchObject({name:'assembly',status:'fail',fix:expect.stringContaining('assembly.chromSizes')});
+      expect(r.slice(0,-1).flatMap(x=>x.checks).some(c=>c.status==='fail')).toBe(false);
+    }
+  });
   it('--config probes a trackMeta URL as plain text',async()=>{
     const t=io();expect(await check(['--config',U('/h/meta.json'),'--base',`${base}/h/`,'--json'],t.io)).toBe(0);
-    const r=JSON.parse(t.o.join('')) as CheckResult[];expect(r.map(x=>x.url)).toEqual(['tracks.tsv','t.bed.gz'].map(x=>`${base}/h/${x}`));
+    const r=JSON.parse(t.o.join('')) as CheckResult[];expect(r.map(x=>x.url)).toEqual(['tracks.tsv','s1.bw'].map(x=>`${base}/h/${x}`));
     for(const x of r)expect(x.checks.every(c=>c.status!=='fail'),x.url).toBe(true);
   });
   it('--config checks every URL of a browser config',async()=>{
@@ -158,7 +168,7 @@ describe('check',()=>{
     const t=io();await expect(check(['--config',U('/h/missing.json')],t.io)).rejects.toMatchObject({m:{cause:'answers with status 404'}});
   });
   it('--config reports a relative URL as fail without --base',async()=>{
-    writeFileSync(join(dir,'browser.json'),JSON.stringify({tracks:['t.bed.gz']}));
+    writeFileSync(join(dir,'browser.json'),JSON.stringify({tracks:['t.bed.gz','s1.bw']}));
     const t=io();expect(await check(['--config','browser.json'],t.io)).toBe(1);const o=t.o.join('');
     expect(o).toContain('Pass the folder URL the files were uploaded to:');expect(o).toContain('genome-browser check --config browser.json --base https://data.example.org/hg38/');
     const t2=io();expect(await check(['--config','browser.json','--base',`${base}/h/`],t2.io)).toBe(0);expect(t2.o.join('')).toContain(`${base}/h/t.bed.gz`);
@@ -166,13 +176,13 @@ describe('check',()=>{
   it('names values the browser rejects fail with the badKey fix and are not probed',async()=>{
     const cases:[string,unknown][]=[['a number',5],['an array',['names.tsv.bgz']],['url with local',{url:'n.tsv.bgz',local:'n.tsv.bgz'}],['index alone',{index:'n.idx'}],['empty string',''],['empty index',{url:'n.tsv.bgz',index:''}]];
     for(const [w,v] of cases){
-      writeFileSync(join(dir,'bad.json'),JSON.stringify({names:v}));LOG.length=0;
+      writeFileSync(join(dir,'bad.json'),JSON.stringify({names:v,assembly:{chromSizes:'sizes.txt'}}));LOG.length=0;
       const t=io();expect(await check(['--config','bad.json','--base',`${base}/h/`,'--json'],t.io),w).toBe(1);
-      const r=JSON.parse(t.o.join('')) as CheckResult[];expect(r.length,w).toBe(1);expect(r[0].checks[0].status,w).toBe('fail');expect(r[0].checks[0].fix,w).toContain('Set names like this:');
+      const r=JSON.parse(t.o.join('')) as CheckResult[];expect(r.length,w).toBe(2);expect(r[1].checks[0].status,w).toBe('fail');expect(r[1].checks[0].fix,w).toContain('Set names like this:');
       expect(LOG.filter(x=>x.url.includes('n.tsv')||x.url==='/h/'||x.url==='/h').length,w).toBe(0);
     }
     for(const v of ['names.tsv.bgz',{url:'names.tsv.bgz'},{local:'names.tsv.bgz'}]){
-      writeFileSync(join(dir,'ok.json'),JSON.stringify({names:v}));const t=io();expect(await check(['--config','ok.json','--base',`${base}/h/`,'--json'],t.io),JSON.stringify(v)).toBe(0);
+      writeFileSync(join(dir,'ok.json'),JSON.stringify({names:v,assembly:{chromSizes:'sizes.txt'}}));const t=io();expect(await check(['--config','ok.json','--base',`${base}/h/`,'--json'],t.io),JSON.stringify(v)).toBe(0);
     }
   });
   it('an index url that answers an HTML page for every path fails',async()=>{
@@ -263,7 +273,7 @@ describe('check',()=>{
     }finally{sp.mockRestore();}
   });
   it('--base must be an http or https URL',async()=>{
-    writeFileSync(join(dir,'rel.json'),JSON.stringify({tracks:['t.bed.gz']}));
+    writeFileSync(join(dir,'rel.json'),JSON.stringify({tracks:['t.bed.gz','s1.bw']}));
     for(const b of ['out/','ftp://h.org/x/','']){const t=io();expect(await run(['check','--config','rel.json','--base',b],t.io)).toBe(1);const e=t.e.join('');expect(e).toContain('--base needs an http or https URL');expect(e).toContain('--base https://data.example.org/hg38/');expect(e).not.toContain('Invalid URL');}
   });
   it('a 3xx with no Location says another URL',async()=>{

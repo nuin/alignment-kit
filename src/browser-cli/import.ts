@@ -1,12 +1,12 @@
-import {readFile,stat,writeFile} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {link,lstat,mkdtemp,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';
+import {dirname,join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {fromJBrowseConfig,orderConfig} from '../browser/jbrowse';
 import type {Io} from './main';
 import {CliError,HELP_OPT,M,T,fmt,helpText,href,strip} from './msg';
 /** Options of `genome-browser import`; the docs tests read them. */
-export const OPTS={assembly:{type:'string'},base:{type:'string'},out:{type:'string',short:'o'}} as const;
-const DESC:Record<string,[string,string]>={assembly:['name','assembly name or alias to import (default: the first)'],base:['url','folder URL that relative URLs of the config resolve against; end it with / (default: the config URL)'],out:['file','write the JSON here (default: print it)']};
+export const OPTS={force:{type:'boolean'},assembly:{type:'string'},base:{type:'string'},out:{type:'string',short:'o'}} as const;
+const DESC:Record<string,[string,string]>={force:['','replace an existing output file'],assembly:['name','assembly name or alias to import (default: the first)'],base:['url','folder URL that relative URLs of the config resolve against; end it with / (default: the config URL)'],out:['file','write the JSON here (default: print it)']};
 const HELP=()=>helpText('import','Convert a JBrowse 2 config.json to a browser config. The skipped parts and their reasons go to stderr.',OPTS,DESC,['genome-browser import config.json -o browser.json','genome-browser import https://data.example.org/jb/config.json --assembly hg38']).replace('[options]','[options] <config.json|url>');
 const CAP=16777216,HTTP=/^https?:\/\//i,nocred=(u:string)=>{if(strip(u)!==href(u))throw new CliError(M.imUserinfo(strip(u)));};
 const code=(e:unknown)=>(e as NodeJS.ErrnoException)?.code??'error';
@@ -44,6 +44,23 @@ export async function importCmd(argv:string[],io:Io):Promise<number>{
   if(!tracks&&!r.config.assembly?.sequence&&!r.config.assembly?.chromSizes)throw new CliError(M.imNothing(src));
   const out=JSON.stringify(orderConfig(r.config),null,2)+'\n';
   if(!o.out){io.out(out);io.err(`${T.imported(tracks,r.skipped.length)}\n`);return 0;}
-  try{await writeFile(resolve(io.cwd,o.out),out);}catch(e){throw new CliError(M.imWrite(o.out,code(e)));}
+  const dest=resolve(io.cwd,o.out);
+  try{
+    const existing=await lstat(dest,{bigint:true}).catch(e=>{if(code(e)!=='ENOENT')throw e;});
+    if(existing){
+      if(!HTTP.test(src)){
+        const input=await stat(resolve(io.cwd,src),{bigint:true}),target=existing.isSymbolicLink()?await stat(dest,{bigint:true}):existing;
+        if(input.dev===target.dev&&input.ino===target.ino)throw new CliError(M.imConflict(o.out,true));
+      }
+      if(!existing.isFile())throw new CliError(M.imWrite(o.out,'expected a regular file'));
+      if(!o.force)throw new CliError(M.imConflict(o.out,false));
+    }
+    const dir=await mkdtemp(join(dirname(dest),'.import.tmp-')),tmp=join(dir,'config');
+    try{
+      await writeFile(tmp,out,{flag:'wx',mode:existing?Number(existing.mode)&0o777:0o666});
+      // link refuses to replace a file created since the check.
+      if(existing)await rename(tmp,dest);else await link(tmp,dest);
+    }finally{await rm(dir,{recursive:true,force:true});}
+  }catch(e){if(e instanceof CliError)throw e;throw new CliError(M.imWrite(o.out,code(e)));}
   io.out(`${T.wroteConfig(o.out,tracks,r.skipped.length)}\n`);return 0;
 }

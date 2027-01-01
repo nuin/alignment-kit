@@ -94,6 +94,9 @@ export const M:Record<string,(...a:any[])=>Msg>={
   ckAuth:(o:string,u:string)=>({what:o,cause:`not named on the command line, so no -H header was sent to it (${u})`,fix:`To send a header to this host, name its URL on the command line:\ngenome-browser check -H "Authorization: Bearer <token>" ${shq(u)}`}),
   imBig:(f:string)=>({what:f,cause:'is above 16 MiB, the most import reads',fix:`Check that it is a JBrowse config and not a data file:\n${/^https?:\/\//i.test(f)?`curl -sI ${shq(f)}`:`ls -l ${q(f)}`}`}),
   imNothing:(f:string)=>({what:'import',cause:'no track and no sequence were imported; the skipped lines above say why',fix:`Pick another assembly or add tracks that use supported adapters, then run import again:\ngenome-browser import ${q(f)} --assembly <name>`}),
+  imConflict:(f:string,input:boolean)=>({what:f,cause:input?'the output file is also an input file':'the file exists',fix:`Choose a new output file${input?'':' or pass --force to replace it'}:\ngenome-browser import <config.json> -o new-browser.json`}),
+  sizes:(f:string)=>({what:f,cause:'expected contig names and positive integer lengths in a plain table up to 64 MiB',fix:'Create a size table from the reference index:\ncat ref.fa.fai | cut -f1,2 > chrom.sizes'}),
+  lengths:(unknown=false)=>({what:'assembly',cause:unknown?'cannot confirm contig lengths in the first 64 KiB':'no contig lengths in this config',fix:'Set assembly.chromSizes or assembly.sequence in browser.json, or run prep with --chrom-sizes <file>:\n"assembly": {"chromSizes": "chrom.sizes"}'}),
   imWrite:(f:string,why:string)=>({what:f,cause:`cannot write it (${why})`,fix:`Check the folder and its permissions, then run import again:\nls -ld ${q(dirname(f))}`})
 };
 /** CLI info lines (wrote, next steps); the message audit skips this table. */

@@ -97,3 +97,6 @@ export async function readSorted(path:string,o:{format?:PrepFormat;maxBytes:numb
   for(let r=0;r<m;r++){const j=idx[r],i=di[j];sc2[r]=co[i];so[r]=of[i];sl[r]=ln[i];tid[r]=tid0[j];beg[r]=beg0[j];end[r]=end0[j];}
   return {format,header,contigs:ord.map(k=>names[k]),n:m,line:i=>chunks[sc2[i]].subarray(so[i],so[i]+sl[i]),tid,beg,end,warnings};
 }
+
+/** A VCF header can supply assembly lengths, unlike a tabix index alone. */
+export const vcfLength=(line:string)=>line.startsWith('##contig=<')&&/[<,]\s*ID=[^,>]+/.test(line)&&/[<,]\s*length="?\d+"?[,>]/.test(line);
