@@ -281,30 +281,33 @@ const startsOf=(d:AlignmentData):Map<number,number[]>=>{
   SX.set(d,m);return m;
 };
 const lb=(q:Cand,ci:number,x:number)=>{let a=0,z=q.k.length;while(a<z){const m=a+z>>1;if(q.ctg[m]<ci||q.ctg[m]===ci&&q.pos[m]<x)a=m+1;else z=m;}return a;};
+const PM=new WeakMap<LinkIdx,WeakMap<AlignmentData,Int32Array>[]>();
+/** The target of each candidate of rank `r` of `x` in the data `t`, as a layout index of `t`, filled as `mateLinks` looks it up: -2 before, -1 when no laid-out read of `t` is the target. It holds for the life of the index and of `t`. */
+const memo=(x:LinkIdx,r:number,t:AlignmentData):Int32Array=>{let a=PM.get(x);if(!a)PM.set(x,a=[new WeakMap(),new WeakMap(),new WeakMap()]);let m=a[r].get(t);if(!m)a[r].set(t,m=new Int32Array(x.rank[r].k.length).fill(-2));return m;};
 /** Draws up to LINK_MAX lines, one 1 px `muted` line each, from a read to its mate (solid) or its SA segment (dash [3, 3]) in another column, on the unshifted painter. `names` are the BAM contig names, which index `mateRef`. Rank 1 is every source of column `active`, then the cross-contig mates and SA, the same-contig pairs without 0x2 and the rest, each left to right with `active` skipped. A link past the cap still marks its target, so `cut` counts each pair once. */
 export function mateLinks(p:Painter,cs:(LinkCol|undefined)[],names:readonly string[]|undefined,c:Colors,active:number):{mate:number;split:number;cut:number}{
-  const out={mate:0,split:0,cut:0},nc=cs.map(x=>x&&normContig(x.v.contig)),ix=cs.map(x=>x&&linkIndex(x.d,names)),mk=new Set<string>(),sc=(x:LinkCol)=>x.v.width/(x.v.end-x.v.start);
+  const out={mate:0,split:0,cut:0},nc=cs.map(x=>x&&normContig(x.v.contig)),ix=cs.map(x=>x&&linkIndex(x.d,names)),mk:(Uint8Array|undefined)[]=[],sc=(x:LinkCol)=>x.v.width/(x.v.end-x.v.start);
   const low=(n:string,pos:number)=>nc.findIndex((m,j)=>m===n&&pos>=cs[j]!.v.start&&pos<cs[j]!.v.end);
   const own=(i:number,pos:number,n:string)=>nc[i]===n&&pos>=cs[i]!.v.start&&pos<cs[i]!.v.end;
-  type E={k:number;sa:number;j:number;pos:number};
+  type E={k:number;sa:number;j:number;pos:number;m:number;pm:Int32Array};
   const cand=(i:number,r:number):E[]=>{
     const a=cs[i]!,L=a.d.layout,b=a.d.batch,q=ix[i]!.rank[r],e:E[]=[];
     for(let j=0;j<cs.length;j++){
-      const t=cs[j],ci=t?ix[i]!.cn.indexOf(nc[j]!):-1;if(ci<0)continue;
+      const t=cs[j],ci=t&&j!==i?ix[i]!.cn.indexOf(nc[j]!):-1;if(ci<0)continue;const pm=memo(ix[i]!,r,t!.d);
       for(let m=lb(q,ci,t!.v.start),z=lb(q,ci,t!.v.end);m<z;m++){
         const k=q.k[m],rd=L.idx[k],pos=q.pos[m];
-        if(L.row[k]>=a.rg.fit||b.end[rd]<=a.v.start||b.start[rd]>=a.v.end||j===i||low(nc[j]!,pos)!==j||own(i,pos,nc[j]!))continue;
-        e.push({k,sa:q.sa[m],j,pos});
+        if(L.row[k]>=a.rg.fit||b.end[rd]<=a.v.start||b.start[rd]>=a.v.end||low(nc[j]!,pos)!==j||own(i,pos,nc[j]!))continue;
+        e.push({k,sa:q.sa[m],j,pos,m,pm});
       }
     }
     return e.sort((x,y)=>x.k-y.k);
   };
   const go=(i:number,e:E)=>{
-    const a=cs[i]!,t=cs[e.j]!,b=a.d.batch,rd=a.d.layout.idx[e.k],key=`${i}:${e.k}:${e.sa}`;
-    if(mk.has(key))return;
-    const nm=readName(b,rd),tb=t.d.batch;let kt=-1;
-    for(const k of startsOf(t.d).get(e.pos)??[]){const x=t.d.layout.idx[k];if(readName(tb,x)===nm&&(e.sa===1||tb.matePos[x]===b.start[rd])){kt=k;break;}}
-    if(kt>=0)mk.add(`${e.j}:${kt}:${e.sa}`);
+    const a=cs[i]!,t=cs[e.j]!,b=a.d.batch,rd=a.d.layout.idx[e.k];
+    if(mk[i]?.[2*e.k+e.sa])return;
+    let kt=e.pm[e.m];
+    if(kt===-2){const nm=readName(b,rd),tb=t.d.batch;kt=-1;for(const k of startsOf(t.d).get(e.pos)??[]){const x=t.d.layout.idx[k];if(readName(tb,x)===nm&&(e.sa===1||tb.matePos[x]===b.start[rd])){kt=k;break;}}e.pm[e.m]=kt;}
+    if(kt>=0)(mk[e.j]??=new Uint8Array(2*t.d.layout.idx.length))[2*kt+e.sa]=1;
     if(out.mate+out.split>=LINK_MAX){out.cut++;return;}
     const y1=a.rg.rt+a.d.layout.row[e.k]*a.rg.pitch+a.rg.px/2,tr=kt>=0?t.d.layout.row[kt]:-1,y2=tr>=0&&tr<t.rg.fit?t.rg.rt+tr*t.rg.pitch+t.rg.px/2:y1;
     const x1=a.left+((e.j>i?b.end[rd]:b.start[rd])-a.v.start)*sc(a),x2=t.left+(e.pos-t.v.start)*sc(t);

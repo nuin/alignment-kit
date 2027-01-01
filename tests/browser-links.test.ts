@@ -200,6 +200,11 @@ describe('read links',()=>{
     for(const act of [0,1]){const x=run([A([a]),B([b])],act);expect([x.ls.length,x.r]).toEqual([1,{mate:1,split:0,cut:0}]);}
     const y=run([B([b],{left:0}),A([a],{left:408})],0);expect([y.ls.length,y.r.cut]).toEqual([1,0]);
   });
+  it('a later frame on the same data draws the same lines, and a column with new data finds its own target row',()=>{
+    const src={s:1000,e:1100,f:65,mref:1,mpos:5000,name:'p1',row:0},mt=(row:number)=>({s:5000,e:5050,f:129,mref:0,mpos:1000,name:'p1',row}),zz={s:5000,e:5050,name:'zz',row:1},a=A([src]),b=B([mt(2)]);
+    for(const act of [0,1,0]){const x=run([a,b],act),y=run([a,b],act);expect([y.ls,y.r]).toEqual([x.ls,x.r]);expect(x.ls.map(l=>[l.y1,l.y2])).toEqual([act?[115,93]:[93,115]]);}
+    expect(run([a,B([zz,mt(4)])]).ls.map(l=>l.y2)).toEqual([137]);expect(run([a,B([zz])]).ls.map(l=>l.y2)).toEqual([93]);
+  });
   it('the 4 ranks fill the 500 cap in order, and the note counts each pair once',()=>{
     const cs=()=>[A(M(300,{mref:1,mpos:4500})),B(M(300,{name:'b',mref:0,mpos:10500,at:4100})),C2([...M(100,{name:'c',mref:0,mpos:500,at:10100}),...M(50,{name:'d',f:3,mref:0,mpos:600,at:10300})])];
     const x=run(cs(),0);expect(x.r).toEqual({mate:500,split:0,cut:250});
