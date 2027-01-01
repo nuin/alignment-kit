@@ -640,6 +640,6 @@ Shared code is bundled into each package, so installing two packages duplicates 
 | `/genome-browser.global.js` | One script tag, global `MsaBrowser`, worker inlined |
 | `/style.css` | Styles and theme tokens |
 
-The ESM files ship minified, with no source maps. Classes, functions and local variables have short names. A stack trace through `node_modules` shows frames like `t.showDetail`. React DevTools shows the `/react` component under a short name. Exports, methods, property keys and the `<msa-browser>` tag keep their names.
+The ESM files ship minified, with no source maps. Classes, functions and local variables have short names. A stack trace through `node_modules` shows frames like `t.showDetail`. The `/react` component sets `displayName`, so React DevTools shows it as `GenomeBrowser`. Exports, methods, property keys and the `<msa-browser>` tag keep their names.
 
 Measurements and gates are in [performance](../performance.md#genome-browser).
