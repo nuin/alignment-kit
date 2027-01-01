@@ -841,9 +841,11 @@ export class GenomeBrowser{
   }
   /** The legend note of an alignment track: the no-sequence note, then in the mode the note of the calls in hand. Cells with no calls, or a zoom request, add none. */
   private legendNote(t:TrackView,rd?:AlignmentData):{note?:string}{
-    const ms=t.options.colorBy==='modifications'?t.cells.flatMap(c=>{const d=c.data;return d?.type==='alignment'&&d.mods&&!d.zoom?[d.mods]:[];}):[],mn=ms.length?modsNote(ms,modView(t.options).k):undefined,n=[rd?.noRef?'Load a sequence to mark shared base changes':undefined,mn,...this.arcNotes(t),...this.gtNotes(t)].filter(Boolean).join('. ');
+    const ms=t.options.colorBy==='modifications'?t.cells.flatMap(c=>{const d=c.data;return d?.type==='alignment'&&d.mods&&!d.zoom?[d.mods]:[];}):[],mn=ms.length?modsNote(ms,modView(t.options).k):undefined,n=[rd?.noRef?'Load a sequence to mark shared base changes':undefined,mn,...this.linkNote(t),...this.arcNotes(t),...this.gtNotes(t)].filter(Boolean).join('. ');
     return n?{note:n}:{};
   }
+  /** The note of the read links an alignment track left out at the cap. */
+  private linkNote(t:TrackView):string[]{const n=t.cross?.linksCut??0;return n>0?[`${num(n)} read ${n===1?'link':'links'} not drawn: 500 draw per track`]:[];}
   /** The notes of the arcs of a variant track: the count left out, the density cut and a track too short for the band. */
   private arcNotes(t:TrackView):string[]{
     if(t.type!=='variant')return [];

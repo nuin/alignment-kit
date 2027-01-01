@@ -2,6 +2,7 @@ import type {ReadBatch} from '../../formats/bam';
 import {tagText} from '../../formats/tags';
 import {normContig} from '../../genome/contigs';
 import {rgb,type Colors} from '../colors';
+import {readName} from '../host-util';
 import {pairClass} from '../data/pairs';
 import type {AlignmentData,Coverage,GroupKind,ReadGroup,TrackData} from '../data/types';
 import type {Drawn,DrawOpts,Hit,LegendKey,Painter,ViewWindow} from '../painter';
@@ -269,4 +270,47 @@ export function drawAlignment(p:Painter,d:AlignmentData,v:ViewWindow,h:number,o:
   }
   for(const k of ['fwd','rev','quiet-fwd','quiet-rev','pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other','mod-m','mod-h','mod-a','mod-other','mod-low','shared','single','insertion','deletion','softclip'] as const)if(used.has(k))r.legend.push(k);
   if(jb)r.legend.push(...JKEYS);
+}
+/** One alignment column for the read links: its data, its view, its left edge in track px and the row geometry it drew. */
+export interface LinkCol{d:AlignmentData;v:ViewWindow;left:number;rg:NonNullable<Drawn['rg']>}
+const SX=new WeakMap<AlignmentData,Map<number,number[]>>();
+/** The layout indexes of the laid-out reads of `d` by their batch start. */
+const startsOf=(d:AlignmentData):Map<number,number[]>=>{
+  let m=SX.get(d);if(m)return m;m=new Map();const L=d.layout;
+  for(let k=0;k<L.idx.length;k++){if(L.row[k]<0||L.row[k]>=L.rows)continue;const s=d.batch.start[L.idx[k]],a=m.get(s);a?a.push(k):m.set(s,[k]);}
+  SX.set(d,m);return m;
+};
+const lb=(q:Cand,ci:number,x:number)=>{let a=0,z=q.k.length;while(a<z){const m=a+z>>1;if(q.ctg[m]<ci||q.ctg[m]===ci&&q.pos[m]<x)a=m+1;else z=m;}return a;};
+/** Draws up to LINK_MAX lines, one 1 px `muted` line each, from a read to its mate (solid) or its SA segment (dash [3, 3]) in another column, on the unshifted painter. `names` are the BAM contig names, which index `mateRef`. Rank 1 is every source of column `active`, then the cross-contig mates and SA, the same-contig pairs without 0x2 and the rest, each left to right with `active` skipped. A link past the cap still marks its target, so `cut` counts each pair once. */
+export function mateLinks(p:Painter,cs:(LinkCol|undefined)[],names:readonly string[]|undefined,c:Colors,active:number):{mate:number;split:number;cut:number}{
+  const out={mate:0,split:0,cut:0},nc=cs.map(x=>x&&normContig(x.v.contig)),ix=cs.map(x=>x&&linkIndex(x.d,names)),mk=new Set<string>(),sc=(x:LinkCol)=>x.v.width/(x.v.end-x.v.start);
+  const low=(n:string,pos:number)=>nc.findIndex((m,j)=>m===n&&pos>=cs[j]!.v.start&&pos<cs[j]!.v.end);
+  type E={k:number;sa:number;j:number;pos:number};
+  const cand=(i:number,r:number):E[]=>{
+    const a=cs[i]!,L=a.d.layout,b=a.d.batch,q=ix[i]!.rank[r],e:E[]=[];
+    for(let j=0;j<cs.length;j++){
+      const t=cs[j],ci=t?ix[i]!.cn.indexOf(nc[j]!):-1;if(ci<0)continue;
+      for(let m=lb(q,ci,t!.v.start),z=lb(q,ci,t!.v.end);m<z;m++){
+        const k=q.k[m],rd=L.idx[k],pos=q.pos[m];
+        if(L.row[k]>=a.rg.fit||b.end[rd]<=a.v.start||b.start[rd]>=a.v.end||j===i||low(nc[j]!,pos)!==j)continue;
+        e.push({k,sa:q.sa[m],j,pos});
+      }
+    }
+    return e.sort((x,y)=>x.k-y.k);
+  };
+  const go=(i:number,e:E)=>{
+    const a=cs[i]!,t=cs[e.j]!,b=a.d.batch,rd=a.d.layout.idx[e.k],key=`${i}:${e.k}:${e.sa}`;
+    if(mk.has(key))return;
+    const nm=readName(b,rd),tb=t.d.batch;let kt=-1;
+    for(const k of startsOf(t.d).get(e.pos)??[]){const x=t.d.layout.idx[k];if(readName(tb,x)===nm&&(e.sa===1||tb.matePos[x]===b.start[rd])){kt=k;break;}}
+    if(kt>=0)mk.add(`${e.j}:${kt}:${e.sa}`);
+    if(out.mate+out.split>=LINK_MAX){out.cut++;return;}
+    const y1=a.rg.rt+a.d.layout.row[e.k]*a.rg.pitch+a.rg.px/2,tr=kt>=0?t.d.layout.row[kt]:-1,y2=tr>=0&&tr<t.rg.fit?t.rg.rt+tr*t.rg.pitch+t.rg.px/2:y1;
+    const x1=a.left+((e.j>i?b.end[rd]:b.start[rd])-a.v.start)*sc(a),x2=t.left+(e.pos-t.v.start)*sc(t);
+    if(e.sa)p.line(x1,y1,x2,y2,c.muted,1,[3,3]);else p.line(x1,y1,x2,y2,c.muted,1);
+    if(e.sa)out.split++;else out.mate++;
+  };
+  if(cs[active])for(const e of [0,1,2].flatMap(r=>cand(active,r)).sort((x,y)=>x.k-y.k))go(active,e);
+  for(let r=0;r<3;r++)for(let i=0;i<cs.length;i++)if(i!==active&&cs[i])for(const e of cand(i,r))go(i,e);
+  return out;
 }

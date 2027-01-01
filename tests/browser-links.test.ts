@@ -8,7 +8,11 @@ import type {TrackConfig} from '../src/browser/types';
 import {BrowserWorker} from '../src/browser/worker-client';
 import {LIGHT as c} from '../src/browser/colors';
 import type {AlignmentData,Coverage} from '../src/browser/data/types';
-import {LINK_MAX,linkIndex} from '../src/browser/draw/alignment';
+import {LINK_MAX,linkIndex,mateLinks,type LinkCol} from '../src/browser/draw/alignment';
+import {crossPass} from '../src/browser/draw/links';
+import {layoutReads} from '../src/browser/data/alignment';
+import type {TrackView} from '../src/browser/track-view';
+import {mkb} from './bam-helpers';
 import {drawTrack,type DrawOpts,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
 vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const dir='tests/fixtures/browser/',raw=(n:string)=>new Uint8Array(readFileSync(dir+n)),te=new TextEncoder();
@@ -143,5 +147,136 @@ describe('read-link index',()=>{
   it('the index is built once per AlignmentData',()=>{
     const d=aln([{s:10,e:30,f:1,mr:1,mp:50}]);
     expect(linkIndex(d,names)).toBe(linkIndex(d,names));expect(linkIndex(aln([{s:10,e:30,f:1,mr:1,mp:50}]),names)).not.toBe(linkIndex(d,names));expect(LINK_MAX).toBe(500);
+  });
+});
+
+describe('read links',()=>{
+  interface LR{s:number;e:number;f?:number;mref?:number;mpos?:number;name?:string;row?:number}
+  interface LO{contig:string;left:number;start:number;end:number;tid?:number;sa?:{read:number[];ctg:number[];pos:number[];names:string[]};fit?:number}
+  const NM=['chrA','chrB','chrC'];
+  const lcol=(reads:LR[],o:LO):LinkCol=>{
+    const b=mkb(reads.map((r,i)=>({start:r.s,cigar:`${r.e-r.s}M`,flag:r.f??0,mref:r.mref,mpos:r.mpos,name:r.name??'r'+i})));
+    const d={type:'alignment',tid:o.tid??0,batch:b,layout:{idx:Uint32Array.from(reads,(_,i)=>i),row:Int32Array.from(reads,(r,i)=>r.row??i),rows:Math.max(1,...reads.map((r,i)=>(r.row??i)+1))},...(o.sa?{sa:{read:Uint32Array.from(o.sa.read),ctg:Uint16Array.from(o.sa.ctg),pos:Int32Array.from(o.sa.pos),names:o.sa.names}}:{})} as unknown as AlignmentData;
+    return {d,v:{contig:o.contig,start:o.start,end:o.end,width:400},left:o.left,rg:{rt:88,pitch:11,px:10,fit:o.fit??10}};
+  };
+  const A=(r:LR[]=[],o:Partial<LO>={})=>lcol(r,{contig:'chrA',left:0,start:0,end:2000,tid:0,...o}),B=(r:LR[]=[],o:Partial<LO>={})=>lcol(r,{contig:'chrB',left:408,start:4000,end:6000,tid:1,...o}),C2=(r:LR[]=[],o:Partial<LO>={})=>lcol(r,{contig:'chrA',left:816,start:10000,end:12000,tid:0,...o});
+  const run=(cs:(LinkCol|undefined)[],active=0,names:readonly string[]|undefined=NM,col=c)=>{const p=new Rec(),r=mateLinks(p,cs,names,col,active);return {p,r,ls:p.lines.map(({k:_k,...l})=>l)};};
+  const M=(n:number,o:{name?:string;mref:number;mpos:number;f?:number;at?:number})=>Array.from({length:n},(_,i)=>({s:(o.at??100)+i,e:(o.at??100)+50+i,f:o.f??1,row:i%10,name:`${o.name??'a'}${i}`,mref:o.mref,mpos:o.mpos+i}));
+  it('a mate in another column draws one 1 px --ak-muted line; an SA segment a dash [3, 3] line',()=>{
+    const m={s:1000,e:1100,f:65,mref:1,mpos:5000,row:0},x=run([A([m,{...m,f:9,row:1},{...m,f:321,row:2}]),B(),C2()]);
+    expect(x.ls).toEqual([{x1:220,y1:93,x2:608,y2:93,stroke:c.muted,w:1,dash:undefined}]);expect(x.r).toEqual({mate:1,split:0,cut:0});
+    const y=run([A([{s:1000,e:1100,f:0,row:0}],{sa:{read:[0],ctg:[0],pos:[5000],names:['chrB']}}),B(),C2()]);
+    expect(y.ls).toEqual([{x1:220,y1:93,x2:608,y2:93,stroke:c.muted,w:1,dash:[3,3]}]);expect(y.r).toEqual({mate:0,split:1,cut:0});
+  });
+  it('a target in the own column draws no link, with pairs on or off',()=>{
+    const m={s:1000,e:1100,f:65,mref:0,mpos:1500,row:0};
+    expect(run([A([m]),B()]).ls).toHaveLength(0);
+    for(const pairs of [true,false]){
+      const a=A([m]),b=B(),p=new Rec(),rg=a.rg,x=crossPass(p,[a,b].map(z=>({d:z.d,v:z.v,left:z.left,q:{pairs} as DrawOpts,r:{hidden:0,hits:[],legend:[],rg}})),200,undefined,c,0,NM);
+      expect([p.lines.length,x.links]).toEqual([0,0]);
+    }
+  });
+  it('a source overlaps its own column view and sits in a row under fit',()=>{
+    const m={s:2500,e:2600,f:65,mref:1,mpos:5000,row:0};
+    expect(run([A([m]),B()]).ls).toHaveLength(0);
+    expect(run([A([{...m,s:1000,e:1100,row:10}],{fit:10}),B()]).ls).toHaveLength(0);expect(run([A([{...m,s:1000,e:1100,row:9}]),B()]).ls).toHaveLength(1);
+  });
+  it('the row match takes the read of equal start and name among 2 pairs at one start',()=>{
+    const src={s:1000,e:1100,f:65,mref:1,mpos:5000,name:'ZZ_READ_B',row:0},t=(name:string,row:number)=>({s:5000,e:5050,f:129,mref:0,mpos:1000,name,row});
+    expect(run([A([src]),B([t('ZZ_READ_A',2),t('ZZ_READ_B',3)])]).ls[0].y2).toBe(126);
+  });
+  it('an SA link ends on the same read row',()=>{
+    const src={s:1000,e:1100,f:0,name:'sp',row:0};
+    const x=run([A([src],{sa:{read:[0],ctg:[0],pos:[5000],names:['chrB']}}),B([{s:5000,e:5050,name:'other',row:3},{s:5000,e:5050,name:'sp',row:4,f:2048}])]);
+    expect(x.ls[0].y2).toBe(137);expect(x.ls[0].dash).toEqual([3,3]);
+  });
+  it('a drawn link marks its target, so each pair draws once',()=>{
+    const a={s:1000,e:1100,f:65,mref:1,mpos:5000,name:'p1',row:0},b={s:5000,e:5100,f:129,mref:0,mpos:1000,name:'p1',row:0};
+    for(const act of [0,1]){const x=run([A([a]),B([b])],act);expect([x.ls.length,x.r]).toEqual([1,{mate:1,split:0,cut:0}]);}
+    const y=run([B([b],{left:0}),A([a],{left:408})],0);expect([y.ls.length,y.r.cut]).toEqual([1,0]);
+  });
+  it('the 4 ranks fill the 500 cap in order, and the note counts each pair once',()=>{
+    const cs=()=>[A(M(300,{mref:1,mpos:4500})),B(M(300,{name:'b',mref:0,mpos:10500,at:4100})),C2([...M(100,{name:'c',mref:0,mpos:500,at:10100}),...M(50,{name:'d',f:3,mref:0,mpos:600,at:10300})])];
+    const x=run(cs(),0);expect(x.r).toEqual({mate:500,split:0,cut:250});
+    expect(x.ls.slice(0,300).every(l=>l.x1<408)).toBe(true);expect(x.ls.slice(300).every(l=>l.x1>=408&&l.x1<=816)).toBe(true);
+    const y=run(cs(),1);expect(y.r).toEqual({mate:500,split:0,cut:250});expect(y.ls.slice(0,300).every(l=>l.x1>=408&&l.x1<=816)).toBe(true);
+    const z=run([A([]),lcol(M(1,{name:'p',mref:0,mpos:500,at:10100}),{contig:'chrA',left:408,start:10000,end:12000,tid:0}),lcol(M(1,{name:'q',mref:0,mpos:10500,at:4100}),{contig:'chrB',left:816,start:4000,end:6000,tid:1})],0);
+    expect(z.ls).toHaveLength(2);expect(z.ls[0].x1).toBeGreaterThanOrEqual(816);expect(z.ls[1].x1).toBeLessThan(816);
+  });
+  it('no target row: the line ends at the target x at the source row height',()=>{
+    const x=run([A([{s:1000,e:1100,f:65,mref:1,mpos:5000,row:3}]),B([{s:5100,e:5150,row:0,name:'zz'}])]);expect(x.ls).toHaveLength(1);expect(x.ls[0].y2).toBe(x.ls[0].y1);expect(x.ls[0].y1).toBe(88+33+5);
+  });
+  it('no link from or to a column in Coverage only or past 1 Mb',()=>{
+    const m={s:1000,e:1100,f:65,mref:1,mpos:5000,row:0};
+    expect(run([A([m]),undefined,C2()]).r).toEqual({mate:0,split:0,cut:0});expect(run([undefined,B([{s:5000,e:5100,f:129,mref:0,mpos:1000,row:0}])]).r).toEqual({mate:0,split:0,cut:0});
+  });
+  it('a BAM whose header lists chrB first links to the right column (Review Focus 3)',()=>{
+    const m={s:1000,e:1100,f:65,mref:0,mpos:5000,row:0};
+    expect(run([A([m]),B()],0,['chrB','chrA']).ls.map(l=>l.x2)).toEqual([608]);
+    expect(run([A([m]),B()],0,['chrA','chrB']).r).toEqual({mate:0,split:0,cut:0});
+    expect(run([A([m],{tid:1}),B([],{tid:0})],0,['chrB','chrA']).ls.map(l=>l.x2)).toEqual([608]);
+    expect(run([A([m]),B()],0,undefined).r).toEqual({mate:0,split:0,cut:0});
+  });
+  it(', and . at the cap refill links from the new active column and recount',()=>{
+    const cs=()=>[A(M(600,{mref:1,mpos:4500})),B(M(300,{name:'b',mref:0,mpos:500,at:4100}))],x=run(cs(),0),y=run(cs(),1);
+    expect(x.r).toEqual({mate:500,split:0,cut:400});expect(x.ls[0].x1).toBeLessThan(408);
+    expect(y.r).toEqual({mate:500,split:0,cut:400});expect(y.ls.slice(0,300).every(l=>l.x1>=408)).toBe(true);
+  });
+  it('a light to dark theme switch redraws links in the dark --ak-muted',()=>{
+    const dark={...c,muted:'dark '+c.muted},cs=()=>[A([{s:1000,e:1100,f:65,mref:1,mpos:5000,row:0}]),B()];
+    expect(run(cs(),0,NM,c).ls[0].stroke).toBe(c.muted);expect(run(cs(),0,NM,dark).ls[0].stroke).toBe('dark '+c.muted);
+  });
+  it('mateLinks:false draws no link, and 1 region draws none',()=>{
+    const m={s:1000,e:1100,f:65,mref:1,mpos:5000,row:0},pass=(o:DrawOpts)=>{const a=A([m]),b=B(),p=new Rec(),x=crossPass(p,[a,b].map(z=>({d:z.d,v:z.v,left:z.left,q:o,r:{hidden:0,hits:[],legend:[],rg:z.rg}})),200,undefined,c,0,NM);return [p.lines.length,x.links,x.mate];};
+    expect(pass({})).toEqual([1,1,1]);expect(pass({mateLinks:false})).toEqual([0,0,0]);
+  });
+});
+describe('read links on screen',()=>{
+  const SPL='chrA:4,001-6,000 chrB:11,001-13,000',strokes:{s:string;dash:string;w:number}[]=[];
+  const recCtx=()=>{const t:Record<string,unknown>={};let dash:number[]=[];return new Proxy(t,{get:(o,k:string)=>k in o?o[k]:k==='measureText'?(s:string)=>({width:s.length*6}):k==='setLineDash'?(d:number[])=>{dash=d;}:k==='stroke'?()=>{strokes.push({s:String(o.strokeStyle),dash:dash.join(','),w:+(o.lineWidth as number)});}:()=>{},set:(o,k:string,v)=>{o[k]=v;return true;}});};
+  const spl=async(file='split/reads.bam',extra:BrowserConfig={})=>{
+    files={...files,'sref.fa':'split/ref.fa','sref.fa.fai':'split/ref.fa.fai','sp.bam':file,'sp.bam.bai':file+'.bai','chrom.sizes':'split/ref.fa.fai'};
+    const m=await mk({assembly:{sequence:H+'sref.fa'},tracks:[{url:H+'sp.bam',name:'Reads'}],locus:SPL,...extra}),tv=(m.b as unknown as {tracks:TrackView[]}).tracks.find(t=>t.name==='Reads')!;
+    return {...m,tv,x:m.b as unknown as {active:number;setTheme(t:string):void;root:HTMLElement}};
+  };
+  const lnk=()=>strokes.filter(x=>x.w===1&&(x.dash===''||x.dash==='3,3'));
+  it('each legend key shows only when its kind drew, and the dash swatch draws',async()=>{
+    vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>recCtx() as never);
+    const m=await spl();await until(()=>m.tv.cross&&m.tv.cross.mate>0&&m.tv.cross.split>0);
+    const lab=m.tv.legend(c).map(k=>typeof k==='string'?k:k.label);expect(lab).toContain('mate link');expect(lab).toContain('split read link');
+    await until(()=>m.root.querySelector('[data-tag][data-mark=dash]'));const sp=m.root.querySelector('[data-tag][data-mark=dash]')!;expect(sp.textContent).toContain('split read link');
+    expect(m.root.querySelector('[data-tag][data-mark=line]')!.textContent).toContain('mate link');
+    m.tv.cross={...m.tv.cross!,mate:0,split:0};expect(m.tv.legend(c).map(k=>typeof k==='string'?k:k.label)).not.toContain('mate link');
+    expect(m.tv.legend(c).map(k=>typeof k==='string'?k:k.label)).not.toContain('split read link');
+  });
+  it('a BAM with chrB first in its header draws the same links as reads.bam (Review Focus 3)',async()=>{
+    const a=await spl();await until(()=>a.tv.cross&&a.tv.cross.mate>0);const n=[a.tv.cross!.mate,a.tv.cross!.split];a.b.destroy();a.el.remove();made=[];
+    const r=await spl('split/rev.bam');await until(()=>r.tv.cross&&r.tv.cross.mate>0);expect([r.tv.cross!.mate,r.tv.cross!.split]).toEqual(n);
+  });
+  it('mateLinks:false and 1 region give no links',async()=>{
+    const m=await spl('split/reads.bam',{tracks:[{url:H+'sp.bam',name:'Reads',mateLinks:false}]});expect(m.tv.cross?.links).toBe(0);
+    const o=await spl('split/reads.bam',{locus:'chrA:4,001-6,000'});expect(o.tv.cross).toBeUndefined();
+  });
+  it('a light to dark theme switch redraws links in the dark --ak-muted with no fetch',async()=>{
+    vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>recCtx() as never);
+    const m=await spl();await until(()=>m.tv.cross&&m.tv.cross.split>0);const f=vi.spyOn(BrowserWorker.prototype,'fetch'),n=f.mock.calls.length;
+    strokes.length=0;m.x.root.style.setProperty('--ak-muted','#112233');m.x.setTheme('dark');await until(()=>strokes.some(x=>x.dash==='3,3'&&x.s==='#112233'));
+    expect(f.mock.calls.length).toBe(n);
+  });
+  it(', and . refill links from the new active column, start no fetch, and keep the note (Review Focus 5)',async()=>{
+    const REAL=BrowserWorker.prototype.fetch;
+    vi.spyOn(BrowserWorker.prototype,'fetch').mockImplementation(async function(this:BrowserWorker,...a:Parameters<BrowserWorker['fetch']>){
+      const d=await REAL.apply(this,a);
+      if(d.type==='alignment'&&!d.zoom&&a[0].contig==='chrA'){
+        const b=mkb(Array.from({length:600},(_,i)=>({start:4010+i*3,cigar:'30M',flag:1,mref:1,mpos:12000+i%900,name:'s'+i}))),idx=Uint32Array.from({length:600},(_,i)=>i);
+        return {...d,batch:b,layout:layoutReads(b,idx,undefined,d.start),keep:undefined,sa:undefined} as AlignmentData;
+      }
+      return d;
+    } as never);
+    const m=await spl();await until(()=>m.tv.cross&&m.tv.cross.linksCut>0);const cut=m.tv.cross!.linksCut,f=vi.spyOn(BrowserWorker.prototype,'fetch'),n=f.mock.calls.length;
+    const note=()=>[...m.root.querySelectorAll('[data-note]')].map(x=>x.textContent).join('|');
+    await until(()=>note().includes(`${cut} read ${cut===1?'link':'links'} not drawn: 500 draw per track`));
+    m.root.dispatchEvent(new KeyboardEvent('keydown',{key:'.',bubbles:true}));await frame();await frame();
+    expect(m.x.active).toBe(1);expect(f.mock.calls.length).toBe(n);expect(m.tv.cross!.linksCut).toBeGreaterThan(0);expect(note()).toContain('read links not drawn: 500 draw per track');
   });
 });

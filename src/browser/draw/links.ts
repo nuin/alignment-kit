@@ -2,6 +2,7 @@ import type {Colors} from '../colors';
 import {endsOf} from '../data/arcs';
 import type {TrackData} from '../data/types';
 import type {DrawOpts,Drawn,Painter,ViewWindow} from '../painter';
+import {mateLinks,type LinkCol} from './alignment';
 import {drawJoins,joins,type Join} from './arcs';
 import {variantKey} from './variant';
 /** One column of a track for the cross-column pass: its data (absent while loading), its view and its left edge in track px. */
@@ -18,10 +19,11 @@ export function crossPlan(cs:Col[],o:DrawOpts,active:number):Plan|undefined{
   return {js,cut,links};
 }
 /** Draws the planned joins over the columns on the unshifted painter and counts them. Each column's `q` holds its draw options and `r` what it drew. */
-export function crossPass(p:Painter,cs:(Col&{q?:DrawOpts;r?:Drawn})[],h:number,plan:Plan|undefined,c:Colors,_active:number,_names?:readonly string[]):Cross{
-  if(!plan)return {joins:0,joinsCut:0,joined:new Map(),links:0,linksCut:0,mate:0,split:0};
+export function crossPass(p:Painter,cs:(Col&{q?:DrawOpts;r?:Drawn})[],h:number,plan:Plan|undefined,c:Colors,active:number,names?:readonly string[]):Cross{
+  const lc=cs.some(x=>x.d?.type==='alignment')&&cs.find(x=>x.q)?.q?.mateLinks!==false?cs.map((x):LinkCol|undefined=>x.d?.type==='alignment'&&!x.d.zoom&&x.r?.rg?{d:x.d,v:x.v,left:x.left,rg:x.r.rg}:undefined):undefined,k=lc?mateLinks(p,lc,names,c,active):undefined,lk=k?{links:k.mate+k.split,linksCut:k.cut,mate:k.mate,split:k.split}:{links:0,linksCut:0,mate:0,split:0};
+  if(!plan)return {joins:0,joinsCut:0,joined:new Map(),...lk};
   let sel:string|undefined;
   for(const x of cs){const s=x.q?.selected,d=x.d;if(s&&d?.type==='variant'){const r=d.records.find(q=>variantKey(q)===s);if(r){sel=endsOf(r)?.key;break;}}}
   const js=plan.js;let m:Map<string,number>|undefined;drawJoins(p,js,h,sel,c,cs.map(x=>x.r?.hits),cs.map(x=>x.left));
-  return {joins:js.length,joinsCut:plan.cut,get joined(){if(!m){m=new Map();for(const j of js){m.set(`${j.c[0]}:${j.k[0]}`,j.c[1]);if(j.k[1]!=='')m.set(`${j.c[1]}:${j.k[1]}`,j.c[0]);}}return m;},links:0,linksCut:0,mate:0,split:0};
+  return {joins:js.length,joinsCut:plan.cut,get joined(){if(!m){m=new Map();for(const j of js){m.set(`${j.c[0]}:${j.k[0]}`,j.c[1]);if(j.k[1]!=='')m.set(`${j.c[1]}:${j.k[1]}`,j.c[0]);}}return m;},...lk};
 }

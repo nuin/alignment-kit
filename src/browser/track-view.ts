@@ -107,7 +107,7 @@ export class TrackView{
   legend(c:Colors):LegendItem[]{
     const o=this.options,n=this.t?.sources?.length;
     if(n){const l=layoutOf(n,o.layout);return l==='heatmap'?[{label:'above zero',color:c.signal.pos,mark:'ramp'},{label:'below zero',color:c.signal.neg,mark:'ramp'}]:this.series(c)!.map(s=>({label:s.name+(s.bad?', not loaded':''),color:s.color,mark:styleOf(l,o.style)==='line'?'line':'box'}));}
-    const k=this.keys_();if(this.type!=='variant')return k;
+    const k=this.keys_(),x=this.cross;if(this.type!=='variant')return this.type==='alignment'&&x?[...k,...(x.mate>0?[{label:'mate link',color:c.muted,mark:'line' as const}]:[]),...(x.split>0?[{label:'split read link',color:c.muted,mark:'dash' as const}]:[])]:k;
     const cs=new Set(this.cells.flatMap(x=>x.arcs?.cls??[])),V=c.variant,A:[ArcClass,string,string][]=[['del','DEL arc',V.del],['dup','DUP arc',V.ins],['inv','INV arc',V.sv],['bnd',this.t?.format==='bedpe'?'BEDPE pair':'BND arc',V.bnd]];
     const seen=o.genotypes?this.cells.reduce((m,x)=>m|(x.last?.type==='variant'?x.last.gt?.seen??0:0),0):0,G:LegendItem[]=[];
     for(let i=1;i<6;i++)if(seen>>i&1)G.push({label:GT_WORDS[i],color:c.gt[GT_KEYS[i-1]],mark:'box'});
