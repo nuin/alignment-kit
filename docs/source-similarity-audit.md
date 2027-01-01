@@ -204,3 +204,21 @@ No file is byte-identical to an upstream file. 1 normalized span sits in a 3e fi
 - `src/formats/gt.ts:9`, 40 tokens, normalized, against igv.js: the declaration `let alle=0,called=0,zero=0,first=0,diff=0,sep=0,pipes=0,cur=0,dig=0,bad=0;`, the 10 counters of the genotype text scan in `decodeGT`. Normalization turns each name and each number into one token, so any `let` of 10 identifiers initialized to numbers matches; the upstream hit is line 3 of `js/cram/cram-bundle.js`, a bundled file. The local counters track one GT cell (allele count, called, zero, first, separator kind, digit run), and the run holds no logic beyond the declaration. It stays.
 
 A compact result file is in [source-similarity-results-browser-3e.json](source-similarity-results-browser-3e.json). The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only. The clones are deleted after the final review.
+
+### Release 3f files (2027-01-01)
+
+The screening ran on 2027-01-01 on the tree of commit `e5e3dc7` of `feat/genome-browser-r3f`, with the ten shallow clones of the release 3e run (answer 8 a) in `../audit-corpora`: the script wrote each revision and all ten equal those of the release 3e run. Only `scripts/similarity-audit.mjs` read them, with `scripts/similarity-corpora-browser.json`. The review read the local side of each match, and nobody opened the upstream files.
+
+The local side was all of `src/` (255 files, 215,161 tokens). The release 3f files are `src/browser/data/sa.ts`, `src/browser/draw/links.ts` and the 3f hunks of `src/browser/draw/arcs.ts`, `src/browser/draw/alignment.ts` and `src/browser/data/arcs.ts` (the screen compares all of those 3 files).
+
+| Source | Exact matches (distinct local spans) | Normalized matches (distinct local spans) |
+|---|---|---|
+| igv.js | 0 | 8,580 (49) |
+| jbrowse-components | 21 (14) | 18,525 (85) |
+| cram-js | 0 | 387 (37) |
+| pileup.js | 0 | 222 (44) |
+| bam-js, bbi-js, tabix-js, twobit-js, indexedfasta-js, bgzf-filehandle | 0 | 0 |
+
+No file is byte-identical to an upstream file. No span of the five release 3f files matches at either threshold, so no bullet is owed: none of them holds an exact run of 20 tokens or a normalized run of 40 tokens against any of the ten corpora. Against the release 3e run (252 files, 212,085 tokens), the exact matches stay at 21 in 14 spans, and the normalized spans moved from 48, 84, 36 and 41 to 49, 85, 37 and 44 (igv.js, jbrowse-components, cram-js, pileup.js) for 3,076 new tokens. The added spans sit in files of other releases, outside the five 3f files.
+
+A compact result file is in [source-similarity-results-browser-3f.json](source-similarity-results-browser-3f.json). The limits of the release 1 screening apply: contiguous token runs only, shallow clones, and the local side only. The clones are deleted after the final review.
