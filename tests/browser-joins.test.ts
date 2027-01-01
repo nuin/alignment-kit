@@ -144,6 +144,17 @@ describe('drawJoins',()=>{
     expect(run()).toMatchObject({drawn:500,omitted:1});
     expect(run(new Set([endsOf(rs[0])!.key]))).toMatchObject({drawn:500,omitted:0});
   });
+  it('drawArcs measures no stub label whose anchor lies inside a kept label, and draws the same labels',()=>{
+    const left=(id:string,pos:number,mp:number):VcfRecord=>{const r=bndRec(id,pos,'chr2',mp);return {...r,mate:{...r.mate!,lead:false}};};
+    // x = at / 10, anchor x + 17 to the right or x - 17 to the left, label 10 chars of 6 px: s1 keeps [117, 177]; s2 (127) and the left stub s3 (132.9) lie inside it; s4 sits on its edge (177) and draws; the left stub s5 (282.9) is measured and overlaps s4
+    const rs=[bndRec('s1',1000,'chr2',5000),bndRec('s2',1100,'chr2',5100),left('s3',1500,5200),bndRec('s4',1600,'chr2',5300),left('s5',3000,5400)];
+    const m:string[]=[],t:[string,number][]=[],q:number[]=[],r={hidden:0,hits:[],legend:[]} as Drawn;
+    const p={curves:(z:number[])=>{q.push(...z);},rect:()=>{},measure:(s:string)=>{m.push(s);return s.length*6;},text:(s:string,x:number)=>{t.push([s,Math.round(x*10)/10]);}} as unknown as Painter;
+    drawArcs(p,vdata(rs),{contig:'chr1',start:0,end:6000,width:600},70,{band:true,arcs:'on'},c,r);
+    expect(q).toHaveLength(30);expect(r.hits).toHaveLength(5);
+    expect(t).toEqual([['chr2:5,000',117],['chr2:5,300',177]]);
+    expect(m).toEqual(['chr2:5,000','chr2:5,300','chr2:5,400']);
+  });
 });
 
 const SPLIT='tests/fixtures/browser/split/',H='https://h.test/',planted=JSON.parse(readFileSync(SPLIT+'planted.json','utf8'));

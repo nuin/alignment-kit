@@ -68,9 +68,10 @@ export function drawArcs(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawOpt
     const xf=m.a,sd=m.sd;g.q.push(xf,band,xf+5*sd,band-sh,xf+14*sd,band-sh);
     hit(m,sd>0?xf:xf-14,band-sh-2,14,sh+4);
     if(q.sv?.ci&&m.ia)bar(xe(m.e.a.at+q.sv.ci[0]),xe(m.e.a.at+q.sv.ci[1]),col);
-    const mt=m.e.b&&(m.ia?(q.mate??{contig:m.e.b.contig,pos:m.e.b.at}):{contig:m.e.a.contig,pos:m.e.a.at});
-    if(mt){
-      const t=`${mt.contig}:${num(mt.pos)}`,lx=xf+17*sd,tw=p.measure(t,font),sp:[number,number]=sd>0?[lx,lx+tw]:[lx-tw,lx];
+    // A label whose anchor lies inside a kept label overlaps it at any width, so it is neither built nor measured.
+    const lx=xf+17*sd;
+    if(m.e.b&&!spans.some(z=>z[0]<lx&&lx<z[1])){
+      const mt=m.ia?(q.mate??{contig:m.e.b.contig,pos:m.e.b.at}):{contig:m.e.a.contig,pos:m.e.a.at},t=`${mt.contig}:${num(mt.pos)}`,tw=p.measure(t,font),sp:[number,number]=sd>0?[lx,lx+tw]:[lx-tw,lx];
       if(!spans.some(z=>sp[0]<z[1]&&z[0]<sp[1])){spans.push(sp);post.push(()=>p.text(t,lx,band-sh,{fill:c.muted,font,align:sd>0?'left':'right'}));}
     }
   }
