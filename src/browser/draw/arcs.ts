@@ -96,8 +96,8 @@ const halves=(x:JoinsIdx,lo:number,hi:number,on:boolean):Int32Array=>{
   for(let s=0;s<f.length;s++){const g=f[s];if(!on&&!(g&4))continue;const ia=(g&1)!==0&&lo<=a[s]&&a[s]<=hi,ib=(g&2)!==0&&lo<=b[s]&&b[s]<=hi;if(ia!==ib)t.push(ia?2*s:2*s+1);}
   const h=Int32Array.from(t);HIT.set(x,{lo,hi,on,h});return h;
 };
-/** Buffers of a call, grown as needed. Per half: its column `HC`, its half code `HS`, its key id `HK` and the next half of the key `NX`. Per key id: `EP` and `DN` hold the call number of its half list (`HD` first half, `TL` last) and of its join, so a frame reads key strings only for the joins it returns. */
-let run=0,EP=new Int32Array(0),DN=EP,HD=EP,TL=EP,HC=EP,HS=EP,HK=EP,NX=EP;
+/** Buffers of a call, grown as needed, by key id: `EP` and `DN` hold the call number of its first half and of its join. `FH` holds the column plus 16 times the half code of the first half in order and `FE` its end position; `PH` and `PE` the same of the first later half with the other end, or `PH` -1. A frame reads key strings only for the joins it returns. */
+let run=0,EP=new Int32Array(0),DN=EP,FH=EP,PH=EP,FE=new Float64Array(0),PE=FE;
 /** The joins of a track: a key with one end in view in 2 columns (source a), else a key with one end in view whose far end lies in the view of another column (source b). `on` true joins every class, false BND and BEDPE only. At most ARC_MAX, halves of column `active` first, then columns left to right, then record order; `cut` counts the keys left out, once each. */
 export function joins(cs:JoinCol[],on:boolean,active:number):{js:Join[];cut:number}{
   const js:Join[]=[],n=cs.length,ord:number[]=[active];for(let c=0;c<n;c++)if(c!==active)ord.push(c);
@@ -105,25 +105,26 @@ export function joins(cs:JoinCol[],on:boolean,active:number):{js:Join[];cut:numb
   if(!N)return {js,cut:0};
   let m:Map<string,number>|undefined,t=0;for(const x of X)if(x){t+=x.key.length;m??=IDS.get(x)?.m;}
   if(!m||m.size>4*t+1024)m=new Map();
-  const M=m,I=X.map(x=>x&&ids(x,M)),e=++run,cn=cs.map(x=>normContig(x.v.contig));let cut=0,N2=0;
-  if(EP.length<M.size){const z=Math.max(M.size,2*EP.length);EP=new Int32Array(z);DN=new Int32Array(z);HD=new Int32Array(z);TL=new Int32Array(z);}
-  if(HC.length<N){const z=Math.max(N,2*HC.length);HC=new Int32Array(z);HS=new Int32Array(z);HK=new Int32Array(z);NX=new Int32Array(z);}
-  for(const c of ord){const h=Hs[c],ic=I[c];if(!h||!ic)continue;for(let j=0;j<h.length;j++){const w=h[j],k=ic[w>>1];HC[N2]=c;HS[N2]=w;HK[N2]=k;NX[N2]=-1;if(EP[k]!==e){EP[k]=e;HD[k]=N2;}else NX[TL[k]]=N2;TL[k]=N2;N2++;}}
+  const M=m,I=X.map(x=>x&&ids(x,M)),e=++run,cn=cs.map(x=>normContig(x.v.contig));let cut=0,np=0;
+  if(EP.length<M.size){const z=Math.max(M.size,2*EP.length);EP=new Int32Array(z);DN=new Int32Array(z);FH=new Int32Array(z);PH=new Int32Array(z);FE=new Float64Array(z);PE=new Float64Array(z);}
+  const ep=EP,dn=DN,fh=FH,ph=PH,fe=FE,pe=PE,nc=(u:number)=>{const q=X[u&15]!,w=u>>4;return (w&1?q.nb:q.na)[w>>1];};
+  // The first half of each key, and its first later half with the other end: the end position, else the contig of the end in view, differs. np counts the keys that have both.
+  for(const c of ord){const h=Hs[c],ic=I[c];if(!h||!ic)continue;const {a,b}=X[c]!;for(let j=0;j<h.length;j++){const w=h[j],s=w>>1,k=ic[s],at=w&1?b[s]:a[s],u=w<<4|c;if(ep[k]!==e){ep[k]=e;fh[k]=u;fe[k]=at;ph[k]=-1;}else if(ph[k]<0&&(at!==fe[k]||nc(u)!==nc(fh[k]))){ph[k]=u;pe[k]=at;np++;}}}
   const xe=(c:number,at:number)=>{const {v,left}=cs[c];return (Math.max(0,v.len===undefined?at:Math.min(at,v.len))-v.start)*v.width/(v.end-v.start)+left;};
-  for(let h=0;h<N;h++){
-    const id=HK[h];if(DN[id]===e)continue;
-    const c=HC[h],w=HS[h],s=w>>1,dh=w&1,q=X[c]!,nat=dh?q.b[s]:q.a[s],nn=dh?q.nb[s]:q.na[s];let o=-1,g=HD[id],pe=0;
-    for(;g>=0;g=NX[g]){
-      const c2=HC[g];if(c2===c)continue;const q2=X[c2]!,w2=HS[g],s2=w2>>1,en=w2&1?q2.b[s2]:q2.a[s2];
-      if(en===nat&&(w2&1?q2.nb[s2]:q2.na[s2])===nn)continue;o=c2;pe=en;break;
-    }
-    if(o<0){const fat=dh?q.a[s]:q.b[s],fc=dh?q.na[s]:q.nb[s];for(let c2=0;c2<n;c2++){const v=cs[c2].v;if(c2!==c&&cn[c2]===fc&&v.start<=fat&&fat<=v.end){o=c2;pe=fat;break;}}}
-    if(o<0)continue;DN[id]=e;
-    if(js.length>=ARC_MAX){cut++;continue;}
-    let oi=-1,ok='';if(g>=0){const q2=X[o]!,s2=HS[g]>>1;oi=q2.i[s2];ok=q2.k[s2];}
-    const ox=xe(o,pe),mine=xe(c,nat),r=c<o;
+  // A key joins at its first half (source a), else (source b) at the first of its halves whose far end lies in the view of another column. Past the cap, a key with both halves counts as cut at once, and the loop goes on for the others.
+  let full=false;
+  for(const c of ord){const h=Hs[c],ic=I[c];if(!h||!ic)continue;const q=X[c]!;for(let j=0;j<h.length;j++){
+    const w=h[j],s=w>>1,k=ic[s],p=ph[k];if(full&&p>=0||dn[k]===e)continue;
+    let o=-1,at=0;
+    if(p>=0){o=p&15;at=pe[k];np--;}
+    else{const fat=w&1?q.a[s]:q.b[s],f=w&1?q.na[s]:q.nb[s];for(let c2=0;c2<n;c2++){const v=cs[c2].v;if(c2!==c&&cn[c2]===f&&v.start<=fat&&fat<=v.end){o=c2;at=fat;break;}}}
+    if(o<0)continue;dn[k]=e;
+    if(full){cut++;continue;}
+    let oi=-1,ok='';if(p>=0){const q2=X[o]!,s2=p>>5;oi=q2.i[s2];ok=q2.k[s2];}
+    const ox=xe(o,at),mine=xe(c,w&1?q.b[s]:q.a[s]),r=c<o;
     js.push({key:q.key[s],cls:ORDER[q.cl[s]],dash:(q.f[s]&8)!==0,c:r?[c,o]:[o,c],i:r?[q.i[s],oi]:[oi,q.i[s]],k:r?[q.k[s],ok]:[ok,q.k[s]],x:r?[mine,ox]:[ox,mine]});
-  }
+    if(js.length>=ARC_MAX){full=true;cut+=np;}
+  }}
   return {js,cut};
 }
 /** The joins of one frame: a quadratic per join on the floor of the band of `variantRows(h,true)`, as `drawArcs` makes its band. `sel` is the `Ends.key` of the selected record. A 12 px box from y 2 to the floor at each end with a record index goes into the hits of its column (`hits[col]`, column px; `lefts[col]` is the column's left edge in track px). Strokes go in one batch per class, width and dash, the selected one last, clipped to the band. */

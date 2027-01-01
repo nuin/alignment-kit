@@ -58,6 +58,14 @@ describe('joins',()=>{
     const r0:VcfRecord[]=[],r1:VcfRecord[]=[];for(let n=0;n<520;n++){const p=1000+10*n;r0.push(bnd('chr1',p,`p${n}a`,`A]chr2:${p}]`,`p${n}b`));r1.push(bnd('chr2',p,`p${n}b`,`G]chr1:${p}]`,`p${n}a`));}
     const {js,cut}=joins([col('chr1',0,100000,0,r0),col('chr2',0,100000,508,r1)],false,0);expect(js.length).toBe(500);expect(cut).toBe(20);
   });
+  it('past the cap, cut counts the keys of both sources, in either order',()=>{
+    for(const bFirst of [false,true]){
+      const r0:VcfRecord[]=[],r1:VcfRecord[]=[],sb=Array.from({length:30},(_,n)=>bnd('chr1',(bFirst?500:7000)+10*n,`s${n}`,`A]chr3:${2000+10*n}]`));
+      for(let n=0;n<510;n++){const p=1000+10*n;r0.push(bnd('chr1',p,`p${n}a`,`A]chr2:${p}]`,`p${n}b`));r1.push(bnd('chr2',p,`p${n}b`,`G]chr1:${p}]`,`p${n}a`));}
+      const rs=bFirst?[...sb,...r0]:[...r0,...sb],{js,cut}=joins([col('chr1',0,100000,0,rs),col('chr2',0,100000,508,r1),col('chr3',0,100000,1016,[])],false,0);
+      expect(js.length).toBe(500);expect(cut).toBe(40);expect(js.filter(j=>j.c[1]===2).length).toBe(bFirst?30:0);
+    }
+  });
   it('under on, a DEL with END, a DUP with SVLEN only and an INV join; otherwise only BND and BEDPE',()=>{
     const rs=[rec('chr1\t1000\tdel1\tN\t<DEL>\t.\tPASS\tSVTYPE=DEL;END=5000'),rec('chr1\t1010\tdup1\tN\t<DUP>\t.\tPASS\tSVTYPE=DUP;SVLEN=4000'),rec('chr1\t1020\tinv1\tN\t<INV>\t.\tPASS\tSVTYPE=INV;END=5100'),bnd('chr1',1100,'one2','A]chr1:5100]')];
     const cs=()=>[col('chr1',800,1300,0,rs),col('chr1',4800,5300,508)];
