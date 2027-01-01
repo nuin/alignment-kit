@@ -186,3 +186,16 @@ it('<msa-browser> follows its locus attribute',async()=>{
   vi.stubGlobal('fetch',async()=>new Response('chr1\t1000\nchr2\t1000\n',{status:200}));document.body.appendChild(el);await vi.waitFor(()=>expect(ready).toHaveBeenCalledTimes(1));
   expect(el.browser!.getLoci()).toHaveLength(2);el.setAttribute('locus','chr1:1-100');expect(el.locus).toBe('chr1:1-100');await vi.waitFor(()=>expect(el.browser!.getLoci()).toHaveLength(1));el.remove();
 });
+
+it('Vue clears the exposed browser when config is removed and preserves it on locus changes',async()=>{
+  const props=Vue_reactive({config:cfg() as ReturnType<typeof cfg>|undefined,locus:'chr1:1-20'}),el=host();
+  let instance:{browser:unknown}|null=null;
+  const app=createApp({render:()=>Vue_h(GenomeBrowserVue,{...props,ref:(v:unknown)=>{instance=v as typeof instance;}})});
+  app.mount(el);
+  try{
+    await vi.waitFor(()=>expect(instance?.browser).toBeTruthy());
+    const current=instance!.browser;
+    props.locus='chr1:3-25';await nextTick();expect(instance!.browser).toBe(current);
+    props.config=undefined;await nextTick();expect(instance!.browser).toBeNull();
+  }finally{app.unmount();}
+});

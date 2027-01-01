@@ -18,7 +18,10 @@ export const GenomeBrowser=defineComponent({
     };
     const current=():BrowserProps=>({config:toRaw(props.config),locus:props.locus,...callbacks});
     onMounted(()=>{controller=mountBrowser(host.value!,current());});
-    watch(()=>[props.config,props.locus],()=>controller?.update(current()),{flush:'post'});
+    watch(()=>[props.config,props.locus],([config],[prev])=>{
+      if(config!==prev)browser.value=null;
+      controller?.update(current());
+    },{flush:'post'});
     onBeforeUnmount(()=>{controller?.destroy();controller=undefined;browser.value=null;});
     expose({browser});
     return ()=>h('div',{ref:host});

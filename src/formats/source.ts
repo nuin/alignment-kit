@@ -1,5 +1,5 @@
 import {concat} from '../genome/bgzf';
-import {resolveUrl} from '../genome/source';
+import {resolveUrl,unsatisfiedSize} from '../genome/source';
 import {abortError,BrowserTrackError,FIX,isAbort} from './errors';
 import {BLOCK_CACHE,PAGE,PAGE_CACHE,PLAIN_CAP,QUERY_BYTES} from './limits';
 import {Lru} from './lru';
@@ -52,7 +52,7 @@ function remote(raw:string|URL,o:OpenOptions):Reader{
     catch(e){if(isAbort(e))throw e;throw new BrowserTrackError('cors',`Could not fetch ${url}. The host blocked the request or the network failed.`,FIX.cors);}
     if(r.type==='opaqueredirect'||(r.status>=300&&r.status<400))throw new BrowserTrackError('redirect',`${url} answered with a redirect.`,FIX.redirect(url));
     const out=new Map<number,Uint8Array>();
-    if(r.status===416){total=0;return out;}
+    if(r.status===416){total??=unsatisfiedSize(r,first===0);return out;}
     if(!r.ok)throw new BrowserTrackError('http',`Request failed (${r.status}): ${url}`,FIX.http(url));
     if(r.status===200){
       const f=await body(r,PLAIN_CAP);full??=f;total=full.length;

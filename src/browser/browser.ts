@@ -95,7 +95,7 @@ export class GenomeBrowser{
   /** The windows side by side, and the index of the one that keys, the toolbar and the chrome act on. */
   private panes:Pane[];private active=0;private colors:Colors;private theme:Theme;private large:boolean;
   private subs=new Map<string,Set<Fn>>();private early:BrowserTrackError[]|undefined=[];private queued=false;private dead=false;private off:(()=>void)[]=[];
-  private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private meta=new Map<string,MetaRow>();private mgen=0;private metaErr?:string;private sv:SelView={};private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private mods:PanelMods=panelMods();private opens=new Map<string,number>();private pend=new Set<string>();private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
+  private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private meta=new Map<string,MetaRow>();private mgen=0;private metaErr?:string;private sv:SelView={};private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private mods:PanelMods=panelMods();private opens=new Map<string,number>();private pend=new Set<string>();private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
   private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};/** The record of the variant detail's reply, for Open mate; cleared when a detail opens or closes. */private mrec?:VcfRecord;private dseq=0;private dwait=false;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
   private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private mbad=new Set<string>();private pbad=new Set<string>();private gnone=new Set<string>();
@@ -109,7 +109,7 @@ export class GenomeBrowser{
   private depth=new WeakMap<TrackData,number>();private ptrs=new Map<number,number>();private drag?:{x:number;v:View;p:Pane};private pinch?:{d:number;at:number;v:View;p:Pane};
   /** @internal Use `createBrowser`. */
   constructor(private el:HTMLElement,private config:BrowserConfig,boot:Boot){
-    this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=this.asmSeq=boot.ref;this.locals=[...boot.locals];this.nsrc=boot.names;this.ncfg=boot.ncfg;this.hls=this.marksOf(boot.marks);this.theme=config.theme??'auto';this.large=config.size==='large';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
+    this.worker=boot.worker;this.asm=boot.asm;this.taken=boot.taken;this.ref=boot.ref;this.locals=[...boot.locals];this.nsrc=boot.names;this.ncfg=boot.ncfg;this.hls=this.marksOf(boot.marks);this.theme=config.theme??'auto';this.large=config.size==='large';this.hashOn=config.hash===true&&typeof history!=='undefined'&&typeof location!=='undefined';
     // The locus of a link or a state, else `config.locus`, else the whole first contig: a locus this assembly cannot place falls through.
     const c0=this.asm.contigs[0],at=(t?:string)=>{const p=t?this.plan(t):'';return typeof p==='string'||!p.ls.length||p.ls.includes(undefined)?undefined:p.ls as Locus[];},placed=at(boot.locus)??at(config.state?.locus)??at(config.locus),first=placed?.[0]??{contig:c0.name,start:1,end:Math.max(1,c0.length)};
     const p0=this.pane(fromLocus(first));this.panes=[p0];
@@ -1133,11 +1133,23 @@ export class GenomeBrowser{
   }
   /** The browser as a config that opens the same view again: the locus, the theme, the name index and every track in order with its URL, ID, visibility, height and options. A `File` track is `{local: name}` and waits for its file, and so is a names file. The session holds URLs, so treat the file as you treat the links. It leaves out `fetchInit` and `allowOrigins`, which the page supplies again. */
   exportSession():BrowserConfig{
-    const c=this.config,a=c.assembly,on=(tv:TrackView)=>({id:tv.id,visible:tv.shown,height:tv.height}),sv=this.tracks.find(t=>t.id===this.asmSeq),s=a?.sequence;
-    const seq=s===undefined||!sv?undefined:{...(typeof s==='string'?{url:s}:s instanceof Blob?{local:(s as File).name}:portable(s)),...on(sv)};
-    const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...portable(tv.options),...on(tv),name:tv.name}));if(this.panes.length<2)for(const t of tracks)delete t.groupContig;
-    const as=a&&{...a,...(seq?{sequence:seq}:{})};if(as&&typeof as.cytobands!=='string')delete as.cytobands;
-    return {...(as?{assembly:as}:{}),...(typeof c.trackMeta==='string'&&c.trackMeta.trim()?{trackMeta:c.trackMeta}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:this.locText(),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
+    const c=this.config,sv=this.tracks.find(t=>t.id===this.ref);
+    const saved=(tv:TrackView)=>({...portable(tv.options),id:tv.id,visible:tv.shown,height:tv.height});
+    const tracks:TrackConfig[]=this.tracks.filter(t=>t!==sv).map(tv=>({...saved(tv),name:tv.name}));
+    const as={...c.assembly};
+    delete as.sequence;delete as.contigs;
+    if(sv)as.sequence=saved(sv);
+    if(typeof as.cytobands!=='string')delete as.cytobands;
+    for(const l of this.locals){
+      if(l.names)continue;
+      const file={...l.config,id:l.id,...(l.config?.sources?{}:{local:l.local})};
+      if(l.reference){if(!sv)as.sequence=file;}
+      else tracks.push(file);
+    }
+    // The user may have to reselect every file before any track can supply lengths.
+    if(!as.chromSizes&&(as.sequence?.local||(!as.sequence&&(c.assembly?.sequence||c.assembly?.contigs||tracks.some(t=>t.local||t.sources?.some(s=>s.local))))))as.contigs=this.asm.contigs.map(({name,length})=>({name,length}));
+    if(this.panes.length<2)for(const t of tracks)delete t.groupContig;
+    return {...(c.assembly||Object.keys(as).length?{assembly:as}:{}),...(typeof c.trackMeta==='string'&&c.trackMeta.trim()?{trackMeta:c.trackMeta}:{}),...(this.ncfg!==undefined?{names:portableNames(this.ncfg)}:{}),tracks,locus:this.locText(),state:this.getState(),theme:this.theme,...(c.hash===true?{hash:true}:{})};
   }
   /** What an export draws: the view and the tracks that show, as they are now, at the current size. */
   private figure():Figure{
@@ -1191,7 +1203,7 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
   try{
     // A link wins over `state`, which wins over `locus`. Tracks of a session file that hold only a file name wait for it.
     const state=(config.hash===true&&typeof location!=='undefined'?readHash(location.hash):undefined)??(config.state?cleanState(config.state):undefined),locals:LocalFile[]=[];
-    const wait=(c:TrackConfig)=>{const l=localOf(c);taken.add(l.id);locals.push(l);};
+    const wait=(c:TrackConfig,reference=false)=>{const l=localOf(c);if(reference)l.reference=true;taken.add(l.id);locals.push(l);};
     // `names` is the ID of the name index in errors and in the list of local files, so no track takes it.
     const nm=resolveNames(config.names);
     if(nm.names||nm.local!==undefined)taken.add('names');if(nm.local!==undefined)locals.push(localNames(nm.local));
@@ -1204,7 +1216,7 @@ export async function createBrowser(el:HTMLElement,config:BrowserConfig):Promise
     const tm=config.trackMeta,tn=typeof tm==='string'&&tm.trim()?leaf(tm):tm instanceof File?tm.name:undefined;
     const tr=tn===undefined?undefined:loadTable(tm!,{policy}).catch((e:unknown)=>e instanceof BrowserTrackError?e:err('format',metaRead(tn,(e as Error)?.message||String(e))));
     if(tr)taken.add('trackMeta');
-    let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s);s=undefined;}
+    let s=config.assembly?.sequence;if(typeof s==='object'&&!(s instanceof Blob)&&s.local!==undefined){wait(s,true);s=undefined;}
     const seq=s===undefined?undefined:sequenceTrack(s,taken);
     if(seq&&!(typeof s==='object'&&!(s instanceof Blob)&&s.name))seq.name='Sequence';
     const inputs=(config.tracks??[]).filter(t=>{if(typeof t==='object'&&(t.local!==undefined||(Array.isArray(t.sources)&&t.sources.some(s=>s&&typeof s==='object'&&s.local!==undefined)))){wait(t);return false;}return true;});

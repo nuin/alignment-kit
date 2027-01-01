@@ -43,7 +43,16 @@ export class Assembly{
     if(c?.sequence!==undefined&&!o.sequence)throw new Error('Open assembly.sequence through the host and pass it as the sequence option.');
     if(o.sequence)list=await o.sequence.contigs();
     else if(c?.chromSizes)list=sizes(await text(c.chromSizes,o));
-    else for(const t of tracks){try{const l=await t.contigs();if(l.length){list=l;break;}}catch{/* next track */}}
+    else if(Array.isArray(c?.contigs)&&c.contigs.length&&c.contigs.length<=REFS&&c.contigs.every(x=>typeof x?.name==='string'&&x.name&&Number.isSafeInteger(x.length)&&x.length>0)){
+      list=c.contigs.map(({name,length})=>({name,length}));
+    }else{
+      let failure:unknown;
+      for(const t of tracks){
+        try{const l=await t.contigs();if(l.length){list=l;break;}}
+        catch(e){failure??=e;}
+      }
+      if(!list&&failure instanceof BrowserTrackError)throw failure;
+    }
     a.contigs=list??[];
     for(const x of a.contigs){a.exact.set(x.name,x.name);const k=normContig(x.name);if(!a.norm.has(k))a.norm.set(k,x.name);}
     const al=c?.aliases;

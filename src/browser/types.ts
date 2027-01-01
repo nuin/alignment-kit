@@ -10,7 +10,7 @@ export interface SourceConfig{url?:string;file?:File;text?:string;index?:string|
 export type SignalLayout='overlay'|'stacked'|'heatmap';
 export type TrackInput=string|TrackConfig;
 /** `cytobands` is a UCSC `cytoBand.txt` or `cytoBandIdeo.txt`, plain or gzip, as a URL or a `File`: the overview row draws its bands. */
-export interface AssemblyConfig{name?:string;sequence?:string|File|TrackConfig;chromSizes?:string;aliases?:string|Record<string,string[]>;cytobands?:string|File}
+export interface AssemblyConfig{name?:string;/** Names and lengths retained by sessions while waiting for local files. */contigs?:{name:string;length:number}[];sequence?:string|File|TrackConfig;chromSizes?:string;aliases?:string|Record<string,string[]>;cytobands?:string|File}
 export interface TrackState{id:string;visible:boolean;height:number;mode?:string;[option:string]:unknown}
 /** A highlighted region: a locus as `chr1:1,001-2,000` on a contig of the assembly, and a CSS color (the `--ak-highlight` token without one). */
 export interface Highlight{locus:string;color?:string}

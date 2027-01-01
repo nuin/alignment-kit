@@ -4,7 +4,7 @@ import {filesOf,isFiles} from './drop';
 import {active,finds,listView,type Found,type SelRow,type SelView} from './folders';
 import type {TrackConfig} from './types';
 /** A track of a restored session that waits for its local file. `files` says which files to choose: `sampleC.bam with sampleC.bam.bai`. `config` carries the options to restore. `names` marks the row of the name index, which is no track. */
-export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig;names?:true;note?:string}
+export interface LocalFile{id:string;name:string;files:string;config?:TrackConfig;reference?:true;local?:string;names?:true;note?:string}
 export interface SelectorHooks{
   rows():SelRow[];locals():LocalFile[];view:SelView;gen():number;warn():string|undefined;showAll(ids:string[]):void;
   toggle(id:string,on:boolean):void;menu(id:string,opener:HTMLElement):void;

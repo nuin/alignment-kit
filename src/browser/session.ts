@@ -87,7 +87,7 @@ export function localOf(c:TrackConfig):LocalFile{
   const ls=Array.isArray(c.sources)?c.sources.flatMap(s=>s&&typeof s==='object'&&s.local!==undefined?[s.local]:[]):undefined;
   if(ls?.length)return {id:c.id??fnv8('local:'+ls.join('\0')),name:c.name??ls[0],files:ls.slice(0,3).join(', ')+(ls.length>3?` and ${ls.length-3} more`:''),config:c};
   const {local,...config}=c,name=local!,f=formatOf(name),idx=f?indexCandidates(name,f)[0]:undefined;
-  return {id:c.id??fnv8('local:'+name),name:c.name??name,files:idx?`${name} with ${idx}`:`${name}, no index needed`,config};
+  return {local,id:c.id??fnv8('local:'+name),name:c.name??name,files:idx?`${name} with ${idx}`:`${name}, no index needed`,config};
 }
 /** `names` for a session file: a URL stays, with its index URL when one was given; a `File` becomes `local: <name>`. */
 export function portableNames(n:NamesConfig):NamesConfig{

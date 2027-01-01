@@ -17,12 +17,17 @@ function initFor(url:string,init:RequestInit|undefined,t?:Trust):RequestInit|und
 }
 const fromBytes=(b:Uint8Array):ByteSource=>({size:async()=>b.length,read:async(s,e)=>b.subarray(Math.min(s,b.length),Math.max(Math.min(e,b.length),Math.min(s,b.length))),all:async()=>b});
 const fromBlob=(b:Blob):ByteSource=>({size:async()=>b.size,read:async(s,e)=>new Uint8Array(await b.slice(s,Math.max(s,e)).arrayBuffer()),all:async()=>new Uint8Array(await b.arrayBuffer())});
+/** A 416 says the requested start was past EOF. Only a range starting at zero proves the file is empty. */
+export function unsatisfiedSize(r:Response,fromZero:boolean):number|undefined{
+  const m=/^bytes +\*\/(\d+)$/i.exec(r.headers.get('content-range')??'');
+  return m&&Number.isSafeInteger(+m[1])?+m[1]:fromZero?0:undefined;
+}
 function fromUrl(url:string,fi?:RequestInit,t?:Trust):ByteSource {
   url=resolveUrl(url);const init=initFor(url,fi,t);
   let full:Uint8Array|undefined,total:number|undefined;
   const get=async(range?:string)=>{
     const h=new Headers(init?.headers);if(range)h.set('Range',range);
-    const r=await fetch(url,init?{...init,headers:h,redirect:'error'}:{headers:h});if(r.status===416){total=0;return new Uint8Array(0);}
+    const r=await fetch(url,init?{...init,headers:h,redirect:'error'}:{headers:h});if(r.status===416){total??=unsatisfiedSize(r,!!range?.startsWith('bytes=0-'));return new Uint8Array(0);}
     if(!r.ok)throw new Error(`Request failed (${r.status}): ${url}`);
     const b=new Uint8Array(await r.arrayBuffer());
     if(r.status===206){const m=/\/(\d+)\s*$/.exec(r.headers.get('content-range')||'');if(m)total=+m[1];}else{full=b;total=b.length;}

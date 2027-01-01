@@ -592,3 +592,34 @@ describe('2b state: locus cap and groupContig',()=>{
     expect(one({arcs:'auto'})).toEqual(tr({}));expect(JSON.stringify(readHash(writeHash({v:1,locus:'chr1:1-5',tracks:[tr({})]},'')))).not.toContain('arcs');expect(STATE_KEYS.slice(-3)).toEqual(['arcs','genotypes','sampleHeight']);
   });
 });
+
+describe('session recovery',()=>{
+  it('saves the active reference instead of a removed one, even with the same id',async()=>{
+    const {b}=await mk({assembly:{sequence:{url:H+'ref.2bit',id:'ref'}}});
+    b.removeTrack('ref');
+    expect(b.exportSession().assembly?.sequence).toBeUndefined();
+    await b.addTrack({url:H+'ref.2bit?new',id:'ref'});
+    const s=b.exportSession();
+    expect(s.assembly?.sequence).toMatchObject({url:H+'ref.2bit?new',id:'ref'});
+    expect(s.tracks).toEqual([]);
+    expect((await mk(JSON.parse(JSON.stringify(s)))).b.exportSession().assembly?.sequence).toEqual(s.assembly?.sequence);
+  });
+  it('reopens a local-only session and retains unresolved files when saved again',async()=>{
+    const a=await mk({assembly:{sequence:new File([raw('ref.2bit')],'local.2bit')},tracks:[{file:new File([raw('bed3.bed')],'a.bed')}],locus:'chr1:30-80'});
+    const s=JSON.parse(JSON.stringify(a.b.exportSession()));
+    vi.stubGlobal('fetch',vi.fn());
+    const d=await mk(s);
+    expect(d.b.getLocus()).toEqual(a.b.getLocus());
+    const again=d.b.exportSession();
+    expect(again.assembly?.sequence).toMatchObject({local:'local.2bit'});
+    expect(again.tracks).toMatchObject([{local:'a.bed'}]);
+    d.btn('Tracks').click();await panelLoaded();await frame();
+    expect(d.root.textContent).toContain('local.2bit');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('reports the original file failure if no track can provide lengths',async()=>{
+    await expect(mk({assembly:{},tracks:[{file:new File([raw('reads.bam')],'a.bam')}]})).rejects.toMatchObject({code:'no-index'});
+    await expect(mk({assembly:{},tracks:[H+'missing.bam']})).rejects.toMatchObject({code:'http'});
+    expect((await mk({assembly:{},tracks:[H+'missing.bam',bw]})).b.getLocus().contig).toBeTruthy();
+  });
+});
