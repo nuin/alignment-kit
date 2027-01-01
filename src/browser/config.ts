@@ -8,13 +8,14 @@ import {STACK_MAX} from './draw/signal';
 import {idxUrl,type NamesConfig} from './names';
 import {okMeta,okPath} from './trackmeta';
 import type {BrowserConfig,Format,Highlight,ResolvedSource,ResolvedTrack,SourceConfig,TrackConfig,TrackInput,TrackType} from './types';
-const FMT:[RegExp,Format][]=[[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedpe(\.b?gz)?$/,'bedpe'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
-const TYPE:Record<Format,TrackType>={bam:'alignment',vcf:'variant',gff3:'feature',gtf:'feature',bed:'feature',bedpe:'variant',bigbed:'feature',bedgraph:'signal',bigwig:'signal',fasta:'sequence',twobit:'sequence'};
+const FMT:[RegExp,Format][]=[[/\.cram$/,'cram'],[/\.bam$/,'bam'],[/\.vcf(\.b?gz)?$/,'vcf'],[/\.gff3?(\.b?gz)?$/,'gff3'],[/\.gtf(\.b?gz)?$/,'gtf'],[/\.bed(\.b?gz)?$/,'bed'],[/\.bedpe(\.b?gz)?$/,'bedpe'],[/\.bedgraph(\.b?gz)?$/,'bedgraph'],[/\.(bb|bigbed)$/,'bigbed'],[/\.(bw|bigwig)$/,'bigwig'],[/\.(fa|fasta|fna)(\.b?gz)?$/,'fasta'],[/\.2bit$/,'twobit']];
+const TYPE:Record<Format,TrackType>={cram:'alignment',bam:'alignment',vcf:'variant',gff3:'feature',gtf:'feature',bed:'feature',bedpe:'variant',bigbed:'feature',bedgraph:'signal',bigwig:'signal',fasta:'sequence',twobit:'sequence'};
 const path=(u:string)=>u.replace(/[?#].*$/,''),query=(u:string)=>{const i=u.search(/[?#]/);return i<0?'':u.slice(i);};
 export const formatOf=(name:string):Format|undefined=>{const p=path(name).toLowerCase();return FMT.find(([r])=>r.test(p))?.[1];};
 /** Index names to try, in order; the query string of a signed URL stays on each. */
 export function indexCandidates(url:string,format:Format):string[]{
   const p=path(url),q=query(url),gz=/\.b?gz$/i.test(p);
+  if(format==='cram')return [p+'.crai',.../\.cram$/i.test(p)?[p.slice(0,-5)+'.crai']:[]].map(x=>x+q);
   if(format==='bam')return [p+'.bai',p.replace(/\.bam$/i,'.bai'),p+'.csi'].map(x=>x+q);
   if(format==='fasta')return [p+'.fai',...gz?[p+'.gzi']:[]].map(x=>x+q);
   if(format==='bigbed'||format==='bigwig'||format==='twobit'||!gz)return [];
@@ -68,7 +69,7 @@ function place(c:TrackConfig,id:string):ResolvedTrack{
   else{data=new TextEncoder().encode(c.text);label=c.name??'text';}
   const format=c.format??formatOf(label);
   if(!format&&NAMEFILE.test(label))throw err('format',namesAlone(label));
-  if(!format)throw new BrowserTrackError('format',`Cannot tell the format of ${label}.`,'Use a known suffix (.bam, .vcf.gz, .gff3, .bed, .bedpe, .bb, .bw, .fa, .2bit) or set format.');
+  if(!format)throw new BrowserTrackError('format',`Cannot tell the format of ${label}.`,'Use a known suffix (.cram, .bam, .vcf.gz, .gff3, .bed, .bedpe, .bb, .bw, .fa, .2bit) or set format.');
   const index=ext(c.index),gzi=ext(c.gzi);
   return {id,type:c.type??TYPE[format],format,name:c.name??label,data,index,gzi,indexTried:url&&index===undefined?indexCandidates(url,format):[],options:c};
 }
@@ -83,7 +84,7 @@ export function resolveTrack(t:TrackInput,taken=new Set<string>()):ResolvedTrack
 export function resolveTracks(tracks:TrackInput[],taken=new Set<string>()):(ResolvedTrack|BrowserTrackError)[]{
   return tracks.map(t=>{try{return resolveTrack(t,taken);}catch(e){return e as BrowserTrackError;}});
 }
-const IDX=/\.(bai|csi|tbi|fai|gzi)$/i,NAMEFILE=/\.tsv\.bgz(\.idx)?$/i;
+const IDX=/\.(bai|crai|csi|tbi|fai|gzi)$/i,NAMEFILE=/\.tsv\.bgz(\.idx)?$/i;
 /** The name index among dropped files: the first `.tsv.bgz` file whose `.idx` came with it. `rest` holds the other files in order. */
 export function pairNames(files:File[]):{names?:{file:File;index:File};rest:File[]}{
   for(const f of files){

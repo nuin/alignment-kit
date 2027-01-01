@@ -7,7 +7,6 @@ const KEEP=(w:string)=>`${w} have no counterpart in the browser; keep this track
 const TYPES:Record<string,string>={...Object.fromEntries(Object.entries({HicTrack:'Hi-C tracks',GWASTrack:'GWAS tracks',LDTrack:'linkage disequilibrium tracks',MafTrack:'MAF alignment tracks',GCContentTrack:'GC content tracks'}).map(([k,v])=>[k,KEEP(v)])),SyntenyTrack:'synteny tracks have no counterpart in the browser; open the PAF file in @nuin/synteny-canvas'};
 /** Why a part of a JBrowse 2 config is skipped, one entry per kind. Each reason ends with what the user can do. */
 export const SKIP:Record<string,string>={
-  CramAdapter:'CRAM needs the reference sequence to decode and comes in release 3; convert it to BAM with samtools view -b -T ref.fa -o reads.bam reads.cram',
   LocalPathLocation:'a local path, a drive letter or a non-http scheme cannot load in a page; upload the file and use its URL',
   BlobLocation:'a browser blob lasts one session; upload the file and use its URL',
   internetAccountId:'the file needs a JBrowse internet account and the browser sends no login; use a public URL or set fetchInit in the browser config',
@@ -74,7 +73,7 @@ function loc(v:unknown,bu:unknown,x:Ctx):Loc{
 const at=(a:O,key:string,x:Ctx):Loc=>a[key]!==undefined?loc(a[key],a.baseUri,x):a.uri!==undefined?loc({uri:a.uri,baseUri:a.baseUri},undefined,x):undefined;
 interface Ad{key:string;type:TrackType;format:Format;idx?:boolean}
 const ADS:Record<string,Ad>={
-  BamAdapter:{key:'bamLocation',type:'alignment',format:'bam',idx:true},VcfTabixAdapter:{key:'vcfGzLocation',type:'variant',format:'vcf',idx:true},VcfAdapter:{key:'vcfLocation',type:'variant',format:'vcf'},
+  CramAdapter:{key:'cramLocation',type:'alignment',format:'cram',idx:true},BamAdapter:{key:'bamLocation',type:'alignment',format:'bam',idx:true},VcfTabixAdapter:{key:'vcfGzLocation',type:'variant',format:'vcf',idx:true},VcfAdapter:{key:'vcfLocation',type:'variant',format:'vcf'},
   Gff3TabixAdapter:{key:'gffGzLocation',type:'feature',format:'gff3',idx:true},Gff3Adapter:{key:'gffLocation',type:'feature',format:'gff3'},
   GtfTabixAdapter:{key:'gtfGzLocation',type:'feature',format:'gtf',idx:true},GtfAdapter:{key:'gtfLocation',type:'feature',format:'gtf'},
   BedTabixAdapter:{key:'bedGzLocation',type:'feature',format:'bed',idx:true},BedAdapter:{key:'bedLocation',type:'feature',format:'bed'},
@@ -106,7 +105,7 @@ function multi(t:O,a:O,id:string,x:Ctx,sk:(w:string,k:string)=>void,many:(k:stri
     const o=obj(v),ty=str(o?.type),d=ty&&Object.hasOwn(ADS,ty)&&ADS[ty].type==='signal'?ADS[ty]:undefined,w=`track ${id} source ${k+1}`;
     if(!o||!d){sk(`${w} (${ty??'no type'})`,'subadapterType');return;}
     const l=at(o,d.key,x);if(!l){sk(w,'noLocation');return;}if('skip' in l){sk(`${w} (${l.skip})`,l.skip);return;}
-    const ix=obj(o.index),il=ix&&ix.location!==undefined?loc(ix.location,o.baseUri,x):undefined;
+    const ix=obj(o.index),il=d.format==='cram'&&a.craiLocation!==undefined?loc(a.craiLocation,a.baseUri,x):ix&&ix.location!==undefined?loc(ix.location,o.baseUri,x):undefined;
     if(il&&'skip' in il){sk(`${w} (${il.skip})`,il.skip);return;}
     if(o.group!==undefined)many('group',id);
     if(src.length>=SRC_MAX)return;
@@ -183,7 +182,6 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
       an2=infer(u);if(!an2){sk(w,'noFormat');continue;}a={uri:u,baseUri:t.baseUri};
     }else if(!an2&&str(ad.uri))an2=infer(ad.uri as string);
     if(an2==='HicTrack'){sk(`${w} (HicTrack)`,'HicTrack');continue;}
-    if(an2==='CramAdapter'){sk(`${w} (CramAdapter)`,'CramAdapter');continue;}
     if(an2==='MultiWiggleAdapter'&&a){
       const m=multi(t,a,id??`${n+1}`,x,sk,many);if(!m){sk(w,'noLocation');continue;}
       const c:TrackConfig={};if(id)c.id=id;const nm=str(t.name);if(nm)c.name=nm;Object.assign(c,m);fin(c);continue;
@@ -194,9 +192,9 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     if(!l){sk(w,'noLocation');continue;}
     if('skip' in l){sk(`${w} (${l.skip})`,l.skip);continue;}
     const c:TrackConfig={};if(id)c.id=id;const nm=str(t.name);if(nm)c.name=nm;c.type=d.type;c.format=d.format;c.url=l.u;
-    const ix=obj(a.index),il=ix&&ix.location!==undefined?loc(ix.location,a.baseUri,x):undefined;
+    const ix=obj(a.index),il=d.format==='cram'&&a.craiLocation!==undefined?loc(a.craiLocation,a.baseUri,x):ix&&ix.location!==undefined?loc(ix.location,a.baseUri,x):undefined;
     if(il&&'skip' in il){sk(`${w} (${il.skip})`,il.skip);continue;}
-    if(d.idx){if(il)c.index=il.u;else if(a.csi===true||ix?.indexType==='CSI')c.index=suf(l.u,'.csi');}
+    if(d.idx){if(il)c.index=il.u;else if(d.format!=='cram'&&(a.csi===true||ix?.indexType==='CSI'))c.index=suf(l.u,'.csi');}
     if(an2==='BedpeAdapter'&&a.columnNames!==undefined)many('columnNames',id??`${n+1}`);
     if(d.type==='variant'&&(Array.isArray(t.displays)?t.displays:[]).some(v=>/^Linear(Paired)?ArcDisplay$/.test(str(obj(v)?.type)??'')))c.arcs='on';
     if(d.format==='vcf'){

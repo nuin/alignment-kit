@@ -113,7 +113,9 @@ export class BamFile{
     return {n,start:S.slice(0,n),end:E.slice(0,n),flag:F.slice(0,n),mapq:Q.slice(0,n),cigarOff:CO.slice(0,n+1),cigar:C.slice(0,nc),seqOff:SO.slice(0,n+1),seq:SQ.slice(0,ns),qual:QL.slice(0,ns),nameOff:NO.slice(0,n+1),names:N.slice(0,nn),mateRef:MR.slice(0,n),matePos:MP.slice(0,n),tlen:TL.slice(0,n),tagOff:TO.slice(0,n+1),tags:T.slice(0,nt),truncated:bd.truncated};
   }
   /** The tags of read `i` as SAM text fields, such as `NM:i:2`. Every integer type prints as `i`. */
-  tagsText(b:ReadBatch,i:number):string[]{
+  tagsText(b:ReadBatch,i:number):string[]{return tagsText(b,i);}
+}
+export function tagsText(b:ReadBatch,i:number):string[]{
     const t=b.tags,e=b.tagOff[i+1],v=new DataView(t.buffer,t.byteOffset,t.byteLength),out:string[]=[];
     const num=(ty:number,p:number)=>ty===99?v.getInt8(p):ty===67?t[p]:ty===115?v.getInt16(p,true):ty===83?v.getUint16(p,true):ty===105?v.getInt32(p,true):ty===73?v.getUint32(p,true):floatText(v.getFloat32(p,true));
     for(let p=b.tagOff[i];p<e;){
@@ -126,7 +128,6 @@ export class BamFile{
       out.push(String.fromCharCode(t[p],t[p+1])+':'+s);p=z;
     }
     return out;
-  }
 }
 async function loadIndex(r:Reader):Promise<Chunks>{
   const b=await indexBytes(r);if(magic(b,'BAI'))return parseBai(b).chunksAt;

@@ -139,8 +139,46 @@ describe('check',()=>{
     r=await checkUrl(join(dir,'b.bed.gz'),{origin:'https://example.com',headers:{}});expect(row(r,'index').status).toBe('warn');
     r=await checkUrl(join(dir,'none.bed.gz'),{origin:'https://example.com',headers:{}});expect(row(r,'format').status).toBe('fail');
   });
+  it('recognizes supported CRAM versions and requires a CRAI even for small files',async()=>{
+    for(const v of [0,1]){
+      const path='tests/fixtures/browser/cram/reads3.'+v+'.cram';
+      const r=await checkUrl(path,{origin:'',headers:{}});
+      expect(row(r,'format')).toMatchObject({status:'ok',detail:expect.stringContaining('3.'+v)});
+      expect(row(r,'index').status).toBe('ok');
+    }
+    const b=readFileSync('tests/fixtures/browser/cram/reads3.1.cram').subarray(0,128);
+    add('/missing.cram',b);expect(row(await one('/missing.cram'),'index').status).toBe('fail');
+    add('/bad.cram',b);add('/bad.cram.crai',gzipSync('garbage'));
+    expect(row(await one('/bad.cram'),'index').status).toBe('fail');
+    const unsupported=Buffer.from(b);unsupported[5]=2;add('/version.cram',unsupported);
+    expect(row(await one('/version.cram'),'format').status).toBe('fail');
+  });
+  it('checks inferred and explicit CRAM sources for a reference, including explicit index URLs',async()=>{
+    const b=readFileSync('tests/fixtures/browser/cram/reads3.1.cram').subarray(0,128);
+    const idx=readFileSync('tests/fixtures/browser/cram/reads3.1.cram.crai');
+    add('/a.cram',b);add('/a.crai',idx);add('/opaque',b);add('/idx',idx);
+    for(const track of ['a.cram',{url:'opaque',format:'cram',index:'idx'}]){
+      for(const sequence of [undefined,'a.2bit',{url:'h/genome.fa',format:'fasta'}]){
+        const cfg=join(dir,'cram.json'),t=io();
+        writeFileSync(cfg,JSON.stringify({assembly:{sequence,chromSizes:'h/sizes.txt'},tracks:[track]}));
+        expect(await check(['--config',cfg,'--base',base+'/','--json'],t.io)).toBe(sequence?0:1);
+        const r=JSON.parse(t.o.join('')) as CheckResult[];
+        expect(r.find(x=>x.url===base+(typeof track==='string'?'/a.cram':'/opaque'))?.checks.find(c=>c.name==='index')?.status).toBe('ok');
+        if(!sequence)expect(row(r.at(-1)!,'assembly').fix).toContain('assembly.sequence');
+      }
+    }
+  });
+  it('accepts saved contigs and warns when the probe cuts off a VCF header',async()=>{
+    const cfg=join(dir,'session.json');
+    writeFileSync(cfg,JSON.stringify({assembly:{contigs:[{name:'chr1',length:100}]}}));
+    expect(await check(['--config',cfg],io().io)).toBe(0);
+    add('/long.vcf',Buffer.from('##fileformat=VCFv4.3\n##note='+'A'.repeat(65536)+'\n##contig=<ID=chr1,length=100>\n'));
+    writeFileSync(cfg,JSON.stringify({tracks:[U('/long.vcf')]}));
+    const t=io();expect(await check(['--config',cfg,'--json'],t.io)).toBe(0);
+    expect(row(JSON.parse(t.o.join('')).at(-1),'assembly').status).toBe('warn');
+  });
   it('separates successful file probes from missing assembly lengths',async()=>{
-    for(const tracks of [[],['t.bed.gz'],['no-length.vcf']]){
+    for(const tracks of [[],['t.bed.gz'],['no-length.vcf'],[{url:'s1.bw',visible:false}]]){
       add('/h/no-length.vcf',Buffer.from('##contig=<ID=chr1>\n#CHROM\tPOS\n'));
       writeFileSync(join(dir,'missing-lengths.json'),JSON.stringify({tracks}));
       const t=io();expect(await check(['--config','missing-lengths.json','--base',base+'/h/','--json'],t.io)).toBe(1);

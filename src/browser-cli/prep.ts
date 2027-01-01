@@ -3,11 +3,10 @@ import {basename,join,resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {PLAIN_CAP,REFS} from '../formats/limits';
 import {outputs} from './outputs';
-import {vcfLength} from './input';
 import type {Io} from './main';
 import {BgzfWriter,bgzf} from './bgzf-write';
 import {IndexBuilder,depthFor,type Preset} from './index-write';
-import {detect,fmtOf,outName,readSorted,type PrepFormat} from './input';
+import {detect,fmtOf,outName,readSorted,vcfLength,type PrepFormat} from './input';
 import {CliError,HELP_OPT,M,T,fmt,helpText} from './msg';
 import {extract,writeNames,type NameRec} from './names-write';
 /** Options of `genome-browser prep`; the docs tests read them. */

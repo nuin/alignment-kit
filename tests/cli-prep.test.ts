@@ -81,6 +81,9 @@ describe('prep',()=>{
     r=await go(d,['-o','out','--max-bytes','x','y']);expect(r.c).toBe(1);expect(r.e).toContain('--max-bytes');
   });
   it('rejects a bad input before it reads any file',async()=>{
+    const tmp=dir();writeFileSync(join(tmp,'test.cram'),'x');
+    const cram=await go(tmp,['-o','out','test.cram']);
+    expect(cram.c).toBe(1);expect(cram.e).toContain('matching assembly sequence');expect(cram.e).toContain('samtools index test.cram');
     const d=dir();cp(d,'unsorted.gff3');writeFileSync(join(d,'reads.bam'),'x');const r=await go(d,['-o','o7','unsorted.gff3','reads.bam']);
     expect(r.c).toBe(1);expect(r.e).toContain('reads.bam: bam loads in the browser without prep');expect(r.e).toContain('samtools index reads.bam');expect(existsSync(join(d,'o7'))).toBe(false);
     const q=await go(d,['-o','o8','--format','xyz','unsorted.gff3']);expect(q.c).toBe(1);expect(q.e).toContain('xyz: not a format prep reads');

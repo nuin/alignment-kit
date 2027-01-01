@@ -472,6 +472,7 @@ export class GenomeBrowser{
     const none=type==='variant'?'0 records':type==='alignment'?'depth 0':'0 in view';
     const blank=(text:string,detail?:string,button?:[string,()=>void]):undefined=>{idle();cut();msg(text,detail,button);if(act)tv.setSub(detail===undefined?none:undefined);};
     const w=type==='alignment'?Math.min(tv.options.visibilityWindow??WINDOW.alignment!,READS_MAX):tv.options.visibilityWindow??WINDOW[type],what=ITEMS[type],What=what[0].toUpperCase()+what.slice(1);
+    if(tv.t?.format==='cram'&&!this.ref)return blank('Choose a reference','Add a matching indexed FASTA or 2bit file in Tracks.');
     if(type==='sequence'&&bpp>SEQ_BP_PER_PX)return blank('Zoom in to see bases','Blocks show at 2 bp per px or closer, letters at 7 px per base.');
     if(w!==undefined&&span<=w)c.forced=false;
     if(w!==undefined&&span>w&&!c.forced||c.capped===`${v.contig}:${v.start}:${v.end}`){
@@ -563,16 +564,25 @@ export class GenomeBrowser{
   async addTrack(t:TrackInput):Promise<string>{
     let r:ResolvedTrack|BrowserTrackError;try{r=resolveTrack(t,this.taken);}catch(e){r=e as BrowserTrackError;}
     const tv=this.place(r,t);this.state();if(tv.t&&tv.shown)await this.open(tv);
-    if(tv.type==='sequence'&&tv.info&&!tv.err&&this.ref===undefined&&!this.dead&&this.tracks.includes(tv)){this.ref=tv.id;this.worker.assembly({ref:tv.id,aliases:this.asm.aliases});this.stale();}
+    if(tv.type==='sequence'&&tv.info&&!tv.err&&this.ref===undefined&&!this.dead&&this.tracks.includes(tv)){this.ref=tv.id;this.worker.assembly({ref:tv.id,aliases:this.asm.aliases});this.stale(true);}
     this.chrome();return tv.id;
   }
   /** Drops the data every alignment track holds, after the reference sequence changed: its shared base marks and the `Load a sequence` note follow the sequence of the worker, so the tracks in view fetch again. */
-  private stale():void{for(const t of this.tracks)if(t.type==='alignment')t.resetCells(c=>{if(c.held)c.held={...c.held,start:Infinity,end:-Infinity};c.pending=undefined;});this.refresh();}
+  private stale(referenceChanged=false):void{
+    for(const t of this.tracks)if(t.type==='alignment'){
+      if(referenceChanged&&t.t?.format==='cram'&&t.info){
+        this.drop(t);t.clearError();t.insert=undefined;
+        t.cells.forEach((c,i)=>{this.worker.cancel(t.id,this.panes[i]);c.job++;c.loading=false;c.data=c.held=c.pending=c.capped=undefined;});
+        t.setLoading(false);
+      }else t.resetCells(c=>{if(c.held)c.held={...c.held,start:Infinity,end:-Infinity};c.pending=undefined;});
+    }
+    this.refresh();
+  }
   removeTrack(id:string):void{
     const i=this.tracks.findIndex(t=>t.id===id);if(i<0)return;const [tv]=this.tracks.splice(i,1);
     this.drop(tv);if(this.menuFor===tv)this.panels.close('menu');
     tv.job++;tv.resetCells(c=>{c.job++;});tv.dispose();tv.el.remove();this.worker.close(id);this.taken.delete(id);this.gnone.delete(id);
-    if(id===this.ref){this.ref=undefined;this.worker.assembly({aliases:this.asm.aliases});this.stale();}
+    if(id===this.ref){this.ref=undefined;this.worker.assembly({aliases:this.asm.aliases});this.stale(true);}
     this.chrome();this.refresh();this.state();
   }
   /** Lets go of a track's selection and its detail panel. */

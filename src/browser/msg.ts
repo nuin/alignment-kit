@@ -1,4 +1,4 @@
-import {BrowserTrackError,shq,type ErrorCode} from '../formats/errors';
+import {BrowserTrackError,FIX,shq,type ErrorCode} from '../formats/errors';
 import {need} from './pane';
 /** A message: what happened, why, and the fix with the instruction on line 1 and the command, config line or header line after it. */
 export interface Msg{what:string;cause:string;fix:string}
@@ -49,3 +49,15 @@ export const sourceFormat=(path:string,f:string):Msg=>({what:path,cause:`${f} is
 export const layoutForced=(path:string,l:string,n:number):Msg=>({what:path,cause:`${show(l)} draws at most 12 sources and this track has ${n}, so it draws heatmap`,fix:"Remove layout, or set it to heatmap:\nlayout: 'heatmap'"});
 export const sourceFailed=(track:string,k:number,name:string,m:{message:string;fix:string}):Msg=>({what:`${track} source ${k} (${name})`,cause:m.message,fix:m.fix});
 export const sourcesMissing=(track:string,names:string[]):Msg=>({what:'Choose file',cause:`the pick lacks ${names.slice(0,3).join(', ')}${names.length>3?` and ${names.length-3} more`:''}, which ${track} needs`,fix:`Choose every file of the track at once, as the session names them:\nsources: [${names.slice(0,3).map(n=>`{ local: ${JSON.stringify(n)} }`).join(', ')}${names.length>3?', ...':''}]`});
+/** File paths, digests and record contents stay out of CRAM diagnostics. */
+export function cramFailure(reason:string):Msg{
+  const what='CRAM reads could not open';
+  const message=(cause:string,fix:string):Msg=>({what,cause,fix});
+  if(reason==='reference'||reason==='digest')return message(reason==='digest'?'The reference bases or length differ from the assembly used to write this file.':'The matching reference sequence is missing or ambiguous.',"Choose the matching indexed FASTA or 2bit file as the assembly:\nassembly: { sequence: 'reference.2bit' }");
+  if(reason==='module')return message('The CRAM reader module did not load.',"Serve cram.js beside the browser worker or use the standalone script:\nworker: './browser-worker.js'");
+  if(reason==='index')return message('The CRAI is damaged or does not match the data file.',"Rebuild the index for this file:\nsamtools index reads.cram");
+  if(reason==='too-large')return message('A CRAM block or query exceeds the size limit.',FIX.query);
+  const codec=reason.startsWith('codec:')?reason.slice(6):'';
+  const cause=codec?`This reader does not support ${codec} compression.`:reason==='version'?'This reader supports CRAM 3.0 and 3.1.':reason==='slice'?'The slice needs a single external reference with a verifiable checksum.':reason==='codec'?'This compression method is unsupported.':'The CRAM data is incomplete or failed validation.';
+  return message(cause,'Check the original file and convert it to an indexed BAM with its reference:\nsamtools view -T reference.fa -b -o reads.bam reads.cram\nsamtools index reads.bam');
+}

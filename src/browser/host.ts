@@ -1,4 +1,5 @@
-import {BamFile,type ReadBatch} from '../formats/bam';
+import {noReads} from '../formats/read-batch';
+import {BamFile,tagsText,type ReadBatch} from '../formats/bam';
 import {emptyBins,type SignalBins} from '../formats/bbi';
 import type {BedRecord} from '../formats/bed';
 import {bedRecords,parseBedGraph} from '../formats/bedgraph';
@@ -14,7 +15,7 @@ import {BlockCache,open,PageCache,type FetchPolicy,type Input,type OpenOptions} 
 import {TabixFile,type TabixOptions} from '../formats/tabix-file';
 import {BedpeReader} from '../formats/bedpe';
 import {TwoBit} from '../formats/twobit';
-import type {Progress,QueryOptions} from '../formats/types';
+import type {Contig,Progress,QueryOptions} from '../formats/types';
 import {gtWindow} from '../formats/gt';
 import {VcfReader,type VcfRecord} from '../formats/vcf';
 import {parseTagFilter} from '../formats/tags';
@@ -29,13 +30,13 @@ import type {AlignmentData,FeatureData,SignalData,SourceFail,TrackData,VariantDa
 import {variantArrays} from './data/variants';
 import {joinsIndex} from './data/joins-index';
 import {fileOf,isGzi,leaf} from './config';
-import {sourceFormat} from './msg';
+import {cramFailure,err,sourceFormat} from './msg';
 import {NameIndex} from './names-index';
 import type {NameLine} from './names';
 import {pack} from './data/pack';
 import type {ResolvedTrack} from './types';
 import {READS_MAX,variantKey,readName,readKey,type FetchJob,type TrackInfo,type HostAssembly,type DetailItem,type IndexType,type NameSource} from './host-util';
-interface Ctx{signal:AbortSignal;budget:Budget;mods:number;progress?:Progress;rows?:Map<string,number>;ref:(contig:string,start:number,end:number)=>Promise<string|undefined>}
+interface Ctx{signal:AbortSignal;budget:Budget;mods:number;progress?:Progress;rows?:Map<string,number>;ref:(contig:string,start:number,end:number,length?:number)=>Promise<string|undefined>}
 type Detail=Record<string,unknown>;
 /** One open file. `get` loads a window, `none` is the same window without records, `one` finds an item again for the detail panel. */
 interface Rd{info:TrackInfo;get(j:FetchJob,c:Ctx):Promise<TrackData>;none(j:FetchJob,c:Ctx):TrackData;one(contig:string,i:DetailItem,c:Ctx):Promise<Detail|undefined>;seq?:(contig:string,start:number,end:number,o:QueryOptions)=>Promise<string>}
@@ -60,10 +61,6 @@ function variantData(r:VcfRecord[],j:FetchJob,c:Ctx,bad?:VariantData['bad'],gt?:
   return {type:'variant',...span(j,c),...(gt?{gt}:{}),records:rs,...(rs.length&&j.options.arcs!=='off'?{jx:joinsIndex(rs,j.contig)}:{}),at,breakends:r.filter(x=>x.mate||x.sv?.single).length,...(bad?{bad}:{}),...(chooseMode(r.length,0,Infinity,j.options.mode??'expanded')==='density'?{density:density(at.start,at.end,j.start,j.end,px(j))}:{})};
 }
 function signalData(s:SignalBins,j:FetchJob,c:Ctx):SignalData{const how=j.options.summary??'mean';return {type:'signal',...span(j,c),how,values:summarize(s,j.start,j.end,px(j),how)};}
-const noReads=():ReadBatch=>{
-  const i=()=>new Int32Array(0),o=()=>new Uint32Array(1),b=()=>new Uint8Array(0);
-  return {n:0,start:i(),end:i(),flag:new Uint16Array(0),mapq:b(),cigarOff:o(),cigar:new Uint32Array(0),seqOff:o(),seq:b(),qual:b(),nameOff:o(),names:b(),mateRef:i(),matePos:i(),tlen:i(),tagOff:o(),tags:b(),truncated:false};
-};
 /** Downsamples the padded batch `b`, then keeps the reads that overlap the window: the result's batch, coverage, junctions and layout hold those only. `ref` is undefined when no reference bases were read, which sets `noRef`; a window without reads passes ''. `tid` is the contig's index in the file; with `pairs` both mates of a pair are kept or dropped, and laid out on one row. */
 function readData(b:ReadBatch,ref:string|undefined,j:FetchJob,c:Ctx,tid=-1):AlignmentData{
   const o=j.options,tg=o.groupBy==='tag'?o.groupTag:undefined,f={hideSecondary:!!o.hideSecondary,hideSupplementary:!!o.hideSupplementary,minMapq:o.minMapq??0,tag:o.filterTag?parseTagFilter(o.filterTag):undefined},pr=o.pairs?{tid}:undefined,ds=downsample(b,keepReads(b,f),100,100,pr?.tid);
@@ -77,7 +74,7 @@ const zoomed=(j:FetchJob,c:Ctx):AlignmentData=>({...readData(noReads(),'',{...j,
 /** The largest number of 100 bp buckets left of an alignment query that `whole` reads. */
 const EDGE=16;
 /** Adds to `b`, the reads of job `j` from `a` on, the reads it lacks from each 100 bp bucket left of `a` where a read of the window starts, so downsampling sees those buckets whole: the bucket's reads that end by `a`. Each bucket is a query of its own 100 bp, nearest the window first. At most EDGE of them run, on one budget of their own; a bucket that budget cuts short is left out, with every bucket past it. */
-async function whole(bf:BamFile,b:ReadBatch,a:number,j:FetchJob,c:Ctx):Promise<ReadBatch>{
+async function whole(bf:Pick<BamFile,'read'>,b:ReadBatch,a:number,j:FetchJob,c:Ctx):Promise<ReadBatch>{
   const ks=new Set<number>(),p:[ReadBatch,Uint32Array][]=[[b,Uint32Array.from(b.start,(_,i)=>i)]],bd=budget();
   for(let i=0;i<b.n;i++)if(b.start[i]<a&&b.end[i]>j.start)ks.add(Math.floor(b.start[i]/100));
   for(const k of [...ks].sort((x,y)=>y-x).slice(0,EDGE)){
@@ -109,12 +106,50 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
   }
   // With no index, an unreachable BAM reports its own error.
   if(ix===undefined){await open(t.data,o).read(0,4);throw noIndex(t);}
-  const bf=new BamFile(t.data,ix,o),refs=await bf.contigs(),tid=(j:FetchJob)=>refs.findIndex(r=>r.name===j.contig);
+  const bf=new BamFile(t.data,ix,o),refs=await bf.contigs();
   // An empty range loads the index and reads no records.
   try{await bf.read(refs[0]?.name??'',0,0);}catch(e){if(!coded(e,'contig'))throw e;}
+  return alignment(refs,await kindOf(ix,o),()=>bf);
+}
+
+declare const __AK_EMBEDDED__:boolean,__AK_CRAM__:()=>typeof import('../formats/cram/reader');
+function cramError(e:unknown):never{
+  if(isAbort(e))throw e;
+  if(e instanceof BrowserTrackError)throw new BrowserTrackError(e.code,'Could not read CRAM data or its index.','Check permissions and byte range access for both files.');
+  const why=(e as Error).message;
+  throw err(why==='too-large'?'too-large':why==='contig'?'contig':'format',cramFailure(why));
+}
+async function cram(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
+  const data=open(t.data,o);
+  const {openCram}=typeof __AK_EMBEDDED__!=='undefined'&&__AK_EMBEDDED__?__AK_CRAM__():await import('../formats/cram/reader').catch(()=>{
+    throw err('format',cramFailure('module'));
+  });
+  let broken:unknown;
+  for(const ix of cands(t)){
+    const index=open(ix,o);
+    try{
+      if(!t.index)await index.read(0,2);
+    }catch(e){if(final(e,t))cramError(e);continue;}
+    try{
+      const file=await openCram(data,index);
+      const lengths=new Map(file.refs.map(r=>[r.name,r.length]));
+      return alignment(file.refs,'CRAI',c=>{
+        const read=file.query((n,a,b)=>c.ref(n,a,b,lengths.get(n)));
+        return {read:(...args)=>read(...args).catch(cramError)};
+      });
+    }catch(e){if((e as Error).message!=='index'||t.index)cramError(e);broken=e;}
+  }
+  if(broken)cramError(broken);
+  throw noIndex(t);
+}
+
+/** Both formats use the same coverage, filtering, sampling, layout and detail paths. */
+function alignment(refs:Contig[],index:IndexType|undefined,reader:(c:Ctx)=>Pick<BamFile,'read'>):Rd{
+  const tid=(j:FetchJob)=>refs.findIndex(r=>r.name===j.contig);
   return {
-    info:{contigs:refs.map(r=>r.name),lengths:refs,...await kindOf(ix,o).then(index=>index?{index}:{})},
+    info:{contigs:refs.map(r=>r.name),lengths:refs,...index?{index}:{}},
     get:async(j,c)=>{
+      const bf=reader(c);
       if(j.end-j.start>READS_MAX)return zoomed(j,c);
       // Downsampling keeps the same reads in every window only for the 100 bp buckets it sees whole: the query runs from and to a multiple of 100, and `whole` fills the buckets left of it.
       const a=Math.floor(j.start/100)*100,[b,ref]=await Promise.all([bf.read(j.contig,a,Math.ceil(j.end/100)*100,q(c)),c.ref(j.contig,j.start,j.end)]);
@@ -122,12 +157,12 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
     },
     none:(j,c)=>readData(noReads(),'',j,c,tid(j)),
     one:async(contig,it,c)=>{
-      const b=await bf.read(contig,...wide(it),q(c));
+      const b=await reader(c).read(contig,...wide(it),q(c));
       for(let i=0;i<b.n;i++){
         if(b.start[i]!==it.start||readKey(b,i)!==it.key)continue;
         let cigar='';for(let k=b.cigarOff[i];k<b.cigarOff[i+1];k++)cigar+=(b.cigar[k]>>>4)+('MIDNSHP=X'[b.cigar[k]&15]??'?');
         const m=refs[b.mateRef[i]],mods=readMods(b,i);
-        return {kind:'alignment',name:readName(b,i),flag:b.flag[i],flags:FLAGS.filter((_,k)=>b.flag[i]>>k&1),contig,start:b.start[i],end:b.end[i],mapq:b.mapq[i],cigar,mate:m?{contig:m.name,pos:b.matePos[i]+1}:null,tlen:b.tlen[i],tags:bf.tagsText(b,i),...(mods?{mods}:{})};
+        return {kind:'alignment',name:readName(b,i),flag:b.flag[i],flags:FLAGS.filter((_,k)=>b.flag[i]>>k&1),contig,start:b.start[i],end:b.end[i],mapq:b.mapq[i],cigar,mate:m?{contig:m.name,pos:b.matePos[i]+1}:null,tlen:b.tlen[i],tags:tagsText(b,i),...(mods?{mods}:{})};
       }
       return undefined;
     }
@@ -144,6 +179,7 @@ const found=(list:(Feature|BedRecord)[],it:DetailItem):Detail|undefined=>{
 async function make(t:ResolvedTrack,o:Omit<TabixOptions,'format'>):Promise<Rd>{
   const fm=t.format;
   if(fm==='bam')return bam(t,o);
+  if(fm==='cram')return cram(t,o);
   if(fm==='vcf'){
     const [f,contigs,ix]=await tabixed(t,ix=>new VcfReader(t.data,ix,o),o),lengths=await f.contigs(),samples=(await f.header()).samples;
     return {
@@ -217,6 +253,7 @@ export class TrackHost{
   private ids=new WeakMap<object,number>();private nid=0;
   private refId?:string;private alias=new Map<string,string[]>();private ni?:NameIndex;
   /** Per reference reader: its contig names, the first contig index of each normContig key, and the names resolved since the last `assembly` call. */
+  private generation=0;
   private look=new WeakMap<Rd,{has:Set<string>;norm:Map<string,number>;hit:Map<string,string|undefined>}>();
   private idOf(x:unknown):string{
     if(x===undefined)return '';if(typeof x==='string'||x instanceof URL)return String(x);
@@ -302,12 +339,13 @@ export class TrackHost{
     if(!s)throw new BrowserTrackError('format',`Track ${track} is not open.`,'Open the track before querying it.',track);
     if(s.bad)throw s.bad;
     if(signal.aborted)throw abortError();
-    const c:Ctx={signal,budget:this.quota(),mods:this.modCalls(),progress,ref:(n,a,z)=>this.ref(n,a,z,signal)};
+    const generation=this.generation;
+    const c:Ctx={signal,budget:this.quota(),mods:this.modCalls(),progress,ref:(n,a,z,l)=>this.ref(n,a,z,signal,l)};
     try{
       const r=await until(s.sh.p.then(rd=>f(rd,s,c)),signal);
-      if(signal.aborted||this.tracks.get(track)!==s)throw abortError();
+      if(signal.aborted||this.tracks.get(track)!==s||(s.t.format==='cram'&&generation!==this.generation))throw abortError();
       ok?.(s);return r;
-    }catch(e){throw isAbort(e)?e:tag(e,track);}
+    }catch(e){if(s.t.format==='cram'&&generation!==this.generation)throw abortError();throw isAbort(e)?e:tag(e,track);}
   }
   /** Sets the name index, or clears it. It reads through this host's page cache. */
   names(n:NameSource|undefined,policy:FetchPolicy):void{this.ni=n&&new NameIndex(n.data,n.index,{policy,pages:this.pages});}
@@ -318,14 +356,23 @@ export class TrackHost{
   /** The call cap of one base modification parse. Tests lower it. */
   protected modCalls():number{return MOD_CALLS;}
   /** Sets the reference track and the alias rows. Later alignment fetches read reference bases from that track only. */
-  assembly(a:HostAssembly):void{this.refId=a.ref;this.alias=new Map();this.look=new WeakMap();for(const r of a.aliases??[])for(const n of r)this.alias.set(n,r);}
+  assembly(a:HostAssembly):void{this.generation++;this.refId=a.ref;this.alias=new Map();this.look=new WeakMap();for(const r of a.aliases??[])for(const n of r)this.alias.set(n,r);}
   /** Reference bases of [start,end) from the assembly's reference track. The file's contig name matches exactly, then through its alias row, then by the chr prefix rule, as in `Assembly.canonical`. Undefined without a reference track, when it is closed, failed or not a sequence, or when the read fails. */
-  private async ref(name:string,start:number,end:number,signal:AbortSignal):Promise<string|undefined>{
+  private async ref(name:string,start:number,end:number,signal:AbortSignal,length?:number):Promise<string|undefined>{
     const s=this.refId===undefined?undefined:this.tracks.get(this.refId);if(!s||s.bad)return undefined;
     try{
-      const rd=await until(s.sh.p,signal),n=this.nameIn(rd,name);
+      const rd=await until(s.sh.p,signal);
+      const n=this.nameIn(rd,name);
+      if(length!==undefined&&n){
+        if(n!==name){
+          const alias=this.alias.get(name)??[],keys=new Set([name,...alias].map(normContig));
+          const exact=rd.info.contigs.filter(x=>alias.includes(x));
+          if((exact.length||rd.info.contigs.filter(x=>keys.has(normContig(x))).length)!==1)return undefined;
+        }
+        if(rd.info.lengths?.find(x=>x.name===n)?.length!==length)throw Error('digest');
+      }
       return n===undefined||!rd.seq?undefined:await rd.seq(n,start,end,{signal,budget:budget()});
-    }catch(e){if(isAbort(e))throw e;return undefined;}
+    }catch(e){if(isAbort(e)||(e as Error).message==='digest')throw e;return undefined;}
   }
   /** The data of a window. A contig the file lacks gives the same result as a window without records. `progress` gets the file bytes read so far and the bytes the job plans to read, from the main query of the track's reader: `read` never falls and never passes `total`, and `total` is 0 while the plan is unknown. The plan is the span of the index chunks or data blocks, or the file size for a text file held whole in memory. An alignment job with `share` above 1 gets 1/`share` of the query budget; the bucket reads left of its window and the reference read keep their own. */
   fetch(job:FetchJob,signal:AbortSignal,progress?:OnProgress):Promise<TrackData>{

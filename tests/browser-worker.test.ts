@@ -442,7 +442,7 @@ it('spawns from a factory, a URL, an inlined blob or the sibling file',()=>{
   const f=new (globalThis.Worker as any)('f');expect(spawnBrowserWorker(()=>f)).toBe(f);
   spawnBrowserWorker('/w.js');spawnBrowserWorker(new URL('https://x/w.js'));expect(made.slice(1).map(m=>m[0])).toEqual(['/w.js','https://x/w.js']);expect(made[1][1]).toEqual({type:'module'});
   spawnBrowserWorker();expect(made[3][0]).toMatch(/browser-worker\.js$/);expect(made[3][1]).toEqual({type:'module'});
-  const created:string[]=[];vi.stubGlobal('__MSA_BROWSER_WORKER__','self.onmessage=null');
+  const created:string[]=[];vi.stubGlobal('__MSA_BROWSER_WORKER__','self.onmessage=null');vi.stubGlobal('__AK_CRAM__',()=>({}));
   vi.spyOn(URL,'createObjectURL').mockImplementation(()=>{created.push('blob');return 'blob:b';});
   spawnBrowserWorker();spawnBrowserWorker();expect(created).toEqual(['blob']);expect(made[4][0]).toBe('blob:b');expect(made[4][1]).toBeUndefined();
 });

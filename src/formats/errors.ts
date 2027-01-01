@@ -21,7 +21,7 @@ export const FIX={
   redirect:(url:string)=>`Use the final URL. This prints it:\ncurl -s -o /dev/null -L -r 0-99 -w '%{url_effective}\\n' ${shq(url)}`,
   http:(url:string)=>`Check that the URL is public and that its signature has not expired. This must print 206:\n${curl(url)}`,
   /** `format` is bam, fasta, or a tabix text format; any other gives the instruction without a command. */
-  noIndex:(file:string,format?:string)=>{const f=shq(file),c=format==='bam'?`samtools index ${f}`:format==='fasta'?`samtools faidx ${f}`:format&&TBX[format]?`tabix -p ${TBX[format]} ${f}`:'';return `Create one next to the file:${c&&'\n'+c}`;},
+  noIndex:(file:string,format?:string)=>{const f=shq(file),c=format==='bam'||format==='cram'?`samtools index ${f}`:format==='fasta'?`samtools faidx ${f}`:format&&TBX[format]?`tabix -p ${TBX[format]} ${f}`:'';return `Create one next to the file:${c&&'\n'+c}`;},
   /** A plain text file above the cap for files without an index. Each command keeps header lines first, splits on tabs and sorts in the C locale. */
   tooLarge:(file:string,format?:string)=>{
     // A gzip input is unpacked beside itself first (VCF aside: bcftools reads gzip), and the result is named .bgz so the input stays.

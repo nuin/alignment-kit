@@ -1,5 +1,5 @@
 import {open,readFile,stat} from 'node:fs/promises';
-import {inflateRawSync} from 'node:zlib';
+import {constants,gunzipSync,inflateRawSync} from 'node:zlib';
 import http from 'node:http';
 import https from 'node:https';
 import {isIP} from 'node:net';
@@ -8,6 +8,7 @@ import {parseArgs} from 'node:util';
 import {formatOf,indexCandidates,leaf,namesBad,resolveTrack} from '../browser/config';
 import {idxUrl} from '../browser/names';
 import type {BrowserConfig,Format,TrackConfig} from '../browser/types';
+import {REFS} from '../formats/limits';
 import {vcfLength} from './input';
 import type {Io} from './main';
 import {CliError,HELP_OPT,M,helpText,href,strip} from './msg';
@@ -50,6 +51,11 @@ function formatRow(url:string,p:string,fm:Format|undefined,kind:O['kind'],head:U
   if(big&&(kind==='plain'||(!gz&&kind!=='names'&&fm&&TXT.has(fm))))return fail('format',M.ckPlain(url,fm,size!));
   if(kind==='plain')return mk('format','ok','plain text');
   if(!fm&&kind!=='names')return warn('format',M.ckUnknown(url));
+  if(fm==='cram'){
+    if(head.length<26||!sig(head,[[67,82,65,77]]))return fail('format',M.ckMagic(url,'CRAM'));
+    if(head[4]!==3||head[5]>1)return fail('format',M.ckVersion(url));
+    return mk('format','ok',`CRAM 3.${head[5]} signature, reference bases not checked`);
+  }
   const mg=fm&&MAGIC[fm];if(mg)return sig(head,mg[1])?mk('format','ok',`${mg[0]} signature`):fail('format',M.ckMagic(url,mg[0]));
   if(fm==='bam'||SUF.test(p)){
     if(bgzf(head))return mk('format','ok','BGZF');
@@ -85,8 +91,16 @@ function gtRow(url:string,head:Uint8Array,r:CheckRow,whole:boolean):CheckRow{
 const ixt=(b:Uint8Array)=>new TextDecoder('latin1').decode(b.subarray(0,4096));
 /** Why the first bytes of an index file cannot be what its name says, or undefined. */
 const HTMLWHY='not a names index (the host returned HTML or other bytes, starting with <)';
-function ixBad(c:string,names:boolean,b:Uint8Array):string|undefined{
+function ixBad(c:string,names:boolean,b:Uint8Array,fm?:Format):string|undefined{
   const p=c.replace(/[?#].*$/,''),no=(w:string)=>`not ${w} (the host returned HTML or other bytes)`;
+  if(fm==='cram'){
+    // Inspect the first CRAI row. The probe may be a prefix of a much larger gzip stream.
+    try{
+      const first=gunzipSync(b.subarray(0,1024),{finishFlush:constants.Z_SYNC_FLUSH,maxOutputLength:2*MIB}).toString('latin1',0,128);
+      if(/^-?\d+(?:\t\d+){5}\r?(?:\n|$)/.test(first))return;
+    }catch{/* missing or invalid gzip header */}
+    return 'expected a gzip CRAI index with six columns';
+  }
   if(names)return ixt(b).startsWith('#gb-names\t')?undefined:b[0]===60?HTMLWHY:no('a names index');
   if(/\.(tbi|csi)$/i.test(p))return b[0]===31&&b[1]===139?undefined:no('a BGZF index');
   if(/\.bai$/i.test(p))return sig(b,[[66,65,73,1]])?undefined:no('a BAI index');
@@ -159,17 +173,18 @@ export async function checkUrl(url:string,o:O):Promise<CheckResult>{
   if(f.status==='warn'&&!fm&&!names)return {url,checks};
   const cands=o.index?[o.index]:names?[net?idxUrl(url):url+'.idx']:kind==='plain'||!fm?[]:indexCandidates(E(url),fm).map(D),req2=!!o.index||names||fm==='fasta',big=size!==undefined&&size>MIB64;
   if(!cands.length){checks.push(mk('index','ok','no index file needed'));return {url,checks};}
+  const required=req2||fm==='bam'||fm==='cram';
   const tried:string[]=[],first:string[]=[];let html:string|undefined,hf:CheckRow|undefined;
   for(const c of cands){
     let why:string|undefined;
-    if(net){const q=await probe(c,o),b=bad(q.rows);why=b?.detail??ixBad(c,names,q.head);if(b&&!hf&&b.name!=='ranges')hf=b;}
-    else why=await open(c,'r').then(async h=>{try{const b=new Uint8Array(CAP),{bytesRead}=await h.read(b,0,CAP,0);return ixBad(c,names,b.subarray(0,bytesRead));}catch(e){return code(e);}finally{await h.close();}},e=>code(e)==='ENOENT'?'no such file':code(e));
+    if(net){const q=await probe(c,o),b=bad(q.rows);why=b?.detail??ixBad(c,names,q.head,fm);if(b&&!hf&&b.name!=='ranges')hf=b;}
+    else why=await open(c,'r').then(async h=>{try{const b=new Uint8Array(CAP),{bytesRead}=await h.read(b,0,CAP,0);return ixBad(c,names,b.subarray(0,bytesRead),fm);}catch(e){return code(e);}finally{await h.close();}},e=>code(e)==='ENOENT'?'no such file':code(e));
     if(why===undefined){if(!req2){checks.push(mk('index','ok',D(leaf(E(c)))));return {url,checks};}tried.push(D(leaf(E(c))));}
     else{first.push(`${D(leaf(E(c)))}: ${why}`);if(why===HTMLWHY&&net&&html===undefined)html=c;}
   }
   if(req2&&!first.length){checks.push(mk('index','ok',tried.join(', ')));return {url,checks};}
-  if(/^https?:\/\/[^#]*\?/i.test(url)&&first.length&&first.every(f=>/status 40[13]$/.test(f))){const m=M.ckSigned(url,names,fm);checks.push({...(req2||fm==='bam'?fail:big?fail:warn)('index',m),detail:`${m.cause}; tried ${first.join('; ')}`});return {url,checks};}
-  const m=names?html?M.ckIdxHtml(url,html):M.ckIdx(url):M.ckIndex(url,fm,big,req2||fm==='bam'),row=req2||fm==='bam'?fail('index',m):(big?fail:warn)('index',m);
+  if(/^https?:\/\/[^#]*\?/i.test(url)&&first.length&&first.every(f=>/status 40[13]$/.test(f))){const m=M.ckSigned(url,names,fm);checks.push({...(required?fail:big?fail:warn)('index',m),detail:`${m.cause}; tried ${first.join('; ')}`});return {url,checks};}
+  const m=names?html?M.ckIdxHtml(url,html):M.ckIdx(url):M.ckIndex(url,fm,big,required),row=required?fail('index',m):(big?fail:warn)('index',m);
   checks.push({...row,...hf?.fix?{fix:hf.fix}:{},detail:`${m.cause}; tried ${first.join('; ')}`});return {url,checks};
 }
 const HDR=/^([!#$%&'*+.^_`|~0-9A-Za-z-]+):\s*(.*)$/s;
@@ -177,7 +192,7 @@ const abs0=(u:string,base?:string):string|undefined=>SCHEME.test(u)?(/^https?:\/
 interface Tg{url:string;o:Partial<O>}
 /** Every URL a browser config names, with how to check each. A relative URL with no base comes back in `rel`. */
 function targets(c:BrowserConfig,base?:string){
-  let lengths=false,unknown=false;
+  let lengths=false,unknown=false,cram=false,reference=false;
   const vcfs=new Set<string>();
   const inv:string[]=[],abs=(u:string,b?:string)=>{try{return abs0(u,b);}catch{inv.push(u);return null;}},
     t:Tg[]=[],rel:string[]=[],badk:Msg[]=[],seen=new Set<string>(),put=(u:string,o:Partial<O>)=>{if(!seen.has(u)){seen.add(u);t.push({url:u,o});}},
@@ -189,6 +204,8 @@ function targets(c:BrowserConfig,base?:string){
     if(typeof k.url!=='string')return;const a=abs(k.url,base);if(a===null)return;if(a===undefined){rel.push(k.url);return;}
     const rs=(x:unknown)=>{if(typeof x!=='string')return;const r=abs(x,base);if(r===undefined)rel.push(x);return r??undefined;},i=rs(k.index),g=rs(k.gzi);
     let r:ReturnType<typeof resolveTrack>|undefined;try{r=resolveTrack({...k,url:a,format:k.format??formatOf(a)??dflt,index:i,gzi:g});}catch{/* unknown format: checkUrl warns */}
+    if(r?.format==='cram')cram=true;
+    if(dflt&&r&&(r.format==='twobit'||r.format==='fasta'))reference=true;
     if(visible&&r){
       if(r.format==='vcf')vcfs.add(a);
       else if(['fasta','twobit','bigbed','bigwig','bam'].includes(r.format))lengths=true;
@@ -198,12 +215,13 @@ function targets(c:BrowserConfig,base?:string){
   };
   const a=c.assembly,sq=a?.sequence,sc=typeof sq==='object'&&sq&&!(typeof File!=='undefined'&&sq instanceof File)?sq as TrackConfig:undefined;
   if(typeof sq==='string')trk({url:sq},'fasta');else if(sc)trk(sc,'fasta',true);
+  if(Array.isArray(a?.contigs)&&a.contigs.length&&a.contigs.length<=REFS&&a.contigs.every(x=>typeof x?.name==='string'&&x.name&&Number.isSafeInteger(x.length)&&x.length>0))lengths=true;
   if(typeof a?.chromSizes==='string'&&a.chromSizes.trim())lengths=true;
   add(a?.chromSizes,{kind:'plain'});add(typeof a?.aliases==='string'?a.aliases:undefined,{kind:'plain'});add(typeof a?.cytobands==='string'?a.cytobands:undefined,{kind:'plain'});add(typeof c.trackMeta==='string'?c.trackMeta:undefined,{kind:'plain'});
   const n=c.names,nb=n===undefined?undefined:namesBad(n);if(nb)badk.push(badKey(...nb));else if(typeof n==='string')add(n,{kind:'names'});else if(n&&typeof n==='object'&&!(typeof File!=='undefined'&&n instanceof File))add(n.url,{kind:'names'},n.index);
   for(const x of c.tracks??[]){trk(typeof x==='string'?{url:x}:x);if(typeof x!=='string')for(const q of Array.isArray(x.sources)?x.sources:[])if(q&&typeof q.url==='string')trk({url:q.url,format:q.format,index:q.index},undefined,x.visible!==false);}
   const vcf=(s:'yes'|'unknown')=>{if(s==='yes')lengths=true;else unknown=true;};
-  const missing=()=>lengths?undefined:(unknown?warn:fail)('assembly',M.lengths(unknown));
+  const missing=()=>cram&&!reference?fail('assembly',M.ckReference()):lengths?undefined:(unknown?warn:fail)('assembly',M.lengths(unknown));
   return {t,rel,bad:badk,inv,vcfs,vcf,missing};
 }
 async function loadConfig(src:string,io:Io,o:O):Promise<BrowserConfig>{

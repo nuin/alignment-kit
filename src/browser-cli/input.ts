@@ -14,7 +14,7 @@ export type PrepFormat='gff3'|'gtf'|'bed'|'bedgraph'|'vcf';
 export interface Sorted{format:PrepFormat;header:Uint8Array[];contigs:string[];n:number;line(i:number):Uint8Array;tid:Int32Array;beg:Float64Array;end:Float64Array;warnings:Msg[]}
 const FORMATS:PrepFormat[]=['gff3','gtf','bed','bedgraph','vcf'],td=new TextDecoder(),LABEL:Record<PrepFormat,string>={gff3:'GFF3',gtf:'GTF',bed:'BED',bedgraph:'bedGraph',vcf:'VCF'};
 const COLS:Record<PrepFormat,[number,number,number,string,string]>={gff3:[0,3,4,'start','end'],gtf:[0,3,4,'start','end'],bed:[0,1,2,'start','end'],bedgraph:[0,1,2,'start','end'],vcf:[0,1,1,'position','position']};
-const OPENS=new Set(['bam','fasta','bigwig','bigbed','twobit']),SPAN=2**44,NEED:Record<PrepFormat,number>={gff3:9,gtf:9,bed:3,bedgraph:4,vcf:8};
+const OPENS=new Set(['bam','cram','fasta','bigwig','bigbed','twobit']),SPAN=2**44,NEED:Record<PrepFormat,number>={gff3:9,gtf:9,bed:3,bedgraph:4,vcf:8};
 /** The format of a file name; a # or ? in the name is part of the name, not a URL fragment or query. */
 export const fmtOf=(name:string)=>formatOf(name.replace(/[#?]/g,'_'));
 /** @public The format from a forced value, the suffix (after .gz or .bgz), then the first line. */
