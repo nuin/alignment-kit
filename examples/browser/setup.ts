@@ -46,6 +46,10 @@ export function setup(ready:(b:GenomeBrowser)=>void){
     if(a?.name)line('Assembly',a.name);
     if(seq)show(typeof seq==='string'?{url:seq}:seq instanceof File?{file:seq}:seq,true);
     if(a?.chromSizes)line('Lengths',describe(a.chromSizes));
+    if(typeof a?.aliases==='string')line('Aliases',describe(a.aliases));
+    if(a?.cytobands)line('Cytobands',describe(a.cytobands));
+    if(c.trackMeta)line('Track metadata',describe(c.trackMeta));
+    if(c.names)line('Names',typeof c.names==='string'?describe(c.names):[describe(c.names.url??c.names.local),describe(c.names.index)].filter(Boolean).join(' · '));
     for(const t of c.tracks??[])show(typeof t==='string'?{url:t}:t);
     if(!hasLengths){line('Lengths needed','Add a reference or a track with contig lengths.',true);valid=false;}
     if(valid){config=c;go.disabled=false;}
@@ -61,9 +65,20 @@ export function setup(ready:(b:GenomeBrowser)=>void){
     Array.from(nav.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===mode)));
     if(mode===0){
       const files=new Map<string,File>();
-      pane.innerHTML='<p>Choose a reference, tracks and their indexes together. Files stay on this device.</p><label class="pick">Add files<input type="file" multiple></label><button type="button">Clear</button>';
-      const input=pane.querySelector('input')!;
-      input.onchange=()=>{for(const f of input.files??[])files.set(f.name,f);input.value='';tracks(pairFiles([...files.values()]));};
+      pane.innerHTML='<p>Choose a reference, tracks and their indexes together. Files stay on this device.</p><label class="pick"><input type="file" multiple aria-label="Add files"><span>Add files</span> or drop them here</label><div class="selection" hidden><output></output><button type="button">Clear</button></div>';
+      const input=pane.querySelector('input')!,selection=pane.querySelector<HTMLElement>('.selection')!;
+      function add(list:FileList|null){
+        if(!list?.length)return;
+        for(const f of list)files.set(f.name,f);
+        selection.hidden=false;
+        selection.querySelector('output')!.textContent=files.size+(files.size===1?' file selected':' files selected');
+        tracks(pairFiles([...files.values()]));
+      }
+      input.onchange=()=>{add(input.files);input.value='';};
+      const zone=pane.querySelector('label')!;
+      zone.ondragover=e=>{e.preventDefault();zone.classList.add('over');};
+      zone.ondragleave=()=>zone.classList.remove('over');
+      zone.ondrop=e=>{e.preventDefault();e.stopPropagation();zone.classList.remove('over');add(e.dataTransfer?.files??null);};
       pane.querySelector('button')!.onclick=()=>select(0);
     }else if(mode===1){
       pane.innerHTML='<label>One data URL per line<textarea rows="4" placeholder="https://example.org/reference.2bit&#10;https://example.org/reads.bam"></textarea></label><p>Use full HTTP or HTTPS links. The browser looks for indexes beside the files.</p>';
@@ -83,6 +98,8 @@ export function setup(ready:(b:GenomeBrowser)=>void){
           }else{
             const path=base!.value.trim();
             const result=fromJBrowseConfig(json,{assembly:assembly?.value||undefined,base:path?address(path.replace(/\/?$/,'/')):undefined});
+            const count=result.config.tracks?.length??0;
+            line('Import preview',count+(count===1?' track':' tracks')+' · '+result.skipped.length+' skipped parts');
             preview(result.config);
             for(const item of result.skipped)line('Skipped '+item.what,item.reason);
             if(result.notes.length){line('Relative links','Enter the base folder URL to resolve these paths.',true);go.disabled=true;}

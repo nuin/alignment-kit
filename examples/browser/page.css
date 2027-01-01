@@ -27,6 +27,13 @@ h1{font-size:18px;letter-spacing:-.3px;margin:0}
 .setup label{display:block;font-size:14px;font-weight:600;margin-bottom:12px}
 .setup textarea,.setup input,.setup select{display:block;box-sizing:border-box;font:inherit;font-weight:400;width:100%;margin-top:6px;padding:8px 10px;background:var(--site-bg);color:inherit;border:1px solid var(--site-line-strong);border-radius:5px}
 .setup input[type=file]{padding:12px;border-style:dashed}
+.setup .pick{position:relative;text-align:center;border:1px dashed var(--site-line-strong);background:var(--site-bg);border-radius:6px;padding:22px 8px;font-weight:400;color:var(--site-muted)}
+.setup .pick input{position:absolute;inset:0;height:100%;margin:0;opacity:0;cursor:pointer}
+.setup .pick span{color:var(--site-accent);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.setup .pick:focus-within,.setup .pick.over{outline:2px solid var(--site-accent);background:var(--site-accent-soft)}
+.setup .selection{display:flex;align-items:center;justify-content:space-between}
+.setup .selection output{margin:0;font-size:14px}
+.setup .selection button{border:0}
 .setup .review{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .setup .review div{padding:9px 0;border-bottom:1px solid var(--site-line)}
 .setup .review strong{display:block;color:var(--site-muted)}

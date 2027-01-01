@@ -45,3 +45,26 @@ test('preview JBrowse paths and omissions before fetching',async({page})=>{
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button',{name:'Open data'})).toBeFocused();
 });
+
+test('open a CRAM, change regions, remove its reference and recover with the same file',async({page})=>{
+  await page.goto('/examples/browser/');
+  await page.getByRole('button',{name:'Open data'}).click();
+  const d=page.getByRole('dialog',{name:'Open a genome'});
+  await d.locator('input[multiple]').setInputFiles(['ref.2bit','cram/reads3.1.cram','cram/reads3.1.cram.crai'].map(f=>dir+f));
+  await expect(d).toContainText('3 files selected');
+  await d.getByRole('button',{name:'Open view'}).click();
+  await expect(d).toBeHidden();
+  await page.evaluate(()=>window.browserDemo.browser!.setLocus('chr1:1-500 chr2:3,751-3,810'));
+  const reads=page.getByRole('group',{name:'reads3.1.cram track',exact:true});
+  await expect(reads.locator('[data-sub]')).toHaveText(/CRAM, depth [1-9]/);
+  await page.evaluate(()=>{
+    const b=window.browserDemo.browser!,s=b.exportSession().assembly!.sequence as {id:string};
+    b.removeTrack(s.id);
+  });
+  await expect(reads).toContainText('Choose a reference');
+  await page.evaluate(()=>{const f=document.createElement('input');f.type='file';f.id='replace';document.body.append(f);});
+  await page.locator('#replace').setInputFiles(dir+'ref.2bit');
+  await page.evaluate(async()=>{await window.browserDemo.browser!.addTrack({file:document.querySelector<HTMLInputElement>('#replace')!.files![0]});});
+  await expect(reads.locator('[data-sub]')).toHaveText(/CRAM, depth [1-9]/);
+  expect(await page.evaluate(()=>window.browserDemo.browser!.getLoci().length)).toBe(2);
+});
