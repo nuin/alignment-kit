@@ -1,6 +1,7 @@
 import { createViewer, decodeViewLink, defaultVisibility } from '../src/index';
 import { syntheticAlignment } from './fixtures';
-import datasets from './public/alignments.json';
+declare const __AK_DATASETS__:typeof import('./public/alignments.json');
+const datasets=__AK_DATASETS__;
 import { version } from '../package.json';
 import type { Alphabet, ViewerVisibility } from '../src/types';
 import '../src/fonts.css';import '../src/style.css';import './style.css';
