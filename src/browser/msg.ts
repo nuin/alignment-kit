@@ -1,4 +1,5 @@
 import {BrowserTrackError,shq,type ErrorCode} from '../formats/errors';
+import {need} from './pane';
 /** A message: what happened, why, and the fix with the instruction on line 1 and the command, config line or header line after it. */
 export interface Msg{what:string;cause:string;fix:string}
 export const line=(m:Msg):string=>`${m.what}: ${m.cause}`;
@@ -34,6 +35,14 @@ const SRC="sources: [{ url: 'https://data.example.org/a.bw' }, { url: 'https://d
 export const gtNone=(file:string):Msg=>({what:`Genotypes of ${file}`,cause:'the file has no sample columns, so the track draws its marks only',fix:'Turn genotypes off for this track, or open a VCF with sample columns:\ngenotypes: false'});
 export const gtSvg=(file:string,runs:number):Msg=>({what:`Genotypes of ${file}`,cause:`${n3(runs)} cells pass the 200,000 an SVG may hold`,fix:'Export PNG, zoom in or raise the sample height:\nsampleHeight: 4'});
 export const gtCap=(file:string,n:number,k:number,j:number):Msg=>({what:`Genotypes of ${file}`,cause:`${n3(n)} calls in ${k} regions pass the limit of 16,777,216 per track, so ${k-j} of ${k} regions draw no rows`,fix:'Zoom in, close a region, or set genotypes to false:\ngenotypes: false'});
+const LOC="locus: 'chr1:1,000-2,000 chr5:40,000-41,000'";
+export const splitFull=(max:number):Msg=>({what:'Open mate',cause:`${max} regions are open, the most the browser shows`,fix:`Close a region, then open the mate again, or list the loci by hand:\n${LOC}`});
+export const splitSingle=(id:string):Msg=>({what:'Open mate',cause:`${id} is a single breakend, which has no mate to open`,fix:`Select a record with a mate, or type the locus of its other side:\n${LOC}`});
+export const splitContig=(contig:string):Msg=>({what:'Open mate',cause:`the mate lies on ${contig}, which the assembly does not have`,fix:"Use the assembly the file was called on, or map the names with an alias table:\nassembly: { aliases: 'aliases.txt' }"});
+export const splitShown=(name:string,i:number,n:number,locus:string):Msg=>({what:'Open mate',cause:`the mate of ${name} lies in region ${i} of ${n}, ${locus}`,fix:`Press , or . until region ${i} is active, or list the loci by hand:\n${LOC}`});
+export const splitNone=():Msg=>({what:'Open mate',cause:'no variant detail is open',fix:`Click a structural variant or a BEDPE row first, or list both loci by hand:\n${LOC}`});
+export const splitNarrow=(n:number,w:number):Msg=>({what:'Open mate',cause:`${n} regions need ${need(n)} px and the view is ${w} px wide`,fix:`Close a region, widen the view, or list fewer loci:\n${LOC}`});
+export const splitLong=(n:number,len:number):Msg=>({what:'Open mate',cause:`${n} regions need ${n3(len)} characters of locus text, and a link holds 2,400`,fix:`Close a region, or list fewer loci:\n${LOC}`});
 export const manySources=(path:string,n:number):Msg=>({what:path,cause:`the list has ${n} sources and the first 64 load`,fix:`Split the files over tracks of at most 64 sources each:\ntracks: [{ name: 'Set 1', ${SRC} }, { name: 'Set 2', sources: [...] }]`});
 export const sourceFormat=(path:string,f:string):Msg=>({what:path,cause:`${f} is not a signal format, so this source does not load`,fix:"Give a BigWig or bedGraph file, or set the format of the source:\nsources: [{ url: 'https://data.example.org/a.bedgraph.gz', format: 'bedgraph' }]"});
 export const layoutForced=(path:string,l:string,n:number):Msg=>({what:path,cause:`${show(l)} draws at most 12 sources and this track has ${n}, so it draws heatmap`,fix:"Remove layout, or set it to heatmap:\nlayout: 'heatmap'"});

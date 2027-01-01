@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {describe,expect,it} from 'vitest';
+import {Blob as NodeBlob,File as NodeFile} from 'node:buffer';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {createBrowser,type BrowserConfig,type GenomeBrowser} from '../src/genome-browser';
 import {mateOf,seen} from '../src/browser/data/arcs';
+import {variantKey} from '../src/browser/draw/variant';
+import {formatLocus} from '../src/browser/locus';
+import {line,splitContig,splitFull,splitLong,splitNarrow,splitNone,splitShown,splitSingle} from '../src/browser/msg';
+import type {Pane} from '../src/browser/pane';
+import type {TrackView} from '../src/browser/track-view';
+import {panelLoaded} from './lazy-helpers';
 import {BedpeReader} from '../src/formats/bedpe';
 import {parseVcfLine} from '../src/formats/vcf';
 
+vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);
 const SPLIT='tests/fixtures/browser/split/',planted=JSON.parse(readFileSync(SPLIT+'planted.json','utf8'));
 const enc=(t:string)=>new Uint8Array(Buffer.from(t));
 const L=(alt:string,info:string,pos=5000)=>parseVcfLine(`chrA\t${pos}\tx1\tA\t${alt}\t.\t.\t${info}`)!;
@@ -51,5 +60,105 @@ describe('mateOf',()=>{
     expect(seen({contig:'chr1',at:100},v)).toBe(true);expect(seen({contig:'chr1',at:200},v)).toBe(true);
     expect(seen({contig:'chr1',at:99},v)).toBe(false);expect(seen({contig:'chr1',at:201},v)).toBe(false);
     expect(seen({contig:'1',at:150},v)).toBe(true);expect(seen({contig:'chr2',at:150},v)).toBe(false);
+  });
+});
+
+const H='https://h.test/';
+let W=870,made:{b:GenomeBrowser;el:HTMLElement}[]=[],extra:Record<string,Uint8Array>={};
+const ctx=()=>new Proxy({} as Record<string,unknown>,{get:(t,k:string)=>k in t?t[k]:k==='measureText'?(s:string)=>({width:s.length*6}):()=>{},set:(t,k:string,v)=>{t[k]=v;return true;}});
+beforeEach(()=>{
+  vi.stubGlobal('fetch',async(url:string,init?:RequestInit)=>{
+    const n=String(url).replace(H,'').replace(/\?.*$/,'');let b=extra[n];
+    if(!b){try{b=new Uint8Array(readFileSync(SPLIT+n));}catch{return new Response('',{status:404});}}
+    const m=/bytes=(\d+)-(\d+)/.exec(new Headers(init?.headers).get('Range')||'');if(!m)return new Response(b as BlobPart,{status:200});
+    const s=+m[1],e=Math.min(+m[2]+1,b.length);if(s>=b.length)return new Response('',{status:416});
+    return new Response(b.subarray(s,e) as BlobPart,{status:206,headers:{'content-range':`bytes ${s}-${e-1}/${b.length}`}});
+  });
+  vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockImplementation(()=>ctx() as never);
+  vi.spyOn(HTMLElement.prototype,'clientWidth','get').mockImplementation(()=>W);
+});
+afterEach(()=>{for(const m of made){m.b.destroy();m.el.remove();}made=[];extra={};W=870;vi.unstubAllGlobals();vi.stubGlobal('Blob',NodeBlob);vi.stubGlobal('File',NodeFile);vi.restoreAllMocks();document.body.replaceChildren();});
+async function mk(config:BrowserConfig={}){
+  const el=document.createElement('div');document.body.append(el);
+  const b=await createBrowser(el,{worker:false,assembly:{sequence:H+'ref.fa'},...config});made.push({b,el});
+  return {b,el,x:b as unknown as {panes:Pane[];tracks:TrackView[];sel?:unknown;mrec?:unknown;sr:HTMLElement;box(p:Pane):{left:number;width:number}}};
+}
+const frame=()=>new Promise<void>(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+const until=(f:()=>unknown)=>vi.waitFor(async()=>{await frame();const v=await f();if(!v)throw new Error('not yet');},{timeout:4000,interval:5});
+const ptr=(el:Element,type:string,o:{x?:number;y?:number}={})=>{
+  const e=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:o.x??0,clientY:o.y??0,button:0});
+  Object.defineProperties(e,{pointerId:{value:1},pointerType:{value:'mouse'},isPrimary:{value:true}});el.dispatchEvent(e);return e;
+};
+const entry=(id:string)=>planted.windows.find((w:{ids:string[]})=>w.ids.includes(id)),win=(id:string):string=>entry(id).locus,mate=(n:string):string=>planted.mates[n];
+type Rec={id:string;contig:string;pos:number;ref:string;alt:string[]};
+/** Waits for the glyph hit of record `id` in column `col`, then presses and releases on it. */
+async function clickRec(m:Awaited<ReturnType<typeof mk>>,id:string,col:number){
+  const t=m.x.tracks.find(q=>q.name==='SV')!,h=()=>{const d=t.cells[col].last,r=d?.type==='variant'?(d.records as unknown as Rec[]).find(q=>q.id===id):undefined;return r&&t.cells[col].hits.find(q=>q.i===undefined&&q.key===variantKey(r as never));};
+  await until(h);const g=h()!,x=m.x.box(m.x.panes[col]).left+g.x+g.w/2,y=g.y+g.h/2;
+  ptr(t.body,'pointerdown',{x,y});ptr(t.body,'pointerup',{x,y});await panelLoaded();await frame();
+}
+/** Mounts the file of the window that holds `id` at `loci` (its own locus by default), clicks the record in the first column that holds it and waits for its detail rows. */
+async function openRec(id:string,loci=win(id),config:BrowserConfig={}){
+  const m=await mk({tracks:[{url:H+entry(id).file,name:'SV'}],locus:loci,...config});
+  const t=m.x.tracks.find(q=>q.name==='SV')!,at=()=>m.x.panes.findIndex((_,i)=>{const d=t.cells[i].last;return d?.type==='variant'&&(d.records as unknown as Rec[]).some(q=>q.id===id);});
+  await until(()=>at()>=0);const col=at();
+  await clickRec(m,id,col);await until(()=>m.el.querySelector('.ak-detail dl'));return {...m,t};
+}
+const sr=(m:{el:HTMLElement})=>m.el.querySelector('.ak-sr')!.textContent;
+const same=(m:{b:GenomeBrowser},msg:ReturnType<typeof splitNone>)=>{const s=JSON.stringify(m.b.getLoci());expect(()=>m.b.openMate()).toThrow(new Error(line(msg)));expect(JSON.stringify(m.b.getLoci())).toBe(s);};
+const A='chrA:1-1,000';
+describe('openMate',()=>{
+  it('opens the mate right of the detail region and keeps the active region',async()=>{
+    const m=await openRec('bnd1',win('bnd1')+' '+A);m.b.openMate();
+    expect(formatLocus(m.b.getLoci()[1])).toBe(mate('bnd1'));expect(m.x.panes).toHaveLength(3);expect((m.b as unknown as {active:number}).active).toBe(0);
+  });
+  it('refuses in check order 1 to 7, each with getLoci unchanged',async()=>{
+    same(await mk({tracks:[{url:H+'svs.vcf.gz',name:'SV'}],locus:win('sgl1')}),splitNone());
+    same(await openRec('sgl1',[win('sgl1'),...Array(7).fill(A)].join(' ')),splitFull(8));
+    W=200;
+    same(await openRec('sgl1'),splitSingle('sgl1'));
+    same(await openRec('ctg1'),splitContig('<ctg1>'));
+    const s=await openRec('sdel1');same(s,splitShown('sdel1',1,1,formatLocus(s.b.getLoci()[0])));
+    same(await openRec('bnd1'),splitNarrow(2,200));
+    W=870;
+    const ln=(i:number)=>'c'+'x'.repeat(378)+i,names=[0,1,2,3,4,5].map(ln);
+    extra['long.sizes']=new Uint8Array(Buffer.from(['chrA\t20000','chrB\t20000',...names.map(n=>n+'\t10000')].join('\n')));
+    const l=await openRec('bnd1',[names[0],names[1],win('bnd1'),...names.slice(2)].join(' '),{assembly:{chromSizes:H+'long.sizes'}});
+    expect(l.b.getLoci()).toHaveLength(7);same(l,splitLong(8,6*(380+':10,000-10,000'.length)+2*'chrA:20,000-20,000'.length+7));
+  });
+  it('throws an Error whose message is line() of the Msg',async()=>{
+    const m=await mk({tracks:[{url:H+'svs.vcf.gz',name:'SV'}],locus:win('sgl1')});
+    expect(()=>m.b.openMate()).toThrow(new Error(line(splitNone())));
+    W=200;const c=await openRec('ctg1');expect(()=>c.b.openMate()).toThrow(new Error(line(splitContig('<ctg1>'))));
+  });
+  it('writes the success text in the live region',async()=>{
+    const m=await openRec('bnd1');m.b.openMate();expect(sr(m)).toBe(`Opened region 2 of 2, ${mate('bnd1')}, the mate of bnd1.`);
+    const d=await openRec('.');d.b.openMate();expect(sr(d)).toBe(`Opened region 2 of 2, ${mate('chrA:16,000')}, the mate of chrA:16,000.`);
+  });
+  it('keeps the detail open on its record and keeps the selection after a success',async()=>{
+    const m=await openRec('bnd1'),sel=m.x.sel,rec=m.x.mrec;expect(rec).toBeDefined();m.b.openMate();
+    expect(m.el.querySelector('.ak-detail')).not.toBeNull();expect(m.x.sel).toBe(sel);expect(m.x.mrec).toBe(rec);
+  });
+  it('after the Mate row jump a BND refuses with splitShown naming the detail region',async()=>{
+    const m=await openRec('bnd1'),row=[...m.el.querySelectorAll('.ak-detail dl > dt')].find(t=>t.textContent==='Mate')!;
+    (row.nextElementSibling!.querySelector('a') as HTMLElement).click();await frame();
+    expect(()=>m.b.openMate()).toThrow(new Error(line(splitShown('bnd1',1,1,formatLocus(m.b.getLoci()[0])))));
+    const n=await openRec('bnd1');n.b.openMate();
+    expect(()=>n.b.openMate()).toThrow(new Error(line(splitShown('bnd1',2,2,mate('bnd1')))));
+  });
+  it('a short DEL whose ends share one view refuses with splitShown',async()=>{
+    const m=await openRec('sdel1');same(m,splitShown('sdel1',1,1,formatLocus(m.b.getLoci()[0])));
+  });
+  it('throws splitNone when called before the reply of a second detail lands (Review Focus 1)',async()=>{
+    const m=await openRec('bnd1',win('del1')+' '+win('bnd1'));
+    (m.b as unknown as {worker:{detail:()=>Promise<never>}}).worker.detail=()=>new Promise(()=>{});
+    await clickRec(m,'del1',0);
+    same(m,splitNone());expect(m.b.getLoci()).toHaveLength(2);
+  });
+  it('adds one locus token to getState().locus',async()=>{
+    const m=await openRec('bnd1');expect(m.b.getState().locus.split(' ')).toHaveLength(1);m.b.openMate();expect(m.b.getState().locus.split(' ')).toHaveLength(2);
+  });
+  it('emits no error event on a refusal',async()=>{
+    const m=await openRec('sdel1'),spy=vi.fn();m.b.on('error',spy);expect(()=>m.b.openMate()).toThrow(new Error(line(splitShown('sdel1',1,1,formatLocus(m.b.getLoci()[0])))));expect(spy).not.toHaveBeenCalled();
   });
 });

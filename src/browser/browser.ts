@@ -9,6 +9,7 @@ import {GT_WORDS,gtName} from './draw/genotypes';
 import {insertRange,paired} from './data/pairs';
 import type {AlignmentData,FeatureData,GroupKind,SourceFail,TrackData,VariantData} from './data/types';
 import type {Feature} from '../formats/gff';
+import type {VcfRecord} from '../formats/vcf';
 import {frame,h,icon,num} from './dom';
 import {download,figurePng,figureSvg,figureSize,labelWidth,stem,type Figure} from './export';
 import type {DetailPanel,DetailFor} from './detail';
@@ -24,7 +25,7 @@ import {needsFetch,padWindow,READS_MAX,readKey,readName,type TrackInfo} from './
 import {itemsOf,nearest,type Item} from './items';
 import {formatLocus,MAXLOC,MAXTEXT,parseLocus,tokens} from './locus';
 import {clampView,fromLocus,pan,scaleText,spanText,toLocus,zoom,type View} from './nav';
-import {bedpeBad,cytobandRead,err,gtCap,gtNone,gtSvg,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,type Msg} from './msg';
+import {bedpeBad,cytobandRead,err,gtCap,gtNone,gtSvg,line,metaRead,modsBad,modsCut,namesUnavailable,panelLoad,sourceFailed,sourcesMissing,splitContig,splitFull,splitLong,splitNarrow,splitNone,splitShown,splitSingle,type Msg} from './msg';
 import {fold,NAMES,type NamesConfig} from './names';
 import {CanvasPainter,drawTrack,lastHit,shift,readout,type DrawOpts,type ViewWindow} from './painter';
 import {GT_CELLS} from '../formats/limits';
@@ -37,7 +38,7 @@ import {mergeMeta,parseTrackMeta,type MetaRow} from './trackmeta';
 import {applyState,cleanState,localNames,localOf,portable,portableNames,readHash,STATE_KEYS,writeHash} from './session';
 import {Panels,THEMES,toolbar,type Theme,type Toolbar} from './toolbar';
 import {ITEMS,seqHeight,sigHeight,TrackView,varHeight,type Held} from './track-view';
-import {BAND_H_MIN,variantRows} from './data/arcs';
+import {BAND_H_MIN,mateOf,seen,variantRows} from './data/arcs';
 import type {BrowserConfig,BrowserState,Highlight,Locus,NameHit,ResolvedTrack,TrackConfig,TrackInput,TrackState,TrackType} from './types';
 import {BrowserWorker} from './worker-client';
 /** `locus` fires on every view change of the first region, `loci` on every view change of any region, with the locus of each. `state` fires at once when a track changes, 150 ms after the last of a run of view changes, and once per `setState`. */
@@ -95,7 +96,7 @@ export class GenomeBrowser{
   private panes:Pane[];private active=0;private colors:Colors;private theme:Theme;private large:boolean;
   private subs=new Map<string,Set<Fn>>();private early:BrowserTrackError[]|undefined=[];private queued=false;private dead=false;private off:(()=>void)[]=[];
   private row:HTMLElement;private sr:HTMLElement;private ref?:string;private locals:LocalFile[]=[];private hashOn:boolean;private hashTimer?:ReturnType<typeof setTimeout>;private moved?:ReturnType<typeof setTimeout>;private hold=false;private meta=new Map<string,MetaRow>();private mgen=0;private metaErr?:string;private sv:SelView={};private asmSeq?:string;private sel?:{tv:TrackView;it:Item;pane:Pane;contig:string};private menuFor?:TrackView;private picker?:{refresh():void};private mods:PanelMods=panelMods();private opens=new Map<string,number>();private pend=new Set<string>();private down?:{tv:TrackView;x:number;y:number;p:Pane};private hp?:Pane;
-  private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};private dseq=0;private dwait=false;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
+  private detail?:DetailPanel;private dctx?:{tv:TrackView;f:DetailFor;p:Pane};/** The record of the variant detail's reply, for Open mate; cleared when a detail opens or closes. */private mrec?:VcfRecord;private dseq=0;private dwait=false;private moving?:{tv:TrackView;at:number;others:TrackView[];gap:number;line:HTMLElement;y:number};
   /** The name index in use, the config it came from, whether its error was emitted and whether its last search failed. */
   private nsrc?:ResolvedNames;private ncfg?:NamesConfig;private nsaid=false;private mbad=new Set<string>();private pbad=new Set<string>();private gnone=new Set<string>();
   /** What each genotype track's row order was built from: the sample names and, under sort by call, the data and record of the selected variant; and the record index found for a selection. */
@@ -917,12 +918,12 @@ export class GenomeBrowser{
   private over(pos:number):TrackView[]{const q=this.dctx?.p;return q&&this.dctx!.f.contig===q.view.contig?this.tracks.filter(t=>{const c=t.shown?this.reads(t,q)?.cov:undefined,j=c?pos-1-c.start:-1;return !!c&&c.depth[j]+c.del[j]>0;}):[];}
   /** Shows the detail panel for `f`, an item or a coverage column of `tv`, once its module has loaded. Resolves undefined when the module is missing, the open went stale or Esc cancelled it, or the track or the region left. A fill that is still on its way is dropped. */
   private async showDetail(tv:TrackView,f:DetailFor,focus:boolean,p:Pane):Promise<[DetailPanel,number]|undefined>{
-    const n=++this.dseq;this.dwait=true;
+    this.mrec=undefined;const n=++this.dseq;this.dwait=true;
     const m=await this.loadMod('detail','Detail panel',()=>n===this.dseq);
     if(n===this.dseq)this.dwait=false;
     if(!m||this.dead||n!==this.dseq||!this.tracks.includes(tv)||!this.panes.includes(p))return undefined;
     const d=this.panel(m.DetailPanel);this.dctx={tv,f,p};
-    if(!this.panels.has('detail'))this.panels.show('detail',d.el,undefined,false,{mount:this.row,sticky:true,quiet:!focus,onClose:()=>{this.dctx=undefined;this.dseq++;d.dispose();}});
+    if(!this.panels.has('detail'))this.panels.show('detail',d.el,undefined,false,{mount:this.row,sticky:true,quiet:!focus,onClose:()=>{this.dctx=undefined;this.mrec=undefined;this.dseq++;d.dispose();}});
     else if(focus)d.el.querySelector<HTMLElement>('button')?.focus();
     return [d,n];
   }
@@ -945,6 +946,21 @@ export class GenomeBrowser{
     const e=this.extent(c.f),w=this.widest([...this.panes.map(q=>q.view.contig),e.contig]);if(w>MAXTEXT){this.refuse(longText(n,w));return;}
     const ps=[...this.panes];ps.splice(i+1,0,this.pane(fromLocus(e)));this.keep(ps);
   }
+  /**
+   * Open mate: a region on the far end of the variant in the detail, right of the detail's region. The active region stays.
+   * A refusal changes nothing and throws the `line` of its `Msg`; the checks run in the order of the spec.
+   */
+  openMate():void{
+    const c=this.dctx,r=this.mrec,n=this.panes.length+1,no=(m:Msg):never=>{throw new Error(line(m));};
+    if(!c||!r)return no(splitNone());if(n>PANES_MAX)return no(splitFull(PANES_MAX));
+    const nm=r.id&&r.id!=='.'?r.id:`${r.contig}:${num(r.pos)}`,w=mateOf(r,c.p.view);if(!w)return no(splitSingle(nm));
+    const k=this.asm.canonical(w.contig);if(k===undefined)return no(splitContig(w.contig));
+    const j=this.panes.findIndex(q=>seen({...w.end,contig:k},q.view));if(j>=0)return no(splitShown(nm,j+1,this.panes.length,formatLocus(toLocus(this.panes[j].view))));
+    const W=this.ruler.clientWidth;if(W<need(n))return no(splitNarrow(n,W));
+    const x=this.widest([...this.panes.map(q=>q.view.contig),k]);if(x>MAXTEXT)return no(splitLong(n,x));
+    const i=this.panes.indexOf(c.p),p=this.pane(fromLocus({contig:k,start:w.from,end:w.to})),ps=[...this.panes];ps.splice(i+1,0,p);this.keep(ps);
+    this.sr.textContent=`Opened region ${i+2} of ${ps.length}, ${formatLocus(toLocus(p.view))}, the mate of ${nm}.`;
+  }
   private openDetail(tv:TrackView,it:Item,focus:boolean,p:Pane):void{
     const v=p.view,f:DetailFor={name:it.name,what:tv.type==='feature'?'feature':tv.type==='variant'?'variant':'read',kind:it.kind,contig:v.contig,file:tv.t?fileOf(tv.t):tv.name,start:it.start,end:it.end,canonical:n=>this.asm.canonical(n)};
     const w=this.worker.detail(tv.id,it.di);w.catch(()=>{});const gs=this.gtSample(tv);
@@ -952,7 +968,7 @@ export class GenomeBrowser{
     void sd.then(r=>{if(r&&n===this.dseq)r[0].loading(f);});
     void Promise.all([sd,w.then(res=>({res}),e=>({e}))]).then(([r,o])=>{
       if(this.dead||n!==this.dseq)return;
-      if('res' in o){r?.[0].fill(f,o.res,gs);if(this.tracks.includes(tv)){let item=o.res;if('format' in item){item={...item};delete item.format;}this.emit('select',{trackId:tv.id,item});}}
+      if('res' in o){this.mrec=r&&o.res.kind==='variant'?o.res.record as VcfRecord:undefined;r?.[0].fill(f,o.res,gs);if(this.tracks.includes(tv)){let item=o.res;if('format' in item){item={...item};delete item.format;}this.emit('select',{trackId:tv.id,item});}}
       else if(r&&!isAbort(o.e))r[0].message((o.e as Error)?.message||String(o.e));
     });
   }
