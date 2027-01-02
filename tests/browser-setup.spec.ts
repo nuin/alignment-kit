@@ -1,3 +1,4 @@
+import {hicFile} from './hic-fixture';
 import {expect,test} from '@playwright/test';
 const dir='tests/fixtures/browser/';
 test('open local tracks in stages and restore a local session',async({page})=>{
@@ -67,4 +68,24 @@ test('open a CRAM, change regions, remove its reference and recover with the sam
   await page.evaluate(async()=>{await window.browserDemo.browser!.addTrack({file:document.querySelector<HTMLInputElement>('#replace')!.files![0]});});
   await expect(reads.locator('[data-sub]')).toHaveText(/CRAM, depth [1-9]/);
   expect(await page.evaluate(()=>window.browserDemo.browser!.getLoci().length)).toBe(2);
+});
+
+test('one local Hi-C file supplies the assembly and renders both axes',async({page})=>{
+  await page.goto('/examples/browser/');
+  await page.getByRole('button',{name:'Open data'}).click();
+  const d=page.getByRole('dialog',{name:'Open a genome'});
+  await d.locator('input[multiple]').setInputFiles({name:'observed.hic',mimeType:'application/octet-stream',buffer:Buffer.from(hicFile(8))});
+  await d.getByRole('button',{name:'Open view'}).click();
+  await expect(d).toBeHidden();
+  await page.evaluate(()=>window.browserDemo.browser!.setLocus('chr1:1-5000'));
+  const track=page.getByRole('group',{name:'observed.hic track',exact:true});
+  await expect(track.locator('[data-sub]')).toContainText('1,000 bp bins, max 11');
+  const cell=track.locator('canvas');
+  await expect.poll(()=>cell.evaluate((cv:HTMLCanvasElement)=>{
+    const pix=cv.getContext('2d')!;
+    const alpha=(x:number,y:number)=>pix.getImageData(Math.floor(cv.width*x),Math.floor(cv.height*y),1,1).data[3];
+    return [alpha(0.5,0.7)>0,alpha(0.7,0.5)>0,alpha(0.1,0.1)===0];
+  })).toEqual([true,true,true]);
+  const session=await page.evaluate(()=>window.browserDemo.browser!.exportSession());
+  expect(JSON.stringify(session)).toContain('observed.hic');
 });

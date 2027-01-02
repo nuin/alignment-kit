@@ -1,3 +1,4 @@
+import {hicFile} from './hic-fixture';
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -65,7 +66,7 @@ test.afterAll(async () => {
 });
 
 for (const pageName of ['esm', 'global', 'index']) for (const worker of [true, false]) {
-  test(`local CRAM in packed ${pageName === 'index' ? 'Vite' : pageName} on ${worker ? 'worker' : 'main thread'}`, async ({page, context}) => {
+  test(`local CRAM and Hi-C in packed ${pageName === 'index' ? 'Vite' : pageName} on ${worker ? 'worker' : 'main thread'}`, async ({page, context}) => {
     const errors: string[] = [], workers: string[] = [], unexpected: string[] = [];
     traffic.length = 0;
     page.on('worker', w => workers.push(w.url()));
@@ -80,7 +81,7 @@ for (const pageName of ['esm', 'global', 'index']) for (const worker of [true, f
       return route.abort();
     });
     await page.goto(origin + base + pageName + '.html');
-    await page.locator('input').setInputFiles(['ref.2bit', 'cram/reads3.1.cram', 'cram/reads3.1.cram.crai'].map(f => fixtures + f));
+    await page.locator('input[type=file]').setInputFiles(['ref.2bit', 'cram/reads3.1.cram', 'cram/reads3.1.cram.crai'].map(f => fixtures + f));
     await page.evaluate(async worker => {
       const files = document.querySelector('input')!.files!;
       const mount = window.cramMount ?? window.MsaBrowser.createBrowser;
@@ -100,6 +101,18 @@ for (const pageName of ['esm', 'global', 'index']) for (const worker of [true, f
     const detail = page.getByRole('complementary', {name: 'Detail'});
     await expect(detail).toContainText('r1825');
     await expect(detail).toContainText('150M');
+    const hicRequests=()=>traffic.filter(path=>/\/hic(?:-[^/]+)?\.js$/i.test(path));
+    expect(hicRequests()).toEqual([]);
+    await page.keyboard.press('Escape');
+    await page.locator('input[type=file]').setInputFiles({name:'contacts.hic',mimeType:'application/octet-stream',buffer:Buffer.from(hicFile(9,{dense:true,float:true}))});
+    await page.evaluate(async()=>{
+      const file=document.querySelector('input')!.files![0];
+      window.cramView.setLocus('chr1:1-6000');
+      await window.cramView.addTrack({file,name:'Contacts'});
+    });
+    const map=page.getByRole('group',{name:'Contacts track',exact:true});
+    await expect(map.locator('[data-sub]')).toHaveText(/Hi-C, 1,000 bp bins, max 11/);
+    expect(hicRequests()).toHaveLength(pageName==='global'?0:1);
     expect(workers).toHaveLength(worker ? 1 : 0);
     if (worker) expect(workers[0]).toMatch(pageName === 'global' ? /^blob:/ : /\/browser-worker(?:-[^/]+)?\.js$/);
     expect(readers(), traffic.join('\n')).toHaveLength(pageName === 'global' ? 0 : 1);

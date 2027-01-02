@@ -53,4 +53,5 @@ export interface SignalData extends Span{type:'signal';how:'mean'|'max'|'min';va
   /** Sources whose query failed in this window. Their rows are NaN. */
   bad?:SourceFail[]}
 export interface SequenceData extends Span{type:'sequence';seq:string}
-export type TrackData=AlignmentData|FeatureData|VariantData|SignalData|SequenceData;
+export interface HicData extends Span{type:'hic';first:number;bin:number;n:number;max:number;values:Float32Array}
+export type TrackData=HicData|AlignmentData|FeatureData|VariantData|SignalData|SequenceData;

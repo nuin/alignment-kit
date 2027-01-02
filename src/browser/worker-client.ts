@@ -9,13 +9,13 @@ import type {ResolvedTrack,TrackConfig} from './types';
 /** Worker code as text. Single-file builds set it with a build-time define; it is undeclared everywhere else. */
 declare const __MSA_BROWSER_WORKER__:string|undefined;
 /** Private, self-contained decoder factory supplied only by the global build. */
-declare const __AK_CRAM__:()=>unknown;
+declare const __AK_CRAM__:()=>unknown,__AK_HIC__:()=>unknown;
 let inlineUrl:string|undefined;
 /** A factory result, a module worker at `source`, the inlined worker from a blob URL, or the sibling browser-worker.js, in that order. */
 export function spawnBrowserWorker(source?:WorkerSource):Worker{
   if(typeof source==='function')return source();
   if(source)return new Worker(source,{type:'module'});
-  return typeof __MSA_BROWSER_WORKER__==='string'?new Worker(inlineUrl??=URL.createObjectURL(new Blob(['const __AK_CRAM__=',__AK_CRAM__.toString(),';\n',__MSA_BROWSER_WORKER__],{type:'text/javascript'}))):new Worker(new URL('./browser-worker.js',import.meta.url),{type:'module'});
+  return typeof __MSA_BROWSER_WORKER__==='string'?new Worker(inlineUrl??=URL.createObjectURL(new Blob(['const __AK_CRAM__=',__AK_CRAM__.toString(),',__AK_HIC__=',__AK_HIC__.toString(),';\n',__MSA_BROWSER_WORKER__],{type:'text/javascript'}))):new Worker(new URL('./browser-worker.js',import.meta.url),{type:'module'});
 }
 /** The policy both paths use and a worker can clone: no signal, headers as a plain object, the page origin filled in. One object for the browser's life, because readers key cached bytes by the identity of `fetchInit`. */
 function plainPolicy(p:FetchPolicy={}):FetchPolicy{

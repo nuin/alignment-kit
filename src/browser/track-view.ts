@@ -43,7 +43,7 @@ function drawColumn(p:CanvasPainter,k:Cell,d:TrackData,v:ViewWindow,h:number,q:D
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
 /** Default data heights by type: compact, then large (1.25 times, in whole px). */
-const HEIGHT:Record<TrackType,number>={sequence:24,feature:70,alignment:196,signal:58,variant:40},HEIGHT_LG:Record<TrackType,number>={sequence:30,feature:88,alignment:245,signal:72,variant:50};
+const HEIGHT:Record<TrackType,number>={hic:200,sequence:24,feature:70,alignment:196,signal:58,variant:40},HEIGHT_LG:Record<TrackType,number>={hic:250,sequence:30,feature:88,alignment:245,signal:72,variant:50};
 /** The default data height of a multi-signal track of `n` sources: 36 px a band stacked, 6 px a row of a heatmap (58 px at least), else the signal height; 1.25 times large. */
 export const sigHeight=(n:number,l:SignalLayout,large:boolean):number=>l==='overlay'?(large?HEIGHT_LG:HEIGHT).signal:Math.min(1000,Math.round((l==='stacked'?n*36:Math.max(58,Math.min(1000,n*6)))*(large?1.25:1)));
 /** The default height of a variant track: 70, or 88 large, when `arcs` is 'on' or the format is bedpe; else 40 or 50. */
@@ -54,11 +54,11 @@ export const GT_H=160;
 export const seqHeight=(frames:0|3|6|undefined,large:boolean):number=>frames?(2+frames)*(large?18:16):large?30:24;
 /** The legend keys of each type, then of its density display: fixed, so the footer does not follow what the view or the loading holds. An alignment track adds its read bodies in front, by `colorBy`, and the 3 junction keys at the end while its junction band shows; under Auto that follows the data in hand. */
 const PAIR:LegendKey[]=['pair-short','pair-long','pair-rl','pair-ll','pair-rr','pair-other'];
-const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['shared','single','insertion','deletion','softclip'],['shared']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
-const SWATCH:Record<TrackType,string>={sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
-const FORMAT:Record<Format,string>={cram:'CRAM',bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedpe:'BEDPE',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
+const KEYS:Record<TrackType,[LegendKey[],LegendKey[]]>={hic:[[],[]],sequence:[['seq'],['seq']],feature:[['cds','utr'],['density']],variant:[['snv','mnv','ins','del','sv','bnd'],['density']],alignment:[['shared','single','insertion','deletion','softclip'],['shared']],signal:[['signal-pos','signal-neg'],['signal-pos','signal-neg']]};
+const SWATCH:Record<TrackType,string>={hic:'var(--ak-accent)',sequence:'var(--ak-base-n)',feature:'var(--ak-gene)',alignment:'var(--ak-strand-fwd-edge)',signal:'var(--ak-signal-pos)',variant:'var(--ak-var-snv)'};
+const FORMAT:Record<Format,string>={hic:'Hi-C',cram:'CRAM',bam:'BAM',vcf:'VCF',gff3:'GFF3',gtf:'GTF',bed:'BED',bedpe:'BEDPE',bedgraph:'bedGraph',bigbed:'BigBed',bigwig:'BigWig',fasta:'FASTA',twobit:'2bit'};
 /** What a track holds, for its messages: `Loading reads`, `No features in <locus>`. */
-export const ITEMS:Record<TrackType,string>={sequence:'bases',feature:'features',alignment:'reads',signal:'signal',variant:'variants'};
+export const ITEMS:Record<TrackType,string>={hic:'contacts',sequence:'bases',feature:'features',alignment:'reads',signal:'signal',variant:'variants'};
 const TITLE:Record<ErrorCode,string>={cors:'Request blocked','no-range':'Byte ranges are off',redirect:'Redirect not followed','no-index':'No index found','too-large':'File too large to load whole',contig:'No contig named ',format:'Cannot read ',http:'Request failed'};
 /** A window of data a track holds or has asked for. */
 export interface Held{contig:string;start:number;end:number;bpPerPx:number;density?:boolean;
@@ -128,6 +128,7 @@ export class TrackView{
   file?:string;
   /** The legend keys of the footer, from the type, the display mode and the `frames` of a sequence track alone: the drawing in view, the loading and an error leave them as they are. The one exception is the junction band of an alignment track, whose 3 keys show with the band (`bandOn`) of the last drawing of any region: a track that drew a message or nothing, as after a contig change or zoomed out, lists none. Color by Tag with a color tag lists no quiet body, since its bodies take the tag tints. */
   legend(c:Colors):LegendItem[]{
+    if(this.type==='hic')return [{label:'Observed contacts · log scale',color:c.accent,mark:'ramp'}];
     const o=this.options,n=this.t?.sources?.length;
     if(n){const l=layoutOf(n,o.layout);return l==='heatmap'?[{label:'above zero',color:c.signal.pos,mark:'ramp'},{label:'below zero',color:c.signal.neg,mark:'ramp'}]:this.series(c)!.map(s=>({label:s.name+(s.bad?', not loaded':''),color:s.color,mark:styleOf(l,o.style)==='line'?'line':'box'}));}
     const k=this.keys_(),x=this.cross;if(this.type!=='variant')return this.type==='alignment'&&x?[...k,...(x.mate>0?[{label:'mate link',color:c.muted,mark:'line' as const}]:[]),...(x.split>0?[{label:'split read link',color:c.muted,mark:'dash' as const}]:[])]:k;

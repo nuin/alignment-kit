@@ -286,7 +286,7 @@ describe('signal',()=>{
 describe('track data types',()=>{
   it('narrows by type',()=>{
     expectTypeOf<Extract<TrackData,{type:'sequence'}>>().toEqualTypeOf<SequenceData>();
-    expectTypeOf<TrackData['type']>().toEqualTypeOf<'alignment'|'feature'|'variant'|'signal'|'sequence'>();
+    expectTypeOf<TrackData['type']>().toEqualTypeOf<'alignment'|'feature'|'variant'|'signal'|'sequence'|'hic'>();
     expectTypeOf<TrackData['truncated']>().toEqualTypeOf<boolean>();
   });
 });

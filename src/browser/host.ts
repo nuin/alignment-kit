@@ -30,7 +30,7 @@ import type {AlignmentData,FeatureData,SignalData,SourceFail,TrackData,VariantDa
 import {variantArrays} from './data/variants';
 import {joinsIndex} from './data/joins-index';
 import {fileOf,isGzi,leaf} from './config';
-import {cramFailure,err,sourceFormat} from './msg';
+import {hicFailure,cramFailure,err,sourceFormat} from './msg';
 import {NameIndex} from './names-index';
 import type {NameLine} from './names';
 import {pack} from './data/pack';
@@ -112,6 +112,24 @@ async function bam(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
   return alignment(refs,await kindOf(ix,o),()=>bf);
 }
 
+declare const __AK_HIC__:()=>typeof import('../formats/hic');
+function hicError(e:unknown):never{
+  if(isAbort(e))throw e;
+  if(e instanceof BrowserTrackError)throw err(e.code,hicFailure('source'));
+  const why=(e as Error).message;
+  throw err(why==='too-large'?'too-large':'format',hicFailure(why));
+}
+async function hic(t:ResolvedTrack,o:OpenOptions):Promise<Rd>{
+  const mod=typeof __AK_EMBEDDED__!=='undefined'&&__AK_EMBEDDED__?__AK_HIC__():await import('../formats/hic').catch(()=>{
+    throw err('format',hicFailure('module'));
+  });
+  const f=await mod.openHic(open(t.data,o)).catch(hicError),lengths=f.lengths;
+  return {
+    info:{contigs:lengths.map(c=>c.name),lengths},
+    get:async(j,c)=>({type:'hic',...span(j,c),...await f.query(j.contig,j.start,j.end,j.bpPerPx,c.budget,c.signal).catch(hicError)}),
+    none:(j,c)=>({type:'hic',...span(j,c),...mod.emptyMap()}),one:async()=>undefined
+  };
+}
 declare const __AK_EMBEDDED__:boolean,__AK_CRAM__:()=>typeof import('../formats/cram/reader');
 function cramError(e:unknown):never{
   if(isAbort(e))throw e;
@@ -178,6 +196,7 @@ const found=(list:(Feature|BedRecord)[],it:DetailItem):Detail|undefined=>{
 };
 async function make(t:ResolvedTrack,o:Omit<TabixOptions,'format'>):Promise<Rd>{
   const fm=t.format;
+  if(fm==='hic')return hic(t,o);
   if(fm==='bam')return bam(t,o);
   if(fm==='cram')return cram(t,o);
   if(fm==='vcf'){

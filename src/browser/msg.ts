@@ -49,6 +49,14 @@ export const sourceFormat=(path:string,f:string):Msg=>({what:path,cause:`${f} is
 export const layoutForced=(path:string,l:string,n:number):Msg=>({what:path,cause:`${show(l)} draws at most 12 sources and this track has ${n}, so it draws heatmap`,fix:"Remove layout, or set it to heatmap:\nlayout: 'heatmap'"});
 export const sourceFailed=(track:string,k:number,name:string,m:{message:string;fix:string}):Msg=>({what:`${track} source ${k} (${name})`,cause:m.message,fix:m.fix});
 export const sourcesMissing=(track:string,names:string[]):Msg=>({what:'Choose file',cause:`the pick lacks ${names.slice(0,3).join(', ')}${names.length>3?` and ${names.length-3} more`:''}, which ${track} needs`,fix:`Choose every file of the track at once, as the session names them:\nsources: [${names.slice(0,3).map(n=>`{ local: ${JSON.stringify(n)} }`).join(', ')}${names.length>3?', ...':''}]`});
+export function hicFailure(reason:string):Msg{
+  const what='Hi-C contact map could not open';
+  if(reason==='source')return {what,cause:'The contact file could not be read.',fix:"Check access and byte ranges on the file host:\ncurl -I -H 'Range: bytes=0-15' https://data.example.org/contacts.hic"};
+  if(reason==='module')return {what,cause:'The Hi-C reader module did not load.',fix:"Serve hic.js beside the browser worker or use the standalone script:\nworker: './browser-worker.js'"};
+  if(reason==='too-large')return {what,cause:'The contact map exceeds the query limit.',fix:FIX.query};
+  const cause=reason==='version'?'This reader supports .hic versions 8 and 9.':reason==='resolution'?'The matrix lacks a base-pair resolution.':'The contact matrix or its index is incomplete or damaged.';
+  return {what,cause,fix:"Choose a .hic v8 or v9 file with base-pair bins:\ntracks: [{ url: 'contacts.hic' }]"};
+}
 /** File paths, digests and record contents stay out of CRAM diagnostics. */
 export function cramFailure(reason:string):Msg{
   const what='CRAM reads could not open';

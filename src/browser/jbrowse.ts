@@ -4,7 +4,7 @@ import {okMeta,okPath} from './trackmeta';
 import type {AssemblyConfig,BrowserConfig,Format,SourceConfig,TrackConfig,TrackType} from './types';
 export interface Skip{what:string;reason:string}
 const KEEP=(w:string)=>`${w} have no counterpart in the browser; keep this track in JBrowse 2`;
-const TYPES:Record<string,string>={...Object.fromEntries(Object.entries({HicTrack:'Hi-C tracks',GWASTrack:'GWAS tracks',LDTrack:'linkage disequilibrium tracks',MafTrack:'MAF alignment tracks',GCContentTrack:'GC content tracks'}).map(([k,v])=>[k,KEEP(v)])),SyntenyTrack:'synteny tracks have no counterpart in the browser; open the PAF file in @nuin/synteny-canvas'};
+const TYPES:Record<string,string>={...Object.fromEntries(Object.entries({GWASTrack:'GWAS tracks',LDTrack:'linkage disequilibrium tracks',MafTrack:'MAF alignment tracks',GCContentTrack:'GC content tracks'}).map(([k,v])=>[k,KEEP(v)])),SyntenyTrack:'synteny tracks have no counterpart in the browser; open the PAF file in @nuin/synteny-canvas'};
 /** Why a part of a JBrowse 2 config is skipped, one entry per kind. Each reason ends with what the user can do. */
 export const SKIP:Record<string,string>={
   LocalPathLocation:'a local path, a drive letter or a non-http scheme cannot load in a page; upload the file and use its URL',
@@ -73,6 +73,7 @@ function loc(v:unknown,bu:unknown,x:Ctx):Loc{
 const at=(a:O,key:string,x:Ctx):Loc=>a[key]!==undefined?loc(a[key],a.baseUri,x):a.uri!==undefined?loc({uri:a.uri,baseUri:a.baseUri},undefined,x):undefined;
 interface Ad{key:string;type:TrackType;format:Format;idx?:boolean}
 const ADS:Record<string,Ad>={
+  HicAdapter:{key:'hicLocation',type:'hic',format:'hic'},
   CramAdapter:{key:'cramLocation',type:'alignment',format:'cram',idx:true},BamAdapter:{key:'bamLocation',type:'alignment',format:'bam',idx:true},VcfTabixAdapter:{key:'vcfGzLocation',type:'variant',format:'vcf',idx:true},VcfAdapter:{key:'vcfLocation',type:'variant',format:'vcf'},
   Gff3TabixAdapter:{key:'gffGzLocation',type:'feature',format:'gff3',idx:true},Gff3Adapter:{key:'gffLocation',type:'feature',format:'gff3'},
   GtfTabixAdapter:{key:'gtfGzLocation',type:'feature',format:'gtf',idx:true},GtfAdapter:{key:'gtfLocation',type:'feature',format:'gtf'},
@@ -80,10 +81,10 @@ const ADS:Record<string,Ad>={
   BigBedAdapter:{key:'bigBedLocation',type:'feature',format:'bigbed'},BigWigAdapter:{key:'bigWigLocation',type:'signal',format:'bigwig'},
   BedGraphTabixAdapter:{key:'bedGraphGzLocation',type:'signal',format:'bedgraph',idx:true},BedGraphAdapter:{key:'bedGraphLocation',type:'signal',format:'bedgraph'},BedpeAdapter:{key:'bedpeLocation',type:'variant',format:'bedpe'}
 };
-const FMT_AD:Partial<Record<Format,string>>={bam:'BamAdapter',vcf:'VcfAdapter',gff3:'Gff3Adapter',gtf:'GtfAdapter',bed:'BedAdapter',bigbed:'BigBedAdapter',bigwig:'BigWigAdapter',bedgraph:'BedGraphAdapter',bedpe:'BedpeAdapter'};
+const FMT_AD:Partial<Record<Format,string>>={hic:'HicAdapter',bam:'BamAdapter',vcf:'VcfAdapter',gff3:'Gff3Adapter',gtf:'GtfAdapter',bed:'BedAdapter',bigbed:'BigBedAdapter',bigwig:'BigWigAdapter',bedgraph:'BedGraphAdapter',bedpe:'BedpeAdapter'};
 const TABIX:Partial<Record<Format,string>>={vcf:'VcfTabixAdapter',gff3:'Gff3TabixAdapter',gtf:'GtfTabixAdapter',bed:'BedTabixAdapter',bedgraph:'BedGraphTabixAdapter'};
 /** The adapter a bare `uri` implies, from the suffix. */
-const infer=(u:string):string|undefined=>{if(/\.cram(?:[?#]|$)/i.test(u))return 'CramAdapter';if(/\.hic(?:[?#]|$)/i.test(u))return 'HicTrack';const f=formatOf(u);return f&&(/\.b?gz(?:[?#]|$)/i.test(u)&&TABIX[f]?TABIX[f]:FMT_AD[f]);};
+const infer=(u:string):string|undefined=>{if(/\.cram(?:[?#]|$)/i.test(u))return 'CramAdapter';const f=formatOf(u);return f&&(/\.b?gz(?:[?#]|$)/i.test(u)&&TABIX[f]?TABIX[f]:FMT_AD[f]);};
 const SEQ=(t:string|undefined,u:string|undefined)=>t??(u&&(/\.sizes(?:[?#]|$)/i.test(u)?'ChromSizesAdapter':formatOf(u)==='twobit'?'TwoBitAdapter':/\.b?gz(?:[?#]|$)/i.test(u)?'BgzipFastaAdapter':formatOf(u)==='fasta'?'IndexedFastaAdapter':undefined));
 function sequence(a:AssemblyConfig,sa:O,x:Ctx,sk:(w:string,k:string)=>void):void{
   const t=SEQ(str(sa.type),str(sa.uri));
@@ -178,10 +179,9 @@ export function fromJBrowseConfig(json:unknown,opts:{assembly?:string;base?:stri
     const ad=obj(t.adapter);let an2=str(ad?.type),a:O|undefined=ad;
     if(t.adapter!==undefined&&!ad){sk(w,'noAdapter');continue;}
     if(!ad){
-      const u=str(t.uri);if(!u){sk(w,'noAdapter');continue;}
+      const u=str(t.uri);if(!u){sk(ty==='HicTrack'?`${w} (HicTrack)`:w,'noAdapter');continue;}
       an2=infer(u);if(!an2){sk(w,'noFormat');continue;}a={uri:u,baseUri:t.baseUri};
     }else if(!an2&&str(ad.uri))an2=infer(ad.uri as string);
-    if(an2==='HicTrack'){sk(`${w} (HicTrack)`,'HicTrack');continue;}
     if(an2==='MultiWiggleAdapter'&&a){
       const m=multi(t,a,id??`${n+1}`,x,sk,many);if(!m){sk(w,'noLocation');continue;}
       const c:TrackConfig={};if(id)c.id=id;const nm=str(t.name);if(nm)c.name=nm;Object.assign(c,m);fin(c);continue;

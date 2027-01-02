@@ -114,6 +114,8 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors
     kids.push(mrow('Translation',seg('Translation',[['0','Off'],['3','3 frames'],['6','6 frames']],String(o.frames??0),v=>hk.set({frames:v==='0'?undefined:+v as 3|6}))));
   }else if(type==='feature'){
     kids.push(S('Display',[['expanded','Expanded'],['collapsed','Collapsed'],['density','Density']],o.mode??'expanded','mode'),note('Density replaces the rows above 5,000 features in view.'));
+  }else if(type==='hic'){
+    kids.push(note('Both axes show this region. Stronger color means more observed contacts on a log scale. Zoom in for finer bins.'));
   }else if(type==='signal'){
     const ns=tv.t?.sources?.length,lay=()=>ns?layoutOf(ns,tv.options.layout):undefined,rest=h('div',''),src=h('div','');
     const fixed=o.min!==undefined||o.max!==undefined,hi=()=>String(tv.options.max??top(tv));

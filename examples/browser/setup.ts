@@ -37,7 +37,7 @@ export function setup(ready:(b:GenomeBrowser)=>void){
       const missing=t.file&&((!t.index&&idx.length)?idx[0]:idx.length>1&&format==='fasta'&&!t.gzi?idx[1]:undefined);
       const problem=missing?'Add '+missing:!format&&!t.sources?'Unknown format':'';
       if(problem)valid=false;
-      if(format&&['bam','bigwig','bigbed','cram'].includes(format))hasLengths=true;
+      if(format&&['hic','bam','bigwig','bigbed','cram'].includes(format))hasLengths=true;
       if(format==='cram'&&!seq){valid=false;line('Reference needed','Add a matching 2bit or indexed FASTA.',true);}
       const details=[describe(path),describe(t.index)??(t.url&&idx.length?'Try '+describe(idx[0]):''),describe(t.gzi),t.local?'Reselect in Tracks':'',problem];
       line(ref?'Reference':t.name??format?.toUpperCase()??'Track',details.filter(Boolean).join(' · '),!!problem);

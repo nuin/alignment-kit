@@ -11,6 +11,7 @@ import {drawSignal,readSignal} from './draw/signal';
 import {bands,type Band} from './draw/util';
 import {readArc} from './draw/arcs';
 import {readGt} from './draw/genotypes';
+import {drawHic,readHic} from './draw/hic';
 import {variantRows} from './data/arcs';
 import {drawVariants,variantGlyph} from './draw/variant';
 /** `alpha` is 1 when absent. `font` is a CSS font shorthand: `600 12px family`. */
@@ -146,7 +147,7 @@ export interface ReadLine{text:string;color?:string}
  */
 export function readout(d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors,x:number,y:number,hits:Hit[]=[],gt?:{cols:GtCols;names:readonly string[]}):ReadLine[]{
   if(d.type==='variant'&&gt&&o.gtv&&y>=variantRows(h,!!o.band,true).free)return readGt(d,o,c,gt.cols,gt.names,x,y,h);
-  return d.type==='signal'&&(d.series??1)>1?readSignal(d,v,h,o,x,y):d.type==='variant'?readArc(d,o,c,lastHit(hits,x,y)):[];
+  return d.type==='hic'?readHic(d,v,h,x,y):d.type==='signal'&&(d.series??1)>1?readSignal(d,v,h,o,x,y):d.type==='variant'?readArc(d,o,c,lastHit(hits,x,y)):[];
 }
 /** Draws one track's data into the box 0,0 to `v.width`,`h`, over the highlights of `o`. `hidden` counts the rows below the box; `hits` are the clickable boxes; `legend` lists the marks drawn. An alignment track with `options.mode==='density'` draws coverage only. */
 export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts,c:Colors):Drawn{
@@ -156,6 +157,7 @@ export function drawTrack(p:Painter,d:TrackData,v:ViewWindow,h:number,o:DrawOpts
     if(d.type==='sequence')drawSequence(p,d,v,h,c,r,o.frames);
     else if(d.type==='feature')drawFeatures(p,d,v,h,o,c,r);
     else if(d.type==='variant')drawVariants(p,d,v,h,o,c,r);
+    else if(d.type==='hic')drawHic(p,d,v,h,c);
     else if(d.type==='signal')drawSignal(p,d,v,h,o,c,r);
     else drawAlignment(p,d,v,h,o,c,r);
     const X=Math.round((d.end-v.start)*v.width/(v.end-v.start))-0.5;

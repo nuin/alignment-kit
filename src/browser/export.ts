@@ -22,7 +22,7 @@ const hd=(f:Figure):number=>HEAD+(f.cols?20:0);
 export const figureSize=(f:Figure):[number,number]=>[f.label+f.width,hd(f)+f.tracks.reduce((a,t)=>a+t.h+1,0)];
 /** `1,332 x 782 px`. */
 export const sizeText=(w:number,h:number):string=>`${num(w)} x ${num(h)} px`;
-const swatch=(t:FigTrack,c:Colors,danger:string)=>!t.type?danger:t.type==='sequence'?c.base.N:t.type==='feature'?c.gene:t.type==='alignment'?c.strand.fwdEdge:t.type==='signal'?c.signal.pos:c.variant.snv;
+const swatch=(t:FigTrack,c:Colors,danger:string)=>!t.type?danger:t.type==='hic'?c.accent:t.type==='sequence'?c.base.N:t.type==='feature'?c.gene:t.type==='alignment'?c.strand.fwdEdge:t.type==='signal'?c.signal.pos:c.variant.snv;
 /** Text cut to `w` px with an ellipsis. */
 const fit=(p:Painter,s:string,font:string,w:number):string=>{
   if(p.measure(s,font)<=w)return s;let n=s.length;while(n>1&&p.measure(s.slice(0,n)+'…',font)>w)n--;return s.slice(0,n)+'…';

@@ -311,7 +311,7 @@ export class GenomeBrowser{
     // Over the coverage of an alignment track: the depth and the A, C, G, T, insertion and deletion counts of the column.
     const tv=this.tracks.find(t=>t.el===(e.target as Element).closest?.('.ak-track')),d=tv&&this.reads(tv,q),c=tv?.cells[this.panes.indexOf(q)].hits[0],j=d?p0-d.cov.start:-1;
     const md=!!d&&d.mods&&tv.options.colorBy==='modifications';n.textContent=d&&c?.key==='c'&&e.clientY-tv.body.getBoundingClientRect().top<=(md?58:c.h)&&j>=0&&j<d.cov.depth.length?countsText(d.cov,j)+(md?'; '+modsText(d,j,modView(tv.options)):''):'';
-    const ci=tv?this.panes.indexOf(q):-1,k=tv?.cells[ci],ls=k?.last&&k.drawn?readout(k.last,{...v,width:W},tv!.height,k.drawn,this.colors,x,e.clientY-tv!.body.getBoundingClientRect().top,k.hits,k.gt?{cols:k.gt,names:tv!.info?.samples??[]}:undefined):[];
+    const ci=tv?this.panes.indexOf(q):-1,k=tv?.cells[ci],ls=k?.last&&k.drawn?readout(k.last,{...v,width:W,...k.last.type==='hic'&&{len:this.length(q)}},tv!.height,k.drawn,this.colors,x,e.clientY-tv!.body.getBoundingClientRect().top,k.hits,k.gt?{cols:k.gt,names:tv!.info?.samples??[]}:undefined):[];
     rd.replaceChildren(...ls.map(l=>h('div','',undefined,...(l.color?[(()=>{const s=h('span','gb:inline-block gb:size-2 gb:mr-1');s.style.background=l.color;return s;})()]:[]),l.text)));
   }
   /** The highlights of a list that this assembly can place, in order: of its first 100 entries, each with a locus in coordinates on a contig of the assembly, without exact duplicates. */
@@ -491,7 +491,7 @@ export class GenomeBrowser{
     tv.setLoading(tv.loading);
     if(!d){msg();cut();return;}
     const dens=d.type==='feature'?d.mode==='density':d.type==='variant'&&!!d.density,n=this.count(d,p),counted=type==='feature'||type==='variant'||type==='alignment';
-    msg(counted&&!dens&&!n?`No ${what} in ${locus}`:undefined);
+    msg(d.type==='hic'&&!d.n?'No contact map for '+fc:counted&&!dens&&!n?`No ${what} in ${locus}`:undefined);
     const mm=d.type==='alignment'&&tv.options.colorBy==='modifications'?d.mods:undefined;
     cut(d.truncated?(d.type==='feature'?d.count??d.features.length:d.type==='variant'?d.at.start.length:d.type==='alignment'?d.batch.n:0):undefined,()=>this.zoomBy(2,0.5,p),mm?.cut!==undefined?modsCut(`${v.contig}:${num(mm.cut+1)}`):d.type==='alignment'&&d.sa?.cut?saCut(locus):undefined);
     if(mm?.bad&&!this.mbad.has(tv.id)){this.mbad.add(tv.id);this.emit('error',err('format',modsBad(tv.t?fileOf(tv.t):tv.file??tv.name,mm.bad,mm.why!),tv.id));}
@@ -502,6 +502,7 @@ export class GenomeBrowser{
     else if(d.type==='feature')more=`${num(n)} in view`;
     else if(d.type==='variant')more=`${num(n)} record${n===1?'':'s'}`;
     else if(d.type==='alignment'){let m=this.depth.get(d);if(m===undefined)this.depth.set(d,m=d.cov.depth.reduce((a,b)=>Math.max(a,b),0));more=tv.options.sortBy?`sorted by ${tv.options.sortBy}`:`depth ${num(m)}`;}
+    else if(d.type==='hic')more=d.bin?num(d.bin)+' bp bins, max '+d.max:'No contact map';
     else if(d.type==='signal')more=d.how;
     else more='both strands';
     if(act&&!tv.loading)tv.setSub(more);

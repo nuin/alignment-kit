@@ -25,7 +25,7 @@ export function padWindow(start:number,end:number,length:number,max=Infinity):[n
 /** True when the view leaves the fetched window, or, for data binned per pixel, when the scale moved by more than 2x either way. Signal data is always binned. Feature and variant data is binned only when the track draws it as density; the caller says so with `have.density`. */
 export function needsFetch(have:{start:number;end:number;bpPerPx:number;density?:boolean}|undefined,view:{start:number;end:number;bpPerPx:number},type:TrackType):boolean{
   if(!have||view.start<have.start||view.end>have.end)return true;
-  if(type!=='signal'&&!((type==='feature'||type==='variant')&&have.density))return false;
+  if(type!=='hic'&&type!=='signal'&&!((type==='feature'||type==='variant')&&have.density))return false;
   const r=view.bpPerPx/have.bpPerPx;return !(r<=2&&r>=0.5);
 }
 /** The buffers of the typed arrays in a result, each once, for the transfer list of postMessage. Arrays of records are not walked, and a view over part of a buffer is copied instead. */

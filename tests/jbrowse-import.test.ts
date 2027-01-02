@@ -140,12 +140,12 @@ describe('baseUri',()=>{
 });
 describe('skips',()=>{
   const r=imp('skips'),has=(w:RegExp|string,reason:string)=>expect(r.skipped.some(s=>(typeof w==='string'?s.what===w:w.test(s.what))&&s.reason===reason),`${w} -> ${reason}`).toBe(true);
-  it('imports supported tracks including indexed CRAM',()=>{expect(r.config.tracks).toEqual(expect.arrayContaining([{id:'cram',name:'cram',type:'alignment',format:'cram',url:D+'reads.cram',index:D+'reads.cram.crai'},{id:'ok',name:'ok',type:'feature',format:'gff3',url:D+'genes.gff3.gz',index:D+'genes.gff3.gz.tbi'},{id:'cat',name:'cat',type:'feature',format:'bed',url:D+'blocks.bed.gz',index:D+'blocks.bed.gz.tbi',category:['Annotations','Blocks']}]));expect(r.config.tracks).toHaveLength(3);});
+  it('imports indexed CRAM and Hi-C from their adapters',()=>{expect(r.config.tracks).toEqual(expect.arrayContaining([{id:'hic',name:'hic',type:'hic',format:'hic',url:D+'map.hic'},{id:'cram',name:'cram',type:'alignment',format:'cram',url:D+'reads.cram',index:D+'reads.cram.crai'},{id:'ok',name:'ok',type:'feature',format:'gff3',url:D+'genes.gff3.gz',index:D+'genes.gff3.gz.tbi'},{id:'cat',name:'cat',type:'feature',format:'bed',url:D+'blocks.bed.gz',index:D+'blocks.bed.gz.tbi',category:['Annotations','Blocks']}]));expect(r.config.tracks).toHaveLength(4);});
   it('localPath, BlobLocation and internetAccountId name the track and give their reason',()=>{
     has('track local (LocalPathLocation)',SKIP.LocalPathLocation);has('track blob (BlobLocation)',SKIP.BlobLocation);has('track acct (internetAccountId)',SKIP.internetAccountId);
   });
-  it('the 6 other track types and an unknown adapter are skipped',()=>{
-    for(const [id,t] of [['hic','HicTrack'],['gwas','GWASTrack'],['ld','LDTrack'],['maf','MafTrack'],['syn','SyntenyTrack'],['gc','GCContentTrack']])has(`track ${id} (${t})`,SKIP[t]);
+  it('the 5 other track types and an unknown adapter are skipped',()=>{
+    for(const [id,t] of [['gwas','GWASTrack'],['ld','LDTrack'],['maf','MafTrack'],['syn','SyntenyTrack'],['gc','GCContentTrack']])has(`track ${id} (${t})`,SKIP[t]);
     has('track unk (MadeUpAdapter)',SKIP.unknownAdapter);
   });
   it('the textSearching entry points to prep',()=>{
@@ -292,7 +292,7 @@ describe('import command',()=>{
   });
   it('prints the skipped list on stderr and still writes the config',async()=>{
     const t=io();expect(await run(['import','skips.json','-o','s.json'],t.io)).toBe(0);const e=t.e.join('');
-    expect(e).toContain('skipped track hic (HicTrack): '+SKIP.HicTrack);expect(e).toContain(SKIP.textSearching);expect(JSON.parse(readFileSync(join(dir,'s.json'),'utf8')).tracks).toHaveLength(3);
+    expect(e).not.toContain('skipped track hic');expect(e).toContain(SKIP.textSearching);expect(JSON.parse(readFileSync(join(dir,'s.json'),'utf8')).tracks).toHaveLength(4);
   });
   it('a config with only a chrom.sizes assembly imports it and exits 0',async()=>{
     writeFileSync(join(dir,'cs.json'),JSON.stringify({assemblies:[{name:'hg38',sequence:{type:'ReferenceSequenceTrack',trackId:'s',adapter:{type:'ChromSizesAdapter',chromSizesLocation:{uri:'https://h.org/hg38.chrom.sizes'}}}}]}));
@@ -349,9 +349,9 @@ describe('importer gaps',()=>{
     expect(SKIP.unknownSequence).toMatch(/convert the sequence to FASTA and run samtools faidx on it$/);expect(asm({name:'a'}).skipped).toEqual([]);
   });
   it('an unknown aliases adapter says to write an alias file',()=>{expect(SKIP.unknownAliases).toMatch(/; set assembly\.aliases to the url of one$/);expect(SKIP.unknownAliases).not.toBe(SKIP.unknownAdapter);});
-  it('imports a .cram track URI and explains a skipped .hic',()=>{
+  it('imports .cram and signed .hic track URIs',()=>{
     const r=fromJBrowseConfig({tracks:[{trackId:'c',uri:D+'a.cram'},{trackId:'h',uri:D+'a.hic?x=1'}]});
-    expect(r.config.tracks).toMatchObject([{id:'c',format:'cram',url:D+'a.cram'}]);expect(r.skipped).toEqual([{what:'track h (HicTrack)',reason:SKIP.HicTrack}]);
+    expect(r.config.tracks).toMatchObject([{id:'c',format:'cram',url:D+'a.cram'},{id:'h',type:'hic',format:'hic',url:D+'a.hic?x=1'}]);expect(r.skipped).toEqual([]);
   });
   it('the session view is the Linear view of the chosen assembly',()=>{
     const j=J('two-assemblies');j.defaultSession={views:[{type:'LinearGenomeView',assembly:'hg19',loc:'chr1:1-10'},{type:'LinearGenomeView',assembly:'hg38',loc:'chr2:5-9'}]};

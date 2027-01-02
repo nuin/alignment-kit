@@ -44,7 +44,7 @@ const bgzf=(b:Uint8Array)=>{
   const x=b[10]|b[11]<<8;for(let i=12;i+4<=12+x&&i+4<=b.length;){const l=b[i+2]|b[i+3]<<8;if(b[i]===66&&b[i+1]===67&&l===2)return true;i+=4+l;}return false;
 };
 const sig=(b:Uint8Array,a:number[][])=>a.some(s=>s.every((x,i)=>b[i]===x));
-const MAGIC:Record<string,[string,number[][]]>={bigwig:['BigWig',[[0x26,0xfc,0x8f,0x88],[0x88,0x8f,0xfc,0x26]]],bigbed:['BigBed',[[0xeb,0xf2,0x89,0x87],[0x87,0x89,0xf2,0xeb]]],twobit:['2bit',[[0x43,0x27,0x41,0x1a],[0x1a,0x41,0x27,0x43]]]};
+const MAGIC:Record<string,[string,number[][]]>={hic:['Hi-C v8 or v9',[[72,73,67,0,8,0,0,0],[72,73,67,0,9,0,0,0]]],bigwig:['BigWig',[[0x26,0xfc,0x8f,0x88],[0x88,0x8f,0xfc,0x26]]],bigbed:['BigBed',[[0xeb,0xf2,0x89,0x87],[0x87,0x89,0xf2,0xeb]]],twobit:['2bit',[[0x43,0x27,0x41,0x1a],[0x1a,0x41,0x27,0x43]]]};
 /** The format row from the first bytes. `size` is the file size when known. */
 function formatRow(url:string,p:string,fm:Format|undefined,kind:O['kind'],head:Uint8Array,size?:number):CheckRow{
   const big=size!==undefined&&size>MIB64,gz=head[0]===31&&head[1]===139;
@@ -208,7 +208,7 @@ function targets(c:BrowserConfig,base?:string){
     if(dflt&&r&&(r.format==='twobit'||r.format==='fasta'))reference=true;
     if(visible&&r){
       if(r.format==='vcf')vcfs.add(a);
-      else if(['fasta','twobit','bigbed','bigwig','bam'].includes(r.format))lengths=true;
+      else if(['fasta','twobit','bigbed','bigwig','bam','hic'].includes(r.format))lengths=true;
     }
     put(a,r?{format:r.format,...k.genotypes===true&&r.format==='vcf'?{genotypes:true}:{},...typeof r.index==='string'?{index:r.index}:{}}:i?{index:i}:{});
     if(typeof r?.gzi==='string')put(r.gzi,{kind:'plain'});else if(g)put(g,{kind:'plain'});

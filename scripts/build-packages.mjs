@@ -24,7 +24,7 @@ export const packages={
     entries:{index:'src/genome-browser.ts',react:'src/genome-browser-react.tsx',svelte:'src/genome-browser-svelte.ts',vue:'src/genome-browser-vue.ts',element:'src/genome-browser-element.ts',formats:'src/formats.ts'},
     dts:{index:'genome-browser',react:'genome-browser-react',svelte:'genome-browser-svelte',vue:'genome-browser-vue',element:'genome-browser-element',jbrowse:'genome-browser-jbrowse'},
     worker:'src/browser-worker.js',define:'__MSA_BROWSER_WORKER__',global:{src:'src/genome-browser-global.ts',out:'genome-browser.global.js',name:'MsaBrowser'},
-    solo:{cram:'src/formats/cram/reader.ts',jbrowse:'src/genome-browser-jbrowse.ts','browser-worker':'src/browser-worker.js'},component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind',cli:true,ws:true
+    solo:{hic:'src/formats/hic.ts',cram:'src/formats/cram/reader.ts',jbrowse:'src/genome-browser-jbrowse.ts','browser-worker':'src/browser-worker.js'},component:{name:'GenomeBrowser',action:'genome-browser-svelte'},css:'tailwind',cli:true,ws:true
   }
 };
 const topCommas=head=>{const out=[];let d=0,at=0;for(let i=0;i<head.length;i++){const c=head[i];if(c==='('||c==='[')d++;else if(c===')'||c===']')d--;else if(c===','&&d===0){out.push(head.slice(at,i));at=i+1;}}out.push(head.slice(at));return out;};
@@ -61,10 +61,12 @@ export async function buildPackage(name) {
   await rm(out,{recursive:true,force:true});await mkdir(out,{recursive:true});
   // No source maps: a map would name ../../src paths that are not in the tarball.
   // `ws` turns on full esbuild minify: whitespace, syntax and identifiers. Classes, functions and locals get short names. Exports, methods, property keys and strings keep theirs. Whitespace took about 17,000 gzip bytes per genome-browser entry, syntax about 1,200. Names took 4,732 more (element.js 90,372 to 85,640 at fb91ba6).
-  // Keep one relative ESM import in either host. The self-contained script
-  // supplies that same reader to its Blob worker as a closed factory.
+  // Keep a relative ESM import per lazy reader in both hosts. The standalone
+  // script supplies those readers to its Blob worker as closed factories.
   const ws=p.ws?{minify:true,define:{__AK_EMBEDDED__:'false'},plugins:[{
-    name:'cram-sibling',setup(b){b.onResolve({filter:/^\.\.\/formats\/cram\/reader$/},()=>({path:'./cram.js',external:true}));}
+    name:'reader-siblings',setup(b){
+      b.onResolve({filter:/^\.\.\/formats\/hic$/},()=>({path:'./hic.js',external:true}));
+      b.onResolve({filter:/^\.\.\/formats\/cram\/reader$/},()=>({path:'./cram.js',external:true}));}
   }]}:{};
   await build({...base,...ws,entryPoints:p.entries,outdir:out,splitting:true,format:'esm',external});
   // A solo entry builds alone with its own copy of the shared modules, so its chunks do not change the other entries.
@@ -73,11 +75,17 @@ export async function buildPackage(name) {
   if(p.solo?.cram){
     // Vite's default worker output is an IIFE. Give it the sibling as a
     // relocatable asset URL so it can leave this module import to the browser.
-    const file=out+'/browser-worker.js',code=await readFile(file,'utf8'),load='import("./cram.js")';
-    if(!code.includes(load))throw Error('Missing CRAM worker import');
-    await writeFile(file,code.replace(load,'import(/* @vite-ignore */new URL("./cram.js",import.meta.url).href)'));
-    const reader=await build({...base,entryPoints:[p.solo.cram],format:'iife',globalName:'reader',minify:true,write:false});
-    wrap={banner:{js:'(()=>{function __AK_CRAM__(){'+reader.outputFiles[0].text+'return reader}'},footer:{js:'globalThis.MsaBrowser=MsaBrowser;})();'}};
+    const file=out+'/browser-worker.js';
+    let code=await readFile(file,'utf8'),banner='(()=>{';
+    for(const name of ['cram','hic']){
+      const load=`import("./${name}.js")`;
+      if(!code.includes(load))throw Error('Missing worker import for '+name);
+      code=code.replace(load,`import(/* @vite-ignore */new URL("./${name}.js",import.meta.url).href)`);
+      const reader=await build({...base,entryPoints:[p.solo[name]],format:'iife',globalName:'reader',minify:true,write:false});
+      banner+='function __AK_'+name.toUpperCase()+'__(){'+reader.outputFiles[0].text+'return reader}';
+    }
+    await writeFile(file,code);
+    wrap={banner:{js:banner},footer:{js:'globalThis.MsaBrowser=MsaBrowser;})();'}};
     embedded={__AK_EMBEDDED__:'true'};
   }
   const worker=await build({...base,entryPoints:[p.worker],format:'iife',minify:true,write:false,define:embedded});
