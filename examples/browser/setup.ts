@@ -1,15 +1,16 @@
 import type {createBrowser as create,BrowserConfig,TrackConfig,GenomeBrowser} from '@nuin/genome-browser';
 import {formatOf,indexCandidates,pairFiles} from '../../src/browser/config';
 import {fromJBrowseConfig} from '../../src/genome-browser-jbrowse';
+import {studies,exampleConfig,guide} from './studies';
 
-const modes=['Files','URLs','JBrowse 2','Session'];
+const modes=['Files','URLs','JBrowse 2','Session','Examples'];
 const describe=(v?:string|File)=>typeof v==='string'?v.split(/[?#]/)[0]:v?.name;
 function address(value:string){
   const u=new URL(value);
   if(!/^https?:$/.test(u.protocol)||u.username||u.password)throw Error();
   return u.href;
 }
-export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void){
+export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,examples=false){
   const d=document.createElement('dialog');
   d.className='setup';
   d.setAttribute('aria-labelledby','open-title');
@@ -62,8 +63,18 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void)
   }
   function select(mode:number){
     reset();
+    go.hidden=mode===4;
     Array.from(nav.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===mode)));
-    if(mode===0){
+    if(mode===4){
+      pane.innerHTML='<p>Explore synthetic data. Choosing a comparison replaces the current view.</p>';
+      for(const study of studies){
+        const button=document.createElement('button');
+        button.className='sample';
+        button.innerHTML='<svg aria-hidden="true" width="47" height="36" viewBox="0 0 47 36"><path d="'+study.draw+'" stroke="currentColor" stroke-width="3" fill="none"/></svg><span><strong>'+study.title+'</strong>'+study.summary+'</span>';
+        button.onclick=()=>open(study);
+        pane.append(button);
+      }
+    }else if(mode===0){
       const files=new Map<string,File>();
       pane.innerHTML='<p>Choose a reference, tracks and their indexes together. Files stay on this device.</p><label class="pick"><input type="file" multiple aria-label="Add files"><span>Add files</span> or drop them here</label><div class="selection" hidden><output></output><button type="button">Clear</button></div>';
       const input=pane.querySelector('input')!,selection=pane.querySelector<HTMLElement>('.selection')!;
@@ -129,20 +140,23 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void)
   }
   cancel.onclick=()=>d.close();
   d.oncancel=e=>{if(busy)e.preventDefault();};
-  d.onclose=()=>{d.remove();document.getElementById('open-data')?.focus();};
-  go.onclick=async()=>{
-    if(!config||busy)return;
+  d.onclose=()=>{d.remove();document.getElementById(examples?'examples':'open-data')?.focus();};
+  async function open(study?:typeof studies[number]){
+    if((!config&&!study)||busy)return;
     const old=document.getElementById('browser')!,next=document.createElement('div');
     next.style.visibility='hidden';old.after(next);
     busy=nav.inert=pane.inert=cancel.disabled=go.disabled=true;go.textContent='Opening…';
     try{
-      const browser=await createBrowser(next,{...config,size:'large',hash:false});
+      if(study)line('Opening '+study.title+'…');
+      const browser=await createBrowser(next,study?exampleConfig(study):{...config,size:'large',hash:false});
       window.browserDemo.browser?.destroy();old.remove();next.id='browser';next.style.visibility='';
-      ready(browser);d.close();
+      ready(browser);guide(browser,study);d.close();
     }catch{
+      if(study)review.replaceChildren();
       next.remove();line('Could not open this view','Check the assembly, file formats and indexes. Remote files must allow browser access.',true);
       busy=nav.inert=pane.inert=cancel.disabled=go.disabled=false;go.textContent='Open view';
     }
-  };
-  select(0);d.showModal();
+  }
+  go.onclick=()=>open();
+  select(examples?4:0);d.showModal();
 }

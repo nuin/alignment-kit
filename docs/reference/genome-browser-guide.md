@@ -6,6 +6,8 @@ The same names are used throughout: `genes.gff3` and `variants.vcf` are the inpu
 
 ### Open a standalone browser
 
+To explore the interface first, choose **Examples** in the file picker. The [illustrated guide](examples.md) explains four comparisons with synthetic data. You can open the same examples in the hosted demo.
+
 From a checkout with Node 22 or later, run `npm ci` and then `npm run build:genome-offline`. Double-click `offline/genome-browser.html` and select your files. The generated page includes the readers, fonts and styles. Copy it to another computer without installing Node there. Data files stay separate, so you can reuse the same page with different data.
 
 Opening the HTML from disk uses the main thread because WebKit blocks access to local files in a worker on a file URL. For large tracks, serve the same page over HTTP to enable the worker. Remote data and imported links require network access and a host that allows requests from your page. Review the URLs before opening a session.

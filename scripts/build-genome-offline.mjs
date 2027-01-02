@@ -3,13 +3,15 @@
 import {build} from 'esbuild';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {buildPackage} from './build-packages.mjs';
+import {browserSamples} from './browser-samples.mjs';
 
 if(process.argv.includes('--build'))await buildPackage('genome-browser');
 const dist='packages/genome-browser/dist/';
 const read=path=>readFileSync(path,'utf8');
 const css=read(dist+'style.css').replaceAll(/url\('\.\/(fonts\/[\w-]+\.woff2)'\)/g,(_,name)=>
   'url(data:font/woff2;base64,'+readFileSync(dist+name).toString('base64')+')');
-const launcher=await build({entryPoints:['examples/browser/offline.ts'],bundle:true,minify:true,write:false,format:'iife',target:'es2022'});
+const samples=Object.fromEntries(browserSamples.map(([name,path])=>[name,readFileSync(path,'base64')]));
+const launcher=await build({entryPoints:['examples/browser/offline.ts'],bundle:true,minify:true,write:false,format:'iife',target:'es2022',define:{__AK_BROWSER_SAMPLES__:JSON.stringify(samples)}});
 const script=read(dist+'genome-browser.global.js')+'\n;'+launcher.outputFiles[0].text;
 const html=`<!doctype html>
 <html lang="en"><head>
@@ -21,7 +23,7 @@ ${read(dist+'fonts/IBMPlex-LICENSE.txt')}
 -->
 <style>${css}\n${read('examples/style.css')}\n${read('examples/browser/page.css')}</style>
 </head><body><main>
-<div class="head"><h1>Genome browser</h1><button id="open-data" class="primary">Open data</button>
+<div class="head"><h1>Genome browser</h1><button id="open-data" class="primary">Open data</button><button id="examples">Examples</button>
 <output id="status" aria-live="polite"></output></div>
 <section id="welcome"><h2>Explore a genome</h2>
 <p>Use Open data to choose local files, import a JBrowse 2 configuration or restore a session. Local files stay on this device. Remote data links require a connection.</p></section>

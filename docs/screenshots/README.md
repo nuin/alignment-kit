@@ -8,5 +8,6 @@ Actual Chromium captures of Alignment Kit. Reproduce with `npm run dev`, then `n
 - `genome-matrix.png`: the synthetic genome view cohort (300 samples, 1,200 exons in 40 genes) at `/examples/genome/`, light theme, with one cell open in the detail panel. The data is synthetic.
 
 - `synteny.png`: the `/examples/synteny/` demo (synthetic data, seed 1) at T1:1,500,000-4,500,000, showing the inversion, the duplication and the gap. Captured from a built demo with a Playwright script, not by `npm run screenshots`.
+- `browser-reads.png`, `browser-links.png`, `browser-calls.png` and `browser-contacts.png` show the four [synthetic comparisons](../reference/examples.md) at a 1,200 px viewport. The capture script waits for every visible region to finish loading.
 
 Dataset snapshots and hashes: `demo/public/alignments.json`. Images show the actual UI; no mockups or compositing.

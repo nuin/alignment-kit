@@ -30,6 +30,10 @@ Start with the [full user guide](docs/USER_GUIDE.md) for walkthroughs, palette m
 
 For a hosted example, run `npm run dev` and visit [the genome browser](examples/browser/) at `/examples/browser/`. Choose **Open data** to review local files and indexes, enter URLs, preview a JBrowse 2 configuration or reopen a session.
 
+**Try the [examples and comparisons](docs/reference/examples.md)** in either version. Choose **Examples → Linked breakpoints** to follow a variant between two contigs. Switch from one pair to four, compare BAM with CRAM, explore 300 sample rows or inspect a Hi-C map at two scales. The portable version includes all four synthetic datasets.
+
+[![Linked breakpoints in the genome browser, with a VCF arc and paired and split reads](docs/screenshots/browser-links.png)](docs/reference/examples.md)
+
 ## Screenshots
 
 Actual browser captures from the bundled real alignments. Click an image to inspect it at full size.
@@ -160,6 +164,7 @@ Entries of `@nuin/synteny-canvas`: `.`, `./react`, `./svelte`, `./vue`, `./eleme
 | [Export and shareable links](docs/reference/export.md) | FASTA, CLUSTAL, Stockholm, PHYLIP, NEXUS, SVG, PNG, copy and paste, view links |
 | [Genome view](docs/reference/genome.md) | `@nuin/genome-canvas`: samples by exons matrix of mosdepth depth and VCF genotypes, inputs, options, events, wrappers, limits |
 | [Synteny atlas](docs/reference/synteny.md) | `@nuin/synteny-canvas`: PAF or `.syn` ribbons between two assemblies, `synteny-canvas prep`, opening a block, options, events, wrappers, limits |
+| [Examples and comparisons](docs/reference/examples.md) | Four guided genome browser examples, a module chooser and a JBrowse 2 setup comparison |
 | [Genome browser](docs/reference/genome-browser.md) | `@nuin/genome-browser`: setup, file type inference, display options, ideogram, regions side by side, name search, highlights, translation, reads track, error table with fixes, CSP, keyboard, session and hash rules |
 | [Genome browser command line](docs/reference/genome-browser-cli.md) | `genome-browser prep`, `check` and `import`: every option, outputs, the gene-name index, the checks and the JBrowse 2 mapping |
 | [Genome browser guide](docs/reference/genome-browser-guide.md) | From files to a shared browser: `prep`, hosting with nginx, Caddy, Apache and S3, `check`, the config, the ideogram, name search, highlights, regions side by side, translation, read options, sharing, the JBrowse 2 import and a troubleshooting table |

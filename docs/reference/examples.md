@@ -1,0 +1,75 @@
+# Examples and comparisons
+
+**Start with Linked breakpoints.** Open `offline/genome-browser.html`, choose **Examples**, then **Linked breakpoints**. This opens two regions, a reference, a VCF and a BAM together. Switch between **One pair** and **All four pairs**. Each button restores its original coordinates after you pan or zoom.
+
+From a fresh checkout, run `npm ci` and `npm run build:genome-offline` once to create that portable file. The four examples and all their indexes travel with it. To use the local links below, run `npm run dev` on the default port instead. All four genome browser examples use synthetic data. Changing examples replaces the current view, so save a session first if you want to return to your own data.
+
+## One breakpoint pair or four
+
+[Open Linked breakpoints locally](http://127.0.0.1:4173/examples/browser/?example=links)
+
+![The breakend arc crosses between chrA and chrB above paired and split reads](../screenshots/browser-links.png)
+
+The upper arc connects the two VCF records at chrA 5,000 and chrB 12,000. In the lower track, solid lines connect paired reads and dashed lines connect split alignments. **All four pairs** widens both regions. Four arcs now span the same two contigs. The read links stay clustered near the first pair. This makes it possible to distinguish the breakends listed in the VCF from the reads in this BAM.
+
+## BAM and CRAM at the same coordinates
+
+[Open BAM and CRAM locally](http://127.0.0.1:4173/examples/browser/?example=reads)
+
+![Two alignment tracks show the same coverage and read positions under a shared ruler](../screenshots/browser-reads.png)
+
+Look at the coverage trace above each pileup. Both tracks reach a depth of 26 in the starting window. Press **Inspect bases** for a close-up centered on chr1:4,812–4,813 and **400 bp window** to reset. The closest zoom is 20 pixels per base, so wide screens show additional flanking bases. The two tracks share a 2bit reference.
+
+| Measurement on these files | BAM | CRAM 3.1 |
+|---|---:|---:|
+| Alignment file, bytes | 589,674 | 248,274 |
+| Index, bytes | 280 (BAI) | 75 (CRAI) |
+| Alignments overlapping chr1:4,651–5,050 | 72 | 72 |
+
+CRAM uses 58% fewer alignment-file bytes in this example. The comparison excludes the shared 13,306-byte reference. For this window, the 11 mandatory SAM fields matched for all 72 records in file order. Optional tags were excluded. Compression and speed depend on the input. To reproduce the check, run these commands from the repository root in Bash or Zsh with samtools installed.
+
+```sh
+cd tests/fixtures/browser
+wc -c reads.bam reads.bam.bai cram/reads3.1.cram cram/reads3.1.cram.crai ref.2bit
+samtools view -c reads.bam chr1:4651-5050
+samtools view -c -T ref.fa cram/reads3.1.cram chr1:4651-5050
+diff <(samtools view reads.bam chr1:4651-5050 | cut -f1-11) \
+     <(samtools view -T ref.fa cram/reads3.1.cram chr1:4651-5050 | cut -f1-11)
+```
+
+## Sample rows across two contigs
+
+[Open Genotype calls locally](http://127.0.0.1:4173/examples/browser/?example=calls)
+
+![Genotype columns on chr1 and chr2 with 300 aligned sample rows](../screenshots/browser-calls.png)
+
+The same sample occupies the same row on both sides. There are 84 sites on chr1 and 36 on chr2. Choose **First three sites** to isolate the variants at 3,157, 3,853 and 5,026 on chr1. Hover over a colored cell to inspect the sample and call. White space between sites has no variant column. An empty cell within a column can indicate a missing call.
+
+## Hi-C at two resolutions
+
+[Open Hi-C contacts locally](http://127.0.0.1:4173/examples/browser/?example=contacts)
+
+![Two square blocks along the diagonal with a dark contact mirrored above and below it](../screenshots/browser-contacts.png)
+
+In the **70 kb window**, the bins at 12,001–13,000 and 51,001–52,000 have 180 observed contacts. The two dark cells show the same pair in opposite axis order. Count it once. Switch to **2 Mb window** to see coarser bins. The track label reports the bin width and maximum. Both can change with the window, so read the count before comparing colors.
+
+The [generator](../../scripts/example-contacts.py) creates this pattern deliberately. The viewer shows raw, same-contig, base-pair contacts from .hic v8 and v9. It does not normalize the matrix.
+
+## Which module fits the question?
+
+| Question | Open locally | Comparison to try |
+|---|---|---|
+| Where does one aligned sequence differ from another? | [Alignment viewer](http://127.0.0.1:4173/) | Pin a reference in the CBS seed and inspect column 118. Compare the [full alignment](../screenshots/protein-explorer.png) with a [minimal embed](../screenshots/minimal-embed.png) to choose which controls to expose. |
+| Is low depth limited to a sample or an exon? | [Cohort exon matrix](http://127.0.0.1:4173/examples/genome/) | In the [synthetic matrix](../screenshots/genome-matrix.png), compare sample S050 with nearby rows. A sample-wide pattern runs horizontally. One low-depth exon appears vertically. |
+| Where do two assemblies differ in orientation? | [Synteny atlas](http://127.0.0.1:4173/examples/synteny/) | Inspect the [T1 inversion](../screenshots/synteny.png) using the PAF, then switch to the prepared .syn file. Choose a ribbon and **Open alignment** for a base-level comparison. |
+| Which reads, calls and signals overlap one locus? | [Genome browser](http://127.0.0.1:4173/examples/browser/) | Compare Sample A and Sample B under one ruler, then choose **Two regions** to inspect a second locus. |
+
+## Moving from JBrowse 2
+
+| Task | Alignment Kit | JBrowse 2 |
+|---|---|---|
+| Inspect local files | Open the portable HTML. Choose a reference, tracks and indexes together. The picker identifies missing companions. | [JBrowse Desktop](https://jbrowse.org/jb2/docs/quickstart_desktop/) provides an installed app. The [web interface](https://jbrowse.org/jb2/docs/user_guides/basic_usage/) also supports local files. |
+| Set up a web browser | Serve the standalone file or embed `createBrowser`. For remote data, check range support and cross-origin access. | The [web quick start](https://jbrowse.org/jb2/docs/quickstart_web/) creates a site folder, adds an assembly and tracks, and serves the folder. |
+| Reuse an existing config | Choose **Open data → JBrowse 2**, select config.json and review the selected assembly, relative paths and omissions before opening. | Keep the original installation for configurations that depend on [plugins](https://jbrowse.org/jb2/docs/user_guides/) or account-backed connections. |
+
+This compares setup paths. No head-to-head performance test or usability study was run. The [import table](genome-browser-cli.md) lists supported adapters and omissions. The [performance report](../performance.md#browser-timings-after-3h) compares Alignment Kit releases on the same machine.

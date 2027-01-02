@@ -1,3 +1,4 @@
+import {browserSamples} from './browser-samples.mjs';
 // Render only our checked-in Markdown, never alignment data or user-authored HTML.
 import { readFile, writeFile, mkdir, cp, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -38,6 +39,7 @@ for(const [file,name,title]of [['README.md','developer','Developer API'],...refe
   const html=(await render(file,await readFile(file,'utf8'))).replace(/<table>/g,'<div class="table-scroll"><table>').replace(/<\/table>/g,'</table></div>');
   await writeFile(`${out}/${name}.html`,shell(title,html,side));
 }
+for(const [name,source] of browserSamples)await cp(source,`${out}/browser-examples/${name}`);
 await cp('docs/screenshots',`${out}/screenshots`,{recursive:true});
 await cp('config',`${out}/config`,{recursive:true});
 await cp('LICENSE',`${out}/LICENSE.txt`);await cp('CITATION.cff',`${out}/CITATION.cff`);
