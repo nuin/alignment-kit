@@ -51,6 +51,38 @@ export function fillCells(g:GtCols,gt:GtCells,w:GtView,rows:number,pal:Uint32Arr
   }
   return out;
 }
+interface Frame{g:GtCols;start:number;order:Int32Array;pal:Uint32Array;px:Uint8ClampedArray}
+const previous=new WeakMap<GtCells,Frame>();
+/** Shift the last raster in one copy and recompute every column whose ordered
+ * record list differs. Fractional pans and ties use the newly computed list. */
+export function matrixPixels(g:GtCols,gt:GtCells,w:GtView,rows:number,pal:Uint32Array,v:ViewWindow):Uint8ClampedArray{
+  const {cols,list,len}=g;
+  if(cols*rows>2_000_000)return fillCells(g,gt,w,rows,pal);
+  const last=previous.get(gt),order=w.order.slice(w.first,w.first+rows);
+  const shift=last?Math.round((v.start-last.start)*v.width/(v.end-v.start)):cols;
+  let px:Uint8ClampedArray;
+  if(last&&last.g.cols===cols&&Math.abs(shift)<cols&&last.order.length===rows&&
+    order.every((x,i)=>x===last.order[i])&&pal.every((x,i)=>x===last.pal[i])){
+    const old=last.g,src=new Uint32Array(last.px.buffer),out=new Uint32Array(src.length);
+    out.set(src.subarray(Math.max(0,shift),src.length+Math.min(0,shift)),Math.max(0,-shift));
+    for(let i=0;i<cols;i++){
+      const from=i+shift,k=i*GT_DEPTH,m=len[i];
+      let a=0;
+      if(old.len[from]===m){
+        while(a<m&&list[k+a]===old.list[from*GT_DEPTH+a])a++;
+        if(a===m)continue;
+      }
+      for(let j=0;j<rows;j++){
+        let t=0;
+        for(let q=0;q<m&&!t;q++)t=gt.cells[list[k+q]*gt.n+order[j]]&7;
+        out[j*cols+i]=t?pal[t]:0;
+      }
+    }
+    px=new Uint8ClampedArray(out.buffer);
+  }else px=fillCells(g,gt,w,rows,pal);
+  previous.set(gt,{g,start:v.start,order,pal:pal.slice(),px});
+  return px;
+}
 /** The `Colors.gt` key of call class 1 to 5. */
 export const GT_KEYS=['ref','het','alt','mixed','part'] as const;
 /** Little-endian rgba words, one per call class 0 to 5; a color that is not hex falls back to the light value. */
@@ -67,7 +99,7 @@ export function drawMatrix(p:Painter,d:VariantData,v:ViewWindow,h:number,o:DrawO
   if(!(rows>0))return;
   const g=gtCols(d,v),s=v.width/(v.end-v.start),{start,end}=d.at;r.gt=g;
   p.line(0,free-0.5,v.width,free-0.5,c.line,1);
-  const px=fillCells(g,gt,w,rows,palette(c)),left=(p as {cellsLeft?:number}).cellsLeft;
+  const px=matrixPixels(g,gt,w,rows,palette(c),v),left=(p as {cellsLeft?:number}).cellsLeft;
   const runs=left===undefined?0:gtRuns(px,g.cols,rows);
   if(left!==undefined&&runs>left){p.text('Genotype rows are not in this SVG; export PNG',8,free+14,{fill:c.muted,font:`11px ${c.font}`});r.gtSkip=true;r.gtRuns=runs;return;}
   p.pixels(0,free,g.cols,rows*rh,g.cols,rows,px);r.hits.push({x:0,y:free,w:v.width,h:rows*rh,key:'g'});

@@ -11,7 +11,7 @@ import {variantRows} from '../src/browser/data/arcs';
 import {gtOrder,gtRows} from '../src/browser/data/gtorder';
 import {LIGHT,readColors,rgb} from '../src/browser/colors';
 import {drawTrack,type Painter,type TextOpts,type ViewWindow} from '../src/browser/painter';
-import {fillCells,gtAt,gtCols,readGt,GT_DEPTH} from '../src/browser/draw/genotypes';
+import {matrixPixels,fillCells,gtAt,gtCols,readGt,GT_DEPTH} from '../src/browser/draw/genotypes';
 import {readout} from '../src/browser/painter';
 import {variantKey} from '../src/browser/draw/variant';
 
@@ -241,6 +241,21 @@ describe('matrix fill',()=>{
     for(const i of ids)for(let c=0;c<cols;c++)if(cover(i,c))for(let j=0;j<rows;j++){const t=gt.cells[i*S+order[3+j]]&7;if(t)want[j*cols+c]=PAL[t];}
     const got=fillCells(g,gt,w,rows,PAL);expect(got.length).toBe(cols*rows*4);expect(new Uint32Array(got.buffer)).toEqual(want);
     expect(want.some(x=>x)).toBe(true);
+  });
+  it('keeps panned pixels identical to a fresh fill across overlap, gaps, new sample orders and palette changes',()=>{
+    const {d,order}=make(37,1286),gt=d.gt!;
+    let old:Uint8ClampedArray|undefined,copy:Uint8ClampedArray|undefined;
+    for(const [start,span,first] of [[0,8000,0],[60,8000,0],[24,8000,0],[24,8000,0],[500,6000,0],[600,6000,2],[601,6000,2]]){
+      const v=win(start,start+span,1286),g=gtCols(d,v),w={order,first,rh:1};
+      const pal=start===60?PAL.slice().reverse():PAL;
+      const got=matrixPixels(g,gt,w,48,pal,v);
+      expect(Buffer.from(got).equals(Buffer.from(fillCells(g,gt,w,48,pal)))).toBe(true);
+      if(old)expect(Buffer.from(old).equals(Buffer.from(copy!))).toBe(true);
+      old=got;copy=got.slice();
+      if(start===500)order.reverse();
+    }
+    const v=win(601,6601,1286),g=gtCols(d,v),w={order:order.slice().reverse(),first:2,rh:1};
+    expect(Buffer.from(matrixPixels(g,gt,w,48,PAL,v)).equals(Buffer.from(fillCells(g,gt,w,48,PAL)))).toBe(true);
   });
   const vr=(pos:number)=>parseVcfLine(`chr1\t${pos}\t.\tA\tC\t.\t.\t.`)!;
   const small=(n=6,seed=3)=>{
