@@ -2,7 +2,7 @@ import {expect,test} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 
-test('standalone page opens local CRAM and Hi-C without a server or network requests',async({page,context})=>{
+test('standalone page opens local CRAM and Hi-C without a server or network requests',async({page,context,browserName})=>{
   execFileSync(process.execPath,['scripts/build-genome-offline.mjs']);
   const url=pathToFileURL('offline/genome-browser.html').href;
   const traffic:string[]=[];
@@ -11,6 +11,16 @@ test('standalone page opens local CRAM and Hi-C without a server or network requ
   await context.route(/^https?:/,route=>route.abort());
   await page.goto(url);
   const dialog=page.getByRole('dialog',{name:'Open a genome'});
+  const files=dialog.getByRole('button',{name:'Files',exact:true});
+  await expect(files).toHaveAttribute('aria-pressed','true');
+  await expect(dialog.getByRole('heading')).toBeFocused();
+  await expect(files).toHaveCSS('outline-style','none');
+  await expect(dialog.getByRole('button',{name:'Clear'})).toBeHidden();
+  // macOS WebKit uses Option+Tab to include buttons in keyboard navigation.
+  await page.keyboard.press(browserName==='webkit'&&process.platform==='darwin'?'Alt+Tab':'Tab');
+  await expect(files).toBeFocused();
+  await expect(files).toHaveCSS('outline-offset','-3px');
+  await expect(files).toHaveCSS('outline-style','solid');
   const open=async(files:string[])=>{
     await dialog.locator('input[multiple]').setInputFiles(files.map(f=>'tests/fixtures/browser/'+f));
     await dialog.getByRole('button',{name:'Open view'}).click();

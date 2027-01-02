@@ -17,7 +17,8 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
   const d=document.createElement('dialog');
   d.className='setup';
   d.setAttribute('aria-labelledby','open-title');
-  d.innerHTML=`<h2 id="open-title">Open a genome</h2>
+  // Focus the title on open. Keyboard navigation starts with the source buttons.
+  d.innerHTML=`<h2 id="open-title" tabindex="-1" autofocus>Open a genome</h2>
     <nav aria-label="Data source"></nav>
     <section></section>
     <div class="review" aria-live="polite"></div>

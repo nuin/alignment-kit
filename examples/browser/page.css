@@ -20,9 +20,10 @@ h1{font-size:18px;letter-spacing:-.3px;margin:0}
 .head #example{margin-right:auto}
 .setup{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-height:90dvh;padding:22px;border:1px solid var(--site-line-strong);border-radius:10px;background:var(--site-surface);color:var(--site-ink);box-shadow:0 15px 60px #05182c40}
 .setup::backdrop{background:#08192c80}
-.setup h2{margin:0;font-size:22px;letter-spacing:-.4px}
+.setup h2{margin:0;font-size:22px;letter-spacing:-.4px;outline:none}
 .setup nav{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--site-line);margin:12px 0 18px}
 .setup nav button{padding:10px 9px;color:var(--site-muted);border:none;border-radius:0;border-bottom:3px solid transparent}
+.setup nav button:focus-visible{outline-offset:-3px}
 .setup nav [aria-pressed=true]{color:var(--site-accent);border-bottom-color:currentColor;font-weight:600}
 .setup label{display:block;font-size:14px;font-weight:600;margin-bottom:12px}
 .setup textarea,.setup input,.setup select{display:block;box-sizing:border-box;font:inherit;font-weight:400;width:100%;margin-top:6px;padding:8px 10px;background:var(--site-bg);color:inherit;border:1px solid var(--site-line-strong);border-radius:5px}
@@ -31,7 +32,7 @@ h1{font-size:18px;letter-spacing:-.3px;margin:0}
 .setup .pick input{position:absolute;inset:0;height:100%;margin:0;opacity:0;cursor:pointer}
 .setup .pick span{color:var(--site-accent);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .setup .pick:focus-within,.setup .pick.over{outline:2px solid var(--site-accent);background:var(--site-accent-soft)}
-.setup .selection{display:flex;align-items:center;justify-content:space-between}
+.setup .selection:not([hidden]){display:flex;align-items:center;justify-content:space-between}
 .setup .selection output{margin:0;font-size:14px}
 .setup .selection button{border:0}
 .setup .review{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
