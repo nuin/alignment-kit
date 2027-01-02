@@ -218,10 +218,15 @@ describe('several regions in the state, the link and the session',()=>{
     expect(seen).toHaveLength(1);expect(seen[0]).toMatch(/^chr1:101-600 chr1:2,00\d-2,500$/);
   });
   it('goTo with 2 names leaves coordinates only in the state, the hash and the session, and a browser made from it opens both regions',async()=>{
-    const a=await mk({tracks:[genes],hash:true});await until(()=>a.b.getLoci().length&&a.$$('.ak-track').length>1);await frame();await frame();
+    const a=await mk({tracks:[genes],hash:true});
+    // The track row can appear before the indexed features are searchable.
+    const tracks=(a.b as unknown as {tracks:import('../src/browser/track-view').TrackView[]}).tracks;
+    await until(()=>tracks.find(t=>t.name==='Genes')?.cells[0].data?.type==='feature');
     expect(await a.b.goTo('GENE1_0 GENE1_1')).toBeDefined();expect(a.b.getLoci()).toHaveLength(2);
     const t=a.b.getState().locus;expect(t).toMatch(/^chr1:[\d,]+-[\d,]+ chr1:[\d,]+-[\d,]+$/);expect(t).not.toMatch(/GENE/);
-    expect(a.b.exportSession().locus).toBe(t);expect(a.b.exportSession().state!.locus).toBe(t);expect(decodeURIComponent(location.hash)).not.toMatch(/GENE/);
+    expect(a.b.exportSession().locus).toBe(t);expect(a.b.exportSession().state!.locus).toBe(t);
+    await until(()=>readHash(location.hash)?.locus===t);
+    expect(JSON.stringify(readHash(location.hash))).not.toMatch(/GENE/);
     const c=await mk({tracks:[genes],state:a.b.getState()});expect(c.b.getLoci()).toHaveLength(2);
   });
   it('a split view round trips through getState and setState',async()=>{
