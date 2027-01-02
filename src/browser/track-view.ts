@@ -13,14 +13,21 @@ import {GT_KEYS,GT_WORDS} from './draw/genotypes';
 import {gtThumb} from './data/gtorder';
 import {bandOn,JKEYS} from './draw/alignment';
 import {crossPass,crossPlan,type Col,type Cross} from './draw/links';
-import type {ArcClass} from './data/arcs';
+import {variantRows,type ArcClass} from './data/arcs';
+import {drawArcs} from './draw/arcs';
 import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H,SAMPLE_H} from './config';
 import {line,type Msg} from './msg';
 import type {Format,ResolvedTrack,SignalLayout,TrackConfig,TrackType} from './types';
 // Retain one local raster per dense variant column. Joins are always painted on
 // the track canvas and append their own hits, so restore the local count first.
-interface Layer{canvas:HTMLCanvasElement;data:TrackData;palette:Colors;key:string;links?:Set<string>;result:Drawn;hits:number}
+interface Layer{canvas:HTMLCanvasElement;data:TrackData;palette:Colors;key:string;links?:Set<string>;result:Drawn;hits:number;marks?:Hit[]}
 const layers=new WeakMap<Cell,Layer>();
+function sameLinks(a?:Set<string>,b?:Set<string>):boolean{
+  if(!a||!b)return a===b;
+  if(a.size!==b.size)return false;
+  for(const k of a)if(!b.has(k))return false;
+  return true;
+}
 function drawColumn(p:CanvasPainter,k:Cell,d:TrackData,v:ViewWindow,h:number,q:DrawOpts,c:Colors,split:boolean):Drawn{
   const ratio=pixelRatio();
   if(!split||!q.band||d.type!=='variant'||d.records.length<100||q.gtv||q.mode==='density'||q.highlights?.length||
@@ -30,11 +37,24 @@ function drawColumn(p:CanvasPainter,k:Cell,d:TrackData,v:ViewWindow,h:number,q:D
   }
   const key=JSON.stringify([v.contig,v.start,v.end,v.width,v.len,h,ratio,q.arcs,q.selected]);
   let l=layers.get(k);
-  if(!l||l.data!==d||l.palette!==c||l.key!==key||l.links?.size!==q.links?.size||
-    (q.links&&[...q.links].some(id=>!l!.links!.has(id)))){
-    const canvas=l?.canvas??document.createElement('canvas');
-    const result=drawTrack(new CanvasPainter(prepareCanvas(canvas,v.width,h)),d,v,h,q,c);
-    layers.set(k,l={canvas,data:d,palette:c,key,links:q.links,result,hits:result.hits.length});
+  const same=l&&l.data===d&&l.palette===c&&l.key===key;
+  if(!l||!same||!sameLinks(l.links,q.links)){
+    const band=variantRows(h,true).band;
+    if(l&&same&&band&&!q.selected&&!d.truncated){
+      // Only the keys that crossed into other columns changed. Unselected
+      // strokes and CI bars end before band+2, the glyphs start at band+3.
+      const ctx=l.canvas.getContext('2d')!,local=new CanvasPainter(ctx),r=l.result;
+      l.marks??=r.hits.slice(0,l.hits).filter(b=>b.i===undefined);
+      ctx.clearRect(0,0,v.width,band+2);
+      r.hits=[];
+      local.clip(0,0,v.width,band+2,()=>drawArcs(local,d,v,h,q,c,r));
+      r.hits=r.hits.concat(l.marks);
+      l.hits=r.hits.length;l.links=q.links;
+    }else{
+      const canvas=l?.canvas??document.createElement('canvas');
+      const result=drawTrack(new CanvasPainter(prepareCanvas(canvas,v.width,h)),d,v,h,q,c);
+      layers.set(k,l={canvas,data:d,palette:c,key,links:q.links,result,hits:result.hits.length});
+    }
   }
   p.ctx.drawImage(l.canvas,0,0,v.width,h);
   l.result.hits.length=l.hits;

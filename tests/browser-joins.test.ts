@@ -219,11 +219,18 @@ describe('joins in the view',()=>{
     t.cells[1].selected=undefined;
     expect(draw()).toBe(150);
     cs[0].v={...cs[0].v,start:1100};
-    expect(draw()).toBe(150);
+    // The far column switches to a stub but all its glyphs stay in place.
+    expect(draw()).toBe(0);
+    expect(t.cells[1].hits.filter(b=>b.i===undefined)).toHaveLength(150);
+    expect(t.cells[1].hits.filter(b=>b.i!==undefined)).toHaveLength(1);
     expect(t.cross?.joins).toBe(0);
     expect(t.cells[1].arcs?.drawn).toBe(1);
-    expect(draw({...c})).toBe(150);
+    cs[0].v={...cs[0].v,start:800};
     expect(draw()).toBe(150);
+    expect(t.cells.map(k=>k.hits.length)).toEqual(n);
+    expect(t.cross?.joins).toBe(1);
+    expect(draw({...c})).toBe(300);
+    expect(draw()).toBe(300);
     t.cells[1].bands=[{start:4900,end:5001}];
     expect(draw()).toBe(150);
   });
