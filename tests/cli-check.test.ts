@@ -1,5 +1,6 @@
 // @vitest-environment node
 import {readFileSync,chmodSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {hicFile} from './hic-fixture';
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
@@ -132,6 +133,15 @@ describe('check',()=>{
     LOG.length=0;const t=io();const code=await check(['--origin','https://page.example','-H','Authorization: Bearer s3cret',U('/r.bed.gz'),U('/good.bed.gz')],t.io);
     const g=LOG.find(l=>l.url==='/good.bed.gz'&&l.m==='GET')!;expect(g.h.origin).toBe('https://page.example');expect(g.h.authorization).toBe('Bearer s3cret');expect(g.h['accept-encoding']).toBe('gzip, deflate, br');expect(g.h.range).toBe('bytes=0-65535');
     expect(LOG.some(l=>l.url==='/elsewhere.bed.gz')).toBe(false);expect(code).toBe(1);expect(t.o.join('')+t.e.join('')).not.toContain('s3cret');
+  });
+  it('checks the embedded Hi-C signature without guessing a companion index',async()=>{
+    const path=join(dir,'contacts.hic');
+    for(const version of [8,9,7]){
+      writeFileSync(path,hicFile(version));
+      const r=await checkUrl(path,{origin:'https://example.com',headers:{}});
+      expect(row(r,'index')).toMatchObject({status:'ok',detail:'no index file needed'});
+      expect(r.checks[0].status).toBe(version===7?'fail':'ok');
+    }
   });
   it('checks a local path for format and index only',async()=>{
     writeFileSync(join(dir,'a.bed.gz'),BG);writeFileSync(join(dir,'a.bed.gz.tbi'),BG);writeFileSync(join(dir,'b.bed.gz'),BG);

@@ -1,8 +1,13 @@
-import {describe,expect,it} from 'vitest';
+import {describe,expect,it,vi} from 'vitest';
 import {openHic} from '../src/formats/hic';
 import {open} from '../src/formats/source';
 import {budget} from '../src/formats/limits';
 import {hicFile} from './hic-fixture';
+import {LIGHT} from '../src/browser/colors';
+import {drawTrack,readout,SvgPainter,type Painter} from '../src/browser/painter';
+import {TrackHost} from '../src/browser/host';
+import {formatOf,indexCandidates,resolveTrack} from '../src/browser/config';
+import {needsFetch,transferList} from '../src/browser/host-util';
 
 const reader=(bytes:Uint8Array)=>openHic(open(bytes));
 describe('observed Hi-C contacts',()=>{
@@ -41,11 +46,6 @@ describe('observed Hi-C contacts',()=>{
   });
 });
 
-import {LIGHT} from '../src/browser/colors';
-import {drawTrack,readout,SvgPainter,type Painter} from '../src/browser/painter';
-import {formatOf,indexCandidates} from '../src/browser/config';
-import {needsFetch,transferList} from '../src/browser/host-util';
-
 it('discovers a self-indexed track and exports mirrored contacts at the hovered locations',async()=>{
   expect(formatOf('https://x/data.HIC?key=1')).toBe('hic');
   expect(indexCandidates('a.hic','hic')).toEqual([]);
@@ -66,4 +66,29 @@ it('discovers a self-indexed track and exports mirrored contacts at the hovered 
   drawTrack(p,d,v,100,{},{...LIGHT,accent:'#0ff'});
   expect(calls[0]).toBe(calls[1]);
   expect(calls[2]).not.toBe(calls[1]);
+});
+
+it('switches resolution with zoom and distinguishes empty matrices from missing chromosomes',async()=>{
+  const r=await reader(hicFile(9,{coarse:10000}));
+  expect((await r.query('chr1',0,5000,3,budget())).bin).toBe(1000);
+  expect(await r.query('chr1',0,100000,4000,budget())).toMatchObject({bin:10000,n:10,max:0});
+  expect(await r.query('chr2',0,100000,4000,budget())).toMatchObject({n:0,max:0});
+});
+
+it('uses only the signed map URL and omits the signature from transport failures',async()=>{
+  const url='https://example.invalid/view.hic?token=hidden',data=hicFile();
+  const request=vi.fn(async(_url:string,init:RequestInit)=>{
+    expect(new Headers(init.headers).get('range')).toMatch(/^bytes=0-/);
+    return new Response(data,{status:206,headers:{'content-range':'bytes 0-'+(data.length-1)+'/'+data.length}});
+  });
+  vi.stubGlobal('fetch',request);
+  try{
+    const host=new TrackHost(),track=resolveTrack({id:'contacts',url});
+    await host.open(track,{});
+    const d=await host.fetch({track:'contacts',contig:'chr1',start:0,end:6000,bpPerPx:2,options:{}},new AbortController().signal);
+    expect(d).toMatchObject({type:'hic',bin:1000,max:11});
+    expect(request.mock.calls.map(x=>x[0])).toEqual([url]);
+    vi.stubGlobal('fetch',async()=>new Response(null,{status:403}));
+    await expect(new TrackHost().open(track,{})).rejects.toMatchObject({code:'http',message:expect.not.stringContaining('hidden'),fix:expect.not.stringContaining('hidden')});
+  }finally{vi.unstubAllGlobals();}
 });
