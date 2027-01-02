@@ -602,7 +602,7 @@ test.describe('a touch context',()=>{
     await page.locator('.ak-ruler').first().tap();
     await expect(root(page)).toHaveAttribute('data-pointer','coarse');
     const bs=await page.locator('[role=toolbar] button').all();
-    for(const b of bs){if(!await b.isVisible())continue;const r=await box(b);expect(r.height,await b.getAttribute('aria-label')||'').toBe(44);expect(r.width).toBe(44);}
+    for(const b of bs){if(!await b.isVisible())continue;const r=await box(b);expect(r.height,await b.getAttribute('aria-label')||'').toBe(44);if(await b.getAttribute('aria-label')==='Zoom presets')expect(r.width).toBeGreaterThanOrEqual(44);else expect(r.width).toBe(44);}
     for(const s of ['.ak-edge','.ak-grip'])for(const e of await page.locator(s).all())await expect(e).toBeHidden();
     await track(page,'Genes').locator('.ak-label').tap();
     await expect(dialog(page,'Genes track menu')).toBeVisible();

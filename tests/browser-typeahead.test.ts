@@ -22,7 +22,7 @@ describe('locus field typeahead',()=>{
   function bar(o:{names?:boolean;go?:ToolbarHooks['go']}={}){
     const root=document.createElement('div');root.className='ak-browser';document.body.append(root);
     const go=vi.fn(o.go??(()=>false)),suggest=vi.fn(async(_q:string):Promise<NameRow[]>=>rows) as ReturnType<typeof vi.fn<(q:string)=>Promise<NameRow[]>|undefined>>,pick=vi.fn(async(_h:NameHit)=>true);
-    const hk:ToolbarHooks={go,zoom:()=>{},panel:()=>{},theme:()=>'auto',...(o.names===false?{}:{suggest,pick})},tb=toolbar(new Panels(root),hk,'auto');root.append(tb.el);
+    const hk:ToolbarHooks={go,menu:()=>{},zoom:()=>{},panel:()=>{},theme:()=>'auto',...(o.names===false?{}:{suggest,pick})},tb=toolbar(new Panels(root),hk,'auto');root.append(tb.el);
     const input=tb.input,list=()=>root.querySelector<HTMLElement>('[role=listbox]'),opts=()=>[...root.querySelectorAll<HTMLElement>('[role=option]')],note=()=>document.getElementById(input.getAttribute('aria-describedby')!)!;
     const shown=()=>!!list()&&!list()!.hidden;
     /** Types `t` with focus in the field and waits for the list. */

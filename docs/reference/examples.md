@@ -24,6 +24,10 @@ With **All four pairs** selected, choose **Add → Circular view**. The four lin
 
 Look at the coverage trace above each pileup. Both tracks reach a depth of 26 in the starting window. Press **Inspect bases** for a close-up centered on chr1:4,812–4,813 and **400 bp window** to reset. The closest zoom is 20 pixels per base, so wide screens show additional flanking bases. The two tracks share a 2bit reference.
 
+Choose **Zoom → 100 bp** to compare the reads at chr1:4,801-4,900. Drag the slider right to inspect bases, or choose **Whole contig** to see all 40,000 bp. On a narrow screen, the slider sits below the location field.
+
+![The Zoom menu beside the location field, with the slider between minus and plus](../screenshots/browser-zoom.png)
+
 Choose **Tools → Compare coverage** in the starting window. Both tracks have a mean depth of 20.73×, a peak of 26× and coverage at all 400 positions. **Save coverage TSV** exports those measurements. This comparison covers the displayed region, so a match here cannot establish file-wide equivalence.
 
 ![The portable genome browser compares BAM and CRAM coverage at chr1 positions 4651 through 5050](../screenshots/browser-coverage.png)

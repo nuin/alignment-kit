@@ -2,7 +2,7 @@ import type {Locus} from './types';
 /** The part of a contig in view, 0-based half-open. The ends are fractions of a base while the view moves. */
 export interface View{contig:string;start:number;end:number}
 /** The closest zoom, in CSS pixels per base. */
-const MAX_PX_PER_BASE=20;
+export const MAX_PX_PER_BASE=20;
 /** `v` moved and narrowed to fit: at least `width`/20 bases wide (20 px per base), at most the contig, and inside [0,`length`]. A `length` of 0 leaves the right side open. */
 export function clampView(v:View,length:number,width:number):View{
   const max=length>0?length:Infinity,span=Math.min(max,Math.max(v.end-v.start,width/MAX_PX_PER_BASE,1e-6)),c=(v.start+v.end)/2,s=Math.max(0,Math.min(c-span/2,max-span));

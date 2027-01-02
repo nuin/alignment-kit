@@ -126,3 +126,32 @@ for(const colorScheme of ['light','dark'] as const)test('sequence search is read
   const result=await new AxeBuilder({page}).include('.ak-browser').withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
   expect(result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])).toEqual([]);
 });
+
+test('Zoom presets and slider follow the active region and fit small screens',async({page})=>{
+  await page.goto('/examples/browser/?example=reads');
+  const presets=page.getByRole('button',{name:'Zoom presets'}),slider=page.getByRole('slider',{name:'Zoom level'});
+  const choose=async(name:string)=>{await presets.click();await page.getByRole('menuitem',{name,exact:true}).click();};
+  await expect(slider).toHaveAttribute('aria-valuetext','400 bp');
+  await choose('100 bp');
+  expect(await loci(page)).toEqual([{contig:'chr1',start:4801,end:4900}]);
+  await expect(slider).toHaveAttribute('aria-valuetext','100 bp');
+  await page.getByRole('button',{name:'Zoom out',exact:true}).click();
+  await expect(slider).toHaveAttribute('aria-valuetext','200 bp');
+  await slider.press('Home');
+  expect(await loci(page)).toEqual([{contig:'chr1',start:1,end:40000}]);
+  await slider.press('End');
+  const [close]=await loci(page);
+  expect(close.end-close.start+1).toBeLessThan(100);
+  await choose('Whole contig');
+  await expect(slider).toHaveValue('0');
+  await choose('Bases');
+  expect(await loci(page)).toEqual([close]);
+  await page.evaluate(()=>window.browserDemo.browser!.setLoci(['chr1:4801-4900','chr1:6201-6500']));
+  await page.locator('.ak-browser').press('.');
+  await expect(slider).toHaveAttribute('aria-valuetext','300 bp');
+  await choose('1 kb');
+  expect(await loci(page)).toEqual([{contig:'chr1',start:4801,end:4900},{contig:'chr1',start:5851,end:6850}]);
+  await page.setViewportSize({width:390,height:850});
+  await expect(presets).toBeVisible();await expect(slider).toBeVisible();
+  expect(await page.getByRole('toolbar').evaluate(t=>t.scrollWidth<=t.clientWidth)).toBe(true);
+});

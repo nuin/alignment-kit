@@ -158,6 +158,20 @@
   :where(.ak-track)[data-focus], :where(.ak-track):focus-visible { outline-offset: -2px; }
 
   /* Controls. */
+  .ak-zoom {
+    display: flex; align-items: center; flex: none;
+    & button:first-child { font-weight: 600; color: var(--ak-accent); }
+    & button:first-child svg { transform: rotate(90deg); }
+    & input { width: clamp(84px, 11cqw, 168px); height: var(--ak-control); accent-color: var(--ak-accent); cursor: pointer; }
+  }
+  @container (max-width: 999.98px) {
+    [role=toolbar] > button span { display: none; }
+  }
+  @container (max-width: 699.98px) {
+    [role=toolbar] { flex-wrap: wrap; }
+    .ak-zoom { order: 1; width: 100%; }
+    .ak-zoom input { flex: 1; }
+  }
   .ak-btn {
     @apply gb:inline-flex gb:items-center gb:justify-center gb:gap-1.5 gb:shrink-0 gb:whitespace-nowrap gb:rounded-md gb:px-2;
     height: var(--ak-control); min-width: var(--ak-control); color: var(--ak-ink);

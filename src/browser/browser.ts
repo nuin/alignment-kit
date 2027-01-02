@@ -125,7 +125,9 @@ export class GenomeBrowser{
       if(typeof p!=='string'&&picks?.length===p.toks.length&&p.toks.length<=PANES_MAX)picks.forEach((x,i)=>{const l=x&&this.hitLocus(x);if(x&&l){p.ls[i]=l;hs.push(x);}});
       const w=typeof p!=='string'&&!!this.nsrc&&(p.ls.includes(undefined)||p.toks.length>PANES_MAX);
       return w?this.resolve(p,t,live,hs).then(r=>live()?this.shown(r,this.ndown?'Name search unavailable':false):false):this.shown(this.form(p,hs),false);
-    },zoom:f=>this.zoomBy(f),panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else if(n==='highlights')this.marksPanel(o);else if(n==='keys')this.keysPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
+    },zoom:f=>this.zoomBy(f),
+      menu:(name,open)=>this.openPanel(name,name+' menu','menu',({toolbarMenu})=>open(toolbarMenu)),
+      panel:(n,o)=>{if(n==='tracks')this.tracksPanel(o);else if(n==='export')this.exportPanel(o);else if(n==='highlights')this.marksPanel(o);else if(n==='keys')this.keysPanel(o);else this.sharePanel(o);},theme:()=>this.setTheme(THEMES[(THEMES.indexOf(this.theme)+1)%THEMES.length])},this.theme);
     this.ft=footer();
     const lc='gb:text-xs gb:text-muted gb:truncate',name=h('span','gb:semibold gb:truncate'),len=h('span',lc),bd=h('span',lc);
     this.head=h('canvas','gb:absolute gb:left-0 gb:top-0 gb:pointer-events-none',{'aria-hidden':'true'}) as HTMLCanvasElement;
@@ -322,7 +324,7 @@ export class GenomeBrowser{
     this.listen(root,'dragover',(e:DragEvent)=>{if(isFiles(e.dataTransfer))e.preventDefault();});
     this.listen(root,'drop',(e:DragEvent)=>{if(e.defaultPrevented||!isFiles(e.dataTransfer))return;const f=filesOf(e.dataTransfer);if(!f.length)return;e.preventDefault();void this.addFiles(f);});
     this.listen(media('(prefers-color-scheme: dark)'),'change',()=>this.recolor());
-    if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(()=>{for(const p of this.panes)this.setView(p.view,p);if(this.panes.length>1)this.chrome();this.refresh();});ro.observe(this.ruler);this.off.push(()=>ro.disconnect());}
+    if(typeof ResizeObserver==='function'){const ro=new ResizeObserver(()=>{for(const p of this.panes)this.setView(p.view,p);this.chrome();this.refresh();});ro.observe(this.ruler);this.off.push(()=>ro.disconnect());}
   }
   /** The contig position, in bases from 0 to the contig length, under an x of a pane's overview row: the bar runs from x 8 to the width less 8. */
   private ovAt(x:number,p=this.cur):number{return Math.max(0,Math.min(1,(x-8)/(this.width(p)-16)||0))*this.length(p);}
@@ -457,7 +459,7 @@ export class GenomeBrowser{
       if(col)st.setProperty('--ak-cols',String(+(s*T/w).toFixed(3)));else st.removeProperty('--ak-cols');
       if(col||n>1)st.setProperty('--ak-at',String(+(T>0?(b.left+(col?(this.flipped?v.end-Math.floor(c)-1:Math.floor(c)-v.start)/s:.5)*w)/T:.5).toFixed(6)));else st.removeProperty('--ak-at');
     }
-    this.ft.scale(W>0?scaleText(s,W):'');const len=this.length(p);this.ft.widest(len>0?`${v.contig}:${num(len)}`:'');
+    this.ft.scale(W>0?scaleText(s,W):'');const len=this.length(p);this.tb.scale(s,len,W);this.ft.widest(len>0?`${v.contig}:${num(len)}`:'');
   }
   private refresh():void{if(this.queued||this.dead)return;this.queued=true;frame(()=>{this.queued=false;if(!this.dead)this.paint();});}
   /** One frame: the ruler of each column on the one head canvas, 20 px lower under the region header row, then each track from the data it holds, with a fetch for each column whose data no longer covers its view. */

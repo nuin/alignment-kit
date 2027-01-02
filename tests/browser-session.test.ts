@@ -447,7 +447,7 @@ describe('dialogs',()=>{
     key(d,'Escape');expect(dialog(root,'Keyboard shortcuts')).toBeNull();
   });
   it('Export and Share open from the More menu under 560 px',async()=>{
-    W=400;const {root,btn,$$}=await mk({tracks:[genes]});btn('More: export, share, highlights, theme, shortcuts').click();
+    W=400;const {root,btn,$$}=await mk({tracks:[genes]});btn('More: export, share, highlights, theme, shortcuts').click();await panelLoaded();
     $$('[role=menuitem]').find(x=>x.textContent==='Export')!.click();await panelLoaded();expect(dialog(root,'Export figure')).not.toBeNull();expect(dialog(root,'Export figure').textContent).toContain('552 x');
   });
 });

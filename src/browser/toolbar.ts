@@ -1,5 +1,6 @@
 import {frame,h,icon,kbd,type IconName} from './dom';
 import {formatLocus,tokenAt,tokens} from './locus';
+import {MAX_PX_PER_BASE,spanText} from './nav';
 import type {NameHit} from './types';
 export type Theme='auto'|'light'|'dark';
 /** The order the Theme button cycles in. */
@@ -85,12 +86,15 @@ export interface ToolbarHooks{
   zoom(factor:number):void;
   /** Open the track selector, the export dialog, the share panel or the Highlights panel. */
   panel(name:'tracks'|'export'|'share'|'highlights'|'keys',opener:HTMLElement):void;
+  /** Load the toolbar menus on demand. */
+  menu(name:'Zoom'|'More',open:(show:typeof import('./menu').toolbarMenu)=>void):void;
   /** Switch to the next theme and return it. */
   theme():Theme;
 }
 export interface Toolbar{el:HTMLElement;input:HTMLInputElement;
   /** Writes the locus and the span chip. The field keeps its text while it has focus or holds invalid input. */
   locus(text:string,span:string):void;
+  scale(span:number,length:number,width:number):void;
   theme(t:Theme):void;
   /** Opens the shortcuts sheet. */
   keys():void;
@@ -199,27 +203,38 @@ export function toolbar(panels:Panels,hk:ToolbarHooks,theme:Theme):Toolbar{
   const pop={'aria-haspopup':'dialog','aria-expanded':'false'};
   const lf=locusField(hk),{field,input}=lf;
   const out=btn('ak-btn','Zoom out','minus',undefined,{'data-icon':true}),inn=btn('ak-btn','Zoom in','plus',undefined,{'data-icon':true});
+  const slider=h('input','',{type:'range',min:0,max:1000,'aria-label':'Zoom level'}) as HTMLInputElement;
+  const preset=h('button','ak-btn',{type:'button','aria-label':'Zoom presets','aria-haspopup':'menu','aria-expanded':'false'},'Zoom',icon('chev',12));
+  let current=1,wide=1,close=1,contig=0;
+  // Equal distances on the slider give equal zoom factors, even on long chromosomes.
+  slider.oninput=()=>hk.zoom(current/(wide*(close/wide)**(+slider.value/1000)));
   const tracks=btn('ak-btn','Tracks','layers','Tracks',pop),exp=btn('ak-btn gb:@max-narrow:hidden','Export','export','Export',pop),share=btn('ak-btn gb:@max-narrow:hidden','Share','link','Share',pop),marks=btn('ak-btn gb:@max-narrow:hidden','Highlights','mark','Highlights',pop);
   const th=btn('ak-btn gb:@max-narrow:hidden','Theme: '+theme,'theme',undefined,{'data-icon':true}),keys=btn('ak-btn gb:@max-narrow:hidden','Keyboard shortcuts','keys',undefined,{'data-icon':true,...pop});
   const more=btn('ak-btn gb:@narrow:hidden','More: export, share, highlights, theme, shortcuts','more',undefined,{'data-icon':true,'aria-haspopup':'menu','aria-expanded':'false'});
   const el=h('div','gb:flex gb:items-center gb:gap-1 gb:px-2 gb:py-1.5',{role:'toolbar','aria-label':'Genome browser'},field,
-    h('div','gb:flex gb:items-center',{role:'group','aria-label':'Zoom'},out,inn),h('span','gb:flex-1 gb:@max-narrow:hidden'),tracks,exp,share,marks,
+    h('div','ak-zoom',{role:'group','aria-label':'Zoom'},preset,out,slider,inn),h('span','gb:flex-1 gb:@max-narrow:hidden'),tracks,exp,share,marks,
     h('span','gb:w-px gb:h-4 gb:bg-line gb:mx-1 gb:@max-narrow:hidden'),th,keys,more);
   let now=theme;
   const showKeys=()=>{hk.panel('keys',keys);};
-  const nextTheme=()=>{api.theme(hk.theme());};
   const api:Toolbar={el,input,keys:showKeys,names:lf.names,status:lf.status,locus:lf.locus,
+    scale:(span,length,width)=>{
+      current=span;
+      wide=length||Math.max(span,1e9);
+      close=Math.max(1,width/MAX_PX_PER_BASE);
+      contig=length;
+      slider.disabled=close>=wide;
+      slider.value=String(slider.disabled?0:Math.round(1000*Math.log(span/wide)/Math.log(close/wide)));
+      slider.setAttribute('aria-valuetext',spanText(span));
+    },
     theme:t=>{now=t;th.setAttribute('aria-label','Theme: '+t);}};
   out.addEventListener('click',()=>hk.zoom(0.5));inn.addEventListener('click',()=>hk.zoom(2));
   tracks.addEventListener('click',()=>hk.panel('tracks',tracks));exp.addEventListener('click',()=>hk.panel('export',exp));share.addEventListener('click',()=>hk.panel('share',share));marks.addEventListener('click',()=>hk.panel('highlights',marks));
-  th.addEventListener('click',nextTheme);keys.addEventListener('click',showKeys);
-  more.addEventListener('click',()=>{
-    if(panels.has('more')){panels.close();return;}
-    const item=(text:string,run:()=>void)=>{const b=h('button','ak-item',{type:'button',role:'menuitem'},h('span','gb:flex-1',undefined,text));b.addEventListener('click',()=>{panels.close();run();});return b;};
-    const items=[item('Export',()=>hk.panel('export',more)),item('Share',()=>hk.panel('share',more)),item('Highlights',()=>hk.panel('highlights',more)),item('Theme: '+now,nextTheme),item('Keyboard shortcuts',showKeys)];
-    const menu=h('div','ak-pop ak-sheet gb:p-1',{role:'menu','aria-label':'More'},...items);
-    menu.addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;if(!d)return;e.preventDefault();items[(items.indexOf(document.activeElement as HTMLElement)+d+items.length)%items.length].focus();});
-    panels.show('more',menu,more);
-  });
+  th.addEventListener('click',hk.theme);keys.addEventListener('click',showKeys);
+  const menu=(name:'Zoom'|'More',button:HTMLElement)=>{
+    button.onclick=()=>{
+      if(!panels.close(name))hk.menu(name,show=>show(panels,name,button,hk,now,current,contig,close));
+    };
+  };
+  menu('Zoom',preset);menu('More',more);
   return api;
 }

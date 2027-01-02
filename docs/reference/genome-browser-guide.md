@@ -12,6 +12,12 @@ From a checkout with Node 22 or later, run `npm ci` and then `npm run build:geno
 
 Opening the HTML from disk uses the main thread because WebKit blocks access to local files in a worker on a file URL. For large tracks, serve the same page over HTTP to enable the worker. Remote data and imported links require network access and a host that allows requests from your page. Review the URLs before opening a session.
 
+### Zoom in on a region
+
+After opening a genome, look beside the location field or below it on a narrow screen. Choose **Zoom** for a preset from **Whole contig** to **Bases**. Drag the slider right to see more detail or left to see more of the contig. The **−** and **+** buttons change the scale by a factor of two.
+
+In **Examples → BAM and CRAM**, start at **400 bp window** and choose **Zoom → 100 bp** to compare individual reads. Drag across the ruler to zoom to a specific interval. In a split view, click inside a track in the column you want to zoom. Clicking the column heading instead opens that region on its own.
+
 ### Open your data in the example
 
 Run `npm run dev` from the project and open `/examples/browser/`. Select **Open data**. Choose a 2bit or indexed FASTA, a BAM or CRAM and its matching index, then **Open view**. The file list accepts additional selections if you forgot an index. The **URLs** tab accepts one HTTP or HTTPS data link per line. To migrate a JBrowse 2 setup, choose **JBrowse 2**, select its JSON file, choose the assembly and supply the base folder URL for relative links. Review the tracks and skipped settings before opening. Only the selected assembly supplies CRAM reference bases. **Session** opens a previously exported session. Reselect local files in **Tracks**.

@@ -254,7 +254,7 @@ describe('highlights: the panel',()=>{
     o.click();await panelLoaded();by(dialog('Highlights')!,'Close highlights').click();expect(dialog('Highlights')).toBeNull();
   });
   it('the More menu opens the same panel under 560 px',async()=>{
-    W=400;const {b,btn,$$,dialog}=await mk({...TEN,highlights:HL});btn('More: export, share, highlights, theme, shortcuts').click();
+    W=400;const {b,btn,$$,dialog}=await mk({...TEN,highlights:HL});btn('More: export, share, highlights, theme, shortcuts').click();await panelLoaded();
     $$('[role=menuitem]').find(x=>x.textContent==='Highlights')!.click();await panelLoaded();const d=dialog('Highlights')!;expect(d.querySelectorAll('li')).toHaveLength(3);
     by(d,'Remove chr1:150-250').click();expect(b.getHighlights()).toHaveLength(2);
   });

@@ -1,3 +1,5 @@
+import type {Panels,ToolbarHooks,Theme} from './toolbar';
+import {spanText} from './nav';
 import {LIGHT,type Colors} from './colors';
 import {ALLOWED,okCut,okFilter,okTag} from './config';
 import {MOD_NAME} from './draw/mods';
@@ -159,4 +161,31 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors
   };
   const root=Object.assign(h('div','ak-pop ak-sheet gb:p-1 gb:@narrow:w-[324px]',{role:'dialog','aria-label':`${tv.name} track menu`},h('span','ak-grab'),...kids),{renote,refresh});
   return root;
+}
+
+/** Both toolbar menus use the same keyboard navigation and return focus to their opener. */
+export function toolbarMenu(panels:Panels,name:'Zoom'|'More',opener:HTMLElement,hk:ToolbarHooks,theme:Theme,span:number,length:number,closest:number){
+  const item=(text:string,run:()=>void)=>{
+    const b=h('button','ak-item',{type:'button',role:'menuitem'},h('span','gb:flex-1',undefined,text));
+    b.onclick=()=>{panels.close(name);run();};
+    return b;
+  };
+  const scale=(text:string,bp:number)=>item(text,()=>hk.zoom(span/bp));
+  const items=name==='Zoom'?[
+    ...(length?[scale('Whole contig',length)]:[]),
+    ...[1e6,1e5,1e4,1e3,100].filter(n=>(!length||n<length)&&n>closest).map(n=>scale(spanText(n),n)),
+    scale('Bases',closest)
+  ]:[
+    item('Export',()=>hk.panel('export',opener)),item('Share',()=>hk.panel('share',opener)),
+    item('Highlights',()=>hk.panel('highlights',opener)),item('Theme: '+theme,hk.theme),
+    item('Keyboard shortcuts',()=>hk.panel('keys',opener))
+  ];
+  const menu=h('div','ak-pop ak-sheet gb:p-1',{role:'menu','aria-label':name},...items);
+  menu.addEventListener('keydown',e=>{
+    const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0;
+    if(!d)return;
+    e.preventDefault();
+    items[(items.indexOf(document.activeElement as HTMLElement)+d+items.length)%items.length].focus();
+  });
+  panels.show(name,menu,opener,false,{anchor:true,focus:'opener'});
 }
