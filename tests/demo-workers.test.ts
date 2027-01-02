@@ -16,6 +16,13 @@ describe('demo build workers',()=>{
       const assets=join(out,'assets'),workers=readdirSync(assets).filter(f=>/^(browser|genome|synteny)-worker-.*\.js$/.test(f));
       expect(workers.map(f=>f.split('-worker-')[0]).sort()).toEqual(['browser','genome','synteny']);
       for(const f of workers){const s=readFileSync(join(assets,f),'utf8');expect(s.length,f).toBeGreaterThan(10000);expect(s,f).toContain('postMessage');}
+      const entry=workers.find(f=>f.startsWith('browser-worker-'))!;
+      // In WebKit a lazy module importing the worker entry can run its setup
+      // again and replace the TrackHost after a successful open.
+      for(const f of readdirSync(assets).filter(f=>f.endsWith('.js')&&f!==entry)){
+        const s=readFileSync(join(assets,f),'utf8');
+        expect(s.includes('from"./'+entry+'"'),f).toBe(false);
+      }
     }finally{rmSync(out,{recursive:true,force:true});}
   },60000);
 });

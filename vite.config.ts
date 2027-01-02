@@ -9,7 +9,12 @@ const alias=[...sources.map(([name,file])=>({find:new RegExp(`^${name}$`),replac
 const workerEffects={name:'worker-side-effects',transform(code:string,id:string){return /[\\/]src[\\/](browser|genome|synteny)-worker\.js$/.test(id)?{code,moduleSideEffects:true}:null;}};
 export default defineConfig({
   define:{__AK_DATASETS__:JSON.stringify(catalog)},
-  plugins:[svelte()], publicDir:'demo/public', resolve:{alias}, worker:{format:'es',plugins:()=>[workerEffects]},
+  plugins:[svelte()], publicDir:'demo/public', resolve:{alias},
+  worker:{format:'es',plugins:()=>[workerEffects],rollupOptions:{output:{
+    // Keep the lazy CRAM and Hi-C readers from importing the worker entry.
+    // WebKit can execute that entry again and discard its open tracks.
+    manualChunks(id){if(/\/src\/(formats\/(limits|tags|read-batch)|genome\/bgzf)\.ts$/.test(id))return 'reader-utils';}
+  }}},
   server:{host:'127.0.0.1',port:Number(process.env.AK_PORT||4173),strictPort:true},
   build:{outDir:'demo-dist',rollupOptions:{input:{main:resolve('index.html'),react:resolve('examples/react/index.html'),svelte:resolve('examples/svelte/index.html'),genome:resolve('examples/genome/index.html'),synteny:resolve('examples/synteny/index.html'),browser:resolve('examples/browser/index.html')}}}
 });
