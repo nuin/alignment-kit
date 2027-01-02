@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alignment Kit · Offline examples and guides</title>
+<style>
+:root{color-scheme:light;--ink:#142e41;--muted:#466173;--accent:#075f76;--line:#cddade}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1150px;padding:0 5%;font:16px/1.5 system-ui,sans-serif;background:#f8faf9;color:var(--ink)}
+a{color:var(--accent);text-underline-offset:4px}
+a:hover{text-decoration-thickness:2px}
+a:focus-visible{outline:3px solid #098295;outline-offset:4px}
+header,nav,footer{display:flex;align-items:center;gap:12px 24px;flex-wrap:wrap}
+header{padding:20px 0;border-bottom:1px solid var(--line);font-size:15px}
+header strong{font-size:19px;letter-spacing:-.6px;margin-right:auto}
+header a{text-decoration:none}
+header a:hover{text-decoration:underline}
+.open{background:var(--accent);padding:9px 16px;color:white;border-radius:5px;font-weight:600}
+h1,h2,p{margin:0}
+h1{font:normal clamp(36px,5vw,58px)/1.1 Georgia,serif;letter-spacing:-.04em;margin:40px 0 10px}
+p,small{color:var(--muted)}
+h2{font-size:20px;letter-spacing:-.5px}
+main>p{max-width:64ch}
+.examples{margin:28px 0 32px;border-top:1px solid var(--line)}
+.examples a{display:grid;grid-template-columns:31% 1fr auto;align-items:center;gap:clamp(16px,3vw,40px);border-bottom:1px solid var(--line);padding:17px 10px 17px 0;text-decoration:none;color:inherit}
+.examples a:hover{background:#ecf3f3}
+.examples a::after{content:"→";font-size:25px;color:var(--accent)}
+.examples h2{color:var(--accent);margin-bottom:4px}
+.examples a:hover h2{text-decoration:underline}
+.preview{overflow:hidden;aspect-ratio:3.3;border:1px solid var(--line);background:white;position:relative}
+.preview img{position:absolute;width:120%;left:-20%;top:50%;transform:translateY(-65%)}
+.preview .reads{transform:translateY(-72%)}
+nav{padding:12px 0 18px}
+footer{border-top:1px solid var(--line);padding:18px 0 36px;font-size:14px}
+footer strong{margin-right:auto}
+@media(max-width:670px){
+  header{gap:14px}header .compare{display:none}header strong{font-size:17px}
+  h1{margin-top:28px}.examples a{grid-template-columns:1fr auto;gap:12px}
+  .preview{grid-column:1/-1;aspect-ratio:4}
+  .examples a{padding-right:0}footer strong{width:100%}
+}
+</style>
+</head>
+<body>
+<header>
+  <strong>Alignment Kit</strong>
+  <a class="compare" href="guide/examples.html">Examples and comparisons</a>
+  <a class="open" href="genome-browser.html">Open your data</a>
+</header>
+<main>
+<h1>Explore a genome</h1>
+<p>Choose an example to open a live view with synthetic data. Each HTML file includes its tracks and works offline.</p>
+<div class="examples">
+  <a href="links.html">
+    <div class="preview"><img src="browser-links.png" alt=""></div>
+    <div><h2>Linked breakpoints</h2><p>Follow a variant from chrA to chrB and inspect the reads that span the break.</p></div>
+  </a>
+  <a href="reads.html">
+    <div class="preview"><img class="reads" src="browser-reads.png" alt=""></div>
+    <div><h2>BAM and CRAM</h2><p>Compare coverage across 400 bases, then zoom in to check the same reads in both formats.</p></div>
+  </a>
+  <a href="calls.html">
+    <div class="preview"><img class="calls" src="browser-calls.png" alt=""></div>
+    <div><h2>Genotype calls</h2><p>Trace one of 300 samples across two contigs. Hover over a cell to read its genotype.</p></div>
+  </a>
+  <a href="contacts.html">
+    <div class="preview"><img class="contacts" src="browser-contacts.png" alt=""></div>
+    <div><h2>Hi-C contacts</h2><p>Find a pair of interacting regions and compare the contact map at two resolutions.</p></div>
+  </a>
+</div>
+<h2>Genome browser guides</h2>
+<nav aria-label="Genome browser guides">
+  <a href="guide/genome-browser-guide.html">Setup</a>
+  <a href="guide/examples.html">Illustrated examples</a>
+  <a href="guide/examples.html#moving-from-igv-desktop">Moving from IGV Desktop</a>
+  <a href="guide/examples.html#moving-from-jbrowse-2">Moving from JBrowse 2</a>
+  <a href="guide/genome-browser.html">Reference</a>
+</nav>
+</main>
+<footer><strong>Other modules</strong>
+  <a href="guide/index.html">Alignment viewer</a>
+  <a href="guide/genome.html">Cohort exon matrix</a>
+  <a href="guide/synteny.html">Synteny atlas</a>
+  <a href="guide/developer.html">Developer guide</a>
+</footer>
+</body>
+</html>

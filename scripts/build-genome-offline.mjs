@@ -31,6 +31,19 @@ ${read(dist+'fonts/IBMPlex-LICENSE.txt')}
 <script>${script.replace(/<\/script/gi,'<\\/script')}</script></body></html>`;
 mkdirSync('offline',{recursive:true});
 writeFileSync('offline/genome-browser.html',html);
+if(process.argv.includes('--html')){
+  // Each example travels independently and retains the full file picker.
+  const start=read('examples/browser/start.html');
+  const studies=await build({entryPoints:['examples/browser/studies.ts'],bundle:true,format:'esm',write:false,platform:'node'});
+  const module=await import('data:text/javascript;base64,'+Buffer.from(studies.outputFiles[0].contents).toString('base64'));
+  for(const {id,title} of module.studies){
+    if(!start.includes(`href="${id}.html"`))throw Error('Missing link to example '+id);
+    const page=html.replace('<body>',`<body data-example="${id}">`).replace('<title>Genome browser',`<title>${title}`);
+    writeFileSync(`offline/${id}.html`,page);
+  }
+  writeFileSync('offline/index.html',start.replace(/src="(browser-[a-z]+\.png)"/g,(_,name)=>
+    'src="data:image/png;base64,'+readFileSync('docs/screenshots/'+name).toString('base64')+'"'));
+}
 if(process.argv.includes('--demo')){
   mkdirSync('demo-dist/offline',{recursive:true});
   writeFileSync('demo-dist/offline/genome-browser.html',html);

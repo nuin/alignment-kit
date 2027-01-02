@@ -60,3 +60,31 @@ test('all comparison files travel with the portable page',async({page,context})=
   await expect(page.locator('.study')).toHaveCount(0);
   expect(requests).toEqual([]);
 });
+
+test('the HTML collection opens each live example and its illustrated guide without a server',async({page,context})=>{
+  execFileSync(process.execPath,['scripts/build-genome-offline.mjs','--html']);
+  execFileSync(process.execPath,['scripts/build-guide.mjs','--offline']);
+  const start=pathToFileURL('offline/index.html').href,requests:string[]=[];
+  await context.route(/^https?:/,r=>{requests.push(r.request().url());return r.abort();});
+  await page.setViewportSize({width:375,height:810});
+  for(const [name,track,pattern] of [
+    ['Linked breakpoints','Breakends',/VCF/],['BAM and CRAM','CRAM 3.1',/depth 26/],
+    ['Genotype calls','Genotypes',/84 records/],['Hi-C contacts','Contacts',/max 180/]
+  ] as const){
+    await page.goto(start);
+    await expect(page.locator('.examples img')).toHaveCount(4);
+    await expect(page.getByRole('heading',{name:'Explore a genome'})).toBeVisible();
+    await page.getByRole('link',{name:new RegExp(name)}).click();
+    await expect(page.getByRole('group',{name:track+' track'}).locator('[data-sub]')).toHaveText(pattern);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  await page.goto(start);
+  await page.getByRole('link',{name:'Moving from IGV Desktop'}).click();
+  await expect(page.locator('#moving-from-igv-desktop')).toBeInViewport();
+  expect(await page.evaluate(()=>[...document.images].every(i=>i.naturalWidth>0))).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.getByRole('link',{name:'Open BAM and CRAM locally'}).click();
+  await page.getByRole('button',{name:'Inspect bases'}).click();
+  await expect.poll(()=>page.evaluate(()=>window.browserDemo.browser!.getLoci()[0].start)).toBe(4801);
+  expect(requests).toEqual([]);
+});

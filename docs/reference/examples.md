@@ -2,7 +2,7 @@
 
 **Start with Linked breakpoints.** Open `offline/genome-browser.html`, choose **Examples**, then **Linked breakpoints**. This opens two regions, a reference, a VCF and a BAM together. Switch between **One pair** and **All four pairs**. Each button restores its original coordinates after you pan or zoom.
 
-From a fresh checkout, run `npm ci` and `npm run build:genome-offline` once to create that portable file. The four examples and all their indexes travel with it. To use the local links below, run `npm run dev` on the default port instead. All four genome browser examples use synthetic data. Changing examples replaces the current view, so save a session first if you want to return to your own data.
+From a fresh checkout, run `npm ci` and `npm run build:genome-offline` once to create that portable file. The four examples and all their indexes travel with it. For the full HTML collection, run `npm run build:html` and open `offline/index.html`. The four browser examples in the offline guide open directly. Links in the source document use `npm run dev` on the default port. All four genome browser examples use synthetic data. Changing examples replaces the current view, so save a session first if you want to return to your own data.
 
 ## One breakpoint pair or four
 

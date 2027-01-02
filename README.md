@@ -26,6 +26,8 @@ Chromium and WebKit interaction and automated accessibility checks run in CI. Se
 
 Start with the [full user guide](docs/USER_GUIDE.md) for walkthroughs, palette meanings, statistical definitions, annotation workflows, exports, keyboard shortcuts and troubleshooting. The Explorer's **User guide** link opens a browsable version with palette previews at `/guide/index.html`. This README covers installation and a first example; the [developer reference](#developer-reference) covers the rest.
 
+**Browse the HTML collection.** Run `npm ci` and `npm run build:html`, then double-click `offline/index.html`. The start page links to four interactive genome examples and the illustrated guides for all modules. Copy the folder to keep navigation intact. You can also share any interactive example as a single HTML file.
+
 **Open a genome without a server.** In the production demo, choose **Open data → Download offline browser** and double-click the saved file. To build it yourself, run `npm ci` and `npm run build:genome-offline`, then open `offline/genome-browser.html`. You can copy this one file to another computer and use local data offline. The [setup guide](docs/reference/genome-browser-guide.md#open-your-data-in-the-example) covers file pairing and JBrowse 2 migration.
 
 For a hosted example, run `npm run dev` and visit [the genome browser](examples/browser/) at `/examples/browser/`. Choose **Open data** to review local files and indexes, enter URLs, preview a JBrowse 2 configuration or reopen a session.

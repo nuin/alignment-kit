@@ -7,7 +7,9 @@ coverage/
 playwright-report/
 *.tgz
 .preview/
-/offline/genome-browser.html
+/offline/*.html
+/offline/alignment-kit-html.zip
+/offline/guide/
 /demo/public/guide/
 .playwright-mcp/
 # Language bindings: copies made by scripts/sync-bindings.mjs, and Python build state
