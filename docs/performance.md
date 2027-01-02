@@ -501,27 +501,28 @@ Release 3f takes `element.js` from 85,640 to 90,961 gzip bytes (+5,321) against 
 
 ## Current genome browser sizes
 
-The table records gzip bytes after the project review fixes and CRAM integration. Measurements used Node 22.14.0 and `npm run check:size`. The element includes local session recovery. The CLI stages output and checks whether an assembly can open. The paired benchmark uses fresh pages for each side and requires a recorded headed load of at most 8 for the paired joins verdict. Earlier tables describe their own release builds.
+The table records gzip bytes after the project review, CRAM integration, pan optimizations and Hi-C support. Measurements used Node 22.14.0 and `npm run check:size`. The element includes local session recovery. The CLI stages output and checks whether an assembly can open. The paired benchmark uses fresh pages for each side and requires a recorded headed load of at most 8 for the paired joins verdict. Earlier tables describe their own release builds.
 
 | File | Gzip bytes | Budget | Cap |
 |---|---:|---:|---:|
-| `index.js` | 91366 | 92160 | 95232 |
-| `react.js` | 92350 | 93184 | 95232 |
-| `svelte.js` | 92110 | 92160 | 95232 |
-| `vue.js` | 92449 | 93184 | 95232 |
-| `element.js` | 92619 | 93184 | 95232 |
+| `index.js` | 92357 | 93184 | 95232 |
+| `react.js` | 93340 | 94208 | 95232 |
+| `svelte.js` | 93102 | 93184 | 95232 |
+| `vue.js` | 93438 | 94208 | 95232 |
+| `element.js` | 93608 | 94208 | 95232 |
 | `formats.js` | 22780 | 23552 | none |
-| `jbrowse.js` | 7069 | 7168 | none |
-| `cli.js` | 32229 | 32768 | none |
-| `browser-worker.js` | 39069 | 39936 | 41984 |
-| `genome-browser.global.js` | 182896 | 204800 | 204800 |
+| `jbrowse.js` | 7081 | 7168 | none |
+| `cli.js` | 32302 | 32768 | none |
+| `browser-worker.js` | 39423 | 39936 | 41984 |
+| `genome-browser.global.js` | 186296 | 204800 | 204800 |
 | `style.css` | 6639 | 14336 | 14336 |
-| `selector-*.js` | 5094 | 5120 | none |
-| `menu-*.js` | 5286 | 6144 | none |
-| `dialogs-*.js` | 3865 | 4096 | none |
-| `detail-*.js` | 3800 | 4096 | none |
-| `host-*.js` | 15796 | 16384 | none |
+| `selector-*.js` | 5093 | 5120 | none |
+| `menu-*.js` | 5366 | 6144 | none |
+| `dialogs-*.js` | 3861 | 4096 | none |
+| `detail-*.js` | 3801 | 4096 | none |
+| `host-*.js` | 15932 | 16384 | none |
 | `cram.js` | 9568 | 10240 | none |
+| `hic.js` | 2288 | 3072 | none |
 
 ### Browser timings after 3g
 
@@ -551,6 +552,21 @@ The first build retained the raster and local hit targets of each unchanged dens
 ### CRAM slice reuse
 
 For synthetic CRAM 3.1 reads, reusing one verified slice for downsampling buckets reduced the median warm query from 113.9 to 41.3 ms. This was a Node 22.14.0 CPU check on 20 successive chr1 windows of 1,200 bp starting at 4,500 and advancing by 100 bp. The first three windows were excluded from the median. The host used the indexed FASTA and in-memory reads, with no canvas or network time. Cache lifetime is one fetch.
+
+### Browser timings after 3h
+
+These runs compare the existing browser workloads with the optimized 3g distribution at `9656745` using the same limits and separate, equally warmed pages. The four pan columns report p95 frame intervals in ms. The last column is the mean time in ms for a joins redraw.
+
+| Build | Headed load | Passed | VCF arcs | 500 joins | One in ten | Genotype pan | Paint |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [`88234ea`](genome-browser-benchmark-results-3h.json) | 7.09 | 41/42 | 9.1 | 9.8 | 9.2 | 9.2 | 0.165 |
+| [`1dd111c`](genome-browser-benchmark-results-3h-optimized.json) | 7.92 | 42/42 | 9.1 | 9.1 | 9.1 | 9.2 | 0.167 |
+
+The first run missed the paired limit for 500 joins. The base measured 9.2 ms, giving a limit of 9.3 ms. Both builds met the absolute 16 ms limit. In `1dd111c`, when the only change in a stationary dense variant column is which records have a visible mate, the renderer repaints the arc band and preserves the marks below it. A separate Chromium comparison of 150 pairs over eight view positions at each of two display scales found identical canvas pixels, hit targets and arc counts with caching and with a full redraw.
+
+The optimized build passed all 42 checks. The 500-join pan measured 9.1 ms against the same paired limit of 9.3 ms. The 3g base produced 589 frames and 3h produced 606. These two runs alone cannot separate the effect of the change from scheduling variation.
+
+Hi-C decoding is outside these 42 workloads. The [interoperability test](../tests/hic-interop.test.ts) checks 4,781,542 matrix cells at three resolutions against independently written synthetic data.
 
 ## Synteny atlas
 
