@@ -315,15 +315,16 @@ export class TrackView{
   /** The series of a multi-signal track: each source's name and its color, else the token `series[k mod 8]`. */
   series(c:Colors):SeriesInfo[]|undefined{return this.t?.sources?.map((s,k)=>({name:s.name,color:s.color??c.series[k%8],...(this.bad.has(k)?{bad:true}:{})}));}
   /** Draws the columns on the one canvas, each from its left edge `left` and inside the width of its window `v`: its data `d`, or its highlights alone without data. `o` adds draw options of the column. Each cell keeps the hits of its drawing, in column coordinates; the pill shows the largest hidden row count. */
-  draw(cs:{d?:TrackData;v:ViewWindow;left:number;o?:Partial<DrawOpts>}[],c:Colors,active=0):void{
+  draw(cs:{d?:TrackData;v:ViewWindow;left:number;o?:Partial<DrawOpts>}[],c:Colors,active=0,flip=false):void{
     const z=cs[cs.length-1],H=this.height,ser=this.series(c),p=new CanvasPainter(prepareCanvas(this.canvas,z.left+z.v.width,H));let n=0;
     const plan=cs.length>1?crossPlan(cs.map((x):Col=>({d:x.d,v:x.v,left:x.left})),{...this.options,...cs[0].o} as DrawOpts,active):undefined,qs:(DrawOpts|undefined)[]=[],rs:(Drawn|undefined)[]=[];
-    cs.forEach((x,i)=>shift(p,x.left,0,()=>{
+    const draw=()=>cs.forEach((x,i)=>shift(p,x.left,0,()=>{
       const k=this.cells[i],d=k.last=x.d;
       if(!d){layers.delete(k);k.hits=[];k.hidden=0;k.arcs=undefined;k.gt=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
       const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o,...plan&&plan.links[i].size>0&&{links:plan.links[i]}},r=drawColumn(p,k,d,x.v,H,q,c,cs.length>1);
       k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;k.gt=r.gt;n=Math.max(n,k.hidden=r.hidden);qs[i]=q;rs[i]=r;
     }));
+    if(flip)p.flip(z.v.width,draw);else draw();
     this.cross=cs.length>1?crossPass(p,cs.map((x,i)=>({d:x.d,v:x.v,left:x.left,q:qs[i],r:rs[i]})),H,plan,c,active,this.info?.contigs):undefined;
     this.setHidden(n,typeof this.options.readHeight==='number'?this.options.readHeight:1);
   }

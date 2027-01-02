@@ -4,7 +4,6 @@ import type {TrackData} from './data/types';
 import {num} from './dom';
 import {drawRuler} from './draw/ruler';
 import {bands,type Band} from './draw/util';
-import {layoutOf} from './draw/signal';
 import {crossPass,crossPlan,type Col} from './draw/links';
 import {CanvasPainter,drawTrack,shift,SvgPainter,type DrawOpts,type Drawn,type Painter} from './painter';
 import type {Locus,TrackType} from './types';
@@ -13,7 +12,7 @@ const HEAD=44;
 /** The largest side of a PNG in px, and its largest area: browsers refuse a canvas above these. */
 const SIDE=16384,AREA=268_435_456;
 /** What an export draws: the view, the label column and the tracks that show, top to bottom. A track has its label, its height and what it drew; `gt` is the sample rows of a genotype track: the shown order as sample indexes, the first row and the row height, with no names; `note` is the title line of a message or an error; at 2 or more regions each column holds its own in `notes`, in `tracks` order, and an error title draws once, in the first column. `danger` is the label stripe of a track that could not be placed. `highlights` are the highlighted regions of the contig, 0-based half-open: they draw on the ruler and under each track but an error row (`err`), as on screen. `cyto` are the bands of the contig, drawn as the ideogram. `cols` is set at 2 or more regions: each column with its contig, its box in the data area, its header `title`, and the data of each track in `tracks` order; `tracks[].data` and the fields of the first region are then not read. `active` is the active region, set with `cols`: the joins of a variant track fill from it first, as on screen. `names` are the BAM contig names of an alignment track in header order, set with `cols`. */
-export interface Figure{contig:string;length:number;start:number;end:number;label:number;width:number;tracks:{name:string;sub:string;type?:TrackType;h:number;data?:TrackData;opts:DrawOpts;note?:string;err?:boolean;gt?:{order:Int32Array;first:number;rh:number};names?:string[]}[];colors:Colors;danger:string;highlights?:Band[];cyto?:Cyto;cols?:{contig:string;length:number;start:number;end:number;left:number;width:number;title:string;highlights?:Band[];cyto?:Cyto;data:(TrackData|undefined)[];notes:(string|undefined)[]}[];active?:number}
+export interface Figure{flipped?:boolean;contig:string;length:number;start:number;end:number;label:number;width:number;tracks:{name:string;sub:string;type?:TrackType;h:number;data?:TrackData;opts:DrawOpts;note?:string;err?:boolean;gt?:{order:Int32Array;first:number;rh:number};names?:string[]}[];colors:Colors;danger:string;highlights?:Band[];cyto?:Cyto;cols?:{contig:string;length:number;start:number;end:number;left:number;width:number;title:string;highlights?:Band[];cyto?:Cyto;data:(TrackData|undefined)[];notes:(string|undefined)[]}[];active?:number}
 type FigTrack=Figure['tracks'][number];
 /** The label column in px for a root of `w` px: the gutter of UI spec section 6, and 152 where the column is hidden. */
 export const labelWidth=(w:number):number=>w>=560&&w<768?120:152;
@@ -41,7 +40,7 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure,skipped:string[]=[],run
     }
     if(f.cols)p.text(fit(p,x.title,bold,x.width-8),L+x.left+4,14,{fill:c.ink,font:bold});
     const rl=()=>drawRuler(p,win(x),44,c,{contigLength:x.length,highlights:x.highlights,cyto:x.cyto});
-    shift(p,L+x.left,T-44,()=>f.cols?p.clip(0,0,x.width,44,rl):rl());
+    shift(p,L+x.left,T-44,()=>f.flipped?p.flip(x.width,rl):f.cols?p.clip(0,0,x.width,44,rl):rl());
   },'ruler'));
   let y=T;
   f.tracks.forEach((t,k)=>{
@@ -59,6 +58,7 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure,skipped:string[]=[],run
         }
         const col:(Col&{q?:DrawOpts;r?:Drawn})[]=f.cols?cs.map(x=>({d:x.data[k],v:win(x),left:x.left})):[],pl=f.cols?crossPlan(col,t.opts,f.active??0):undefined;
         cs.forEach((x,i0)=>shift(p,L+x.left,0,()=>{
+          const column=()=>{
           if(x.data[k]){const q:DrawOpts={...t.opts,selected:undefined,highlights:x.highlights,...(t.gt&&{gtv:t.gt}),...(pl?.links[i0]&&{links:pl.links[i0]})},r=drawTrack(p,x.data[k]!,win(x),t.h,q,c);
             if(f.cols){col[i0].q=q;col[i0].r=r;}
             if(r.gtSkip){const q=skipped.indexOf(t.name);if(q<0){skipped.push(t.name);runs.push(r.gtRuns??0);}else runs[q]+=r.gtRuns??0;}
@@ -67,6 +67,7 @@ function paintFigure(p:SvgPainter|CanvasPainter,f:Figure,skipped:string[]=[],run
           // Muted text keeps a `bg` plate over a highlight.
           const nt=()=>{if(n&&x.highlights?.length&&!t.err)p.rect(4,7,Math.ceil(p.measure(n,small))+8,15,c.bg);if(n)p.text(n,8,18,{fill:c.muted,font:small});};
           if(n&&f.cols&&!t.err)p.clip(0,0,x.width,t.h,nt);else nt();
+          };if(f.flipped)p.flip(x.width,column);else column();
         }));
         if(pl||col.some(x=>x.d?.type==='alignment'))shift(p,L,0,()=>{crossPass(p,col,t.h,pl,c,f.active??0,t.names);});
       }));

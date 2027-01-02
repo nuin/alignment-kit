@@ -10,7 +10,37 @@ Nothing leaves the browser except fetches of the URLs the page passes and the in
 
 The package also ships a command, `genome-browser`, that sorts, compresses and indexes feature and variant files, writes a gene-name index, checks a host and converts a JBrowse 2 config. See [Genome browser command line](genome-browser-cli.md).
 
-The track selector, the track menu, the export, share, highlight and shortcut dialogs and the detail panel load on first open, one file from the folder of the entry file (the menu and the dialogs also load a second small file). A click opens the panel once its file arrives, so code that clicks a control and reads the panel in the same tick must wait. `genome-browser.global.js` holds them inline and fetches none.
+The command menus, the track selector, the track menu, the export, share, highlight and shortcut dialogs and the detail panel load on first open, one file from the folder of the entry file (the menu and the dialogs also load a second small file). A click opens the panel once its file arrives, so code that clicks a control and reads the panel in the same tick must wait. `genome-browser.global.js` holds them inline and fetches none.
+
+## Menus and commands
+
+Open **Find command** or press **Ctrl+K** (**⌘K** on Mac) with focus in the browser. Type part of a command and press Enter to run the first available match. The menu buttons work with the arrow keys and Escape. Text fields keep their own editing shortcuts.
+
+| Menu | Tasks |
+| --- | --- |
+| File | Add a local track and its indexes, connect a track URL, save a named view, export a session, share or save a figure. The hosted and offline examples also open new sessions, recent sessions and JBrowse 2 configurations. |
+| Add | Compare linear regions, explore a circular overview, open a PAF dotplot or synteny view, browse a spreadsheet, inspect structural variants or split a breakpoint pair. |
+| View | Manage visible tracks, fit heights to the window, compare regions, flip a single region horizontally, browse the assembly or reset the layout. |
+| Tools | Undo and redo, search the reference, export FASTA, manage highlights and contigs, adjust display settings, compare coverage and save BED intervals. |
+| Help | See shortcuts and navigation tips. The hosted and offline examples include guided comparisons. |
+
+**View → Compare regions** accepts one location per line. Try `chr1:4,801-4,900` and `chr1:6,201-6,300` in the BAM and CRAM example. Add highlights from the ruler or duplicate the active window before changing its coordinates. There is room for up to eight regions at a sufficient width. **Flip horizontally** reverses the coordinate direction and preserves readable labels in the view and image exports. It leaves the bases on their original strands. Opening multiple regions restores forward direction.
+
+**Tools → Find sequence** scans the active window of an indexed reference. Use 1 to 64 IUPAC DNA letters over at most 1,000,000 bases. Searches include overlapping matches. Both strands includes the reverse complement and counts a palindromic query once per position. Ambiguous reference bases never match. The count covers the whole window, the list and TSV show the first 500 hits, and the browser holds 100 highlights in total. GC percentage uses called A, C, G and T bases as its denominator. Save the forward sequence or its reverse complement as FASTA. **Save regions as BED** converts all visible 1-based inclusive regions to 0-based half-open intervals.
+
+**Tools → Compare coverage** summarizes the loaded depth columns for each visible BAM or CRAM and region. The mean includes zero-depth bases. Covered bases have positive depth. Missing, truncated or loading windows are omitted. The TSV holds track labels and coordinates, so review it before sharing. The track menu can also export one alignment track, list a feature or variant track, or open the reference search.
+
+**Add → Spreadsheet view** filters loaded feature and variant rows. Coordinates are 1-based inclusive. Overlapping windows may list the same record twice. A density summary cannot supply individual rows. **SV inspector** offers a split action for records with two mapped ends. **Circular view** draws the longest 64 contigs, the current regions, highlights and up to 500 distinct loaded breakpoint links. Select a contig to open it.
+
+**Dotplot view** and **Linear synteny view** share the last local uncompressed PAF in memory. Choose a contig pair or try the synthetic example. Each preview draws up to 2,500 blocks and lists the first 50. Select a block to open the target when its contig and length match the assembly. Use [Synteny Canvas](synteny.md) for files above 5 MB, indexed alignments or larger comparisons.
+
+### History and extensions
+
+Undo with **Ctrl+Z** or **⌘Z**. Add Shift to redo. The browser remembers up to 40 changes of region, highlights and track settings. A continuous pan counts once. Adding or removing a track starts a fresh history. Theme, display direction and tool visibility are local preferences outside that history.
+
+**File → Saved views** keeps up to 20 named layouts in the browser instance. The hosted and offline launchers also retain up to five previous session configurations in tab memory until you clear them or reload. Opening a recent configuration shows a preview first. Re-select local files as needed. Export a session JSON to keep a view after closing the page. Session files can contain URLs.
+
+Embedding pages can supply a `commands.open` callback to handle Files, URLs, Session, JBrowse 2 and Examples. Without it, **Import view settings** applies a session to the current tracks without following its data links. Supply trusted actions in `commands.tools` as objects with a `name` and a `run` callback. **Tools → Manage tools** controls which optional actions appear. Callback code belongs to the host and stays out of session files. The browser does not download or execute third-party plugins.
 
 ## Setup
 

@@ -501,26 +501,27 @@ Release 3f takes `element.js` from 85,640 to 90,961 gzip bytes (+5,321) against 
 
 ## Current genome browser sizes
 
-The table records gzip bytes after the project review, CRAM integration, pan optimizations and Hi-C support. Measurements used Node 22.14.0 and `npm run check:size`. The element includes local session recovery. The CLI stages output and checks whether an assembly can open. The paired benchmark uses fresh pages for each side and requires a recorded headed load of at most 8 for the paired joins verdict. Earlier tables describe their own release builds.
+The current build includes the command bar and history. Opening a menu loads the commands chunk on demand. Its budget is 11.5 KiB. The five entry budgets grew by 1 KiB each, except Svelte, which grew by 2 KiB. All maintainer caps are unchanged. Measurements use Node 22.14.0 and `npm run check:size`. Earlier tables describe their own release builds.
 
 | File | Gzip bytes | Budget | Cap |
 |---|---:|---:|---:|
-| `index.js` | 92357 | 93184 | 95232 |
-| `react.js` | 93340 | 94208 | 95232 |
-| `svelte.js` | 93102 | 93184 | 95232 |
-| `vue.js` | 93438 | 94208 | 95232 |
-| `element.js` | 93608 | 94208 | 95232 |
+| `index.js` | 93797 | 94208 | 95232 |
+| `react.js` | 94783 | 95232 | 95232 |
+| `svelte.js` | 94541 | 95232 | 95232 |
+| `vue.js` | 94883 | 95232 | 95232 |
+| `element.js` | 95052 | 95232 | 95232 |
 | `formats.js` | 22780 | 23552 | none |
 | `jbrowse.js` | 7081 | 7168 | none |
 | `cli.js` | 32302 | 32768 | none |
 | `browser-worker.js` | 39423 | 39936 | 41984 |
-| `genome-browser.global.js` | 186296 | 204800 | 204800 |
-| `style.css` | 6639 | 14336 | 14336 |
-| `selector-*.js` | 5093 | 5120 | none |
-| `menu-*.js` | 5366 | 6144 | none |
-| `dialogs-*.js` | 3861 | 4096 | none |
-| `detail-*.js` | 3801 | 4096 | none |
-| `host-*.js` | 15932 | 16384 | none |
+| `genome-browser.global.js` | 198133 | 204800 | 204800 |
+| `style.css` | 7416 | 14336 | 14336 |
+| `commands-*.js` | 11271 | 11776 | none |
+| `selector-*.js` | 5094 | 5120 | none |
+| `menu-*.js` | 5446 | 6144 | none |
+| `dialogs-*.js` | 3864 | 4096 | none |
+| `detail-*.js` | 3800 | 4096 | none |
+| `host-*.js` | 15936 | 16384 | none |
 | `cram.js` | 9568 | 10240 | none |
 | `hic.js` | 2288 | 3072 | none |
 

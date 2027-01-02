@@ -53,7 +53,13 @@ export interface Drawn{hidden:number;rg?:{rt:number;pitch:number;px:number;fit:n
 /** `highlights` are the highlighted regions on the contig of the window, in its 0-based half-open positions. `range`, `depthMax`, `densityMax`, `featureMax` and `arcMax` are the y range shared by the columns of a track; the draw functions read them in place of their own. Of an alignment track: `mate` is the key of the mate of the selected read, and `insert` the expected insert range in bp that `colorBy: 'pairs'` colors sizes by; without it no size is colored. */
 export interface SeriesInfo{name:string;color:string;bad?:boolean}
 export type DrawOpts=TrackConfig&{selected?:string;mate?:string;highlights?:Band[];insert?:{min:number;max:number};range?:{min:number;max:number};depthMax?:number;densityMax?:number;featureMax?:number;arcMax?:number;series?:SeriesInfo[];ranges?:{min:number;max:number}[];band?:true;gtv?:GtView;/** The `Ends.key` values that join in this frame: `drawArcs` draws no arc for them. */links?:Set<string>};
+const reflected=(align:CanvasTextAlign='left')=>align==='center'?align:align==='right'||align==='end'?'left':'right';
 export class CanvasPainter implements Painter{
+  flipped=false;
+  flip(width:number,fn:()=>void){
+    const c=this.ctx;c.save();c.translate(width,0);c.scale(-1,1);this.flipped=true;
+    try{fn();}finally{this.flipped=false;c.restore();}
+  }
   constructor(readonly ctx:CanvasRenderingContext2D){}
   private a(alpha:number|undefined,fn:()=>void){const c=this.ctx,o=c.globalAlpha;if(alpha!==undefined&&alpha!==1)c.globalAlpha=o*alpha;fn();c.globalAlpha=o;}
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number){this.a(alpha,()=>{this.ctx.fillStyle=fill;this.ctx.fillRect(x,y,w,h);});}
@@ -64,7 +70,8 @@ export class CanvasPainter implements Painter{
     const c=this.ctx;c.beginPath();c.moveTo(pts[0],pts[1]);for(let i=2;i<pts.length;i+=2)c.lineTo(pts[i],pts[i+1]);
     this.a(alpha,()=>{if(fill){c.closePath();c.fillStyle=fill;c.fill();}if(stroke){c.strokeStyle=stroke;c.lineWidth=width;c.lineJoin='round';c.stroke();}});
   }
-  text(s:string,x:number,y:number,o:TextOpts){const c=this.ctx;this.a(o.alpha,()=>{c.font=o.font??'11px sans-serif';c.textAlign=o.align??'left';c.fillStyle=o.fill;c.fillText(s,x,y);});}
+  text(s:string,x:number,y:number,o:TextOpts){const c=this.ctx;this.a(o.alpha,()=>{c.font=o.font??'11px sans-serif';c.textAlign=this.flipped?reflected(o.align):o.align??'left';c.fillStyle=o.fill;
+    if(this.flipped){c.save();c.scale(-1,1);c.fillText(s,-x,y);c.restore();}else c.fillText(s,x,y);});}
   clip(x:number,y:number,w:number,h:number,fn:()=>void){const c=this.ctx;c.save();c.beginPath();c.rect(x,y,w,h);c.clip();fn();c.restore();}
   measure(s:string,font:string){this.ctx.font=font;return this.ctx.measureText(s).width;}
   pixels(x:number,y:number,w:number,h:number,cols:number,rows:number,rgba:Uint8ClampedArray,keep?:object){
@@ -89,6 +96,11 @@ export class SvgPainter implements Painter{
   /** The rect cells this document can still take. */
   get cellsLeft(){return SVG_CELLS-this.cells;}
   constructor(readonly w:number,readonly h:number){}
+  flipped=false;
+  flip(width:number,fn:()=>void){
+    this.o.push('<g transform="translate('+f(width)+' 0) scale(-1 1)">');this.flipped=true;
+    try{fn();}finally{this.flipped=false;this.o.push('</g>');}
+  }
   private at(fill:string|null,alpha?:number,a='fill'){return `${a}="${fill?esc(fill):'none'}"${alpha!==undefined&&alpha!==1?` ${a}-opacity="${f(alpha)}"`:''}`;}
   group(x:number,y:number,fn:()=>void,tag?:string){this.o.push(`<g transform="translate(${f(x)} ${f(y)})"${tag===undefined?'':` data-part="${esc(tag)}"`}>`);fn();this.o.push('</g>');}
   rect(x:number,y:number,w:number,h:number,fill:string,alpha?:number){this.o.push(`<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" ${this.at(fill,alpha)}/>`);}
@@ -101,7 +113,9 @@ export class SvgPainter implements Painter{
   }
   text(s:string,x:number,y:number,o:TextOpts){
     const m=/^(?:(\w+)\s+)?(\d+(?:\.\d+)?)px\s+(.+)$/.exec(o.font??'11px sans-serif'),fam=m?m[3]:'sans-serif';
+    if(this.flipped){x=-x;o={...o,align:reflected(o.align)};this.o.push('<g transform="scale(-1 1)">');}
     this.o.push(`<text x="${f(x)}" y="${f(y)}" text-anchor="${ANCHOR[o.align??'left']??'start'}" font-family="${esc(fam)}" font-size="${m?m[2]:'11'}"${m?.[1]&&m[1]!=='normal'?` font-weight="${esc(m[1])}"`:''} ${this.at(o.fill,o.alpha)}>${esc(s)}</text>`);
+    if(this.flipped)this.o.push('</g>');
   }
   clip(x:number,y:number,w:number,h:number,fn:()=>void){const id='gbc'+this.n++;this.o.push(`<clipPath id="${id}"><rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"/></clipPath><g clip-path="url(#${id})">`);fn();this.o.push('</g>');}
   measure(s:string,font:string){

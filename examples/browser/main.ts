@@ -1,3 +1,4 @@
+import type {SourceTab} from './setup';
 import { createBrowser } from '@nuin/genome-browser';
 import {studies,exampleConfig,guide} from './studies';
 import type { GenomeBrowser } from '@nuin/genome-browser';
@@ -20,12 +21,12 @@ let queued=0;
 addEventListener('resize',()=>{if(!queued)queued=requestAnimationFrame(()=>{queued=0;if(demo.browser&&!custom)fit(demo.browser);});});
 const study=studies.find(s=>s.id===new URLSearchParams(location.search).get('example'));
 const host=document.getElementById('browser')!;
-const made=createBrowser(host,study?exampleConfig(study):{
+const made=createBrowser(host,{commands:{open:choose},...(study?exampleConfig(study):{
   assembly:{name:'synthetic',sequence:{url:u('ref.2bit'),name:'Sequence'},cytobands:u('cytobands.txt')},
-  tracks:[{url:u('genes.gff3.bgz'),name:'Genes'},{url:u('variants.vcf.bgz'),name:'Variants'},{url:u('reads.bam'),name:'Sample A',id:SAMPLE},{url:u('sample-b.bam'),name:'Sample B',id:'sample-b',junctions:'on',height:230},{url:u('signal.bw'),name:'Signal'},{url:u('cohort.vcf.bgz'),name:'Synthetic cohort',id:'cohort',genotypes:true,visible:false}],
+  tracks:[{url:u('genes.gff3.bgz'),name:'Genes',height:68},{url:u('variants.vcf.bgz'),name:'Variants'},{url:u('reads.bam'),name:'Sample A',id:SAMPLE},{url:u('sample-b.bam'),name:'Sample B',id:'sample-b',junctions:'on',height:230},{url:u('signal.bw'),name:'Signal',height:42},{url:u('cohort.vcf.bgz'),name:'Synthetic cohort',id:'cohort',genotypes:true,visible:false}],
   names:u('names.tsv.bgz'),highlights:['chr1:5,901-6,100'],
-  locus:'chr1:1-6,000',hash:true,theme:'auto',size:'large'
-});
+  locus:'chr1:1-6,000',hash:true,theme:'auto',size:'large' as const
+})});
 made.then(x=>{if(study){ready(x);guide(x,study);return;}demo.browser=x;fit(x);x.on('error',e=>{document.getElementById('status')!.textContent=e.message;});},e=>{demo.error=String(e);document.getElementById('status')!.textContent=String(e);});
 // A click before `createBrowser` resolves opens the 2 regions once it does.
 document.getElementById('two-regions')!.addEventListener('click',e=>{e.preventDefault();void made.then(x=>{x.setLocus('chr1:1-6,000 chr2:1-6,000');},()=>{});});
@@ -43,9 +44,9 @@ function ready(x:GenomeBrowser){
     const example=document.createElement('a');example.href=location.pathname;example.textContent='Full demo';
     (document.getElementById('two-regions')??document.getElementById('example'))!.replaceWith(example);example.id='example';
 }
-async function choose(examples:boolean){
+async function choose(source:SourceTab){
   const {setup}=await import('./setup');
-  setup(createBrowser,ready,examples);
+  setup(createBrowser,ready,source);
 }
-openButton.onclick=()=>choose(false);
-examplesButton.onclick=()=>choose(true);
+openButton.onclick=()=>choose('Files');
+examplesButton.onclick=()=>choose('Examples');

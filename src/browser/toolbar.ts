@@ -5,7 +5,7 @@ export type Theme='auto'|'light'|'dark';
 /** The order the Theme button cycles in. */
 export const THEMES:Theme[]=['auto','light','dark'];
 /** The Tab stops of a panel: a segmented control is one, through its checked segment; a hidden file input and a hidden element are none. */
-const FOCUS='button:not([disabled]):not([tabindex="-1"]),input:not([hidden]):not([type=file]),a[href],[tabindex="0"]';
+const FOCUS='button:not([disabled]):not([tabindex="-1"]),input:not([hidden]):not([type=file]):not([disabled]),textarea,select,.ak-work input[type=file]:not([hidden]),a[href],[tabindex="0"]';
 const stops=(el:HTMLElement)=>[...el.querySelectorAll<HTMLElement>(FOCUS)].filter(x=>!x.closest('[hidden]')&&x.checkVisibility?.()!==false);
 interface Open{name:string;el:HTMLElement;host:HTMLElement;opener?:HTMLElement;back?:HTMLElement;modal:boolean;sticky?:boolean;onClose?:()=>void}
 /** How a panel opens. `mount` is the parent, the root without it. `sticky` keeps it open while the pointer presses elsewhere (the detail panel). `focus:'opener'` returns focus to the opener, not to the element that had it. `scrim` puts a bottom sheet (a root under 560 px) on a scrim. `anchor` places it at its opener on a root of 560 px or more, or at `at` for a panel that no control opens. `quiet` leaves focus where it is. */

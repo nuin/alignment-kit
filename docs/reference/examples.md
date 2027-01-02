@@ -12,6 +12,10 @@ From a fresh checkout, run `npm ci` and `npm run build:genome-offline` once to c
 
 The upper arc connects the two VCF records at chrA 5,000 and chrB 12,000. In the lower track, solid lines connect paired reads and dashed lines connect split alignments. **All four pairs** widens both regions. Four arcs now span the same two contigs. The read links stay clustered near the first pair. This makes it possible to distinguish the breakends listed in the VCF from the reads in this BAM.
 
+With **All four pairs** selected, choose **Add → Circular view**. The four links join the two contigs. Each reciprocal pair counts once. Open **Add → SV inspector** to see individual breakend records, then choose **Split** to focus on one pair.
+
+![Four links between chrA and chrB on the circular overview](../screenshots/browser-circle.png)
+
 ## BAM and CRAM at the same coordinates
 
 [Open BAM and CRAM locally](http://127.0.0.1:4173/examples/browser/?example=reads)
@@ -19,6 +23,10 @@ The upper arc connects the two VCF records at chrA 5,000 and chrB 12,000. In the
 ![Two alignment tracks show the same coverage and read positions under a shared ruler](../screenshots/browser-reads.png)
 
 Look at the coverage trace above each pileup. Both tracks reach a depth of 26 in the starting window. Press **Inspect bases** for a close-up centered on chr1:4,812–4,813 and **400 bp window** to reset. The closest zoom is 20 pixels per base, so wide screens show additional flanking bases. The two tracks share a 2bit reference.
+
+Choose **Tools → Compare coverage** in the starting window. Both tracks have a mean depth of 20.73×, a peak of 26× and coverage at all 400 positions. **Save coverage TSV** exports those measurements. This comparison covers the displayed region, so a match here cannot establish file-wide equivalence.
+
+![The portable genome browser compares BAM and CRAM coverage at chr1 positions 4651 through 5050](../screenshots/browser-coverage.png)
 
 | Measurement on these files | BAM | CRAM 3.1 |
 |---|---:|---:|

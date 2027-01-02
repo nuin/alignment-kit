@@ -102,7 +102,7 @@ describe('track menu',()=>{
   it('the alignment menu holds the rows of the UI spec in order',async()=>{
     const {open,sub}=await mk({tracks:[bam],locus:'chr1:1-2000'});await until(()=>/^BAM, depth/.test(sub('Sample A')));const m=await open('Sample A');
     const rows=[...m.querySelectorAll('[role=radiogroup],[role=checkbox],input,button:not([role])')].map(x=>x.getAttribute('aria-label')??txt(x));
-    expect(rows).toEqual(['Lower','Height in px','Taller','Display','Color by','Group by','Sort at center','View as pairs','Shade by base quality','Show junctions','Read height','Hide secondary reads','Hide supplementary reads','Show soft clips','Minimum MAPQ','Tag','Move up','Move down','Remove track']);
+    expect(rows).toEqual(['Lower','Height in px','Taller','Display','Color by','Group by','Sort at center','View as pairs','Shade by base quality','Show junctions','Read height','Hide secondary reads','Hide supplementary reads','Show soft clips','Minimum MAPQ','Tag','Coverage and export','Move up','Move down','Remove track']);
     const labels=(g:string)=>[...m.querySelectorAll(`[role=radiogroup][aria-label="${g}"] [role=radio]`)].map(x=>x.textContent);
     expect(labels('Display')).toEqual(['Coverage and reads','Coverage only']);expect(labels('Color by')).toEqual(['None','Strand','First-of-pair strand','MAPQ','Insert size and orientation','Tag','Base modifications']);expect(labels('Group by')).toEqual(['None','Allele at a position','Tag']);expect(labels('Sort at center')).toEqual(['None','Base','Strand','MAPQ']);
     expect(m.querySelector('[role=radiogroup][aria-label=Display] [aria-checked=true]')!.textContent).toBe('Coverage and reads');expect(m.querySelector('[role=radiogroup][aria-label="Sort at center"] [aria-checked=true]')!.textContent).toBe('None');
@@ -124,7 +124,7 @@ describe('track menu',()=>{
     const sig=()=>b.getState().tracks.find(t=>t.min===0&&t.max===1.25);expect(sig()).toBeDefined();
     pick('Max').click();pick('Line').click();expect(b.getState().tracks.find(t=>t.summary==='max'&&t.style==='line')).toBeDefined();
     pick('Auto').click();expect(field('Scale minimum')).toBeNull();expect(b.getState().tracks.find(t=>'min' in t||'max' in t)).toBeUndefined();
-    m=await open('Variants');expect(radios(m,'Arcs')).toEqual(['Auto','On','Off']);expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(1);expect(m.textContent).toContain('Auto joins breakend pairs and BEDPE rows.');expect([...m.querySelectorAll('button')].map(x=>x.getAttribute('aria-label')??txt(x))).toEqual(['Lower','Taller','Auto','On','Off','Move up','Move down','Remove track']);
+    m=await open('Variants');expect(radios(m,'Arcs')).toEqual(['Auto','On','Off']);expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(1);expect(m.textContent).toContain('Auto joins breakend pairs and BEDPE rows.');expect([...m.querySelectorAll('button')].map(x=>x.getAttribute('aria-label')??txt(x))).toEqual(['Lower','Taller','Auto','On','Off','Browse and export records','Move up','Move down','Remove track']);
     // axe label-content-name-mismatch: a button with a visible key hint has no aria-label that leaves the hint out; the hint is hidden from the name
     for(const x of m.querySelectorAll<HTMLElement>('button[aria-keyshortcuts]')){expect(x.hasAttribute('aria-label')).toBe(false);expect([...x.querySelectorAll('kbd')].every(k=>k.getAttribute('aria-hidden')==='true')).toBe(true);};
     m=await open('Sequence');expect([...m.querySelectorAll('[role=radiogroup]')]).toHaveLength(1);expect(m.textContent).toContain('ref.2bit');

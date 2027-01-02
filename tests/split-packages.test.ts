@@ -91,7 +91,7 @@ describe('genome-browser lazy panels',()=>{
   },180000);
   it('keeps the selector with its folders, the track menu, the dialogs and the detail panel out of the 5 entries, each in one chunk of its own',()=>{
     built();
-    for(const [pre,lit] of [['selector','Filter tracks'],['menu','Retry failed sources'],['dialogs','Close shortcuts'],['detail','Copy location']]){
+    for(const [pre,lit] of [['commands','Find sequence'],['selector','Filter tracks'],['menu','Retry failed sources'],['dialogs','Close shortcuts'],['detail','Copy location']]){
       const f=readdirSync(d).filter(x=>new RegExp(`^${pre}-.*\\.js$`).test(x));expect(f,pre).toHaveLength(1);expect(rd(f[0]).toString()).toContain(lit);
       for(const e of ENTRIES5)for(const g of staticClosure(e,rd))expect(rd(g).toString(),g).not.toContain(lit);
     }

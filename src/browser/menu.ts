@@ -7,7 +7,7 @@ import {seg} from './seg';
 import {HEIGHT_MAX,HEIGHT_MIN,sm as small,type TrackView} from './track-view';
 import type {TrackConfig} from './types';
 /** What the menu does to its track. `set` writes options; a key whose value is undefined is deleted. `group` acts as the `g` key on the track and `ungroup` ends its allele grouping. */
-export interface MenuHooks{set(patch:Partial<TrackConfig>):void;height(n:number):void;move(d:-1|1):void;remove():void;group():void;ungroup():void;retry():void;genotypeView(o:{sort?:'file'|'name'|'call';filter?:string}):void}
+export interface MenuHooks{data?():void;set(patch:Partial<TrackConfig>):void;height(n:number):void;move(d:-1|1):void;remove():void;group():void;ungroup():void;retry():void;genotypeView(o:{sort?:'file'|'name'|'call';filter?:string}):void}
 const sm={type:'button','data-variant':'outline','data-size':'sm'};
 /** A row of the menu: a muted label and its control. */
 const mrow=(label:string|HTMLElement,control:HTMLElement):HTMLElement=>h('div','gb:flex gb:items-center gb:justify-between gb:gap-2 gb:px-2 gb:py-1',undefined,typeof label==='string'?h('span','gb:text-muted gb:whitespace-nowrap',undefined,label):label,control);
@@ -149,6 +149,7 @@ export function trackMenu(tv:TrackView,file:string,hk:MenuHooks,contig='',colors
       kids.push(mrow('Layout',seg('Layout',[['overlay','Overlay'],['stacked','Stacked'],['heatmap','Heatmap']],lay()!,v=>{hk.set({layout:v as 'overlay'});draw();},big?['overlay','stacked']:[],big?'ak-layout-note':undefined)),...big?[note('Heatmap above 12 sources','ak-layout-note')]:[],rest);draw();
     }
   }
+  if(hk.data&&tv.type&&['feature','variant','alignment','sequence'].includes(tv.type))kids.push(rule(),item(tv.type==='alignment'?'Coverage and export':tv.type==='sequence'?'Find sequence and export FASTA':'Browse and export records',hk.data));
   kids.push(rule(),item('Move up',()=>hk.move(-1),['Alt','↑']),item('Move down',()=>hk.move(1),['Alt','↓']),item('Remove track',()=>hk.remove(),[],'danger'));
   // The sources and the height change while the menu is open (a failed source, Retry, a Layout pick): the rows and the Height field show them. Focus that sat in the Sources rows goes to the menu when the row is gone.
   const refresh=()=>{

@@ -3,14 +3,17 @@ import {formatOf,indexCandidates,pairFiles} from '../../src/browser/config';
 import {fromJBrowseConfig} from '../../src/genome-browser-jbrowse';
 import {studies,exampleConfig,guide} from './studies';
 
-const modes=['Files','URLs','JBrowse 2','Session','Examples'];
+const modes=['Files','URLs','JBrowse 2','Session','Examples'] as const;
+export type SourceTab=typeof modes[number];
+// Config snapshots live only in this tab. Reopening a local file still requires its picker.
+const recent:BrowserConfig[]=[];
 const describe=(v?:string|File)=>typeof v==='string'?v.split(/[?#]/)[0]:v?.name;
 function address(value:string){
   const u=new URL(value);
   if(!/^https?:$/.test(u.protocol)||u.username||u.password)throw Error();
   return u.href;
 }
-export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,examples=false){
+export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,source:SourceTab='Files'){
   const d=document.createElement('dialog');
   d.className='setup';
   d.setAttribute('aria-labelledby','open-title');
@@ -117,6 +120,17 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
           }
         }catch{reset();line('Cannot preview','Check the JSON file and any base folder URL.',true);}
       }
+      if(mode===3&&recent.length){
+        const history=document.createElement('section'),title=document.createElement('p');
+        title.textContent='Recent sessions in this tab';history.append(title);pane.append(history);
+        for(const view of recent){
+          const pick=document.createElement('button');
+          pick.textContent=[view.assembly?.name,view.locus,view.tracks?.length+' tracks'].filter(Boolean).join(' · ');
+          pick.onclick=()=>{input.value='';json=view;render();};history.append(pick);
+        }
+        const clear=document.createElement('button');clear.textContent='Clear recent sessions';
+        clear.onclick=()=>{recent.length=0;history.remove();json=undefined;reset();};history.append(clear);
+      }
       if(base)base.oninput=render;
       if(assembly)assembly.onchange=render;
       input.onchange=async()=>{
@@ -140,7 +154,7 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
   }
   cancel.onclick=()=>d.close();
   d.oncancel=e=>{if(busy)e.preventDefault();};
-  d.onclose=()=>{d.remove();document.getElementById(examples?'examples':'open-data')?.focus();};
+  d.onclose=()=>{d.remove();document.getElementById(source==='Examples'?'examples':'open-data')?.focus();};
   async function open(study?:typeof studies[number]){
     if((!config&&!study)||busy)return;
     const old=document.getElementById('browser')!,next=document.createElement('div');
@@ -148,8 +162,14 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
     busy=nav.inert=pane.inert=cancel.disabled=go.disabled=true;go.textContent='Opening…';
     try{
       if(study)line('Opening '+study.title+'…');
-      const browser=await createBrowser(next,study?exampleConfig(study):{...config,size:'large',hash:false});
-      window.browserDemo.browser?.destroy();old.remove();next.id='browser';next.style.visibility='';
+      const browser=await createBrowser(next,{...(study?exampleConfig(study):{...config,size:'large',hash:false}),commands:{open:tab=>setup(createBrowser,ready,tab)}});
+      const previous=window.browserDemo.browser;
+      if(previous){
+        const saved=previous.exportSession();
+        if(!saved.tracks?.some(t=>typeof t!=='string'&&t.text!==undefined)){recent.unshift(saved);recent.splice(5);}
+        previous.destroy();
+      }
+      old.remove();next.id='browser';next.style.visibility='';
       ready(browser);guide(browser,study);d.close();
     }catch{
       if(study)review.replaceChildren();
@@ -158,5 +178,5 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
     }
   }
   go.onclick=()=>open();
-  select(examples?4:0);d.showModal();
+  select(modes.indexOf(source));d.showModal();
 }
