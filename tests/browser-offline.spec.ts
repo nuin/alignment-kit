@@ -2,7 +2,7 @@ import {expect,test} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 
-test('standalone page opens local CRAM and Hi-C without a server or network requests',async({page,context,browserName})=>{
+test('standalone page opens local CRAM, Hi-C and BED without a server or network requests',async({page,context,browserName})=>{
   execFileSync(process.execPath,['scripts/build-genome-offline.mjs']);
   const url=pathToFileURL('offline/genome-browser.html').href;
   const traffic:string[]=[];
@@ -33,5 +33,9 @@ test('standalone page opens local CRAM and Hi-C without a server or network requ
   await open(['hic/independent-v9.hic']);
   await page.evaluate(()=>window.browserDemo.browser!.setLocus('chrA:1-5000'));
   await expect(page.getByRole('group',{name:'independent-v9.hic track'}).locator('[data-sub]')).toContainText('1,000 bp bins, max');
+  await page.getByRole('button',{name:'Open data'}).click();
+  await dialog.getByRole('combobox',{name:'Genome'}).selectOption('hg38');
+  await open(['bed3.bed']);
+  expect(await page.evaluate(()=>window.browserDemo.browser!.getLocus())).toEqual({contig:'chr1',start:1,end:701});
   expect(traffic).toEqual([]);
 });

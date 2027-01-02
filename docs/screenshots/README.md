@@ -12,6 +12,8 @@ Actual Chromium captures of Alignment Kit. Reproduce with `npm run dev`, then `n
 
 - `browser-tracks.png`, `browser-tools.png` and `browser-gc.png` show the available tracks, workflow comparison and GC plot in **BAM and CRAM**, captured from the dialogs at 1,280 px.
 
+- `browser-setup.png` shows the local `bed3.bed` fixture with hg38 selected. `browser-igv.png` shows **Help → Plugins and tools → IGV Desktop** in **BAM and CRAM**. Both are Chromium dialog captures.
+
 - `browser-zoom.png` shows **BAM and CRAM → Zoom** in the dark offline browser, cropped to the controls and top tracks.
 
 - `browser-circle.png` shows **Linked breakpoints → All four pairs → Add → Circular view**. `browser-coverage.png` shows **BAM and CRAM → Tools → Compare coverage** in the offline file. Both are Chromium captures at 1,200 × 850.

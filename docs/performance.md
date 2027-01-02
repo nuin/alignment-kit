@@ -501,22 +501,22 @@ Release 3f takes `element.js` from 85,640 to 90,961 gzip bytes (+5,321) against 
 
 ## Current genome browser sizes
 
-The current build includes a searchable workflow comparison, GC plots and a track table. The commands chunk has a budget of 14 KiB and the track selector has 6.5 KiB. Both load on demand. The entry budgets and maintainer caps are unchanged. Measurements use Node 22.14.0 and `npm run check:size`. Earlier tables describe their own release builds.
+The current build includes an IGV workflow guide, BED region imports, GC plots and a track table. The commands chunk has a budget of 15 KiB and the track selector has 6.5 KiB. Both load on demand. The entry budgets and maintainer caps are unchanged. Measurements use Node 22.14.0 and `npm run check:size`. Earlier tables describe their own release builds.
 
 | File | Gzip bytes | Budget | Cap |
 |---|---:|---:|---:|
-| `index.js` | 93903 | 94208 | 95232 |
-| `react.js` | 94887 | 95232 | 95232 |
-| `svelte.js` | 94647 | 95232 | 95232 |
-| `vue.js` | 94985 | 95232 | 95232 |
-| `element.js` | 95154 | 95232 | 95232 |
+| `index.js` | 93904 | 94208 | 95232 |
+| `react.js` | 94891 | 95232 | 95232 |
+| `svelte.js` | 94649 | 95232 | 95232 |
+| `vue.js` | 94991 | 95232 | 95232 |
+| `element.js` | 95160 | 95232 | 95232 |
 | `formats.js` | 22780 | 23552 | none |
 | `jbrowse.js` | 7081 | 7168 | none |
 | `cli.js` | 32302 | 32768 | none |
 | `browser-worker.js` | 39423 | 39936 | 41984 |
-| `genome-browser.global.js` | 202416 | 204800 | 204800 |
+| `genome-browser.global.js` | 203667 | 204800 | 204800 |
 | `style.css` | 8054 | 14336 | 14336 |
-| `commands-*.js` | 13868 | 14336 | none |
+| `commands-*.js` | 14957 | 15360 | none |
 | `selector-*.js` | 5981 | 6656 | none |
 | `menu-*.js` | 5783 | 6144 | none |
 | `dialogs-*.js` | 3867 | 4096 | none |

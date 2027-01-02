@@ -28,6 +28,8 @@ Open **Find command** or press **Ctrl+K** (**⌘K** on Mac) with focus in the br
 
 **Tools → Find sequence** scans the active window of an indexed reference. Use 1 to 64 IUPAC DNA letters over at most 1,000,000 bases. Searches include overlapping matches. Both strands includes the reverse complement and counts a palindromic query once per position. Ambiguous reference bases never match. The count covers the whole window, the list and TSV show the first 500 hits, and the browser holds 100 highlights in total. GC percentage uses called A, C, G and T bases as its denominator. Save the forward sequence or its reverse complement as FASTA. **Save regions as BED** converts all visible 1-based inclusive regions to 0-based half-open intervals.
 
+**Tools → Regions of interest** adds a local BED file of up to 1 MiB to your highlights. Select an interval to navigate there or use **Add current region**. The browser checks every interval before import. The total limit is 100 highlights. Open larger sets as tracks. **Export highlights** writes a BED file with 0-based starts and exclusive ends. Names from the fourth column stay in memory and appear in the BED export. A saved session retains the intervals only.
+
 **Tools → Compare coverage** summarizes the loaded depth columns for each visible BAM or CRAM and region. The mean includes zero-depth bases. Covered bases have positive depth. Missing, truncated or loading windows are omitted. The TSV holds track labels and coordinates, so review it before sharing. The track menu can also export one alignment track, list a feature or variant track, or open the reference search.
 
 **Add → Spreadsheet view** filters loaded feature and variant rows. Coordinates are 1-based inclusive. Overlapping windows may list the same record twice. A density summary cannot supply individual rows. **SV inspector** offers a split action for records with two mapped ends. **Circular view** draws the longest 64 contigs, the current regions, highlights and up to 500 distinct loaded breakpoint links. Select a contig to open it.
@@ -36,7 +38,7 @@ Open **Find command** or press **Ctrl+K** (**⌘K** on Mac) with focus in the br
 
 **Tools → GC content** divides the active reference region into at most 50 bins. The percentage is the count of G and C divided by the count of called bases. Lowercase bases count. Ambiguous bases are excluded. A bin with no called bases has a blank percentage in the TSV. Choose a bar or a row to center that interval in the active region. The browser limits the closest view to 20 pixels per base.
 
-**Help → Plugins and tools** compares 30 JBrowse 2 plugin names with tasks in Alignment Kit. Search by plugin name, file format or task. **Built in** means the browser provides the listed task. **Limited** explains the boundary. **Unavailable** identifies missing support. **In use** lists tracks, formats and their status at the time of inspection. **Host tools** shows the extra actions supplied by the embedding page.
+**Help → Plugins and tools** compares 30 JBrowse 2 plugin names with tasks in Alignment Kit. Choose **IGV Desktop** for nine workflows and links to the corresponding commands. Search by plugin name, file format or task. **Built in** means the browser provides the listed task. **Limited** explains the boundary. **Unavailable** identifies missing support. **In use** lists tracks, formats and their status at the time of inspection. **Host tools** shows the extra actions supplied by the embedding page.
 
 ### History and extensions
 

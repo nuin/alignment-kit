@@ -31,4 +31,8 @@ ${read(dist+'fonts/IBMPlex-LICENSE.txt')}
 <script>${script.replace(/<\/script/gi,'<\\/script')}</script></body></html>`;
 mkdirSync('offline',{recursive:true});
 writeFileSync('offline/genome-browser.html',html);
+if(process.argv.includes('--demo')){
+  mkdirSync('demo-dist/offline',{recursive:true});
+  writeFileSync('demo-dist/offline/genome-browser.html',html);
+}
 console.log('Open offline/genome-browser.html in a browser.');

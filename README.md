@@ -26,7 +26,7 @@ Chromium and WebKit interaction and automated accessibility checks run in CI. Se
 
 Start with the [full user guide](docs/USER_GUIDE.md) for walkthroughs, palette meanings, statistical definitions, annotation workflows, exports, keyboard shortcuts and troubleshooting. The Explorer's **User guide** link opens a browsable version with palette previews at `/guide/index.html`. This README covers installation and a first example; the [developer reference](#developer-reference) covers the rest.
 
-**Open a genome without a server.** After `npm ci`, run `npm run build:genome-offline` once. Double-click `offline/genome-browser.html`. You can copy this one file to another computer and use local data offline. The [setup guide](docs/reference/genome-browser-guide.md#open-your-data-in-the-example) covers file pairing and JBrowse 2 migration.
+**Open a genome without a server.** In the production demo, choose **Open data → Download offline browser** and double-click the saved file. To build it yourself, run `npm ci` and `npm run build:genome-offline`, then open `offline/genome-browser.html`. You can copy this one file to another computer and use local data offline. The [setup guide](docs/reference/genome-browser-guide.md#open-your-data-in-the-example) covers file pairing and JBrowse 2 migration.
 
 For a hosted example, run `npm run dev` and visit [the genome browser](examples/browser/) at `/examples/browser/`. Choose **Open data** to review local files and indexes, enter URLs, preview a JBrowse 2 configuration or reopen a session.
 
@@ -78,7 +78,7 @@ The **Real alignments** buttons load complete downloaded alignments locally, wit
 
 These snapshots preserve all downloaded rows and columns, including gaps and Stockholm metadata. They are domain/family alignments, not necessarily full-length proteins. The tRNA secondary-structure metadata is retained but not rendered as a structure. Source URLs, retrieval dates, dimensions and SHA-256 hashes of decompressed Stockholm bytes are in `demo/public/alignments.json`. The demo provides source and alignment-download links. The full globin file is bundled as approximately 2.9 MB gzip. Run `npm run check:datasets` to verify all snapshots against their hashes, dimensions and the library parser.
 
-If local servers are unavailable, `npm run preview:files` generates self-contained HTML files in `.preview/`. Open `.preview/index.html`, `.preview/react.html` or `.preview/svelte.html` in a browser. These include the alignment, styles, fonts and a blob worker, and require no network. The normal package uses an external module worker. The genome demo has no offline preview file; use `npm run dev` or `genome-canvas.global.js` of `@nuin/genome-canvas`.
+If local servers are unavailable, `npm run preview:files` generates self-contained HTML files in `.preview/`. Open `.preview/index.html`, `.preview/react.html` or `.preview/svelte.html` in a browser. These include the alignment, styles, fonts and a blob worker, and require no network. The normal package uses an external module worker. For the genome browser, use the separate `npm run build:genome-offline` command.
 
 ## Package locally
 

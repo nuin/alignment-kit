@@ -201,3 +201,23 @@ test('workflow comparison separates formats in use, host tools and unsupported p
   await d.locator('.ak-catalog button').first().click();await expect(d).toHaveCount(0);
   const [l]=await loci(page);expect(l.start).toBeLessThanOrEqual(4651);expect(l.end).toBeGreaterThanOrEqual(4658);
 });
+
+test('IGV workflow guide launches BED import, rejects invalid positions and exports the marked bases',async({page})=>{
+  await page.goto('/examples/browser/?example=reads');
+  await action(page,'Help','Plugins and tools');
+  const d=page.getByRole('dialog');
+  await d.getByText('IGV Desktop',{exact:true}).click();
+  await d.getByRole('button',{name:'Regions of interest'}).click();
+  const bed=d.getByLabel('Import BED');
+  const load=(s:string)=>bed.setInputFiles({name:'regions.bed',mimeType:'text/plain',buffer:Buffer.from(s)});
+  await load('chr1\t0\t50\nchr1\t500\t40100\n');await expect(d.getByRole('status')).toContainText('line 2');
+  expect(await page.evaluate(()=>window.browserDemo.browser!.getHighlights())).toEqual([]);
+  await load('1\t4800\t4900\tFirst\nchr1\t4800\t4900\tFirst\nchr1\t6200\t6500\tSecond\n');
+  await expect(d.getByRole('status')).toContainText('2 of 100');
+  const download=page.waitForEvent('download');await d.getByText('Export highlights').click();
+  const stream=await (await download).createReadStream();let out='';
+  for await(const chunk of stream)out+=chunk;
+  expect(out).toBe('chr1\t4800\t4900\tFirst\nchr1\t6200\t6500\tSecond\n');
+  await d.getByRole('button',{name:/First ·/}).click();
+  expect(await loci(page)).toEqual([{contig:'chr1',start:4801,end:4900}]);
+});

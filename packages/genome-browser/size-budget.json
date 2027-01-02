@@ -10,7 +10,7 @@
   "browser-worker.js": 39936,
   "genome-browser.global.js": 204800,
   "style.css": 14336,
-  "commands-*.js": 14336,
+  "commands-*.js": 15360,
   "selector-*.js": 6656,
   "menu-*.js": 6144,
   "dialogs-*.js": 4096,

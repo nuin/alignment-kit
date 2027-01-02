@@ -54,3 +54,21 @@ h1{font-size:18px;letter-spacing:-.3px;margin:0}
 .study button[aria-pressed=true]{background:#225d95;color:#fff;border-color:#225d95}
 @media(max-width:820px){.study{align-items:flex-start;flex-direction:column}.head{flex-wrap:wrap;height:auto;padding:6px 0;gap:6px 12px}.head p{display:none}.head .synth{margin-right:0}}
 @media(max-width:480px){.setup nav button{padding:9px 5px;font-size:13px}.setup .sample{gap:10px;padding:10px 2px}.study{padding:10px}.study button{padding:7px}}
+.setup .pick small{display:block;margin-top:5px;font-size:13px}
+.setup .start,.setup .config-link{display:flex;gap:10px;align-items:end}
+.setup .start{flex-wrap:wrap;margin:12px 0 0}
+.setup .start label{min-width:0;flex:1 1 190px;margin-bottom:0}
+.setup .start small{font-weight:400;color:var(--site-muted)}
+.setup .start select,.setup .start input{height:38px}
+.setup .config-link{margin-bottom:12px}
+.setup .config-link label{margin-bottom:0;min-width:0;flex:1}
+.setup footer{align-items:center;flex-wrap:wrap}
+.setup footer a{margin-right:auto;font-size:13px;color:var(--site-accent)}
+.setup .config-link button{height:38px}
+.setup .advice{font-size:13px;line-height:1.45;margin:9px 0;color:var(--site-muted)}
+.setup .selection{flex-wrap:wrap;gap:4px}
+.setup .selection output{flex:1 1 calc(100% - 80px)}
+.setup .file-chip{display:inline-flex;gap:3px;align-items:center;max-width:100%;overflow-wrap:anywhere;padding-left:7px;border-radius:5px;font-size:13px;background:var(--site-accent-soft)}
+.setup .remove-file{background:transparent;font-size:18px;line-height:1;padding:5px 7px}
+.setup .review div{display:grid;grid-template-columns:minmax(90px,28%) 1fr;gap:10px}
+.setup .review{max-height:32dvh;overflow:auto}

@@ -6,11 +6,17 @@ The same names are used throughout: `genes.gff3` and `variants.vcf` are the inpu
 
 ### Open a standalone browser
 
+In the production demo, choose **Open data → Download offline browser**. Double-click the saved HTML file. You can use local data without a server, project folder or configuration file.
+
 To explore the interface first, choose **Examples** in the file picker. The [illustrated guide](examples.md) explains four comparisons with synthetic data. You can open the same examples in the hosted demo.
 
 From a checkout with Node 22 or later, run `npm ci` and then `npm run build:genome-offline`. Double-click `offline/genome-browser.html` and select your files. The generated page includes the readers, fonts and styles. Copy it to another computer without installing Node there. Data files stay separate, so you can reuse the same page with different data.
 
 Opening the HTML from disk uses the main thread because WebKit blocks access to local files in a worker on a file URL. For large tracks, serve the same page over HTTP to enable the worker. Remote data and imported links require network access and a host that allows requests from your page. Review the URLs before opening a session.
+
+For BED or GFF, drop your file on **Files** and choose the matching **Genome**. Select **Open view**. The picker suggests a starting region from the first feature in plain text files. Use **Start at** to choose another interval.
+
+The hg38, hg19, mm39 and mm10 presets supply primary chromosome lengths only. For other assemblies, add a local `.sizes` file or a FASTA index (`.fai`). A VCF with contig lengths in its header can open on its own. For CRAM or base display, supply the matching 2bit or indexed FASTA.
 
 ### Zoom in on a region
 
@@ -20,7 +26,7 @@ In **Examples → BAM and CRAM**, start at **400 bp window** and choose **Zoom �
 
 ### Open your data in the example
 
-Run `npm run dev` from the project and open `/examples/browser/`. Select **Open data**. Choose a 2bit or indexed FASTA, a BAM or CRAM and its matching index, then **Open view**. The file list accepts additional selections if you forgot an index. The **URLs** tab accepts one HTTP or HTTPS data link per line. To migrate a JBrowse 2 setup, choose **JBrowse 2**, select its JSON file, choose the assembly and supply the base folder URL for relative links. Review the tracks and skipped settings before opening. Only the selected assembly supplies CRAM reference bases. **Session** opens a previously exported session. Reselect local files in **Tracks**.
+Run `npm run dev` from the project and open `/examples/browser/`. Select **Open data**. Choose a 2bit or indexed FASTA, a BAM or CRAM and its matching index, then **Open view**. The file list accepts additional selections if you forgot an index. The **URLs** tab accepts one HTTP or HTTPS data link per line. To migrate a JBrowse 2 setup, choose **JBrowse 2**, paste a direct public `config.json` URL and choose **Preview**. Relative paths use the folder of that URL. You can also select a local JSON file and supply a base folder URL for relative links. Choose the assembly if prompted. Review the tracks and skipped settings before opening. Only the selected assembly supplies CRAM reference bases. **Session** opens a previously exported session. Reselect local files in **Tracks**.
 
 For a Hi-C contact map, choose a single `.hic` file and select **Open view**. The file provides the contig lengths and index. Zoom in to see finer bins when available. Move the pointer over a cell for both intervals and their observed count.
 

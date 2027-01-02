@@ -86,6 +86,30 @@ Choose **Help → Plugins and tools**. Search for `GCContentPlugin` and open **G
 
 ![The GC content plot and individual windows in the BAM and CRAM example](../screenshots/browser-gc.png)
 
+## Moving from IGV Desktop
+
+Open the downloaded HTML file and drop a local BED file on **Files**. Choose the matching **Genome**, check the starting position and choose **Open view**. The screenshot uses a synthetic BED file to show the first feature at chr1:201. Choosing a preset assumes your file already uses those coordinates.
+
+![One local BED file ready to open on hg38 with a suggested starting interval](../screenshots/browser-setup.png)
+
+| Familiar task | Where to go in Alignment Kit |
+|---|---|
+| [Choose a genome](https://igv.org/doc/desktop/UserGuide/reference_genome/) | Pick hg38, hg19, mm39 or mm10 for primary chromosome lengths. Supply indexed FASTA or 2bit for sequence. There is no hosted genome or annotation catalog. |
+| [Inspect alignments](https://igv.org/doc/desktop/UserGuide/tracks/alignments/viewing_alignments_basics/) | Open **Examples → BAM and CRAM**. Use the track menu for sorting, grouping and splice junctions. Choose **Tools → Compare coverage** to compare depth. |
+| [Review regions](https://igv.org/doc/desktop/UserGuide/regions/) | Choose **Tools → Regions of interest** to import BED, jump to an interval or export the highlights. |
+| [Save a session](https://igv.org/doc/desktop/UserGuide/sessions/) | Export Alignment Kit JSON. Reopen it in **Session** and reselect local files. IGV XML import is unavailable. |
+
+Try this with **Examples → BAM and CRAM**. Save these tab-separated lines as `review.bed`, then select the file in **Tools → Regions of interest**.
+
+```text
+chr1	4800	4900	First
+chr1	4950	5050	Second
+```
+
+Select **First** to visit chr1:4,801-4,900. BED counts from zero and the browser counts from one. Choose **Export highlights** to save the intervals again. **Help → Plugins and tools → IGV Desktop** lists nine common tasks.
+
+![IGV Desktop workflow comparison and shortcuts inside Alignment Kit](../screenshots/browser-igv.png)
+
 ## Moving from JBrowse 2
 
 The [JBrowse 2 plugin guide](https://jbrowse.org/jb2/docs/user_guides/plugin_store/) describes its extension system. Alignment Kit offers built-in tools and actions supplied by the embedding page. It cannot run JBrowse plugins. **Tools → Plugins and tools** lists the corresponding workflows and their limits. **In use** shows your track formats. **Host tools** lists actions from the embedding page.
@@ -96,6 +120,6 @@ The [JBrowse 2 plugin guide](https://jbrowse.org/jb2/docs/user_guides/plugin_sto
 |---|---|---|
 | Inspect local files | Open the portable HTML. Choose a reference, tracks and indexes together. The picker identifies missing companions. | [JBrowse Desktop](https://jbrowse.org/jb2/docs/quickstart_desktop/) provides an installed app. The [web interface](https://jbrowse.org/jb2/docs/user_guides/basic_usage/) also supports local files. |
 | Set up a web browser | Serve the standalone file or embed `createBrowser`. For remote data, check range support and cross-origin access. | The [web quick start](https://jbrowse.org/jb2/docs/quickstart_web/) creates a site folder, adds an assembly and tracks, and serves the folder. |
-| Reuse an existing config | Choose **Open data → JBrowse 2**, select config.json and review the selected assembly, relative paths and omissions before opening. | Keep the original installation for configurations that depend on [plugins](https://jbrowse.org/jb2/docs/user_guides/) or account-backed connections. |
+| Reuse an existing config | Choose **Open data → JBrowse 2**, paste a direct public `config.json` URL and choose **Preview**. Relative links resolve from that folder. For a local JSON file, enter a base URL when prompted. Check the assembly and skipped items before **Open view**. | Keep the original installation for configurations that depend on [plugins](https://jbrowse.org/jb2/docs/user_guides/) or account-backed connections. |
 
 This compares setup paths. No head-to-head performance test or usability study was run. The [import table](genome-browser-cli.md) lists supported adapters and omissions. The [performance report](../performance.md#browser-timings-after-3h) compares Alignment Kit releases on the same machine.

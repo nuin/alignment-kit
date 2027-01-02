@@ -1,3 +1,4 @@
+import {regions} from './regions';
 import {catalog as pluginCatalog} from './catalog';
 import {h,icon,num} from './dom';
 import {formatLocus,parseLocus} from './locus';
@@ -150,7 +151,7 @@ function library(c:Context,o:HTMLElement){
     {...action('Undo',()=>c.undo(false)),off:!c.history.can(false),key:'Ctrl Z'},
     {...action('Redo',()=>c.undo(true)),off:!c.history.can(true),key:'Ctrl ⇧ Z'},
     panel('Find sequence',sequence,true),panel('GC content',w=>sequence(w,true)),panel('Export region FASTA',sequence),
-    action('Highlights',c.highlights),panel('Assembly manager',manager,true),panel('Preferences',preferences),
+    action('Highlights',c.highlights),panel('Regions of interest',regions),panel('Assembly manager',manager,true),panel('Preferences',preferences),
     catalog,...extras.filter(x=>!hidden.has(x.label))
   ];
   const help=[action('Keyboard shortcuts',c.keys),...(open?[action('Guided examples',()=>open('Examples'))]:[]),

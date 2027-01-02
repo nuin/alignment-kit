@@ -46,7 +46,7 @@ function ready(x:GenomeBrowser){
 }
 async function choose(source:SourceTab){
   const {setup}=await import('./setup');
-  setup(createBrowser,ready,source);
+  setup(createBrowser,ready,source,(import.meta as any).env.PROD?'../../offline/genome-browser.html':undefined);
 }
 openButton.onclick=()=>choose('Files');
 examplesButton.onclick=()=>choose('Examples');

@@ -89,3 +89,58 @@ test('one local Hi-C file supplies the assembly and renders both axes',async({pa
   const session=await page.evaluate(()=>window.browserDemo.browser!.exportSession());
   expect(JSON.stringify(session)).toContain('observed.hic');
 });
+
+test('open a BED with bundled chromosomes and remove individual selections',async({page})=>{
+  await page.goto('/examples/browser/');
+  await page.getByRole('button',{name:'Open data'}).click();
+  const d=page.getByRole('dialog'),go=d.getByText('Open view');
+  await d.locator('input[multiple]').setInputFiles([dir+'bed3.bed',dir+'reads.bam']);
+  await expect(d).toContainText('reads.bam.bai');
+  await d.getByRole('button',{name:'Remove reads.bam'}).click();
+  await expect(d).toContainText('Lengths needed');
+  await d.getByLabel('Genome',{exact:true}).selectOption('hg38');
+  await expect(go).toBeEnabled();
+  await d.getByText('URLs',{exact:true}).click();await d.getByText('Files',{exact:true}).click();
+  await expect(d).toContainText('chr1:1-701');
+  const start=d.getByLabel(/Start at/);
+  await start.fill('unknown:1-300');await go.click();
+  await expect(d).toContainText('Cannot place starting region');
+  await expect(page.locator('[aria-label="Sample A track"]')).toBeAttached();
+  await start.fill('');await go.click();await expect(d).toBeHidden();
+  expect(await page.evaluate(()=>window.browserDemo.browser!.getLocus())).toEqual({contig:'chr1',start:1,end:701});
+  const a=await page.evaluate(()=>window.browserDemo.browser!.exportSession().assembly);
+  expect(a?.name).toBe('hg38');expect(a?.contigs?.[0]).toEqual({name:'chr1',length:248956422});
+  expect(a?.sequence).toBeUndefined();
+});
+
+test('a local VCF header or chromosome sizes supply lengths without a separate reference',async({page})=>{
+  await page.goto('/examples/browser/');
+  for(const paths of [['variants.vcf'],['chrom.sizes','bed3.bed']]){
+    await page.getByRole('button',{name:'Open data'}).click();
+    const d=page.getByRole('dialog');
+    await d.locator('input[multiple]').setInputFiles(paths.map(f=>dir+f));
+    await d.getByText('Open view').click();await expect(d).toBeHidden();
+    const a=await page.evaluate(()=>window.browserDemo.browser!.exportSession().assembly);
+    expect(a?.contigs?.[0].length).toBe(40000);
+  }
+});
+
+test('a JBrowse URL previews only the config, resolves sibling files and clears stale previews',async({page})=>{
+  const seen:string[]=[];
+  await page.route('https://example.org/import/**',async r=>{
+    seen.push(r.request().url());
+    await r.fulfill({headers:{'access-control-allow-origin':'*'},json:{assemblies:[{name:'Test',sequence:{adapter:{type:'TwoBitAdapter',twoBitLocation:{uri:'ref.2bit'}}}}],tracks:[],plugins:[{url:'untrusted.js'}]}});
+  });
+  await page.goto('/examples/browser/');
+  await page.getByRole('button',{name:'Open data'}).click();
+  const d=page.getByRole('dialog');
+  await d.getByText('JBrowse 2',{exact:true}).click();
+  const url=d.getByLabel('JBrowse 2 config URL'),go=d.getByText('Open view');
+  await url.fill('https://example.org/import/config.json?download=1');
+  await d.getByText('Preview',{exact:true}).click();
+  await expect(d).toContainText('https://example.org/import/ref.2bit');
+  await expect(d).toContainText('Skipped plugins');await expect(go).toBeEnabled();
+  expect(seen).toEqual(['https://example.org/import/config.json?download=1']);
+  await url.fill('https://example.org/import/other.json');await expect(go).toBeDisabled();
+  await expect(d.locator('.review')).toBeEmpty();
+});

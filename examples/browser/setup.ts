@@ -1,5 +1,7 @@
 import type {createBrowser as create,BrowserConfig,TrackConfig,GenomeBrowser} from '@nuin/genome-browser';
-import {formatOf,indexCandidates,pairFiles} from '../../src/browser/config';
+import {picker,type Draft} from './picker';
+import {readConfig} from './genomes';
+import {formatOf,indexCandidates} from '../../src/browser/config';
 import {fromJBrowseConfig} from '../../src/genome-browser-jbrowse';
 import {studies,exampleConfig,guide} from './studies';
 
@@ -13,7 +15,7 @@ function address(value:string){
   if(!/^https?:$/.test(u.protocol)||u.username||u.password)throw Error();
   return u.href;
 }
-export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,source:SourceTab='Files'){
+export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,source:SourceTab='Files',download?:string){
   const d=document.createElement('dialog');
   d.className='setup';
   d.setAttribute('aria-labelledby','open-title');
@@ -26,7 +28,13 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
   document.body.append(d);
   const nav=d.querySelector('nav')!,pane=d.querySelector('section')!,review=d.querySelector('.review')!,go=d.querySelector<HTMLButtonElement>('.primary')!;
   const cancel=d.querySelector('footer button')! as HTMLButtonElement;
-  let config:BrowserConfig|undefined,busy=false;
+  if(download){
+    const link=document.createElement('a');
+    link.href=download;link.download='genome-browser.html';link.textContent='Download offline browser';
+    cancel.before(link);
+  }
+  let config:BrowserConfig|undefined,busy=false,request:AbortController|undefined;
+  const draft:Draft={files:new Map(),urls:'',genome:'',start:''};
   function line(title:string,info='',issue=false){
     const row=document.createElement('div'),label=document.createElement('strong');
     label.textContent=title;row.append(label,info);review.append(row);
@@ -42,13 +50,13 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
       const missing=t.file&&((!t.index&&idx.length)?idx[0]:idx.length>1&&format==='fasta'&&!t.gzi?idx[1]:undefined);
       const problem=missing?'Add '+missing:!format&&!t.sources?'Unknown format':'';
       if(problem)valid=false;
-      if(format&&['hic','bam','bigwig','bigbed','cram'].includes(format))hasLengths=true;
+      if(format&&['hic','bam','bigwig','bigbed','cram','vcf'].includes(format))hasLengths=true;
       if(format==='cram'&&!seq){valid=false;line('Reference needed','Add a matching 2bit or indexed FASTA.',true);}
       const details=[describe(path),describe(t.index)??(t.url&&idx.length?'Try '+describe(idx[0]):''),describe(t.gzi),t.local?'Reselect in Tracks':'',problem];
       line(ref?'Reference':t.name??format?.toUpperCase()??'Track',details.filter(Boolean).join(' · '),!!problem);
       for(const s of t.sources??[])show(s);
     }
-    if(a?.name)line('Assembly',a.name);
+    if(a?.name)line('Assembly',a.name+(a.contigs?.length?' · '+a.contigs.length+' chromosomes or contigs':''));
     if(seq)show(typeof seq==='string'?{url:seq}:seq instanceof File?{file:seq}:seq,true);
     if(a?.chromSizes)line('Lengths',describe(a.chromSizes));
     if(typeof a?.aliases==='string')line('Aliases',describe(a.aliases));
@@ -56,17 +64,12 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
     if(c.trackMeta)line('Track metadata',describe(c.trackMeta));
     if(c.names)line('Names',typeof c.names==='string'?describe(c.names):[describe(c.names.url??c.names.local),describe(c.names.index)].filter(Boolean).join(' · '));
     for(const t of c.tracks??[])show(typeof t==='string'?{url:t}:t);
-    if(!hasLengths){line('Lengths needed','Add a reference or a track with contig lengths.',true);valid=false;}
+    if(!hasLengths){line('Lengths needed','Choose a genome or add a reference, chromosome sizes or a track with contig lengths.',true);valid=false;}
     if(valid){config=c;go.disabled=false;}
   }
-  function tracks(ts:TrackConfig[]){
-    reset();
-    const refs=ts.filter(t=>['twobit','fasta'].includes(formatOf(t.url??t.file!.name)??''));
-    if(refs.length>1){line('Choose one reference','Clear the selection and add one assembly.',true);return;}
-    preview({assembly:{sequence:refs[0]},tracks:ts.filter(t=>t!==refs[0])});
-  }
+  let active=0;
   function select(mode:number){
-    reset();
+    active=mode;request?.abort();reset();
     go.hidden=mode===4;
     Array.from(nav.children).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===mode)));
     if(mode===4){
@@ -78,33 +81,28 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
         button.onclick=()=>open(study);
         pane.append(button);
       }
-    }else if(mode===0){
-      const files=new Map<string,File>();
-      pane.innerHTML='<p>Choose a reference, tracks and their indexes together. Files stay on this device.</p><label class="pick"><input type="file" multiple aria-label="Add files"><span>Add files</span> or drop them here</label><div class="selection" hidden><output></output><button type="button">Clear</button></div>';
-      const input=pane.querySelector('input')!,selection=pane.querySelector<HTMLElement>('.selection')!;
-      function add(list:FileList|null){
-        if(!list?.length)return;
-        for(const f of list)files.set(f.name,f);
-        selection.hidden=false;
-        selection.querySelector('output')!.textContent=files.size+(files.size===1?' file selected':' files selected');
-        tracks(pairFiles([...files.values()]));
-      }
-      input.onchange=()=>{add(input.files);input.value='';};
-      const zone=pane.querySelector('label')!;
-      zone.ondragover=e=>{e.preventDefault();zone.classList.add('over');};
-      zone.ondragleave=()=>zone.classList.remove('over');
-      zone.ondrop=e=>{e.preventDefault();e.stopPropagation();zone.classList.remove('over');add(e.dataTransfer?.files??null);};
-      pane.querySelector('button')!.onclick=()=>select(0);
-    }else if(mode===1){
-      pane.innerHTML='<label>One data URL per line<textarea rows="4" placeholder="https://example.org/reference.2bit&#10;https://example.org/reads.bam"></textarea></label><p>Use full HTTP or HTTPS links. The browser looks for indexes beside the files.</p>';
-      const input=pane.querySelector('textarea')!;
-      input.oninput=()=>{reset();if(input.value.trim())try{tracks(input.value.trim().split(/\s+/).map(x=>({url:address(x)})));}catch{line('Check the URLs','Use HTTP or HTTPS without a username or password.',true);}};
+    }else if(mode<2){
+      picker(pane,mode===0,draft,{reset,line,preview,address});
     }else{
-      pane.innerHTML='<label>'+(mode===2?'JBrowse 2 config.json':'Saved session')+'<input type="file" accept=".json"></label>'+(mode===2?'<label>Base folder URL<input type="url" placeholder="https://example.org/data/"></label><label hidden>Assembly<select></select></label>':'<p>Open only a session you trust. Its data links will be contacted when you open the view.</p>');
-      const input=pane.querySelector('input')!,base=pane.querySelector<HTMLInputElement>('[type=url]'),assembly=pane.querySelector('select');
+      pane.innerHTML=mode===2?`
+        <div class="config-link"><label>JBrowse 2 config URL<input type="url" placeholder="https://example.org/config.json" autocomplete="off"></label><button type="button">Preview</button></div>
+        <label>Or choose config.json<input type="file" accept=".json"></label>
+        <label hidden>Base folder URL<input type="url" placeholder="https://example.org/data/"></label>
+        <label hidden>Assembly<select></select></label>
+        <p>Preview reads only the configuration. Opening the view contacts the listed data servers.</p>`:
+        '<label>Saved session<input type="file" accept=".json"></label><p>Open only a session you trust. Its data links will be contacted when you open the view.</p>';
+      const input=pane.querySelector<HTMLInputElement>('input[type=file]')!,link=pane.querySelector<HTMLInputElement>('.config-link input'),base=pane.querySelector<HTMLInputElement>('label[hidden] input'),assembly=pane.querySelector('select');
       let json:unknown;
+      function accept(data:unknown){
+        if(assembly){
+          assembly.replaceChildren();
+          for(const a of (data as {assemblies?:{name:string}[]})?.assemblies??[])if(typeof a?.name==='string')assembly.add(new Option(a.name,a.name));
+          assembly.parentElement!.hidden=assembly.length<2;
+        }
+        json=data;render();
+      }
       function render(){
-        reset();if(!json)return;
+        reset();if(!json){line('Cannot preview','Choose a valid configuration file.',true);return;}
         try{
           if(mode===3){
             const {assembly,tracks,locus,theme,state,names,highlights,trackMeta}=json as BrowserConfig;
@@ -117,6 +115,7 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
             line('Import preview',count+(count===1?' track':' tracks')+' · '+result.skipped.length+' skipped parts');
             preview(result.config);
             for(const item of result.skipped)line('Skipped '+item.what,item.reason);
+            base!.parentElement!.hidden=!result.notes.length&&!base!.value;
             if(result.notes.length){line('Relative links','Enter the base folder URL to resolve these paths.',true);go.disabled=true;}
           }
         }catch{reset();line('Cannot preview','Check the JSON file and any base folder URL.',true);}
@@ -132,20 +131,41 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
         const clear=document.createElement('button');clear.textContent='Clear recent sessions';
         clear.onclick=()=>{recent.length=0;history.remove();json=undefined;reset();};history.append(clear);
       }
-      if(base)base.oninput=render;
+      if(base&&link){
+        base.oninput=render;
+        const previewButton=pane.querySelector<HTMLButtonElement>('.config-link button')!;
+        const invalidate=()=>{
+          request?.abort();reset();json=undefined;input.value='';base.value='';
+          base.parentElement!.hidden=true;assembly!.parentElement!.hidden=true;
+          previewButton.disabled=!link.value.trim();
+        };
+        link.oninput=invalidate;invalidate();
+        link.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();previewButton.click();}};
+        previewButton.onclick=async()=>{
+          invalidate();
+          let url:string;
+          try{url=address(link.value.trim());}
+          catch{line('Check the URL','Use a direct HTTP or HTTPS config.json link without credentials.',true);return;}
+          const {signal}=request=new AbortController();
+          previewButton.disabled=true;line('Reading configuration…');
+          try{
+            const data=await readConfig(url,signal);
+            if(signal.aborted||!link.isConnected)return;
+            base.value=new URL('.',url).href;
+            accept(data);
+          }catch{
+            if(!signal.aborted){reset();line('Cannot read configuration','Use a direct, public JSON URL under 8 MiB that allows browser access, or choose the file below.',true);}
+          }finally{if(!signal.aborted)previewButton.disabled=false;}
+        };
+      }
       if(assembly)assembly.onchange=render;
       input.onchange=async()=>{
-        reset();json=undefined;const file=input.files?.[0];if(!file)return;
+        request?.abort();reset();json=undefined;const file=input.files?.[0];if(!file)return;
+        if(base&&link){base.value=link.value='';base.parentElement!.hidden=true;assembly!.parentElement!.hidden=true;pane.querySelector<HTMLButtonElement>('.config-link button')!.disabled=true;}
         if(file.size>8*1024*1024){line('File too large','Choose a JSON file under 8 MiB.',true);return;}
         try{
           const text=await file.text();if(!input.isConnected||input.files?.[0]!==file)return;
-          const data=JSON.parse(text);
-          if(assembly){
-            assembly.replaceChildren();
-            for(const a of data.assemblies??[])if(typeof a?.name==='string')assembly.add(new Option(a.name,a.name));
-            assembly.parentElement!.hidden=assembly.length<2;
-          }
-          json=data;render();
+          accept(JSON.parse(text));
         }catch{line('Cannot read JSON','Choose a valid configuration file.',true);}
       };
     }
@@ -155,7 +175,7 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
   }
   cancel.onclick=()=>d.close();
   d.oncancel=e=>{if(busy)e.preventDefault();};
-  d.onclose=()=>{d.remove();document.getElementById(source==='Examples'?'examples':'open-data')?.focus();};
+  d.onclose=()=>{request?.abort();d.remove();document.getElementById(source==='Examples'?'examples':'open-data')?.focus();};
   async function open(study?:typeof studies[number]){
     if((!config&&!study)||busy)return;
     const old=document.getElementById('browser')!,next=document.createElement('div');
@@ -163,7 +183,16 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
     busy=nav.inert=pane.inert=cancel.disabled=go.disabled=true;go.textContent='Opening…';
     try{
       if(study)line('Opening '+study.title+'…');
-      const browser=await createBrowser(next,{...(study?exampleConfig(study):{...config,size:'large',hash:false}),commands:{open:tab=>setup(createBrowser,ready,tab)}});
+      const browser=await createBrowser(next,{...(study?exampleConfig(study):{...config,size:'large',hash:false}),commands:{open:tab=>setup(createBrowser,ready,tab,download)}});
+      if(active<2&&config?.locus&&!study){
+        try{browser.setLocus(config.locus);}
+        catch{
+          browser.destroy();next.remove();
+          line('Cannot place starting region','Check the chromosome and coordinates or choose the matching genome.',true);
+          busy=nav.inert=pane.inert=cancel.disabled=go.disabled=false;go.textContent='Open view';
+          return;
+        }
+      }
       const previous=window.browserDemo.browser;
       if(previous){
         const saved=previous.exportSession();
@@ -172,9 +201,10 @@ export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void,
       }
       old.remove();next.id='browser';next.style.visibility='';
       ready(browser);guide(browser,study);d.close();
-    }catch{
+    }catch(e){
       if(study)review.replaceChildren();
-      next.remove();line('Could not open this view','Check the assembly, file formats and indexes. Remote files must allow browser access.',true);
+      next.remove();if((e as {code?:string})?.code==='contig')line('No chromosome lengths','Choose a genome or add a .sizes file. VCF headers need contig lengths for automatic detection.',true);
+      else line('Could not open this view','Check the assembly, file formats and indexes. Remote files must allow browser access.',true);
       busy=nav.inert=pane.inert=cancel.disabled=go.disabled=false;go.textContent='Open view';
     }
   }

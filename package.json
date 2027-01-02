@@ -95,6 +95,7 @@
     "build:packages": "node scripts/build-packages.mjs",
     "build:genome-offline": "node scripts/build-genome-offline.mjs --build",
     "build:demo": "vite build",
+    "postbuild:demo": "node scripts/build-genome-offline.mjs --build --demo",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "check": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json",
