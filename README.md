@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23752287.svg)](https://doi.org/10.5281/zenodo.23752287)
 
-An embeddable multiple sequence alignment viewer for JavaScript, React, Svelte, Vue and a custom element. It combines a virtualized residue matrix with a pinned reference, annotation tracks and exact column statistics. Nightingale residue palettes are included with attribution. Three further packages ship separately: `@nuin/genome-canvas` draws a samples by exons matrix of mosdepth depth and VCF genotypes for exome and panel cohorts ([Genome view](docs/reference/genome.md)), `@nuin/synteny-canvas` draws minimap2 PAF between two assemblies and opens any record as a two-row alignment ([Synteny atlas](docs/reference/synteny.md)), and `@nuin/genome-browser` is a linear genome browser for indexed FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph, BAM and CRAM files ([Genome browser](docs/reference/genome-browser.md)).
+An embeddable multiple sequence alignment viewer for JavaScript, React, Svelte, Vue and a custom element. It combines a virtualized residue matrix with a pinned reference, annotation tracks and exact column statistics. Nightingale residue palettes are included with attribution. Three further packages ship separately: `@nuin/genome-canvas` draws a samples by exons matrix of mosdepth depth and VCF genotypes for exome and panel cohorts ([Genome view](docs/reference/genome.md)), `@nuin/synteny-canvas` draws minimap2 PAF between two assemblies and opens any record as a two-row alignment ([Synteny atlas](docs/reference/synteny.md)), and `@nuin/genome-browser` is a linear genome browser for indexed FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph, BAM, CRAM and Hi-C files ([Genome browser](docs/reference/genome-browser.md)).
 
 ```sh
 npm install @nuin/msa-canvas      # alignment viewer
@@ -26,7 +26,9 @@ Chromium and WebKit interaction and automated accessibility checks run in CI. Se
 
 Start with the [full user guide](docs/USER_GUIDE.md) for walkthroughs, palette meanings, statistical definitions, annotation workflows, exports, keyboard shortcuts and troubleshooting. The Explorer's **User guide** link opens a browsable version with palette previews at `/guide/index.html`. This README covers installation and a first example; the [developer reference](#developer-reference) covers the rest.
 
-Run `npm run dev` and visit [the genome browser](examples/browser/) at `/examples/browser/`. Choose **Open data** to review local files and indexes, enter URLs, preview a JBrowse 2 configuration or reopen a session.
+**Open a genome without a server.** After `npm ci`, run `npm run build:genome-offline` once. Double-click `offline/genome-browser.html`. You can copy this one file to another computer and use local data offline. The [setup guide](docs/reference/genome-browser-guide.md#open-your-data-in-the-example) covers file pairing and JBrowse 2 migration.
+
+For a hosted example, run `npm run dev` and visit [the genome browser](examples/browser/) at `/examples/browser/`. Choose **Open data** to review local files and indexes, enter URLs, preview a JBrowse 2 configuration or reopen a session.
 
 ## Screenshots
 

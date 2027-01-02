@@ -87,6 +87,7 @@ Suffixes are matched case-insensitively after removing a query string. A derived
 
 | Suffix | Type | Index tried, in order |
 |---|---|---|
+| `.hic` | hic | built in |
 | `.cram` | alignment | `.cram.crai`, `.crai` (replacing `.cram`) |
 | `.bam` | alignment | `.bam.bai`, `.bai` (replacing `.bam`), `.bam.csi` |
 | `.vcf.gz`, `.vcf.bgz` | variant | `.tbi`, `.csi` appended |
@@ -105,6 +106,7 @@ A `.gz` or `.bgz` file without a tabix or CSI index loads whole if it is under t
 
 | Track | Formats | What it draws |
 |---|---|---|
+| Hi-C | .hic v8 and v9 | Observed contact counts for pairs of bins within a region |
 | Sequence | FASTA with `.fai` (and `.gzi`), 2bit | Letters at 7 px per base or more, colored blocks down to 0.5 px per base, forward and reverse complement rows. 2bit soft-mask shows as lowercase |
 | Feature | GFF3, GTF, BED3 to BED12, BigBed | Genes, transcripts, exons and CDS. GFF3 joins features by `ID` and `Parent`; GTF groups by `transcript_id`, then `gene_id`. BED12 blocks and thick ranges draw exons and CDS. BigBed extra fields show in the detail panel |
 | Variant | VCF, BEDPE | One mark per record, colored by class: SNV, MNV, insertion, deletion, symbolic SV, BND. Breakend pairs and BEDPE rows also draw as arcs in a band on top of the track (see Structural variants). The detail panel lists every INFO key with its `##INFO` description. With `genotypes: true` the track also draws one row per sample (see Genotypes) |
@@ -112,6 +114,21 @@ A `.gz` or `.bgz` file without a tabix or CSI index loads whole if it is under t
 | Alignment | BAM and CRAM | Coverage and packed reads |
 
 CRLF and LF text files give the same records. Plain or gzip.
+
+### Hi-C contact maps
+
+Open a local file with `{ file }` or use a URL. A map can provide the assembly on its own.
+
+```ts
+const map = await createBrowser(container, {
+  tracks: [{ name: 'Observed contacts', url: 'contacts.hic' }],
+  locus: 'chr1:1000001-2000000'
+})
+```
+
+Each region has two axes showing the same interval. Positions increase to the right and downward. The readout gives one-based intervals and the observed count. Color intensity uses a log scale up to the largest count in the fetched window, including pan padding. A stronger color in one panel cannot be compared directly with a color in another. The track label reports the bin width and maximum. The browser chooses a base-pair resolution for the zoom level and limits a matrix to 1,024 bins on each axis.
+
+The [v8](https://github.com/aidenlab/hic-format/blob/master/HiCFormatV8.md) and [v9](https://github.com/aidenlab/hic-format/blob/master/HiCFormatV9.md) readers use embedded indexes and observed counts. Inter-contig matrices, fragment bins, normalization vectors, expected values and `.mcool` are outside this release. Remote maps need byte ranges. The header and master index each have an 8 MiB prefix limit. Matrix metadata and individual compressed or inflated blocks each have a 32 MiB limit. The usual per-query limits also apply. A custom ESM worker needs `hic.js` next to `browser-worker.js`. The standalone script includes its own reader.
 
 ### Genotypes
 

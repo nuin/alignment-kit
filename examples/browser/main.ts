@@ -32,7 +32,7 @@ const openButton=document.querySelector<HTMLButtonElement>('#open-data')!;
 void made.then(()=>{openButton.disabled=false;},()=>{openButton.disabled=false;});
 openButton.onclick=async()=>{
   const {setup}=await import('./setup');
-  setup(x=>{
+  setup(createBrowser,x=>{
     custom=true;demo.browser=x;delete demo.error;
     for(const e of document.querySelectorAll<HTMLElement>('.head p,.synth,.files-box'))e.hidden=true;
     const status=document.getElementById('status')!;status.textContent='';

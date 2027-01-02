@@ -2,7 +2,7 @@
   "name": "@nuin/genome-browser",
   "version": "0.8.0",
   "type": "module",
-  "description": "A linear genome browser for BAM, VCF, BigWig, BigBed, GFF3, GTF, BED, 2bit and FASTA files, with no runtime dependencies, for JavaScript, React, Svelte, Vue and Web Components",
+  "description": "A linear genome browser for BAM, CRAM, Hi-C, VCF, BigWig, BigBed, GFF3, GTF, BED, 2bit and FASTA files, with no runtime dependencies, for JavaScript, React, Svelte, Vue and Web Components",
   "bin": {
     "genome-browser": "bin/genome-browser.mjs"
   },
@@ -91,6 +91,8 @@
   "keywords": [
     "genome-browser",
     "bam",
+    "cram",
+    "hic",
     "vcf",
     "bigwig",
     "bigbed",

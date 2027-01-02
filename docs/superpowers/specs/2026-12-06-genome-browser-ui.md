@@ -834,3 +834,7 @@ The root is often taller than the screen: 8 tracks on a phone are about 1,000 px
 CRAM uses the existing alignment controls, keyboard map and theme tokens. Show **CRAM, CRAI** in the track list. When the sequence is unavailable, show **Choose a reference** with the indexed FASTA and 2bit options before zoom guidance. Changing the reference clears the old detail and read data.
 
 In the example, **Open data** opens a native modal. **Files** accepts a mixed selection or drop, **URLs** accepts a list of links, **JBrowse 2** previews imports and skipped settings, and **Session** reopens a saved view. The user reviews the reference and index pairings before **Open view** replaces the example. Escape or Cancel restores focus. The example reserves at least 120 px for Sample A on narrow screens.
+
+### Release 3h · Hi-C
+
+The Hi-C track is 200 px high in compact mode and 250 px in large mode. It uses the existing accent token, from transparent at zero to full opacity at the maximum observed count. Its footer ramp reads **Observed contacts · log scale**. The menu explains the axes and zoom. The standard height, move and remove commands apply. The pointer shows the two genomic intervals and their original value. The track label gives bin width and maximum, with an empty message if the chromosome has no map. No new shortcuts or tokens.

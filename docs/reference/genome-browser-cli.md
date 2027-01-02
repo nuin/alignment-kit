@@ -206,9 +206,13 @@ What maps:
 
 Only tracks whose `assemblyNames` include the chosen assembly are imported. A relative `uri` resolves against its `baseUri`, else `--base`, else stays relative, and a note says the page URL will resolve it.
 
-What is skipped, each with a reason and a next step in the output: local paths, blob and internet-account locations, other track types such as Hi-C, GWAS, LD, MAF and synteny, unknown adapters, `aggregateTextSearchAdapters` and `textSearching` (run `genome-browser prep`), `cytobands` with another adapter type, with no URL or at the top level of the config, the settings of a genotype display and of `samplesTsvLocation` and `pedigreeLocation` on a VCF adapter (one `genotypeSettings` note per track: set `genotypes` on the track in `browser.json`), `geneticCodes`, `plugins`, `connections`, `internetAccounts`, `configuration`, a `category` that breaks the folder rules, `metadata` entries that do not map, `displays` and other views. The same table is exported as `SKIP` from `@nuin/genome-browser/jbrowse`, which also exports `fromJBrowseConfig(json, opts)` and `orderConfig(config)` for use in a page or in Node.
+What is skipped, each with a reason and a next step in the output: local paths, blob and internet-account locations, other track types such as GWAS, LD, MAF and synteny, unknown adapters, `aggregateTextSearchAdapters` and `textSearching` (run `genome-browser prep`), `cytobands` with another adapter type, with no URL or at the top level of the config, the settings of a genotype display and of `samplesTsvLocation` and `pedigreeLocation` on a VCF adapter (one `genotypeSettings` note per track: set `genotypes` on the track in `browser.json`), `geneticCodes`, `plugins`, `connections`, `internetAccounts`, `configuration`, a `category` that breaks the folder rules, `metadata` entries that do not map, `displays` and other views. The same table is exported as `SKIP` from `@nuin/genome-browser/jbrowse`, which also exports `fromJBrowseConfig(json, opts)` and `orderConfig(config)` for use in a page or in Node.
 
 ```sh
 $ genome-browser import config.json -o browser.json
 wrote browser.json (13 tracks, 0 skipped parts)
 ```
+
+### Hi-C files
+
+The importer accepts JBrowse 2 [HicAdapter](https://jbrowse.org/jb2/docs/config/hicadapter/) locations, adapter URIs and track URIs ending in `.hic`. The check command recognizes the v8 and v9 magic bytes. The internal index needs no companion file. Open the map to verify the blocks in the chosen region.

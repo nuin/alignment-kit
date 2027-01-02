@@ -228,3 +228,7 @@ A compact result file is in [source-similarity-results-browser-3f.json](source-s
 On January 1, 2027 the screening script compared all 264 source files (229,725 tokens) at `7aeba0c` with the ten revisions used for 3f. Only the script read the external source trees. The [compact results](source-similarity-results-browser-3g.json) include revisions, counts and local spans for the reader and shared batch helpers.
 
 No file matched byte for byte. No file under `src/formats/cram/` had an exact run of 20 tokens or a normalized run of 40. In the shared batch helper the normalized matches all land on the object literal in `noReads` that allocates empty typed arrays. The same line came from `src/browser/host.ts` at `212ea8b`. The 16 matches against jbrowse-components there have no exact counterpart. The method only detects contiguous runs in the selected source directories.
+
+## Genome browser 3h
+
+On January 1, 2027 the screening script compared the 266 source files at `88234ea` (233,868 tokens) with the same ten pinned revisions used for 3g. The new parser `src/formats/hic.ts` had zero exact matches at 20 tokens and zero normalized matches at 40 tokens. No files were byte identical. The [screening results](source-similarity-results-browser-3h.json) give the revisions and method. This checks contiguous tokens only. The implementation uses the Aiden Lab [v8](https://github.com/aidenlab/hic-format/blob/master/HiCFormatV8.md) and [v9](https://github.com/aidenlab/hic-format/blob/master/HiCFormatV9.md) specifications.

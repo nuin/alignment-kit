@@ -1,6 +1,6 @@
 # @nuin/genome-browser
 
-A linear genome browser in one call: ruler, locus box, pan and zoom, stacked tracks and a detail panel for FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph, BAM and CRAM files. Track types and index files are inferred from file names. Files are read by byte range in the browser, so there is no server component. It shows values as given in the input files and makes no clinical interpretation. No runtime dependencies. MIT.
+A linear genome browser in one call: ruler, locus box, pan and zoom, stacked tracks and a detail panel for FASTA, 2bit, GFF3, GTF, BED, BigBed, VCF, BigWig, bedGraph, BAM, CRAM and Hi-C files. Track types and index files are inferred from file names. Files are read by byte range in the browser, so there is no server component. It shows values as given in the input files and makes no clinical interpretation. No runtime dependencies. MIT.
 
 ```sh
 npm install @nuin/genome-browser
@@ -72,6 +72,10 @@ import '@nuin/genome-browser/element';                      // defines <msa-brow
 Reference: [genome browser](https://github.com/nuin/alignment-kit/blob/master/docs/reference/genome-browser.md): setup, file type inference, display options, the error table with fixes, CSP, keyboard, and the session and hash rules.
 
 Design: [genome browser spec](https://github.com/nuin/alignment-kit/blob/master/docs/superpowers/specs/2026-12-05-genome-browser-design.md).
+
+### Hi-C contact maps
+
+Open a single `.hic` file with `tracks: [{ url: 'contacts.hic' }]`. Versions 8 and 9 supply contig lengths and an internal index. Both axes follow the current region. Hover for bin coordinates and observed counts. Only intra-contig base-pair matrices are displayed. Copy `hic.js` alongside custom ESM workers. The global bundle includes the reader.
 
 ### Indexed CRAM
 

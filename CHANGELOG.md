@@ -30,6 +30,9 @@ Saved view states stay readable. `getState()` writes `version: 1`. `setState()` 
 
 ### Added: `@nuin/genome-browser`
 
+- Build one portable HTML file with `npm run build:genome-offline` and open local data without running a server.
+- Hi-C contact maps for .hic v8 and v9, including single-file setup, JBrowse 2 import and observed counts on both axes.
+- Split-view pans reuse unchanged variant columns. Genotype pans reuse pixels where the samples, palette and ordered records match.
 - Indexed CRAM 3.0 and default 3.1 alignments with reference checks, CRAI detection and JBrowse 2 import. The example previews files, URLs, JBrowse 2 and sessions before opening.
 
 - Track folders: a track takes `category` (a list of names such as `['Reads', 'Tumor']`) and `metadata` (string keys and values). The selector shows the tracks in folders, each with its track count, a text filter and metadata facets with counts.

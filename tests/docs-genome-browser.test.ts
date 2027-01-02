@@ -795,3 +795,16 @@ it('screens all CRAM sources against the ten 3f revisions and records only local
   }
   expect(JSON.parse(read('package.json')).files).toContain('docs/source-similarity-results-browser-3g.json');
 });
+
+it('keeps the Hi-C reader screen and the documented clean-room corpus in the package',()=>{
+  const path='docs/source-similarity-results-browser-3h.json',report=JSON.parse(read(path));
+  const previous=JSON.parse(read('docs/source-similarity-results-browser-3g.json'));
+  expect(report.local.reader).toBe('src/formats/hic.ts');
+  expect(report.method).toMatchObject({exactMinimumTokens:20,normalizedMinimumTokens:40});
+  expect(report.corpora).toHaveLength(10);
+  for(const c of report.corpora){
+    expect(c.revision).toBe(previous.corpora.find((p:{name:string})=>p.name===c.name).revision);
+    expect(c).toMatchObject({byteIdenticalFiles:0,exact:[],normalized:[]});
+  }
+  expect(JSON.parse(read('package.json')).files).toContain(path);
+});

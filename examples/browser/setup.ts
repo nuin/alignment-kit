@@ -1,4 +1,4 @@
-import {createBrowser,type BrowserConfig,type TrackConfig,type GenomeBrowser} from '@nuin/genome-browser';
+import type {createBrowser as create,BrowserConfig,TrackConfig,GenomeBrowser} from '@nuin/genome-browser';
 import {formatOf,indexCandidates,pairFiles} from '../../src/browser/config';
 import {fromJBrowseConfig} from '../../src/genome-browser-jbrowse';
 
@@ -9,7 +9,7 @@ function address(value:string){
   if(!/^https?:$/.test(u.protocol)||u.username||u.password)throw Error();
   return u.href;
 }
-export function setup(ready:(b:GenomeBrowser)=>void){
+export function setup(createBrowser:typeof create,ready:(b:GenomeBrowser)=>void){
   const d=document.createElement('dialog');
   d.className='setup';
   d.setAttribute('aria-labelledby','open-title');

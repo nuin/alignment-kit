@@ -1,0 +1,97 @@
+{
+  "date": "2027-01-02T00:23:14.168Z",
+  "method": {
+    "exactMinimumTokens": 20,
+    "normalizedMinimumTokens": 40,
+    "normalization": "Remove whitespace/comments; replace identifiers and string/number literals for normalized JS comparison. Preserve operators and keyword/token kinds. CSS comparison is literal-token only. Svelte script only; markup excluded. JSON palettes assessed separately.",
+    "positiveControls": "Exact copy and renamed identifiers detected; negative control rejected.",
+    "limitations": "Contiguous lexical matches only, not AST/semantic similarity. No template-string interpolation parsing. No claim of global originality or legal clearance."
+  },
+  "local": {
+    "files": 266,
+    "tokens": 233868,
+    "reader": "src/formats/hic.ts"
+  },
+  "corpora": [
+    {
+      "name": "igv.js",
+      "url": "https://github.com/igvteam/igv.js",
+      "revision": "42bc9378d927947bdfebdf5cae0274882292648b",
+      "byteIdenticalFiles": 0,
+      "exact": [],
+      "normalized": []
+    },
+    {
+      "name": "jbrowse-components",
+      "url": "https://github.com/GMOD/jbrowse-components",
+      "revision": "e9adbaf303bd8d018e680d9b2fff508c3cafae41",
+      "byteIdenticalFiles": 0,
+      "exact": [],
+      "normalized": []
+    },
+    {
+      "name": "bam-js",
+      "url": "https://github.com/GMOD/bam-js",
+      "revision": "98645a157ad59118075f1977b7262450f85233b8",
+      "byteIdenticalFiles": 0,
+      "exact": [],
+      "normalized": []
+    },
+    {
+      "name": "bbi-js",
+      "url": "https://github.com/GMOD/bbi-js",
+      "revision": "fb0544a9f53d7fe3e5fad28496775d4a30d2b568",
+      "byteIdenticalFiles": 0,
+      "exact": [],
+      "normalized": []
+    },
+    {
+      "name": "cram-js",
+      "url": "https://github.com/GMOD/cram-js",
+      "revision": "7b065ef64ac136347247418ae4c33e515caf0d96",
+      "byteIdenticalFiles": 0,
+      "exact": [],
+      "normalized": []
+    },
+    {
+      "name": "tabix-js",
+      "url": "https://github.com/GMOD/tabix-js",
+      "revision": "ad6fbb446a74e1ea04006cd277bce7d771d98637",
+      "byteIdenticalFiles": 0,
+      "exact": [],
+      "normalized": []
+    },
+    {
+      "name": "twobit-js",
+      "url": "https://github.com/GMOD/twobit-js",
+      "revision": "3c446a8a260a22f4f821a1564bab2873f432230d",
+      "byteIdenticalFiles": 0,
+      "exact": [],
+      "normalized": []
+    },
+    {
+      "name": "indexedfasta",
+      "url": "https://github.com/GMOD/indexedfasta-js",
+      "revision": "52e2aaa7ae28d81002c210000d4e3041e593af58",
+      "byteIdenticalFiles": 0,
+      "exact": [],
+      "normalized": []
+    },
+    {
+      "name": "bgzf-filehandle",
+      "url": "https://github.com/GMOD/bgzf-filehandle",
+      "revision": "f261db53c03f5a57a6abb044dc98857f0d9f0835",
+      "byteIdenticalFiles": 0,
+      "exact": [],
+      "normalized": []
+    },
+    {
+      "name": "pileup.js",
+      "url": "https://github.com/hammerlab/pileup.js",
+      "revision": "88290d0c74e62e5d3849d03a0b211153e2fd33d2",
+      "byteIdenticalFiles": 0,
+      "exact": [],
+      "normalized": []
+    }
+  ]
+}
