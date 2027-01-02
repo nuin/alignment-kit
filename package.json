@@ -22,6 +22,8 @@
     "docs/genome-browser-benchmark-results-3f.json",
     "docs/genome-browser-benchmark-results-3g.json",
     "docs/genome-browser-benchmark-results-3g-rerun.json",
+    "docs/genome-browser-benchmark-results-3g-cached.json",
+    "docs/genome-browser-benchmark-results-3g-optimized.json",
     "docs/source-similarity-results-browser-3d.json",
     "docs/source-similarity-results-browser-3e.json",
     "docs/source-similarity-results-browser-3f.json",

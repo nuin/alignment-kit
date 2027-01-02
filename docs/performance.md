@@ -525,7 +525,7 @@ The table records gzip bytes after the project review fixes and CRAM integration
 
 ### Browser timings after 3g
 
-**Performance remains open.** The [first run](genome-browser-benchmark-results-3g.json) passed 41 of 42 gates at a headed load of 7.20. The [one repeat](genome-browser-benchmark-results-3g-rerun.json) passed 39 of 42 at 7.49. Both compared the browser code at `7aeba0c` with the 3f build at `5d74e3f`. Each paired test opened a fresh page and context on both sides.
+**Before the rendering fixes.** The [first run](genome-browser-benchmark-results-3g.json) passed 41 of 42 gates at a headed load of 7.20. The [one repeat](genome-browser-benchmark-results-3g-rerun.json) passed 39 of 42 at 7.49. Both compared the browser code at `7aeba0c` with the 3f build at `5d74e3f`. Each paired test opened a fresh page and context on both sides.
 
 The table shows p95 frame intervals and limits in milliseconds. VCF arcs have a fixed 16 ms limit on this display. The two joins limits follow the paired base plus 0.1 ms. Both runs met the frame count requirements. VCF drew all 4,000 arcs each time. The base also exceeded 16 ms for VCF arcs at 16.6 and 16.9 ms.
 
@@ -535,7 +535,20 @@ The table shows p95 frame intervals and limits in milliseconds. VCF arcs have a 
 | 500 joins across contigs | 10.3 | 14.9 | 16.7 | 15.7 |
 | One key in ten crossing | 16.8 | 16.8 | 17.0 | 16.9 |
 
-Single-region genotype panning passed twice at 9.9 and 10.2 ms, against 10.0 and 10.2 ms on the base. The next profiling target is the cost of drawing unchanged columns during a single-region pan. The 42 gates cover existing workloads. CRAM decoding is measured separately below.
+Single-region genotype panning passed twice at 9.9 and 10.2 ms, against 10.0 and 10.2 ms on the base. The next two runs measure changes to split-view painting and genotype panning. The 42 gates cover existing workloads. CRAM decoding is measured separately below.
+
+### Split view and genotype optimizations
+
+**All 42 gates passed on the optimized 3g build.** Each build ran against the same 3f base with unchanged limits. Pan times are p95 frame intervals in ms. Paint is the mean of 300 redraws in ms. The linked reports include the paired measurements and all gate decisions.
+
+| Build | Headed load | Passed | VCF arcs | 500 joins | One in ten | Genotype pan | Paint |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [`0ebefb8`](genome-browser-benchmark-results-3g-cached.json) | 7.11 | 41/42 | 9.2 | 9.2 | 9 | 16.6 | 0.17 |
+| [`c86070e`](genome-browser-benchmark-results-3g-optimized.json) | 7.43 | 42/42 | 9 | 9.1 | 9.1 | 9.1 | 0.16 |
+
+The first build retained the raster and local hit targets of each unchanged dense variant column. The browser redraws cross-region links on every frame. The single-region genotype pan missed the 16 ms limit at 16.6 ms on both sides. The next build also reuses matching genotype columns when the ordered candidates, displayed samples and palette agree.
+
+### CRAM slice reuse
 
 For synthetic CRAM 3.1 reads, reusing one verified slice for downsampling buckets reduced the median warm query from 113.9 to 41.3 ms. This was a Node 22.14.0 CPU check on 20 successive chr1 windows of 1,200 bp starting at 4,500 and advancing by 100 bp. The first three windows were excluded from the median. The host used the indexed FASTA and in-memory reads, with no canvas or network time. Cache lifetime is one fetch.
 
