@@ -1,3 +1,4 @@
+import {catalog as pluginCatalog} from './catalog';
 import {h,icon,num} from './dom';
 import {formatLocus,parseLocus} from './locus';
 import {download} from './export';
@@ -134,8 +135,9 @@ function library(c:Context,o:HTMLElement){
     action('Reset view',()=>b.setState(c.history.start),true),panel('Display settings',preferences)
   ];
   const hidden=disabled.get(b)??new Set<string>();disabled.set(b,hidden);
-  const extras=[panel('Compare coverage',coverage),action('Save regions as BED',()=>saveBed(b.getLoci())),
-    ...(c.host?.tools??[]).map(x=>action(x.name,()=>x.run()))];
+  const optional=[panel('Compare coverage',coverage),action('Save regions as BED',()=>saveBed(b.getLoci()))];
+  const host=(c.host?.tools??[]).map(x=>action(x.name,()=>x.run()));
+  const extras=[...optional,...host];
   const catalog=panel('Manage tools',w=>{
     w.body.append(hint('Choose the tools that appear on this browser. Extra actions come from the host page. No plugin downloads are required.'));
     for(const x of extras){
@@ -147,7 +149,7 @@ function library(c:Context,o:HTMLElement){
   const tools=[
     {...action('Undo',()=>c.undo(false)),off:!c.history.can(false),key:'Ctrl Z'},
     {...action('Redo',()=>c.undo(true)),off:!c.history.can(true),key:'Ctrl ⇧ Z'},
-    panel('Find sequence',sequence,true),panel('Export region FASTA',sequence),
+    panel('Find sequence',sequence,true),panel('GC content',w=>sequence(w,true)),panel('Export region FASTA',sequence),
     action('Highlights',c.highlights),panel('Assembly manager',manager,true),panel('Preferences',preferences),
     catalog,...extras.filter(x=>!hidden.has(x.label))
   ];
@@ -156,6 +158,10 @@ function library(c:Context,o:HTMLElement){
       hint('Use View → Compare regions to open up to eight windows. Comma and period switch the active window.'),
       hint('Open Add → Spreadsheet view to filter and export loaded records. Find commands with Ctrl or ⌘ + K. Undo and redo with Ctrl or ⌘ + Z and Shift + Z.'),
       hint('View history resets when the set of tracks changes. Exports may contain sensitive coordinates or URLs.')))];
+  const builtins=[...file,...add,...view,...tools.filter(x=>!host.includes(x)),...help];
+  const plugins=panel('Plugins and tools',w=>pluginCatalog(w,builtins,hidden));
+  tools.splice(tools.indexOf(catalog),0,plugins);
+  help.push(plugins);
   return new Map([['File',file],['Add',add],['View',view],['Tools',tools],['Help',help]]);
 }
 export function commands(name:string,o:HTMLElement,c:Context){
@@ -169,7 +175,9 @@ export function commands(name:string,o:HTMLElement,c:Context){
   if(!entries){
     dialog(c,o,name,w=>{
       const q=input('Find command','','Search tools, views and files'),list=h('div','ak-catalog');
-      const all=Array.from(groups,([group,items])=>items.map(x=>({group,x}))).flat();
+      const unique=new Map<Entry,string>();
+      for(const [group,items] of groups)for(const entry of items)if(!unique.has(entry))unique.set(entry,group);
+      const all=Array.from(unique,([x,group])=>({x,group}));
       const draw=()=>{
         const rows=all.filter(({group,x})=>(x.label+' '+group).toLowerCase().includes(q.value.trim().toLowerCase()));
         list.replaceChildren(...rows.map(({group,x})=>{

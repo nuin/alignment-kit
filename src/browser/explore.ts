@@ -13,7 +13,7 @@ const check=(label:string,on:boolean)=>{
   const box=h('input','',{type:'checkbox'}) as HTMLInputElement;box.checked=on;
   return {box,el:h('label','ak-line',undefined,box,label)};
 };
-export function sequence(w:Work){
+export function sequence(w:Work,profile=false){
   const l=w.here,id=w.reference,contig=id&&w.assembly.fileName(id,l.contig),n=l.end-l.start+1;
   w.body.append(hint(formatLocus(l)+' · '+num(n)+' bp'));
   if(!id||!contig)return w.note('Load an indexed FASTA or 2bit reference for this contig first.');
@@ -46,16 +46,52 @@ export function sequence(w:Work){
   }
   q.onkeydown=e=>{if(e.key==='Enter')search();};
   q.oninput=both.box.onchange=()=>{result.replaceChildren();if(seq)w.note('');};
-  w.body.append(line(q,find,both.el),hint('Overlapping matches on A, C, G and T. Palindromes count once.'),line(fasta,rc),result);
+  if(!profile)w.body.append(line(q,find,both.el),hint('Overlapping matches on A, C, G and T. Palindromes count once.'),line(fasta,rc),result);
   find.disabled=fasta.disabled=rc.disabled=true;w.note('Reading reference…');
   w.dispose=()=>w.worker.cancel(id,key);
   void w.worker.fetch({track:id,contig,start:l.start-1,end:l.end,bpPerPx:1,options:{}},undefined,key).then(d=>{
     if(!w.body.isConnected)return;
     if(d.type!=='sequence'||d.seq.length!==n)throw Error('The reference does not cover this region.');
     seq=d.seq;find.disabled=fasta.disabled=rc.disabled=false;
-    const called=seq.match(/[ACGT]/gi)?.length??0,gc=seq.match(/[GC]/gi)?.length??0;
+    const [{called,gc}]=gcBins(seq,n);
+    if(profile)gcProfile(w,seq);
     w.note(num(called)+' called bases'+(called?' · '+(gc*100/called).toFixed(1)+'% GC':''));
   }).catch(e=>{if(w.body.isConnected)w.note(failure(e));});
+}
+// Keep the bins disjoint, including the final short bin. A missing value is distinct from 0% GC.
+export function gcBins(seq:string,size:number){
+  if(!Number.isSafeInteger(size)||size<1)throw Error('Choose a positive whole number of bases.');
+  const bins=[];
+  for(let start=0;start<seq.length;start+=size){
+    const end=Math.min(seq.length,start+size);
+    let called=0,gc=0;
+    for(let i=start;i<end;i++){
+      const code=seq.charCodeAt(i)&~32;
+      if(code===67||code===71){gc++;called++;}
+      else if(code===65||code===84)called++;
+    }
+    bins.push({start,end,called,gc,percent:called?(100*gc/called).toFixed(1):''});
+  }
+  return bins;
+}
+function gcProfile(w:Work,seq:string){
+  const l=w.here,width=Math.ceil(seq.length/50),bins=gcBins(seq,width);
+  const plot=svg('svg',{viewBox:'0 0 540 160',class:'ak-chart',role:'img','aria-label':'GC percentage by reference window'});
+  const rows=h('div','ak-catalog'),step=480/bins.length,tsv=['contig\tstart\tend\tcalled\tgc\tpercent'];
+  for(const tick of [0,50,100]){
+    const y=140-tick*1.2;
+    plot.append(svg('path',{d:'M45 '+y+'h480',stroke:'var(--ak-line-strong)'}),svg('text',{x:4,y:y+4,fill:'currentColor','font-size':12},tick+'%'));
+  }
+  bins.forEach(({start,end,called,gc,percent},i)=>{
+    const locus={contig:l.contig,start:l.start+start,end:l.start+end-1},value=percent?percent+'% GC':'No calls';
+    const label=formatLocus(locus)+' · '+value;
+    const go=()=>w.go(...w.browser.getLoci().map((x,j)=>j===w.active?locus:x));
+    const x=45+i*step,height=percent?Math.max(1,+percent*1.2):2;
+    const bar=svg('rect',{x,y:140-height,width:step-1,height,fill:percent?'var(--ak-accent)':'var(--ak-muted)'});
+    bar.append(svg('title',{},label));bar.style.cursor='pointer';bar.addEventListener('click',go);plot.append(bar);
+    rows.append(button(label,go));tsv.push([tab(l.contig),locus.start,locus.end,called,gc,percent].join('\t'));
+  });
+  w.body.append(plot,line(hint(num(width)+' bp per bin · A, C, G and T only'),button('Save GC table',()=>save('gc.tsv',tsv.join('\n')+'\n'))),rows);
 }
 interface Row{track:string;kind:string;name:string;l:Locus;mate?:Locus;pair?:Locus[];ends?:Ends}
 function rows(w:Work,sv:boolean){

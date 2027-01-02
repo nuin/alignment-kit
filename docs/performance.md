@@ -501,23 +501,23 @@ Release 3f takes `element.js` from 85,640 to 90,961 gzip bytes (+5,321) against 
 
 ## Current genome browser sizes
 
-The current build includes the Zoom button and slider in the toolbar. The Zoom and More menus share the track menu chunk. Opening a command menu loads the commands chunk on demand. Its budget is 11.5 KiB. The five entry budgets grew by 1 KiB each, except Svelte, which grew by 2 KiB. All maintainer caps are unchanged. Measurements use Node 22.14.0 and `npm run check:size`. Earlier tables describe their own release builds.
+The current build includes a searchable workflow comparison, GC plots and a track table. The commands chunk has a budget of 14 KiB and the track selector has 6.5 KiB. Both load on demand. The entry budgets and maintainer caps are unchanged. Measurements use Node 22.14.0 and `npm run check:size`. Earlier tables describe their own release builds.
 
 | File | Gzip bytes | Budget | Cap |
 |---|---:|---:|---:|
-| `index.js` | 93884 | 94208 | 95232 |
-| `react.js` | 94868 | 95232 | 95232 |
-| `svelte.js` | 94627 | 95232 | 95232 |
-| `vue.js` | 94968 | 95232 | 95232 |
-| `element.js` | 95137 | 95232 | 95232 |
+| `index.js` | 93903 | 94208 | 95232 |
+| `react.js` | 94887 | 95232 | 95232 |
+| `svelte.js` | 94647 | 95232 | 95232 |
+| `vue.js` | 94985 | 95232 | 95232 |
+| `element.js` | 95154 | 95232 | 95232 |
 | `formats.js` | 22780 | 23552 | none |
 | `jbrowse.js` | 7081 | 7168 | none |
 | `cli.js` | 32302 | 32768 | none |
 | `browser-worker.js` | 39423 | 39936 | 41984 |
-| `genome-browser.global.js` | 198452 | 204800 | 204800 |
-| `style.css` | 7526 | 14336 | 14336 |
-| `commands-*.js` | 11273 | 11776 | none |
-| `selector-*.js` | 5094 | 5120 | none |
+| `genome-browser.global.js` | 202416 | 204800 | 204800 |
+| `style.css` | 8054 | 14336 | 14336 |
+| `commands-*.js` | 13868 | 14336 | none |
+| `selector-*.js` | 5981 | 6656 | none |
 | `menu-*.js` | 5783 | 6144 | none |
 | `dialogs-*.js` | 3867 | 4096 | none |
 | `detail-*.js` | 3801 | 4096 | none |

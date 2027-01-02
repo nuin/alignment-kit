@@ -10,6 +10,8 @@ Actual Chromium captures of Alignment Kit. Reproduce with `npm run dev`, then `n
 - `synteny.png`: the `/examples/synteny/` demo (synthetic data, seed 1) at T1:1,500,000-4,500,000, showing the inversion, the duplication and the gap. Captured from a built demo with a Playwright script, not by `npm run screenshots`.
 - `browser-reads.png`, `browser-links.png`, `browser-calls.png` and `browser-contacts.png` show the four [synthetic comparisons](../reference/examples.md) at a 1,200 px viewport. The capture script waits for every visible region to finish loading.
 
+- `browser-tracks.png`, `browser-tools.png` and `browser-gc.png` show the available tracks, workflow comparison and GC plot in **BAM and CRAM**, captured from the dialogs at 1,280 px.
+
 - `browser-zoom.png` shows **BAM and CRAM → Zoom** in the dark offline browser, cropped to the controls and top tracks.
 
 - `browser-circle.png` shows **Linked breakpoints → All four pairs → Add → Circular view**. `browser-coverage.png` shows **BAM and CRAM → Tools → Compare coverage** in the offline file. Both are Chromium captures at 1,200 × 850.

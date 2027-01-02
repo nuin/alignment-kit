@@ -43,7 +43,7 @@ export class Panels{
   /** True while the named panel is open, or any panel without a name. */
   has(name?:string):boolean{return name===undefined?this.list.length>0:this.list.some(p=>p.name===name);}
   /** True while a panel other than the detail panel is open: the single-key shortcuts wait for it. */
-  blocking():boolean{return this.list.some(p=>p.name!=='detail');}
+  blocking():boolean{return this.list.some(p=>p.name!=='detail'&&!p.el.hasAttribute('data-pinned'));}
   /** Opens `el` over the root and moves focus into it. A modal panel sits on a scrim, traps Tab and closes on a press on the scrim. `opener` gets `aria-expanded`; focus returns to the element that had it, or to the opener. */
   show(name:string,el:HTMLElement,opener?:HTMLElement,modal=false,o:ShowOpts={}):void{
     if(this.has(name))return;
@@ -71,7 +71,7 @@ export class Panels{
     p.onClose?.();return true;
   }
   /** A press at `t`: a top panel that is not modal closes unless the press is inside it or on its opener. A sticky panel stays. */
-  outside(t:EventTarget|null):void{const p=this.list[this.list.length-1];if(p&&!p.modal&&!p.sticky&&t instanceof Node&&!p.el.contains(t)&&!p.opener?.contains(t))this.close();}
+  outside(t:EventTarget|null):void{const p=this.list[this.list.length-1];if(p&&!p.modal&&!p.sticky&&!p.el.hasAttribute('data-pinned')&&t instanceof Node&&!p.el.contains(t)&&!p.opener?.contains(t))this.close();}
   destroy():void{while(this.close());}
 }
 /** A row of the name list: a hit with the name of its track, or of its file when no track holds it. */

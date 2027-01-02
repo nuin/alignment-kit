@@ -208,11 +208,11 @@ const expanded=(el:HTMLElement)=>folds(el).map(f=>f.getAttribute('aria-expanded'
 const many=(n:number)=>Array.from({length:n},(_,i)=>R('r'+i,{}));
 describe('selector tree',()=>{
   afterEach(()=>{document.body.replaceChildren();});
-  it('keeps the 0.8.0 DOM below 10 tracks with no path or metadata',()=>{
+  it('offers search on small flat track lists',()=>{
     const {el}=mkSel(many(9));
-    expect(el.querySelector('[data-find]')).toBeNull();expect(el.querySelector('[data-fold]')).toBeNull();expect(cb(el)).toHaveLength(9);
+    expect(q(el,'Filter tracks')).toBeTruthy();expect(el.querySelector('[data-fold]')).toBeNull();expect(cb(el)).toHaveLength(9);
   });
-  it('makes the find block at 10 tracks and keeps it below 10',()=>{
+  it('keeps the search field when tracks are removed',()=>{
     const rs=many(10),s=mkSel(rs),f=s.el.querySelector('[data-find]');
     expect(f).not.toBeNull();rs.pop();s.refresh();expect(s.el.querySelector('[data-find]')).toBe(f);
     const one=many(9);one[0].path=['X'];expect(mkSel(one).el.querySelector('[data-find]')).not.toBeNull();
@@ -329,7 +329,7 @@ describe('selector filter and facets',()=>{
   it('Clear empties the text and picks and focuses the field; it is hidden while nothing is active',()=>{
     const {el}=mkSel(gen(50));const c=q(el,'Clear filter and facets');
     expect(c.hasAttribute('hidden')).toBe(true);const f=type(el,'a');q(el,'Metadata').click();q(el,'tissue: tissue4').click();expect(c.hasAttribute('hidden')).toBe(false);
-    c.click();expect(f.value).toBe('');expect(el.querySelector('[aria-pressed=true]')).toBeNull();expect(document.activeElement).toBe(f);expect(c.hasAttribute('hidden')).toBe(true);
+    c.click();expect(f.value).toBe('');expect(el.querySelector('[data-facets] [aria-pressed=true]')).toBeNull();expect(document.activeElement).toBe(f);expect(c.hasAttribute('hidden')).toBe(true);
   });
   it('the filter input and the status line are the same elements after 3 redraws',()=>{
     const {el}=mkSel(gen(500)),f=q(el,'Filter tracks'),p=el.querySelector('[data-find] p[aria-live]');

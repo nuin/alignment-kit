@@ -1,7 +1,10 @@
 import {h,icon,num} from './dom';
-const OPEN_MAX=50,ROWS=200,FACETS=8,VALUES=24,ALL=24,FIND_MIN=10;
+export const OPEN_MAX=50;
+const ROWS=200,FACETS=8,VALUES=24,ALL=24;
 export interface SelRow{id:string;name:string;kind:string;swatch:string;shown:boolean;path:string[];meta:Record<string,string>}
-export interface SelView{open?:Map<string,boolean>;closed?:boolean;more?:Map<string,number>;q?:string;pick?:Map<string,Set<string>>;facets?:boolean;find?:boolean}
+export interface SelView{open?:Map<string,boolean>;closed?:boolean;more?:Map<string,number>;q?:string;pick?:Map<string,Set<string>>;facets?:boolean;
+  favorites?:Set<string>;recent?:string[];scope?:'All'|'Favorites'|'Recent'|'Visible';
+  table?:boolean;sort?:'Name'|'Format'|'Folder';desc?:boolean;}
 interface Folder{name:string;key:string;path:string[];rows:SelRow[];subs:Folder[];n:number}
 interface Facet{key:string;values:string[]}
 const mk=(path:string[]):Folder=>({name:path[path.length-1]??'',key:path.join('/'),path,rows:[],subs:[],n:0});
@@ -25,7 +28,7 @@ export function keys(rows:SelRow[]):Facet[]{
   return [...m].sort((a,b)=>held(b[1])-held(a[1])).slice(0,FACETS).map(([key,c])=>({key,values:[...c].sort((a,b)=>b[1]-a[1]||(a[0]<b[0]?-1:a[0]>b[0]?1:0)).slice(0,VALUES).map(x=>x[0])}));
 }
 const text=new WeakMap<SelRow,string>();
-const hay=(r:SelRow)=>{let t=text.get(r);if(t===undefined)text.set(r,t=[r.name,r.path.join('/'),...Object.values(r.meta)].join('\n').toLowerCase());return t;};
+const hay=(r:SelRow)=>{let t=text.get(r);if(t===undefined)text.set(r,t=[r.name,r.kind,r.path.join('/'),...Object.values(r.meta)].join('\n').toLowerCase());return t;};
 /** Words (AND, in name, path or values), then picks: AND across keys, OR within a key. */
 export function match(rows:SelRow[],q:string,pick:Map<string,Set<string>>,fs:Facet[]):{hits:SelRow[];counts:Map<string,Map<string,number>>}{
   const ws=q.toLowerCase().split(/\s+/).filter(Boolean),ps=[...pick].filter(([,s])=>s.size),hits:SelRow[]=[],counts=new Map<string,Map<string,number>>();
@@ -45,8 +48,6 @@ export function match(rows:SelRow[],q:string,pick:Map<string,Set<string>>,fs:Fac
   return {hits,counts};
 }
 
-/** Shows the find block from 10 tracks, or at once when any track has a path or metadata. */
-export const finds=(rs:SelRow[]):boolean=>rs.length>=FIND_MIN||rs.some(r=>r.path.length>0||Object.keys(r.meta).length>0);
 /** What `listView` needs from the selector: the hooks `rows` and `showAll`, `row` for a track row, `say` for the status line, and `redraw` to rebuild the list and focus the element labeled `focus`. */
 export interface ListEnv{hk:{rows():SelRow[];showAll(ids:string[]):void};row(r:SelRow):HTMLElement;say(s:string):void;redraw(focus?:string):void}
 /** What `listView` makes: the `li` elements of the list, the facet groups to show while `Metadata` is open (built on call), whether any track holds metadata, and in result mode `sync`, which writes the count of hidden results into `Show all`. */
@@ -78,7 +79,12 @@ export function listView(rs:SelRow[],v:SelView,e:ListEnv):Found{
     });
     return chip;
   })));
-  if(res){
+  if(res||v.table){
+    if(v.table&&v.sort){
+      const value=(r:SelRow)=>v.sort==='Name'?r.name:v.sort==='Format'?r.kind:r.path.join('/');
+      const cmp=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+      m.hits.sort((a,b)=>cmp.compare(value(a),value(b))*(v.desc?-1:1));
+    }
     const cid='gb-count-'+ ++uid,hid=()=>match(e.hk.rows(),v.q??'',v.pick??new Map(),[]).hits.filter(r=>!r.shown),
       b=h('button','ak-btn',{type:'button','data-size':'sm','data-variant':'outline','aria-label':'Show all results','aria-describedby':cid},'Show all'),cnt=h('span','gb:text-xs gb:text-muted',{id:cid}),li=h('li','gb:px-3 gb:py-1 gb:flex gb:items-center gb:gap-2',undefined,b,cnt),ids=new Set(m.hits.map(r=>r.id)),
       sync=(rows:SelRow[])=>{const n=rows.filter(r=>ids.has(r.id)&&!r.shown).length;cnt.textContent=num(n);if(n===0&&li.contains(document.activeElement))li.parentElement?.querySelector<HTMLElement>('[role=checkbox]')?.focus();li.hidden=n===0;};
@@ -87,7 +93,8 @@ export function listView(rs:SelRow[],v:SelView,e:ListEnv):Found{
       e.hk.showAll(x.slice(0,ALL).map(r=>r.id));sync(e.hk.rows());e.say(x.length>ALL?`Opened ${ALL} of ${num(x.length)} hidden results. Press Show all again for the next ${ALL}.`:base);
     });
     sync(rs);
-    const pathRow=(r:SelRow)=>{const li=e.row(r);if(r.path.length)li.querySelector('[data-name]')?.after(h('span','gb:text-xs gb:text-muted gb:truncate gb:max-w-[40%]',undefined,r.path.join('/')));return li;};
+    const pathRow=(r:SelRow)=>{const li=e.row(r);if(v.table)li.querySelector('[data-format]')?.after(h('span','gb:text-xs gb:text-muted',{'data-path':true},r.path.join(' / ')||'—'));
+      else if(r.path.length)li.querySelector('[data-name]')?.after(h('span','gb:text-xs gb:text-muted gb:truncate gb:max-w-[40%]',undefined,r.path.join('/')));return li;};
     return {items:[li,...page(m.hits,'/results','Show 200 more results',pathRow)],facets,meta:fs.length>0,sync};
   }
   const root=tree(rs);

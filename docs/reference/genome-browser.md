@@ -21,8 +21,8 @@ Open **Find command** or press **Ctrl+K** (**⌘K** on Mac) with focus in the br
 | File | Add a local track and its indexes, connect a track URL, save a named view, export a session, share or save a figure. The hosted and offline examples also open new sessions, recent sessions and JBrowse 2 configurations. |
 | Add | Compare linear regions, explore a circular overview, open a PAF dotplot or synteny view, browse a spreadsheet, inspect structural variants or split a breakpoint pair. |
 | View | Manage visible tracks, fit heights to the window, compare regions, flip a single region horizontally, browse the assembly or reset the layout. |
-| Tools | Undo and redo, search the reference, export FASTA, manage highlights and contigs, adjust display settings, compare coverage and save BED intervals. |
-| Help | See shortcuts and navigation tips. The hosted and offline examples include guided comparisons. |
+| Tools | Undo and redo, search the reference, plot GC content, export FASTA, manage highlights and contigs, adjust display settings, compare coverage and save BED intervals. |
+| Help | Compare plugins and tools, see shortcuts and navigation tips. The hosted and offline examples include guided comparisons. |
 
 **View → Compare regions** accepts one location per line. Try `chr1:4,801-4,900` and `chr1:6,201-6,300` in the BAM and CRAM example. Add highlights from the ruler or duplicate the active window before changing its coordinates. There is room for up to eight regions at a sufficient width. **Flip horizontally** reverses the coordinate direction and preserves readable labels in the view and image exports. It leaves the bases on their original strands. Opening multiple regions restores forward direction.
 
@@ -33,6 +33,10 @@ Open **Find command** or press **Ctrl+K** (**⌘K** on Mac) with focus in the br
 **Add → Spreadsheet view** filters loaded feature and variant rows. Coordinates are 1-based inclusive. Overlapping windows may list the same record twice. A density summary cannot supply individual rows. **SV inspector** offers a split action for records with two mapped ends. **Circular view** draws the longest 64 contigs, the current regions, highlights and up to 500 distinct loaded breakpoint links. Select a contig to open it.
 
 **Dotplot view** and **Linear synteny view** share the last local uncompressed PAF in memory. Choose a contig pair or try the synthetic example. Each preview draws up to 2,500 blocks and lists the first 50. Select a block to open the target when its contig and length match the assembly. Use [Synteny Canvas](synteny.md) for files above 5 MB, indexed alignments or larger comparisons.
+
+**Tools → GC content** divides the active reference region into at most 50 bins. The percentage is the count of G and C divided by the count of called bases. Lowercase bases count. Ambiguous bases are excluded. A bin with no called bases has a blank percentage in the TSV. Choose a bar or a row to center that interval in the active region. The browser limits the closest view to 20 pixels per base.
+
+**Help → Plugins and tools** compares 30 JBrowse 2 plugin names with tasks in Alignment Kit. Search by plugin name, file format or task. **Built in** means the browser provides the listed task. **Limited** explains the boundary. **Unavailable** identifies missing support. **In use** lists tracks, formats and their status at the time of inspection. **Host tools** shows the extra actions supplied by the embedding page.
 
 ### History and extensions
 
@@ -580,8 +584,10 @@ Inline values win, key by key. A valid inline `category` replaces the table's pa
 - A folder row shows its last name and its track count. Folders start open when the list holds 50 tracks or fewer, and closed above 50.
 - The list shows at most 200 track rows per folder or per result list, and a `Show 200 more` button adds the next 200. Folder rows do not count toward the 200.
 - `Show all` on a folder opens its hidden tracks at every depth, at most 24 per press, and a notice says how many stayed hidden. One press gives one `state` event.
-- The filter field and the `Metadata` facets appear when the list holds 10 tracks or more, or when any track has a path or metadata. Words in the filter must all match the name, the path or a value. A facet chip narrows by its key: picks of one key combine with OR, and keys combine with AND. A chip shows the count of tracks that hold the value, never counting the picks of its own key. At most 8 keys and 24 values per key are shown. A filter or a pick shows one flat list of results, each row with its folder path.
-- Folder open state, the filter text, facet picks and the table rows are never saved in the state, the address or the session.
+- **Tree** groups tracks by folder. **Table** shows columns for name, format and folder. Select a column heading twice to reverse the order. On desktop, **Pin** keeps the selector open while you navigate.
+- Star a row to save it in **Favorites**. **Recent** includes the last 30 tracks you toggled or opened a menu for in this selector. **Visible** shows the tracks currently on screen. Select **All** to return to the full list.
+- The filter field is always available. The `Metadata` facets appear when the current list has metadata. Words in the filter must all match the name, format, path or a value. A facet chip narrows by its key: picks of one key combine with OR, and keys combine with AND. A chip shows the count of tracks that hold the value, never counting the picks of its own key. At most 8 keys and 24 values per key are shown. A filter or a pick shows one flat list of results, each row with its folder path.
+- Favorites, recent tracks, layout, folder state, filters and facet picks stay in the current browser instance. They are omitted from links and saved sessions.
 
 ## Errors
 

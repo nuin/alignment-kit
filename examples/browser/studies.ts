@@ -13,8 +13,8 @@ export const studies:Study[]=[
     guide:'Both files contain 72 alignments overlapping the starting window. Compare coverage and the gaps at matching positions.',
     views:[['400 bp window','chr1:4651-5050'],['Inspect bases','chr1:4801-4824']],
     config:()=>({assembly:{sequence:file('ref.2bit')},tracks:[
-      {...source('reads.bam'),index:file('reads.bam.bai'),name:'BAM',height:200,readHeight:4},
-      {...source('cram/reads3.1.cram'),index:file('cram/reads3.1.cram.crai'),name:'CRAM 3.1',height:200,readHeight:4}
+      {...source('reads.bam'),index:file('reads.bam.bai'),name:'BAM',category:['Alignments'],height:200,readHeight:4},
+      {...source('cram/reads3.1.cram'),index:file('cram/reads3.1.cram.crai'),name:'CRAM 3.1',category:['Alignments'],height:200,readHeight:4}
     ]})
   },{
     id:'links',title:'Linked breakpoints',summary:'Follow a variant from chrA to chrB.',

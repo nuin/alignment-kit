@@ -76,7 +76,21 @@ The [generator](../../scripts/example-contacts.py) creates this pattern delibera
 | Where do two assemblies differ in orientation? | [Synteny atlas](http://127.0.0.1:4173/examples/synteny/) | Inspect the [T1 inversion](../screenshots/synteny.png) using the PAF, then switch to the prepared .syn file. Choose a ribbon and **Open alignment** for a base-level comparison. |
 | Which reads, calls and signals overlap one locus? | [Genome browser](http://127.0.0.1:4173/examples/browser/) | Compare Sample A and Sample B under one ruler, then choose **Two regions** to inspect a second locus. |
 
+## Finding tracks and tools
+
+Open **BAM and CRAM** and select **Tracks**. Star **BAM** in the **Alignments** folder. Select **Favorites** to see it alone. Switch to **All → Table** and select **Format** to sort the reference and both read tracks.
+
+![Available tracks with the Alignments folder expanded and BAM marked as a favorite](../screenshots/browser-tracks.png)
+
+Choose **Help → Plugins and tools**. Search for `GCContentPlugin` and open **GC content**. The 400 bp starting window contains 400 called bases with 53.0% GC. Choose **Save GC table** to inspect all 50 bins. The first spans chr1:4,651-4,658 and has 37.5% GC.
+
+![The GC content plot and individual windows in the BAM and CRAM example](../screenshots/browser-gc.png)
+
 ## Moving from JBrowse 2
+
+The [JBrowse 2 plugin guide](https://jbrowse.org/jb2/docs/user_guides/plugin_store/) describes its extension system. Alignment Kit offers built-in tools and actions supplied by the embedding page. It cannot run JBrowse plugins. **Tools → Plugins and tools** lists the corresponding workflows and their limits. **In use** shows your track formats. **Host tools** lists actions from the embedding page.
+
+![Workflow comparison with JBrowse 2 plugin names, availability filters and direct actions](../screenshots/browser-tools.png)
 
 | Task | Alignment Kit | JBrowse 2 |
 |---|---|---|

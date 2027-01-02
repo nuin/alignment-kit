@@ -155,3 +155,49 @@ test('Zoom presets and slider follow the active region and fit small screens',as
   await expect(presets).toBeVisible();await expect(slider).toBeVisible();
   expect(await page.getByRole('toolbar').evaluate(t=>t.scrollWidth<=t.clientWidth)).toBe(true);
 });
+
+test('available tracks switch layouts and retain favorites without changing the genome',async({page})=>{
+  await page.goto('/examples/browser/?example=reads');
+  const tracks=page.getByRole('button',{name:'Tracks',exact:true}),panel=page.getByRole('dialog',{name:'Tracks'});
+  const click=(name:string)=>panel.getByRole('button',{name,exact:true}).click();
+  await tracks.click();
+  await expect(panel.getByLabel('Filter tracks')).toBeVisible();
+  await expect(panel.getByRole('group',{name:'Sort tracks'})).toBeHidden();
+  await click('Collapse all');await expect(panel.getByLabel('Show BAM',{exact:true})).toHaveCount(0);
+  await click('Expand all');await click('Favorite BAM');await click('Favorites');
+  await expect(panel.getByRole('checkbox')).toHaveCount(1);
+  await panel.getByRole('checkbox').click();
+  await click('Visible');await expect(panel.getByRole('checkbox')).toHaveCount(2);
+  await click('Recent');await expect(panel.getByRole('checkbox')).toHaveAccessibleName('Show BAM');
+  await panel.getByRole('checkbox').click();
+  await click('All');await click('Table');await click('Name');
+  await expect(panel.locator('[data-name]')).toHaveText(['BAM','CRAM 3.1','Sequence']);
+  await click('Name');await expect(panel.locator('[data-name]')).toHaveText(['Sequence','CRAM 3.1','BAM']);
+  await click('Pin track list');await page.locator('.ak-body').first().click({position:{x:20,y:10}});
+  await expect(panel).toBeVisible();await click('Close tracks');await tracks.click();
+  await expect(panel.getByRole('button',{name:'Favorite BAM'})).toHaveAttribute('aria-pressed','true');
+  await expect(panel.getByRole('button',{name:'Table'})).toHaveAttribute('aria-pressed','true');
+  await click('Close tracks');await page.setViewportSize({width:360,height:820});await tracks.click();
+  expect(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+  await expect(panel.getByRole('button',{name:'Pin track list'})).toBeHidden();
+});
+
+test('workflow comparison separates formats in use, host tools and unsupported plugins',async({page})=>{
+  await page.goto('/examples/browser/?example=reads');
+  await expect(page.locator('[data-sub]').last()).toHaveText(/depth 26/);
+  await action(page,'Help','Plugins and tools');
+  const d=page.getByRole('dialog'),click=(name:string)=>d.getByRole('button',{name,exact:true}).click();
+  await expect(d.locator('.ak-capability')).toHaveCount(30);
+  await click('In use');await expect(d.locator('.ak-record')).toHaveCount(3);
+  await expect(d).toContainText('BAM, BAI');
+  await click('Host tools');await expect(d).toContainText('no additional tools');
+  await click('Unavailable');await expect(d).toContainText('MafPlugin');
+  await click('All');await d.getByRole('textbox').fill('GCContentPlugin');
+  await click('GC content');
+  await expect(d.getByRole('status')).toHaveText('400 called bases · 53.0% GC');
+  await expect(d.locator('rect')).toHaveCount(50);
+  const download=page.waitForEvent('download');await click('Save GC table');
+  expect((await download).suggestedFilename()).toBe('gc.tsv');
+  await d.locator('.ak-catalog button').first().click();await expect(d).toHaveCount(0);
+  const [l]=await loci(page);expect(l.start).toBeLessThanOrEqual(4651);expect(l.end).toBeGreaterThanOrEqual(4658);
+});
