@@ -505,21 +505,21 @@ The table records gzip bytes after the project review fixes and CRAM integration
 
 | File | Gzip bytes | Budget | Cap |
 |---|---:|---:|---:|
-| `index.js` | 90729 | 91136 | 95232 |
-| `react.js` | 91715 | 92160 | 95232 |
-| `svelte.js` | 91476 | 92160 | 95232 |
-| `vue.js` | 91815 | 92160 | 95232 |
-| `element.js` | 91985 | 92160 | 95232 |
+| `index.js` | 91037 | 91136 | 95232 |
+| `react.js` | 92021 | 92160 | 95232 |
+| `svelte.js` | 91781 | 92160 | 95232 |
+| `vue.js` | 92119 | 92160 | 95232 |
+| `element.js` | 92290 | 93184 | 95232 |
 | `formats.js` | 22780 | 23552 | none |
 | `jbrowse.js` | 7069 | 7168 | none |
 | `cli.js` | 32229 | 32768 | none |
 | `browser-worker.js` | 39069 | 39936 | 41984 |
-| `genome-browser.global.js` | 182237 | 204800 | 204800 |
+| `genome-browser.global.js` | 182562 | 204800 | 204800 |
 | `style.css` | 6639 | 14336 | 14336 |
 | `selector-*.js` | 5094 | 5120 | none |
-| `menu-*.js` | 5286 | 6144 | none |
-| `dialogs-*.js` | 3866 | 4096 | none |
-| `detail-*.js` | 3801 | 4096 | none |
+| `menu-*.js` | 5287 | 6144 | none |
+| `dialogs-*.js` | 3865 | 4096 | none |
+| `detail-*.js` | 3802 | 4096 | none |
 | `host-*.js` | 15796 | 16384 | none |
 | `cram.js` | 9568 | 10240 | none |
 

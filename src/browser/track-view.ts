@@ -1,4 +1,4 @@
-import {prepareCanvas} from '../canvas';
+import {pixelRatio,prepareCanvas} from '../canvas';
 import type {BrowserTrackError,ErrorCode} from '../formats/errors';
 import type {Colors} from './colors';
 import type {SourceFail,TrackData} from './data/types';
@@ -17,6 +17,29 @@ import type {ArcClass} from './data/arcs';
 import {ALLOWED,okContig,okCut,okFilter,okGroup,okInsert,okTag,READ_H,SAMPLE_H} from './config';
 import {line,type Msg} from './msg';
 import type {Format,ResolvedTrack,SignalLayout,TrackConfig,TrackType} from './types';
+// Retain one local raster per dense variant column. Joins are always painted on
+// the track canvas and append their own hits, so restore the local count first.
+interface Layer{canvas:HTMLCanvasElement;data:TrackData;palette:Colors;key:string;links?:Set<string>;result:Drawn;hits:number}
+const layers=new WeakMap<Cell,Layer>();
+function drawColumn(p:CanvasPainter,k:Cell,d:TrackData,v:ViewWindow,h:number,q:DrawOpts,c:Colors,split:boolean):Drawn{
+  const ratio=pixelRatio();
+  if(!split||!q.band||d.type!=='variant'||d.records.length<100||q.gtv||q.mode==='density'||q.highlights?.length||
+    !Number.isInteger(ratio)||v.width*h*ratio*ratio>1_000_000){
+    layers.delete(k);
+    return drawTrack(p,d,v,h,q,c);
+  }
+  const key=JSON.stringify([v.contig,v.start,v.end,v.width,v.len,h,ratio,q.arcs,q.selected]);
+  let l=layers.get(k);
+  if(!l||l.data!==d||l.palette!==c||l.key!==key||l.links?.size!==q.links?.size||
+    (q.links&&[...q.links].some(id=>!l!.links!.has(id)))){
+    const canvas=l?.canvas??document.createElement('canvas');
+    const result=drawTrack(new CanvasPainter(prepareCanvas(canvas,v.width,h)),d,v,h,q,c);
+    layers.set(k,l={canvas,data:d,palette:c,key,links:q.links,result,hits:result.hits.length});
+  }
+  p.ctx.drawImage(l.canvas,0,0,v.width,h);
+  l.result.hits.length=l.hits;
+  return l.result;
+}
 /** The range of a track's data height in px (UI spec section 4, resize edge). */
 export const HEIGHT_MIN=24,HEIGHT_MAX=1000;
 /** Default data heights by type: compact, then large (1.25 times, in whole px). */
@@ -276,8 +299,8 @@ export class TrackView{
     const plan=cs.length>1?crossPlan(cs.map((x):Col=>({d:x.d,v:x.v,left:x.left})),{...this.options,...cs[0].o} as DrawOpts,active):undefined,qs:(DrawOpts|undefined)[]=[],rs:(Drawn|undefined)[]=[];
     cs.forEach((x,i)=>shift(p,x.left,0,()=>{
       const k=this.cells[i],d=k.last=x.d;
-      if(!d){k.hits=[];k.hidden=0;k.arcs=undefined;k.gt=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
-      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o,...plan&&plan.links[i].size>0&&{links:plan.links[i]}},r=drawTrack(p,d,x.v,H,q,c);
+      if(!d){layers.delete(k);k.hits=[];k.hidden=0;k.arcs=undefined;k.gt=undefined;p.clip(0,0,x.v.width,H,()=>bands(p,x.v,0,H,k.bands,c));return;}
+      const q:DrawOpts={...this.options,selected:k.selected,mate:k.mate,highlights:k.bands,insert:this.range,series:ser,...x.o,...plan&&plan.links[i].size>0&&{links:plan.links[i]}},r=drawColumn(p,k,d,x.v,H,q,c,cs.length>1);
       k.drawn=q;k.hits=r.hits;k.arcs=r.arcs;k.gt=r.gt;n=Math.max(n,k.hidden=r.hidden);qs[i]=q;rs[i]=r;
     }));
     this.cross=cs.length>1?crossPass(p,cs.map((x,i)=>({d:x.d,v:x.v,left:x.left,q:qs[i],r:rs[i]})),H,plan,c,active,this.info?.contigs):undefined;

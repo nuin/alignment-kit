@@ -198,6 +198,35 @@ describe('joins in the view',()=>{
   const recs=(t:TrackView,i:number)=>{const d=t.cells[i].last;return (d?.type==='variant'?d.records:[]) as VcfRecord[];};
   const gen=(n:number)=>{const a:string[]=[],b:string[]=[];for(let i=0;i<n;i++){a.push(`chrA\t${10*i+10}\tA${i}\tA\tA[chrB:${6000-10*i}[\t.\t.\tSVTYPE=BND`);b.push(`chrB\t${6000-10*i}\tB${i}\tG\t]chrA:${10*i+10}]G\t.\t.\tSVTYPE=BND`);}return enc('##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n'+[...a,...b.reverse()].join('\n')+'\n');};
   const bedpe=(n:number)=>enc(Array.from({length:n},(_,i)=>`chrA\t${10*i+10}\t${10*i+11}\tchrB\t${10*i+10}\t${10*i+11}`).join('\n'));
+  it('reuses unchanged split columns without retaining join hits or stale styles',async()=>{
+    const {t}=await mk({tracks:[bnd],locus:LOC});await until(both(t));
+    const data=[B1(),B2()].map(r=>({...vd(Array(150).fill(r)),type:'variant' as const}));
+    const cs=[C0(),C1()].map((x,i)=>({...x,d:data[i],o:{band:true as const}}));
+    let marks=0;
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(()=>{
+      const p=ctx();p.stroke=()=>{if(p.lineWidth===2)marks++;};return p as never;
+    });
+    const draw=(palette=c)=>{marks=0;t.draw(cs,palette);return marks;};
+    expect(draw()).toBe(300);
+    const n=t.cells.map(k=>k.hits.length);
+    expect(t.cross?.joins).toBe(1);
+    expect(draw()).toBe(0);
+    expect(t.cells.map(k=>k.hits.length)).toEqual(n);
+    cs[0].v={...cs[0].v,start:801};
+    expect(draw()).toBe(150);
+    t.cells[1].selected=variantKey(data[1].records[0]);
+    expect(draw()).toBe(150);
+    t.cells[1].selected=undefined;
+    expect(draw()).toBe(150);
+    cs[0].v={...cs[0].v,start:1100};
+    expect(draw()).toBe(150);
+    expect(t.cross?.joins).toBe(0);
+    expect(t.cells[1].arcs?.drawn).toBe(1);
+    expect(draw({...c})).toBe(150);
+    expect(draw()).toBe(150);
+    t.cells[1].bands=[{start:4900,end:5001}];
+    expect(draw()).toBe(150);
+  });
   it('a BND pair across chrA and chrB in 2 regions draws one join and no stub or mate label',async()=>{
     const {t}=await mk({tracks:[bnd],locus:LOC});await until(both(t));await frame();
     expect(t.cross!.joins).toBe(1);expect(texts.filter(s=>/chr[AB]:\d/.test(s))).toEqual([]);expect(t.cells[0].arcs!.drawn).toBe(0);
